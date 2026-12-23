@@ -201,7 +201,7 @@ export function sessionsLine(here) {
   const { others, running, limit } = here, share = Number.isFinite(limit) ? ` You share ${limit} agents; ${Math.max(0, limit - running)} are free.` : "";
   if (!others.length) return "sage: no other sage session works on this project now.";
   const who = (chief) => `${title(chief.provider)} session ${chief.id}`;
-  if (others.length === 1) return `sage: a ${who(others[0])} also works on this project: ${holds(others[0])}. Each session keeps its own tasks.${share} Tell the user this in one line.`;
+  if (others.length === 1) return `sage: a ${who(others[0])} also works on this project: ${holds(others[0])}. You share one list of work: sage pickup shows the tasks that are free.${share} Tell the user this in one line.`;
   const list = others.map((chief) => `${who(chief)} (${holds(chief)})`);
-  return `sage: ${others.length} other sessions also work on this project: ${list.slice(0, -1).join(", ")} and ${list.at(-1)}. Each session keeps its own tasks.${share} Tell the user this in one line.`;
+  return `sage: ${others.length} other sessions also work on this project: ${list.slice(0, -1).join(", ")} and ${list.at(-1)}. You share one list of work: sage pickup shows the tasks that are free.${share} Tell the user this in one line.`;
 }

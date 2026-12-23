@@ -60,11 +60,11 @@ Read `skills/sage/references/milestones.md` before you propose a milestone, put 
 
 ### The merge check and the config
 
-Read `skills/sage/references/merge-check-and-config.md` before a merge check of a shared pull request, a takeover or a clean merge of main, before you set a config key, and when the merge check refuses.
+Read `skills/sage/references/merge-check-and-config.md` before a merge check of a shared pull request, a task from the other provider or a clean merge of main, before you set a config key, and when the merge check refuses.
 
 ### A shared logbook
 
-Read `skills/sage/references/shared-logbook.md` before you run `link`, `move`, `pickup`, `unclaim`, `gate replace` or `projects rebuild`, and when a command refuses for another chief or a legacy logbook.
+Read `skills/sage/references/shared-logbook.md` before you run `link`, `move`, `pickup` or `projects rebuild`, and when a command refuses for another chief or a legacy logbook.
 
 ## References
 

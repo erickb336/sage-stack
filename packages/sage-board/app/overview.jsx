@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CopyCommand, GiveBox, PairBox, PairNote, UndoButton, chiefLabel, useAccess, useSeen } from "./actions.jsx";
+import { CopyCommand, PairBox, PairNote, UndoButton, chiefLabel, useAccess, useSeen } from "./actions.jsx";
 import { useNow, when } from "./use-model.js";
 import { StateIcon } from "./icons.jsx";
 import { Sessions } from "./sessions.jsx";
@@ -92,8 +92,6 @@ function Waits({ answered, chiefs, now }) {
 }
 
 function Stopped({ model, shown }) {
-  const [giving, setGiving] = useState(null);
-  const closeGive = key => { setGiving(null); requestAnimationFrame(() => document.querySelector(`[data-give="${CSS.escape(key)}"]`)?.focus()); };
   const stopped = model.chiefs.filter(chief => chief.stopped && shown(chief.logbook, chief.id));
   if (!stopped.length) return null;
   return (
@@ -106,19 +104,8 @@ function Stopped({ model, shown }) {
             <span className="bullet stopped" aria-hidden="true" />
             <div>
               <p className="q">{chiefName(chief.id, chief.provider)} · {chiefSub(chief)}</p>
-              <p className="meta"><span>stopped: no event since {chief.heartbeat ? new Date(chief.heartbeat).toLocaleString([], { hour: "2-digit", minute: "2-digit", day: "numeric", month: "short", hourCycle: "h23" }) : "a time not recorded"} and no running agent</span><span>{chief.passedOn ? `its work passed on to ${chief.passedOn.to} at ${when(chief.passedOn.at)}` : "nothing moves on its own"}</span></p>
-              {tasks.length ? <ul className="owned">{tasks.map(task => {
-                const need = model.needs.find(item => item.takeover && item.task?.key === task.key), answered = model.answered.find(item => item.takeover && item.task.key === task.key);
-                return (
-                  <li key={task.key}>
-                    <a href={taskLink(task.key)}>{task.id} · <Name item={task} /></a>
-                    {giving === task.key ? <GiveBox task={task} logbook={chief.logbook} from={chief.id} chiefs={model.chiefs} close={() => closeGive(task.key)} />
-                      : need ? <a href={questionLink(need.key)} className="btn">{OBJECTS.question.label} {need.gate} open</a>
-                      : answered ? <a href={questionLink(answered.key)} className="btn">{OBJECTS.question.label} {answered.gateId} answered</a>
-                      : <button type="button" className="btn" data-give={task.key} onClick={() => setGiving(task.key)}>Give to another chief</button>}
-                  </li>
-                );
-              })}</ul> : <p className="hint">It owns no open task.</p>}
+              <p className="meta"><span>stopped: no event since {chief.heartbeat ? new Date(chief.heartbeat).toLocaleString([], { hour: "2-digit", minute: "2-digit", day: "numeric", month: "short", hourCycle: "h23" }) : "a time not recorded"} and no running agent</span><span>{chief.passedOn ? `its work passed on to ${chief.passedOn.to} at ${when(chief.passedOn.at)}` : "any free session can take its tasks"}</span></p>
+              {tasks.length ? <ul className="owned">{tasks.map(task => <li key={task.key}><a href={taskLink(task.key)}>{task.id} · <Name item={task} /></a></li>)}</ul> : <p className="hint">It owns no open task.</p>}
             </div>
           </li>
         );

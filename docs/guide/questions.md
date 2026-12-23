@@ -20,7 +20,7 @@ At a quiet moment, the chief can also propose one big goal, about 100x better fo
 Answer in the chat in your own words, pick an option on the choice card, or answer on the [board](board.md#act-from-the-board). The first answer counts, wherever you give it: a later answer to the same question is refused, and the chief tells you which answer counts.
 
 - An answer in the chat or on a card acts at once.
-- An answer on the board waits until the chief that owns the question picks it up, at its next step. Until then, you can take it back with Undo.
+- An answer on the board waits until the chief that owns the question picks it up, at its next step. When that chief's session stopped, the next session that works in the project picks it up. Until then, you can take it back with Undo.
 - A Claude chief that is idle waits for your board answer in the background, so the answer wakes it. A Codex chief sees it at its next turn: send any message to make it act now.
 
 ## A design question
@@ -45,7 +45,7 @@ A task is held when its repair rounds are spent (`max_rounds`, 3 by default) and
 | --- | --- |
 | merge as it is | The task leaves the hold with no repair round. It still needs its clean cycles, so the chief moves or dismisses the open findings as you say. |
 | one more round | The task gets one more repair round. |
-| keep held | Nothing changes. The task waits for you. |
+| keep held | Nothing changes. The task waits for you, and no other session takes it. |
 
 Only your answer lifts a hold. With autopilot on, the chief can give itself more rounds, with a reason, up to the limit on the [limits page](limits.md#the-limits).
 

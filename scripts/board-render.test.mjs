@@ -332,7 +332,7 @@ test("T1217: the digest leaves out the backlog, the sessions, the pick-ups, the 
 
 test("T1217: a chief that stopped with open work is one line under Needs you; a live chief has no line", () => {
   const needs = partOf(digest(), "Needs you").split("\n");
-  assert.deepEqual(needs.filter(line => /chief/i.test(line)), ["- A Claude chief stopped at 07:33 with 2 open tasks. The next chief that works in this project picks them up."]);
+  assert.deepEqual(needs.filter(line => /chief/i.test(line)), ["- A Claude chief stopped at 07:33 with 2 open tasks. They stay open until a free session takes each one. To move one now, tell any chat to take it."]);
   const sources = digestSources();
   sources[0].projects[0].chiefLive.C1 = { at: Date.parse(DIGEST_NOW) - 60_000 };
   assert.ok(!/chief stopped/.test(digest(sources)), "C1 is live now: no line");

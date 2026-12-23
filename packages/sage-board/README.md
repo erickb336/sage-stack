@@ -75,7 +75,7 @@ The Overview, under More at `/app/#overview`, has:
 
 - **The chiefs:** a chip for each chief of each shared project, with live, waits for you, stopped or not known, and the autopilot state. A click shows only that chief's work, on each page.
 - **Needs you:** each open question, oldest first, with its chief, its task, its recommendation and when it was asked. A click opens the question with the message that the chief kept for it (`gates/G<n>.json`).
-- **Answered · waits for the chief**, with Undo, and **Stopped chiefs**, with "Give to another chief" for each open task.
+- **Answered · waits for the chief**, with Undo, and **Stopped chiefs**, with their open tasks, which any free session can take.
 - **Milestones:** each milestone by the top priority of its open tasks, with its progress.
 - **Since you looked** (or **In the last 24 hours** before your first visit): the tasks merged, the runs that failed or whose agent has the flag "Look at it" or "Stopped without a report", and the tasks added. A task gets its added time from its `task added` decision row; a task from before this row shows no time.
 

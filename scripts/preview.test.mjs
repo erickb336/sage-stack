@@ -106,7 +106,7 @@ test("the command never enrolls, takes work, settles a pending write or grants p
   assert.throws(() => claude.sage(["preview", "--chief", second, "--project", project, "--json", JSON.stringify(readKey("order"))], env), /No ready preview/);
 });
 
-test("a stopped session retains its task through a preview, with or without Autopilot, until normal pickup", t => {
+test("a stopped session retains its task through a preview, with or without Autopilot, until another session takes it", t => {
   for (const autopilot of [false, true]) {
     const { project, dir, call, env } = world(t);
     const old = claude.chiefFor(project, "old", env);
@@ -122,7 +122,7 @@ test("a stopped session retains its task through a preview, with or without Auto
     assert.deepEqual(call(readKey("places")), a);
     call(region(a));
     assert.deepEqual(snapshot(dir), before);
-    assert.match(claude.sage(["pickup", "--chief", "C1", "--project", project], env), /pick-up from C2/);
+    assert.match(claude.sage(["pickup", "T1", "--chief", "C1", "--project", project], env), /^T1 taken by C1 \(claude\) from C2 \(claude\)/);
   }
 });
 
