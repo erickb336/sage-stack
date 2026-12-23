@@ -16,7 +16,7 @@ import { renderBoardText } from "../plugins/sage/core/board-render.mjs";
 import { pickupsOf } from "../plugins/sage/core/pickup.mjs";
 import { boardChiefs } from "../plugins/sage/core/chief-live.mjs";
 import { pickupLine, sessionRow } from "../plugins/sage/core/state-words.mjs";
-import { backed } from "./verdict-backing.mjs";
+import { backed, reportFor } from "./verdict-backing.mjs";
 import { HOLD_QUESTION, QUESTION } from "./fixtures/question-message.mjs";
 import { fixtureHead as SHA, installMergeHead } from "./fixtures/merge-head.mjs";
 
@@ -442,6 +442,35 @@ for (const [name, hears, has, other] of [["a Claude session hears the owner, a C
     w.set("tasks", "T1", { state: "merged" });
     assert.equal(writer("log", "T1", "thank you", "--why", "said in the chat"), "logged", "a note on an ended task asks for no answer");
     assert.doesNotMatch(refusal("C3"), /a note of another session/);
+  });
+}
+
+for (const [name, other] of [["Codex", codex], ["Claude", claude]]) for (const [when, live, ...why] of [["its session stopped", stopped], ["the owner says so while its session lives", {}, "--why", "take T1"]]) {
+  test(`T1581 with T1560: ${name} takes a task when ${when}: a report that waits is recorded first, once, under its own run, and only a run with no report ends as failed`, (t) => {
+    at(t, 0);
+    const s = two(t, other), { w, c1, c2 } = s, due = join(w.dir, "due"), c3 = w.as(claude, w.chief(claude, "s-c"));
+    const keep = (run, role, kind, findings, sha = SHA) => claude.keepReport(w.project, { task: "T1", run, role, sha, text: reportFor(kind, { findings }).replace("BRANCH none", `BRANCH sage/t1 head ${sha}`), record: true }, w.env);
+    s.add(c1, "a");
+    w.set("tasks", "T1", { state: "reviewing", branch: "sage/t1", pr: "41" });
+    c1("run", "add", "T1", "--role", "code-reviewer");
+    keep("R1", "code-reviewer", "findings", undefined, "a".repeat(40));
+    claude.recordReport(w.project, { run: "R1" }, w.env);
+    w.set("findings", "T1", { triage: "fix" });
+    w.set("tasks", "T1", { round: "1", keys: "F-T1-1" });
+    for (const role of ["code-reviewer", "qa", "security-reviewer"]) c1("run", "add", "T1", "--role", role);
+    c3("log", "T1", "the owner said: wait", "--why", "said in the chat");
+    keep("R2", "code-reviewer", "review-clean", "\n- K1 low src/a.js:1 a long label\n- K2 low src/a.js:2 a long hint");
+    keep("R4", "security-reviewer", "security-clean");
+    fs.rmSync(join(due, "R4.json"));
+    writeFileSync(join(due, "R4.json"), "{");
+    w.record("C1", live);
+    const recorded = () => [w.rows("runs").slice(1).map((r) => [r.id, r.status, r.chief]), w.rows("findings").map((f) => [f.key, f.run, f.status]), w.rows("ledger").map((v) => [v.run, v.kind, v.sha, v.cycle]), w.rows("decisions").filter((d) => d.decision === "F-T1-1 closed").length, readdirSync(due)];
+    const once = [[["R2", "done", "C1"], ["R3", "failed", "C1"], ["R4", "running", "C1"]], [["F-T1-1", "R1", "closed"], ["F-T1-2", "R2", "open"], ["F-T1-3", "R2", "open"]], [["R2", "review-clean", SHA, "1"]], 1, ["R4.json"]];
+    assert.match(c2("pickup", "T1", ...why), /^T1 taken by C2 /);
+    assert.deepEqual(recorded(), once, "a damaged file stops no take, and its run does not end as lost");
+    assert.throws(() => c2("merge-check", "--sha", SHA, "--pr", "41"), (e) => /never recorded: qa-pass\./.test(e.message) && /C3 wrote "the owner said: wait"/.test(e.message), "the new session sees the verdict, and the rows of the report answer no note");
+    c2("run", "done", "R4", "--status", "failed", "--why", "its kept report is damaged");
+    assert.deepEqual(recorded(), [once[0].with(2, ["R4", "failed", "C1"]), ...once.slice(1)]);
   });
 }
 

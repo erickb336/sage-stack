@@ -3503,9 +3503,9 @@ function sessionsIn(dir, env, rows) {
 }
 function sweepStopped(dir, me, env) {
   if (!chiefs(dir).some((r) => r.id === me)) return "";
-  const rows = { runs: read(dir, "runs"), gates: read(dir, "gates") }, session = sessionsIn(dir, env, rows), at = now();
+  const rows = { runs: read(dir, "runs"), gates: read(dir, "gates") }, session = sessionsIn(dir, env, rows), at = now(), due = dueRuns(dir);
   const left = (r) => r.chief && r.chief !== me && session(r.chief).stop;
-  const lost = rows.runs.filter((r) => r.status === "running" && left(r)), asked = rows.gates.filter((g) => !g.task && !g.answer && left(g));
+  const lost = rows.runs.filter((r) => r.status === "running" && !due.includes(r.id) && left(r)), asked = rows.gates.filter((g) => !g.task && !g.answer && left(g));
   for (const r of lost) Object.assign(r, { status: "failed", ended: at, failure: `lost: its session stopped at ${stamp(session(r.chief).record.at) || at}` });
   for (const g of asked) g.chief = "";
   if (lost.length) write(dir, "runs", rows.runs);
@@ -3528,11 +3528,11 @@ function wordsOn({ id, request }, { gates, decisions }, max = 2 * WORDS_MAX) {
 function take(dir, id, to, said, project, env) {
   const { task } = taskOf(dir, id), from = task.chief ?? "", line = () => act("task", [id], {}, dir, env, [], project);
   if (from === to) return `${taskLabel(task)} is yours already.\n${line()}`;
-  const facts = workFacts(dir, env), runs = facts.rows.runs.filter((r) => r.task === id), ids = (rows) => rows.map((r) => r.id);
+  const facts = workFacts(dir, env), runs = facts.rows.runs.filter((r) => r.task === id), due = dueRuns(dir), ids = (rows) => rows.map((r) => r.id);
   const providerOf = (chief) => chiefs(dir).find((r) => r.id === chief)?.provider, { record, stop, held } = factsOf(task, facts), moves = (r) => stop && r.status === "queued";
   if (held && !said) refuse(ownerBar(dir, task, to, env));
   const group = { from, fromProvider: providerOf(from || runs.findLast((r) => r.chief)?.chief) ?? adoptionOf(task)?.provider ?? "", toProvider: providerOf(to), reason: stop?.reason ?? "free", since: stop ? stamp(record?.at) : "",
-    tasks: [id], lost: ids(runs.filter((r) => LIVE.includes(r.status) && !moves(r))), queued: ids(runs.filter(moves)), gates: ids(facts.rows.gates.filter((g) => g.task === id && !g.answer)), ...(said && { said }) };
+    tasks: [id], lost: ids(runs.filter((r) => LIVE.includes(r.status) && !due.includes(r.id) && !moves(r))), queued: ids(runs.filter(moves)), gates: ids(facts.rows.gates.filter((g) => g.task === id && !g.answer)), ...(said && { said }) };
   const reference = { to, at: now(), groups: [group], offers: [] }, rows = Object.fromEntries(PICKUP_TABLES.map((t) => [t, read(dir, t)]));
   takeDelta({ reference }, rows);
   pickupWrites.commit(dir, { reference, result: { at: reference.at } }, Object.fromEntries(PICKUP_TABLES.map((t) => [t, tableText(t, rows[t])])));
