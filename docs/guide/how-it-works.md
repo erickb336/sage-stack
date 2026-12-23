@@ -54,7 +54,7 @@ Each role has its own place, and rule 3 never refuses work there:
 | Role | Own place |
 | --- | --- |
 | Chief and lead | the temp folder (`/tmp` and `TMPDIR`), the chief's memory folder, and the chief's plan files of Claude Code (`~/.claude/plans/*.md`) |
-| Implementer | its task's worktrees (a branch of its task, by the state tool's branch rule), the worktree that it works in, and its run's scratch folder |
+| Implementer | its task's worktrees (a branch of its task, by the state tool's branch rule), the worktree that it works in, and its run's scratch folder. When the hook does not know its task, no other worktree is its own |
 | Designer and arena judge | the worktree of its run's branch, or, when the hook does not know that branch, the linked worktree that it works in; and its run's scratch folder. Another candidate's worktree is not its own |
 | Other agents | the run's scratch folder in the temp folder (`<scratch>/<run id>/`), with its worktrees, and a detached review copy |
 
