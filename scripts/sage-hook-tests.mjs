@@ -4753,7 +4753,7 @@ test("T255 L2: a spawn that never starts frees after 10 minutes, and a failed sp
   assert.equal(s.send(nested("sage:implementer", "l2-1")), undefined);
   assert.equal(s.send(nested("sage:qa", "l2-2")), undefined);
   assert.equal(s.send(nested("sage:code-reviewer", "l2-3")), undefined);
-  s.send(start("impl", { agent_type: "sage:implementer" }));
+  s.send(resultOf("l2-1", "impl", LEAD));
   ageSlots(s, 11);
   assert.equal(s.send(nested("sage:qa", "l2-4")), undefined, "the two spawns that never started are free");
   assert.equal(s.send(nested("sage:code-reviewer", "l2-5")), undefined);

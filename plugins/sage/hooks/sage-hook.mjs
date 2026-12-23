@@ -183,8 +183,8 @@ function handleEvent(input, state, slots) {
     slots.refusedHandback(input.agent_id, true);
     return deny(event, "report-unreadable", reason.replace(/^sage: /, ""));
   }
-  const over = !main && ours && input.agent_id && slots.bind(input.agent_id, input.agent_type, event === "SubagentStart", () => briefOfTranscript(input.agent_transcript_path ?? agentFile(input.transcript_path, input.agent_id))) === "ended";
-  if (event === "SubagentStart" || (event === "SubagentStop" && over)) return undefined;
+  if (!main && ours && input.agent_id) slots.bind(input.agent_id, input.agent_type, event === "SubagentStart", () => briefOfTranscript(input.agent_transcript_path ?? agentFile(input.transcript_path, input.agent_id)));
+  if (event === "SubagentStart") return undefined;
   if (event === "SubagentStop") {
     const lead = input.agent_type === "sage:lead" && slots.leadOf(input.agent_id);
     const ended = lead && (() => { try { return logbookOf(lead.folder).leadRun(lead.task)?.id !== lead.run; } catch { return false; } })();
@@ -1056,7 +1056,8 @@ function missedStop(helper, dir = stateDir()) {
   const path = agentFile(transcript, agent), brief = briefOfTranscript(path);
   const text = brief?.run === run && brief.task === task ? endedText(path, agent) : undefined;
   if (typeof text !== "string") return;
-  const slots = { ...slotsFor(join(dir, "slots"), safe(session), Date.now(), session), helperFor: () => (key ? helper : undefined) };
+  const own = slotsFor(join(dir, "slots"), safe(session), Date.now(), session);
+  const slots = { ...own, helperFor: () => (key ? helper : undefined), handback: (id, saved = own.handback(id)) => (saved && own.handback(id, saved), saved) };
   try { handleEvent({ hook_event_name: "SubagentStop", session_id: session, cwd: folder, agent_id: agent, agent_type: `sage:${role}`, agent_transcript_path: path, stop_hook_active: false, last_assistant_message: text }, {}, slots); } catch {}
 }
 const chiefStops = (input, slots, ended) => slots.runStarts().filter(ended).forEach((start) => missedStop({ session: input.session_id, transcript: input.transcript_path, ...start }));
@@ -1310,8 +1311,7 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, v
       }
     }),
     bind: transaction((agent, role, starts, brief = () => {}) => {
-      if (!valid(agent)) return;
-      if (stopped(agent)) return "ended";
+      if (!valid(agent) || stopped(agent)) return;
       const own = ofSession().filter(slot => ownsAgent(slot, agent)), parents = own.map(slot => mark(slot, "parent-")).filter(Boolean);
       for (const slot of [...own, ...ofSession().filter(slot => parents.includes(mark(slot, "bound-")))]) utimesSync(join(dir, slot), new Date(now), new Date(now));
       if (own.length || noted(`binding-${hash(agent)}`)) return;
