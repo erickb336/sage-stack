@@ -277,7 +277,7 @@ function intoScratch(target, cwd, scratch, { home, guard = [] } = {}) {
 }
 const placesOf = (cwd, scratch, protect, project) => ({
   open: scratch.map((folder) => realPath(resolve(folder))),
-  places: [...(project ? checkouts(cwd, scratch).map((path) => ({ path, name: "the project's checkout" })) : []), ...protect.map((p) => ({ ...p, path: realPath(resolve(p.path)), prefix: p.prefix && join(realPath(dirname(resolve(p.path))), basename(p.path)) }))],
+  places: [...(project ? checkouts(cwd, scratch).map((path) => ({ path, name: "the project's checkout" })) : []), ...protect.flatMap((p) => [...new Set([resolve(p.path), ...pathsOf(p.path, "")])].map((path) => ({ ...p, path, prefix: p.prefix && join(realPath(dirname(resolve(p.path))), basename(p.path)) })))],
 });
 function protectedHit({ target, dir, uncertainDirectory, link = false }, cwd, scratch, { home, protect, holds = true, project = true, ready }) {
   const word = knownPart(target, home);
