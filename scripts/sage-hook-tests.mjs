@@ -1050,7 +1050,7 @@ test("a report gate that blocks keeps the agent's slot until it really stops", (
   const s = session();
   s.send(prompt("sage mode"));
   assert.equal(s.send(spawnAgent("sage:qa", BRIEF, "tu1")), undefined);
-  s.send({ hook_event_name: "SubagentStart", agent_id: "ag1", agent_type: "sage:qa" });
+  s.send(start("ag1"));
   assert.equal(s.send({ hook_event_name: "SubagentStop", agent_id: "ag1", agent_type: "sage:qa", last_assistant_message: "done" }).decision, "block");
   assert.equal(held(s), 1, "the blocked agent still holds its slot");
   s.send({ hook_event_name: "SubagentStop", agent_id: "ag1", agent_type: "sage:qa", last_assistant_message: "done", stop_hook_active: true });
