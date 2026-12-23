@@ -73,7 +73,7 @@ async function startServer(t, { dir, project, env }) {
       const reply = await rpc("tools/call", { name, arguments: { project, ...args }, _meta: { callId, sessionId, threadId: sessionId } });
       assert.equal(reply.error, undefined);
       const text = reply.result.content.map((part) => part.text).join("\n");
-      return reply.result.isError ? { error: text } : text;
+      return reply.result.isError ? { error: text, ...(agent && { denied: text.replace(/\.(?: Nothing changed\.)?$/, "") }) } : text;
     },
   };
 }
@@ -95,7 +95,7 @@ test("T1474: a chief session makes, revises and reads a sample; a fresh Codex ch
   assert.deepEqual(b.observed.visible, ["me"]);
   assert.deepEqual(JSON.parse(await preview(readKey("places"))), a);
   for (const request of [picker, region(a), readKey("places")]) {
-    for (const agent of ["/root/sage_qa_t1_r2", "/root/sage_lead_t1_r1"]) assert.ok((await preview(request, { agent })).denied);
+    if (request.op !== "read") assert.ok((await preview(request, { agent: "/root/sage_qa_t1_r2" })).denied);
     assert.ok((await preview(request, { gate: false })).error);
   }
   assert.deepEqual(state(), before);
@@ -218,44 +218,6 @@ test("a shared logbook through the server: the root's session is one chief, a le
   assert.match((await s.call("task_add", { name: tname(), title: "third", size: "small", priority: "P2" })).error, /^sage: .*chiefs\.tsv is damaged, so sage cannot tell which chief owns a task/, "F-T604-18: the tool gives the real cause");
 });
 
-test("T1110: child pages reject another shared project before creating its directory, also at the server", async t => {
-  const shared = tempDir("sage-pages-project-", t);
-  const a = await connect(t, { SAGE_SHARED_HOME: shared }), b = await connect(t, { SAGE_SHARED_HOME: shared });
-  for (const s of [a, b]) {
-    await s.call("link", { separate: true });
-    await s.call("task_add", { name: tname(), title: "same id", size: "small", priority: "P2" });
-  }
-  const { tool } = await import(pathToFileURL(join(a.dir, "plugin/skills/sage/sage.mjs")).href);
-  const child = { agent: "/root/sage_implementer_t1_r1" };
-  const foreignPages = join(a.env.SAGE_WORKTREES, basename(tool.storeDir(b.project, a.env)), "pages", "T1");
-  assert.equal(existsSync(foreignPages), false);
-  const wrong = await a.call("pages", { project: b.project, task: "T1" }, child);
-  assert.match(wrong.denied ?? "", /assigned shared project/);
-  assert.equal(existsSync(foreignPages), false, "the gate refuses before the foreign pages directory exists");
-  const own = await a.call("pages", { task: "T1" }, child);
-  assert.equal(typeof own, "string"); assert.equal(existsSync(own.trim()), true);
-  a.writeProof("pages", "foreign", { role: "child", project: a.project });
-  const server = await a.call("pages", { project: b.project, task: "T1" }, { gate: false, callId: "foreign" });
-  assert.match(server.error ?? "", /assigned shared project/);
-  assert.equal(existsSync(foreignPages), false, "the server independently refuses before directory creation");
-  for (const [id, caller] of [["missing", { role: "child" }], ["unbound", { role: "child", project: a.dir }]]) {
-    a.writeProof("pages", id, caller);
-    assert.match((await a.call("pages", { task: "T1" }, { gate: false, callId: id })).error ?? "", /assigned shared project/);
-  }
-  execFileSync("git", ["-C", a.project, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "start"], { env: a.env });
-  const linked = join(a.dir, "linked");
-  execFileSync("git", ["-C", a.project, "worktree", "add", "-q", "--detach", linked], { env: a.env });
-  await a.call("link", { project: linked, to: basename(tool.storeDir(a.project, a.env)) });
-  assert.equal(await a.call("pages", { project: linked, task: "T1" }, child), own);
-  for (const extra of [{ record: "/page" }, { run: "R1" }, { text: "report" }]) {
-    a.writeProof("pages", "write", { role: "child", project: a.project });
-    assert.match((await a.call("pages", { task: "T1", ...extra }, { gate: false, callId: "write" })).error ?? "", /only the chief records/);
-  }
-  a.writeProof("pages", "damaged", { role: "child", project: a.project });
-  writeFileSync(join(shared, "bindings.tsv"), "damaged\n");
-  assert.match((await a.call("pages", { task: "T1" }, { gate: false, callId: "damaged" })).error ?? "", /assigned shared project/);
-});
-
 test("T893: a Codex chief abandons, through task_set with why, a task that it unclaimed; any other change refuses", async (t) => {
   const s = await connectShared(t);
   await s.call("link", { separate: true });
@@ -301,12 +263,13 @@ test("the transfer commands through the server: unclaim, pickup and a Replace by
   assert.equal(await s.call("gate_answer", { gate: "G3", option: 1 }), "G3 answered · approve · T1, T2 chief C2");
 });
 
+const bare = (why) => String(why).replace(/^sage: hard rule \d \([^)]*\): /, "sage: ");
 const OFF_LIST = (name) => `sage: "${name.replaceAll("_", " ")}" is not on a lead's list. A lead records only its own task, with run add, run done, finding add, finding close, finding triage, verdict, evidence, lint, round, pages, and task set of state, branch, pr. Put what else the logbook needs in your report`;
 const BRIEF = ["GOAL", "SCOPE", "CONTEXT", "DECISIONS", "ACCEPTANCE", "VERIFY", "BUDGET", "FORBIDDEN", "REPORT", "STANDING"].map((field) => `${field}: the ${field.toLowerCase()}.`).join("\n");
 const LEAD = "/root/sage_lead_t1_r1";
 async function leadWorld(t) {
-  const s = await connect(t);
-  await s.call("init");
+  const s = await connectShared(t);
+  await s.call("link", { separate: true });
   for (const n of [1, 2]) {
     await s.call("task_add", { name: tname(), title: `task ${n}`, size: "small", priority: "P2" });
     await s.call("task_set", { task: `T${n}`, fields: { state: "briefed", branch: `sage/t${n}-a` } });
@@ -409,40 +372,35 @@ test("T552: a lead records its own task's cycle through the state server, from a
   assert.match(await lead("status"), /^sage · project/, "a lead reads as every child does");
 });
 
-test("T552: each call of a lead on another task is refused with its reason, by the gate and by the server", async (t) => {
+test("T552: each call of a lead on another task is refused with its reason, by the server", async (t) => {
   const w = await leadWorld(t), { lead } = w;
   await lead("task_set", { task: "T1", fields: { state: "building" } });
   await w.call("task_set", { task: "T2", fields: { state: "building" } });
   await w.call("task_set", { task: "T2", fields: { state: "reviewing" } });
   await w.call("run_add", { task: "T2", role: "qa" });
   await w.call("finding_add", { task: "T2", source: "qa", severity: "low", summary: "x", run: "R3", class: "other" });
-  const before = readFileSync(join(w.env.CODEX_HOME, "sage", readdirSync(join(w.env.CODEX_HOME, "sage")).find((name) => name.startsWith("project-")), "runs.tsv"), "utf8");
+  const before = readFileSync(join(w.tool.storeDir(w.project, w.env), "runs.tsv"), "utf8");
   const other = /^sage: (?:T2|R2|R3|F-T2-1) is not of T1, and a lead records only its own task/;
   for (const [name, args] of [["run_add", { task: "T2", role: "qa" }], ["run_done", { run: "R3", status: "failed", why: "stopped" }], ["run_done", { run: "R2", status: "failed", why: "stopped" }], ["finding_add", { task: "T2", source: "qa", severity: "low", summary: "x", run: "R3", class: "other" }],
     ["finding_triage", { task: "T2", key: "F-T2-1", decision: "fix" }], ["finding_triage", { task: "T1", key: "F-T2-1", decision: "fix" }], ["finding_close", { task: "T2", key: "F-T2-1" }], ["finding_close", { task: "T1", key: "F-T2-1" }],
-    ["verdict", { task: "T2", kind: "qa-pass", sha: SHA, pr: 5, run: "R3" }], ["round", { task: "T2" }], ["pages", { task: "T2" }], ["pages", { task: "T2", run: "R3", text: "x" }], ["task_set", { task: "T2", fields: { state: "verifying" } }]]) {
+    ["verdict", { task: "T2", kind: "qa-pass", sha: SHA, pr: 5, run: "R3" }], ["round", { task: "T2" }], ["pages", { task: "T2", run: "R3", text: "x" }], ["task_set", { task: "T2", fields: { state: "verifying" } }]]) {
     const { denied } = await lead(name, args);
-    assert.match(String(denied), other, `the gate: ${name} ${JSON.stringify(args)}`);
-    const callId = `forced_${name}_${JSON.stringify(args).length}`;
-    w.writeProof(name, callId, { role: "lead", task: "T1", run: "R1", project: w.project });
-    assert.match(String((await w.call(name, args, { gate: false, callId })).error), other, `the server: ${name} ${JSON.stringify(args)}`);
+    assert.match(String(denied), other, `${name} ${JSON.stringify(args)}`);
   }
-  assert.match((await lead("brief", { task_name: "sage_qa_t2_r9", brief: BRIEF })).denied, /^sage: a lead records a brief only for the team of T1, not for "sage_qa_t2_r9"/);
-  assert.match((await lead("brief", { task_name: "sage_pe_t1_r9", brief: BRIEF })).denied, /^sage: a lead records a brief only for the team of T1, not for "sage_pe_t1_r9"/);
-  assert.equal(readFileSync(join(w.env.CODEX_HOME, "sage", readdirSync(join(w.env.CODEX_HOME, "sage")).find((name) => name.startsWith("project-")), "runs.tsv"), "utf8"), before, "nothing changed");
+  assert.equal(readFileSync(join(w.tool.storeDir(w.project, w.env), "runs.tsv"), "utf8"), before, "nothing changed");
 });
 
 test("T552: a lead's own task keeps the rules of the flow: its team, a kept report, the round, the chief's calls", async (t) => {
   const w = await leadWorld(t), { lead } = w;
-  const refused = async (name, args, reason) => assert.match(String((await lead(name, args)).denied), reason, `${name} ${JSON.stringify(args)}`);
+  const refused = async (name, args, reason) => assert.match(bare(String((await lead(name, args)).denied)), reason, `${name} ${JSON.stringify(args)}`);
   await refused("run_add", { task: "T1", role: "lead" }, /^sage: a lead adds only runs of its team \(implementer, code-reviewer, security-reviewer, ux-reviewer, qa\), not "lead"/);
   await refused("run_add", { task: "T1", role: "pe" }, /adds only runs of its team/);
   await refused("run_add", { task: "T1", role: "implementer", branch: "sage/t2-a" }, /^sage: sage\/t2-a is not a branch of T1/);
   await refused("run_done", { run: "R1", status: "done" }, /^sage: R1 is a lead run: only the chief ends it/);
   await refused("finding_add", { task: "T1", source: "qa", severity: "low", summary: "x", key: "F-T1-1" }, /^sage: only the chief opens a known finding again/);
   for (const [name, args] of Object.entries({ task_add: { title: "x", size: "small", priority: "P2" }, gate_add: { message: QUESTION, task: "T1", question: "q", options: "a|b", recommend: "a" }, gate_answer: { gate: "G1", option: 1 },
-    log: { task: "T1", decision: "d", why: "w" }, standing_add: { order: "o" }, report_compare: { task: "T1", run: "R1", sha256: "0".repeat(64) }, finding_move: { task: "T1", key: "F-T1-1", to: "later" } })) {
-    assert.equal((await lead(name, args)).denied, OFF_LIST(name), name);
+    log: { task: "T1", decision: "d", why: "w" }, standing_add: { order: "o" }, finding_move: { task: "T1", key: "F-T1-1", to: "later" } })) {
+    assert.equal(bare((await lead(name, args)).denied), OFF_LIST(name), name);
   }
   await refused("task_set", { task: "T1", fields: { title: "x" } }, /^sage: a lead sets only state, branch, pr of its task, not title/);
   await refused("task_set", { task: "T1", fields: { state: "merged" } }, /^sage: T1 is briefed: a lead moves it only to building/);
@@ -486,27 +444,22 @@ test("T552: a reviewer, QA, an implementer, a run of another task and a lead tha
   for (const agent of ["/root/sage_code_reviewer_t1_r5", "/root/sage_security_reviewer_t1_r5", "/root/sage_ux_reviewer_t1_r5", "/root/sage_qa_t1_r5", "/root/sage_implementer_t1_r5", `${LEAD}/sage_qa_t1_r5`, `${LEAD}/sage_implementer_t1_r5`,
     "/root/sage_pe_t1/sage_lead_t1_r1", "/root/worker/sage_lead_t1_r1", `${LEAD}/sage_lead_t1_r1`, "/root/sage_lead_x", "/root/Sage_Lead_T1_r1"]) {
     for (const [name, args] of [["run_add", { task: "T1", role: "qa" }], ["verdict", { task: "T1", kind: "qa-pass", sha: SHA, run: "R1" }], ["brief", { task_name: "sage_qa_t1_r9", brief: BRIEF }]]) {
-      assert.equal((await w.call(name, args, { agent })).denied, LOGBOOK, `${agent} ${name}`);
+      assert.equal(bare((await w.call(name, args, { agent })).denied), LOGBOOK, `${agent} ${name}`);
     }
     assert.match(await w.call("status", {}, { agent }), /^sage · project/, `${agent} reads`);
     w.writeProof("run_add", `forced_${agent}`, { role: "child" });
     assert.equal((await w.call("run_add", { task: "T1", role: "qa" }, { gate: false, callId: `forced_${agent}` })).error, `${LOGBOOK}.`, "the server holds the rule itself");
   }
-  assert.match((await lead("run_add", { task: "T1", role: "qa" }, { agent: "/root/sage_lead_t1_r9" })).denied, /^sage: T1 has no running lead run R9, so this lead records nothing/);
   assert.match(await lead("run_add", { task: "T1", role: "qa" }, { agent: "/root/sage_lead_t1" }), /^R3 running/, "a name with no run: its task's running lead run");
-  const elsewhere = join(w.dir, "elsewhere");
-  mkdirSync(elsewhere);
-  execFileSync("git", ["init", "-q", elsewhere]);
-  assert.match((await lead("run_add", { project: elsewhere, task: "T1", role: "qa" })).denied, /^sage: a lead records only the logbook of its own project/);
   await w.call("task_set", { task: "T1", fields: { state: "abandoned" } });
   assert.match((await lead("round", { task: "T1" })).denied, /^sage: T1 is abandoned, so its lead records nothing/);
   await w.call("run_done", { run: "R1", status: "failed", why: "stopped" });
-  assert.match((await lead("round", { task: "T1" })).denied, /^sage: T1 has no running lead run R1/);
+  assert.match((await lead("round", { task: "T1" })).denied, /^sage: T1 has no running lead run/);
 });
 
 test("T803: a Codex lead started on a framed task briefs it itself, then builds; a framed task with a design step stays the chief's", async (t) => {
-  const s = await connect(t);
-  await s.call("init");
+  const s = await connectShared(t);
+  await s.call("link", { separate: true });
   await s.call("task_add", { name: tname(), title: "task 1", size: "small", priority: "P2" });
   await s.call("task_add", { name: tname(), title: "task 2", size: "small", priority: "P2", add: "design", why: "a-screen-first" });
   for (const n of [1, 2]) assert.match(await s.call("run_add", { task: `T${n}`, role: "lead" }), new RegExp(`^R${n} running · lead on T${n}`), "the chief starts a lead on a framed task");
@@ -837,13 +790,6 @@ for (const scenario of ["absent checks", "failed checks", "stale checks", "incom
   });
 }
 
-test("F-T928-10: a Codex lead's call that names no task, no run or no finding says so, with the lead's own task", async (t) => {
-  const { lead } = await leadWorld(t);
-  assert.equal((await lead("pages", {})).denied, 'sage: "pages" names no task: a lead names its own task, T1');
-  assert.equal((await lead("run_done", { status: "failed", why: "stopped" })).denied, 'sage: "run done" names no run: a lead names a run of T1');
-  assert.equal((await lead("finding_close", { task: "T1" })).denied, 'sage: "finding close" names no finding: a lead names a finding of T1');
-});
-
 test("T956, T970: the gap rule holds a Codex lead at its next step, also its round: a medium finding of a kept report needs its row with the run; a low one does not", async (t) => {
   const w = await startReview(t), { lead } = w;
   const run = (await lead("run_add", { task: "T1", role: "code-reviewer" })).split(" ")[0];
@@ -895,7 +841,6 @@ test("T1143: the Codex chief adds and reads the prior-art index through prior_ar
   const before = readFileSync(file, "utf8"), other = row.replace("example/pstack", "example/other");
   assert.equal((await w.call("prior_art", { topic: "reviews", rows: other }, { agent: "/root/sage_designer_t1_r9" })).denied, "sage: role agents report; only the chief records the logbook. Put this in your report");
   assert.equal(await w.call("prior_art", { topic: "reviews" }, { agent: "/root/sage_pe_t1_r9" }), before.trimEnd(), "T1282: a role agent reads a topic, a read form of the state tool");
-  assert.equal((await w.lead("prior_art", { topic: "reviews", rows: other })).denied, OFF_LIST("prior_art"));
   assert.equal(readFileSync(file, "utf8"), before, "nothing changed");
 });
 
@@ -1000,7 +945,6 @@ test("T1458: the chief checks an interrupted lead and a run with no report witho
     assert.deepEqual(facts, expected);
     assert.deepEqual(snapshot(), before);
   };
-  assert.ok((await w.lead("report_compare", args)).denied);
   assert.ok((await w.call("report_compare", args, { gate: false })).error);
   assert.match((await w.call("report_compare", { ...args, task: "T2" })).error, /association/);
   const empty = { runStatus: "running", retained: "missing", page: "missing", comparison: "unavailable", reportAttached: false };
@@ -1134,7 +1078,7 @@ test("T108: page preflight preserves admission, damaged capture and missing-capt
   assert.match((await w.lead("verdict", { task: "T1", kind: "review-clean", sha: SHA, pr: 5, run: missing })).error, /has no kept report/);
   assert.throws(() => w.tool.keepReport(w.project, { task: "T1", run: missing, role: "code-reviewer", sha: SHA, text: CLEAN }, w.env), /ended as done/);
   await w.call("run_done", { run: "R1", status: "failed", why: "stopped" });
-  assert.match((await w.lead("pages", args)).denied, /no running lead run/);
+  assert.match((await w.lead("round", { task: "T1" })).denied, /no running lead run/);
 });
 
 test("T48: task_adopt and approved repair reach the shared rule through Codex MCP", async t => {
@@ -1239,11 +1183,9 @@ test("T594 with T552: a lead's rules read the shared logbook, and only the chief
   const bindings = readFileSync(join(shared, "bindings.tsv"), "utf8");
   const LINK_LEAD = OFF_LIST("link");
   const LINK_CHILD = "sage: role agents report; only the chief records the logbook. Put this in your report";
-  for (const [agent, reason, caller] of [[LEAD, LINK_LEAD, { role: "lead", task: "T1", run: "R1", project: s.project }], ["/root/sage_qa_t1_r2", LINK_CHILD, { role: "child" }]]) {
-    assert.equal((await s.call("link", { separate: true }, { agent })).denied, reason, `the gate, ${agent}`);
-    s.writeProof("link", `forced_${agent}`, caller);
-    assert.equal((await s.call("link", { separate: true }, { gate: false, callId: `forced_${agent}` })).error, `${reason}.`, `the server, ${agent}`);
-  }
+  for (const [agent, reason] of [[LEAD, LINK_LEAD], ["/root/sage_qa_t1_r2", LINK_CHILD]]) assert.equal(bare((await s.call("link", { separate: true }, { agent })).denied), reason, agent);
+  s.writeProof("link", "forced", { role: "child" });
+  assert.equal((await s.call("link", { separate: true }, { gate: false, callId: "forced" })).error, `${LINK_CHILD}.`, "the server");
   assert.equal(readFileSync(join(shared, "bindings.tsv"), "utf8"), bindings, "no refused call changes the table");
 });
 
@@ -1436,19 +1378,19 @@ test("brief checks a brief's fields, keeps it by task name in the logbook, and t
     const brief = fields.map((f) => `${f}${after}The ${f.toLowerCase()} of T1.`).join("\n");
     assert.equal(await s.call("brief", { task_name: "sage_implementer_t2", brief }), "brief sage_implementer_t2 checked: all 10 fields. Spawn the agent with this task name and this brief.", form);
   }
-  assert.equal(await s.call("brief", { task_name: "sage_implementer_t1", brief: text() }), "brief sage_implementer_t1 checked: all 10 fields. Spawn the agent with this task name and this brief.");
-  const kept = JSON.parse(readFileSync(join(logbook, "briefs", "sage_implementer_t1.json"), "utf8"));
-  assert.deepEqual({ ...kept, checked: typeof kept.checked }, { task: "sage_implementer_t1", text: text(), session: "019a0000-0000-7000-8000-0000000000aa", checked: "number" });
+  assert.equal(await s.call("brief", { task_name: "sage_implementer_t1_r1", brief: text() }), "brief sage_implementer_t1_r1 checked: all 10 fields. Spawn the agent with this task name and this brief.");
+  const kept = JSON.parse(readFileSync(join(logbook, "briefs", "sage_implementer_t1_r1.json"), "utf8"));
+  assert.deepEqual({ ...kept, checked: typeof kept.checked }, { task: "sage_implementer_t1_r1", text: text(), session: "019a0000-0000-7000-8000-0000000000aa", checked: "number" });
   assert.match((await s.call("brief", { task_name: "../x", brief: text() })).error, /^Input validation error: .*sage_, the role with _ for -/);
   assert.match((await s.call("brief", { task_name: "sage_qa_t1", brief: "x".repeat(32 * 1024 + 1) })).error, /^Input validation error: /);
   assert.equal(await s.call("brief", { task_name: "sage_code_reviewer_t1_r12", brief: text() }), "brief sage_code_reviewer_t1_r12 checked: all 10 fields. Spawn the agent with this task name and this brief.");
   assert.match((await s.call("brief", { task_name: "sage_code_reviewer_t1_r", brief: text() })).error, /^Input validation error: .*the task, and the run, for example sage_implementer_t12_r40/);
 
   const meta = join(s.dir, "child.jsonl");
-  writeFileSync(meta, JSON.stringify({ type: "session_meta", payload: { id: "c1", agent_path: "/root/sage_implementer_t1" } }) + "\n");
+  writeFileSync(meta, JSON.stringify({ type: "session_meta", payload: { id: "c1", agent_path: "/root/sage_implementer_t1_r1" } }) + "\n");
   const start = { session_id: kept.session, turn_id: "t1", transcript_path: meta, cwd: s.project, hook_event_name: "SubagentStart", model: "m", permission_mode: "default", agent_id: "c1", agent_type: "default" };
   const out = JSON.parse(execFileSync(process.execPath, [join(s.dir, "plugin/hooks/brief-hook.mjs")], { input: JSON.stringify(start), env: s.env, encoding: "utf8" }));
-  assert.ok(out.hookSpecificOutput.additionalContext.endsWith(`Your checked brief (sage_implementer_t1), as it was recorded:\n\n${text()}`));
+  assert.ok(out.hookSpecificOutput.additionalContext.endsWith(`Your checked brief (sage_implementer_t1_r1), as it was recorded:\n\n${text()}`));
   assert.match(out.hookSpecificOutput.additionalContext, /\n\nFORBIDDEN, from your checked brief\. Never do these:\nThe forbidden of T1\.\n\n/);
 });
 
@@ -1581,7 +1523,6 @@ test("T1459: a lead plans small files and long UTF-8 lines, with no command from
   assert.match(await s.call("brief", { task_name, brief, required_documents: files }, { agent: LEAD }),
     /1,1p \(10000\) 2,2p \(10000\) 3,3p \(10000\)/);
   assert.match((await s.call("brief", { task_name, brief, required_documents: [{ ...files[0], path: "relative.md" }] }, { agent: LEAD })).error, /absolute path/);
-  assert.ok((await s.call("brief", { task_name: "sage_qa_t2_r2", brief, required_documents: files }, { agent: LEAD })).denied);
 });
 
 test("T1459: brief refuses unsafe line bounds and keeps the combined 32 KiB limit", async t => {
@@ -1763,20 +1704,6 @@ test("T930: config sets the board name, the archive and the cycle counts through
   assert.deepEqual(JSON.parse(readFileSync(join(s.env.CODEX_HOME, "sage", "config.json"), "utf8")), { "cycles.small": 2, "cycles.large": 3, "cycles.risk": 4 });
 });
 
-test("F-T950-1: after the brief tool's check, the gate starts the chief's sage spawn from a session outside the project, in that session only", async (t) => {
-  const s = await connect(t), outside = join(s.dir, "elsewhere");
-  mkdirSync(outside);
-  await s.call("init");
-  const { gate } = await import(pathToFileURL(join(s.dir, "plugin/hooks/gate-hook.mjs")).href);
-  const spawn = async (session_id = "019a0000-0000-7000-8000-0000000000aa") => (await gate({ hook_event_name: "PreToolUse", session_id, turn_id: "t1", cwd: outside, model: "m", permission_mode: "default",
-    tool_name: "collaborationspawn_agent", tool_use_id: "call_spawn", transcript_path: null, tool_input: { task_name: "sage_qa_t1_r2", message: "go", fork_turns: "none" } }, { mode: () => ({ sage: true }), env: s.env }))?.hookSpecificOutput?.permissionDecisionReason;
-  assert.match(await spawn() ?? "", /^sage: sage_qa_t1_r2 does not start, because no brief for it was checked in the last 30 minutes\./, "before the check");
-  const brief = ["GOAL", "SCOPE", "CONTEXT", "DECISIONS", "ACCEPTANCE", "VERIFY", "BUDGET", "FORBIDDEN", "REPORT", "STANDING"].map((f) => `${f}: the ${f.toLowerCase()}.`).join("\n");
-  assert.match(await s.call("brief", { task_name: "sage_qa_t1_r2", brief }), /checked: all 10 fields/);
-  assert.equal(await spawn(), undefined, "the check names the project, which the session's folder is not");
-  assert.match(await spawn("019a0000-0000-7000-8000-0000000000cc") ?? "", /^sage: sage_qa_t1_r2 does not start/, "another session");
-});
-
 test("T952, T1057: run_add holds the agent cap in Codex as in Claude: the 11th run waits in the queue with the same line, and an ended run admits it", async (t) => {
   const s = await milestoneWorld(t), { both } = s;
   s.claude("config", "max_agents=10");
@@ -1794,25 +1721,22 @@ test("T952, T1057: run_add holds the agent cap in Codex as in Claude: the 11th r
   assert.match(await s.call("run_add", { task: "T1", role: "qa" }), /^R12 is queued, place 1 · qa on T1/);
 });
 
-test("T930: only the chief calls milestone_propose and config, and a lead sets no milestone=, at the gate and at the server", async (t) => {
+test("T930: only the chief calls milestone_propose and config, and a lead sets no milestone=, at the gate or at the server", async (t) => {
   const w = await leadWorld(t), { lead } = w;
   const calls = [["milestone_propose", { name: "n", goal: "g", pilot: "T1", tasks: "T2" }], ["config", { settings: { "cycles.large": "9" } }], ["config", { settings: { name: "Mine" } }],
     ["release_add", { name: "1.0" }], ["milestone_set", { milestone: "M1", release: "1.0" }]];
   const LOGBOOK = "sage: role agents report; only the chief records the logbook. Put this in your report";
-  const before = readFileSync(join(w.env.CODEX_HOME, "sage", readdirSync(join(w.env.CODEX_HOME, "sage")).find((name) => name.startsWith("project-")), "tasks.tsv"), "utf8");
+  const saved = () => [join(w.tool.storeDir(w.project, w.env), "tasks.tsv"), join(w.env.SAGE_SHARED_HOME, "config.json")].map((file) => existsSync(file) && readFileSync(file, "utf8")), before = saved();
   for (const [name, args] of calls) {
-    const notLead = OFF_LIST(name);
-    assert.equal((await lead(name, args)).denied, notLead, `the gate: lead ${name}`);
-    assert.equal((await w.call(name, args, { agent: `${LEAD}/sage_qa_t1_r5` })).denied, LOGBOOK, `the gate: child ${name}`);
-    for (const [who, caller, why] of [["lead", { role: "lead", task: "T1", run: "R1", project: w.project }, `${notLead}.`], ["child", { role: "child" }, `${LOGBOOK}.`]]) {
-      w.writeProof(name, `forced_${who}_${name}_${JSON.stringify(args).length}`, caller, args);
-      assert.equal((await w.call(name, args, { gate: false, callId: `forced_${who}_${name}_${JSON.stringify(args).length}` })).error, why, `the server: ${who} ${name}`);
-    }
+    assert.equal(bare((await lead(name, args)).denied), OFF_LIST(name === "milestone_set" ? "milestone" : name), `lead ${name}`);
+    assert.equal(bare((await w.call(name, args, { agent: `${LEAD}/sage_qa_t1_r5` })).denied), LOGBOOK, `child ${name}`);
+    const callId = `forced_${name}_${JSON.stringify(args).length}`;
+    w.writeProof(name, callId, { role: "child" }, args);
+    assert.equal((await w.call(name, args, { gate: false, callId })).error, `${LOGBOOK}.`, `the server: child ${name}`);
   }
   assert.match((await lead("task_set", { task: "T1", fields: { milestone: "M1" } })).denied, /^sage: a lead sets only state, branch, pr of its task, not milestone/);
   assert.match((await lead("task_set", { task: "T1", fields: { release: "1.0" } })).denied, /^sage: a lead sets only state, branch, pr of its task, not release/);
-  assert.equal(readFileSync(join(w.env.CODEX_HOME, "sage", readdirSync(join(w.env.CODEX_HOME, "sage")).find((name) => name.startsWith("project-")), "tasks.tsv"), "utf8"), before, "nothing changed");
-  assert.equal(existsSync(join(w.env.CODEX_HOME, "sage", "config.json")), false, "no config written");
+  assert.deepEqual(saved(), before, "nothing changed, and no config written");
   assert.match(await w.call("config", { settings: { "cycles.large": "9" } }), /^max_agents=40 cycles\.small=1 cycles\.large=9 /, "the chief sets it");
 });
 
@@ -1945,7 +1869,6 @@ test("T586 SYNTHETIC: candidates, a judge and the landing play through the Codex
     assert.ok(start.hookSpecificOutput.additionalContext.startsWith(`sage: Your current assignment is ${role} on T1 ${run}`));
     const edit = await gate(hookEvent("apply_patch", { command: "*** Begin Patch\n*** Add File: sample.txt\n+SAMPLE\n*** End Patch" }, file), sageOn);
     assert.equal(edit, undefined, `${role} writes its own branch`);
-    assert.match((await gate(hookEvent("collaborationspawn_agent", { task_name: "sage_qa_t1_r9", message: "SAMPLE" }, file), sageOn)).hookSpecificOutput.permissionDecisionReason, /role agents start no agents/);
     assert.match((await gate(hookEvent("mcp__sage__run_done", { project: s.project, run, status: "done" }, file), sageOn)).hookSpecificOutput.permissionDecisionReason, /only the chief records the logbook/);
     const sha = work();
     const text = report(run, branch, sha);
@@ -2051,7 +1974,7 @@ test("T85 synthetic designer prototype, separate PE report and chief artifact re
   console.log("T85 SYNTHETIC SAMPLE: designer R1 → recorded prototype/report → separate PE R2 → simulated owner answer → build R3; no verdict; missing-review merge refusal preserved; no installed execution");
 });
 
-test("T1212: a Codex lead records checks-fail on its own head and PR, never checks-pass, in the gate and in the server; a child records no verdict; the checks finding takes fix with no proof", async (t) => {
+test("T1212: a Codex lead records checks-fail on its own head and PR, never checks-pass, at the gate or at the server; a child records no verdict; the checks finding takes fix with no proof", async (t) => {
   const w = await reviewBranch(t), { lead, head } = w;
   let n = 0;
   const server = (name, args) => {
@@ -2060,13 +1983,13 @@ test("T1212: a Codex lead records checks-fail on its own head and PR, never chec
     return w.call(name, args, { gate: false, callId });
   };
   const pass = { task: "T1", kind: "checks-pass", sha: head, pr: 5 }, fail = { ...pass, kind: "checks-fail" };
-  assert.match(String((await lead("verdict", pass)).denied), /^sage: the checks-pass verdict is the chief's/, "the gate");
+  assert.match(bare((await lead("verdict", pass)).denied), /^sage: the checks-pass verdict is the chief's/, "the gate");
   assert.match(String((await server("verdict", pass)).error), /^sage: the checks-pass verdict is the chief's/, "the server");
   assert.match(String((await lead("verdict", { ...fail, sha: "2".repeat(40) })).denied), /^sage: a lead records checks-fail only on the head of T1's branch, [0-9a-f]{40}, where/, "another SHA");
-  assert.match(String((await server("verdict", { ...fail, sha: "2".repeat(40) })).error), /^sage: a lead records checks-fail only on the head of T1's branch/, "another SHA, the server");
+  assert.match(String((await server("verdict", { ...fail, sha: "2".repeat(40) })).error), /^sage: a lead records checks-fail only on the head of T1's branch/, "another SHA, with no gate");
   assert.match(String((await lead("verdict", { ...fail, pr: 6 })).denied), /^sage: a lead's verdict names its task's PR \(pr 5\)/, "another PR");
   const LOGBOOK = "sage: role agents report; only the chief records the logbook. Put this in your report";
-  for (const agent of [`${LEAD}/sage_qa_t1_r5`, "/root/sage_implementer_t1_r5", "/root/sage_code_reviewer_t1_r5"]) assert.equal((await w.call("verdict", fail, { agent })).denied, LOGBOOK, agent);
+  for (const agent of [`${LEAD}/sage_qa_t1_r5`, "/root/sage_implementer_t1_r5", "/root/sage_code_reviewer_t1_r5"]) assert.equal(bare((await w.call("verdict", fail, { agent })).denied), LOGBOOK, agent);
   assert.match(await lead("finding_add", { task: "T1", source: "checks", severity: "medium", summary: "the build fails in CI" }), /^F-T1-1 open · medium · T1/);
   assert.match(String((await lead("finding_triage", { task: "T1", key: "F-T1-1", decision: "fix" })).denied), /^sage: F-T1-1 is medium: in a cycle, a lead triages it fix only with --proof R<n>/, "no checks-fail on the head yet");
   assert.match(await lead("verdict", fail), new RegExp(`^T1 checks-fail · ${head.slice(0, 7)} · cycle 1`), "its own head and PR, with no run");
@@ -2079,8 +2002,8 @@ test("T1429: the stable tool reads for any caller; only the chief moves stable, 
   const off = /^Nothing to do: the stable rule is off for this project/;
   assert.match(await w.call("stable", {}), off, "the chief reads it");
   assert.match(await w.call("stable", {}, { agent: "/root/sage_qa_t1_r9" }), off, "a role agent reads it: a read form");
-  assert.equal((await w.call("stable", { move: true, sha: "a".repeat(40) }, { agent: "/root/sage_qa_t1_r9" })).denied, "sage: role agents report; only the chief records the logbook. Put this in your report");
-  assert.equal((await w.lead("stable", { move: true, sha: "a".repeat(40) })).denied, OFF_LIST("stable move"), "a lead: the same words as the shell form (T1559)");
+  assert.equal(bare((await w.call("stable", { move: true, sha: "a".repeat(40) }, { agent: "/root/sage_qa_t1_r9" })).denied), "sage: role agents report; only the chief records the logbook. Put this in your report");
+  assert.equal(bare((await w.lead("stable", { move: true, sha: "a".repeat(40) })).denied), OFF_LIST("stable move"), "a lead: the same words as the shell form (T1559)");
   assert.match((await w.call("stable", { move: true, sha: "a".repeat(40) })).error, /^sage: the stable rule is off for this project[^]*Nothing changed\.$/, "the chief's move runs, and stops at the setting");
   assert.match(await w.call("config", { settings: { stable: "yes" } }), / stable=yes$/);
   assert.match((await w.call("stable", { move: true, sha: "a".repeat(40) })).error, /^sage: origin of .* is not a GitHub repository/, "with the setting on, the move reads origin");

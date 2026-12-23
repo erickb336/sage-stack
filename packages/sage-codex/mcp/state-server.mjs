@@ -20,7 +20,7 @@ export function createStateServer({ env = process.env } = {}) {
   const server = new McpServer({ name: "sage", version: "0.1.0" });
   const registerTool = (name, spec, run) => server.registerTool(name, spec, async (input, extra) => {
     const caller = takeProof(extra?.mcpReq?._meta, name, env, input);
-    const why = caller ? callerRefusal(caller, name, input, env, Object.hasOwn(TOOLS, name) ? argvFor(name, input) : undefined) : NO_GATE;
+    const why = caller ? callerRefusal(caller, name, Object.hasOwn(TOOLS, name) ? argvFor(name, input) : undefined) : NO_GATE;
     return why ? { isError: true, content: [{ type: "text", text: why }] } : run(input, caller, extra?.mcpReq?._meta?.sessionId);
   });
   const project = z.string().refine(isAbsolute, "an absolute path").describe("the absolute path of the project's checkout");
@@ -65,7 +65,7 @@ export function createStateServer({ env = process.env } = {}) {
     catch (error) { return { isError: true, content: [{ type: "text", text: `sage: ${error.message}` }] }; }
   });
   registerTool("brief", {
-    description: `Check a role agent's brief before you spawn it: it names each missing field of ${BRIEF_FIELDS.join(", ")}, and keeps the brief for the agent's start note. Fix the brief and run it again until no field is missing, then spawn the agent with the same task name and brief. The gate starts a sage_ agent only in the 30 minutes after its brief is checked.`,
+    description: `Check a role agent's brief before you spawn it: it names each missing field of ${BRIEF_FIELDS.join(", ")}, and keeps the brief for the agent's start note. Fix the brief and run it again until no field is missing, then spawn the agent with the same task name and brief.`,
     inputSchema: z.object({ project, task_name: z.string().regex(TASK_NAME, NAME_RULE).describe("the task_name of the spawn"),
       brief: z.string().max(BRIEF_LIMIT).describe("the whole brief, each field at the start of a line"),
       required_documents: requiredDocuments }).strict(),

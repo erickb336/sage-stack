@@ -155,7 +155,7 @@ test("a hook that throws on import falls back to the own hook, and when both thr
   assert.equal(h.ran(), "old", "the own marker hook runs");
   installRealHook(h.old);
   h.run(HOOK, { session_id: "s1", hook_event_name: "UserPromptSubmit", prompt: "sage mode" });
-  assert.match(JSON.parse(h.run(HOOK, merge)).hookSpecificOutput.permissionDecisionReason, /^sage: merge only the checked commit/, "the real own hook still checks the merge");
+  assert.match(JSON.parse(h.run(HOOK, merge)).hookSpecificOutput.permissionDecisionReason, /^sage: hard rule 2 \(main and the merge\): merge only the checked commit/, "the real own hook still checks the merge");
   writeFileSync(join(h.old, "hooks", HOOK), `throw new Error("broken old");\n`);
   const out = JSON.parse(h.run(HOOK, merge)).hookSpecificOutput;
   assert.equal(out.permissionDecision, "deny");
@@ -215,7 +215,7 @@ test("a launcher outside any plugins cache (a dev folder) runs its own hook, als
   assert.equal(JSON.parse(r.stdout).version, "dev");
 });
 
-test("when the hook of both installs fails to load, only a Bash merge or push is denied; other calls pass", () => {
+test("when the hook of both installs fails to load, only a call that can touch a hard rule is denied; with sage mode off, and without the core folder, less", () => {
   const h = home();
   for (const name of Object.keys(REGISTERED)) for (const v of [h.old, h.newer]) writeFileSync(join(v, "hooks", name), `throw new Error("broken");\n`);
   h.record(h.newer);
@@ -225,7 +225,17 @@ test("when the hook of both installs fails to load, only a Bash merge or push is
     assert.equal(r.status, 0);
     assert.equal(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision, "deny", command);
   }
-  for (const [tool, input] of [["Edit", { file_path: "/x" }], ["Bash", { command: "ls" }]]) {
+  const refused = (tool, input) => JSON.parse(pre(tool, input).stdout || "{}").hookSpecificOutput?.permissionDecision === "deny";
+  assert.equal(refused("Bash", { command: "rm -rf build" }), false, "without the core folder, the launcher knows only a merge and a push");
+  for (const v of [h.old, h.newer]) cpSync(join(HOOKS, "../core/fault-rule.mjs"), join(v, "core/fault-rule.mjs"));
+  for (const [tool, input] of [["Bash", { command: "rm -rf build" }], ["Bash", { command: "gh pr view 1" }], ["Bash", { command: "node /x/sage.mjs status" }], ["Write", { file_path: "/x/.claude/settings.json" }], ["Bash", { command: "git push" }]]) {
+    assert.equal(refused(tool, input), true, JSON.stringify(input));
+    const state = join(h.dir, "state/s-off.json");
+    mkdirSync(join(state, ".."), { recursive: true });
+    writeFileSync(state, JSON.stringify({ sage: false }));
+    assert.equal(h.exec(HOOK, { session_id: "s-off", hook_event_name: "PreToolUse", tool_name: tool, tool_input: input }).stdout, "", "sage mode off");
+  }
+  for (const [tool, input] of [["Edit", { file_path: "/x" }], ["Bash", { command: "ls" }], ["Bash", { command: "npm test" }], ["Agent", { subagent_type: "sage:qa", prompt: "git push" }]]) {
     const r = pre(tool, input);
     assert.deepEqual([r.status, r.stdout], [0, ""], `${tool} ${JSON.stringify(input)}`);
     assert.match(r.stderr, /could not load/);

@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { chmodSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, unlinkSync, utimesSync, watch, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
@@ -8,6 +7,7 @@ import { fileURLToPath } from "node:url";
 
 const stateTool = await import("../skills/sage/sage.mjs").catch((error) => ({ error }));
 const core = await import("sage-core").catch((error) => ({ error }));
+const faultRule = core.faultRule ?? (await import(new URL("../core/fault-rule.mjs", import.meta.url).href).catch(() => ({}))).faultRule ?? ((input) => (/\b(?:merge|push)\b/.test(input?.tool_input?.command) ? 2 : undefined));
 const modePolicy = await import("./mode-policy.mjs").catch((error) => ({ error }));
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const commandReader = await import("./command-reader.mjs").catch((error) => ({ error }));
@@ -23,8 +23,6 @@ const SP = String.raw`[^\S\r\n  ]`;
 const FILE_TOOLS = /^(Edit|Write|MultiEdit|NotebookEdit)$/;
 const AGENT_TOOLS = /^(Agent|Task)$/;
 const HANDBACK = "SubagentHandback";
-const LEAD_CHILDREN = new Set(["sage:implementer", "sage:code-reviewer", "sage:security-reviewer", "sage:ux-reviewer", "sage:qa"]);
-const LEAD_HELPERS = 9;
 const WAIT = join(ROOT, "hooks/wait.mjs");
 const WAIT_MS = 9 * 60_000;
 const CHANGED_NOTE = "A changed checkout is a finding of that run: a read-only agent may change no checkout, and the hook lets a command pass when it cannot tell where the command writes. The checkout's HEAD or git status differs from its state at the run's start. Another agent or the owner may have made the change: look with git -C <path> status and git -C <path> log -1, then add a finding to that run. This check does not see a new edit of a file that was already changed, an ignored file, a new file in a folder that git already shows as untracked, or a change that was undone before the stop.";
@@ -33,10 +31,8 @@ const BOARD_LINK_WAIT_MS = 20_000;
 const waitStep = (task) => `${nodeCommand(WAIT, task ?? "<T>")} in the project's folder, as a Bash command of its own with the timeout 600000`;
 const slotStep = (runs, background) => `${nodeCommand(WAIT, ["--slot", ...runs].join(" "))} in the project's folder, as a Bash command of its own ${background ? "in the background (run_in_background true)" : "with the timeout 600000"}`;
 const SHELL_TOOLS = /^(?:Bash|Monitor|PowerShell|mcp__terminal__.+)$/;
-const BACKGROUND_TOOLS = /^(?:Bash|Monitor|PowerShell)$/;
 const CHIEF = /(^|:)chief-of-staff$/;
 const OURS = /^sage:/i;
-const reservedName = (name) => /^(?:main|lead-t\d+)$/i.test(String(name ?? "").trim());
 const agentEvent = (input) => "agent_id" in (input ?? {}) || (OURS.test(input?.agent_type ?? "") && !CHIEF.test(input.agent_type));
 export const BRIEF_FIELDS = ["GOAL", "SCOPE", "CONTEXT", "DECISIONS", "ACCEPTANCE", "VERIFY", "BUDGET", "FORBIDDEN", "REPORT", "STANDING"];
 export const REPORT_FIELDS = ["STATUS", "RESULT", "EVIDENCE", "FINDINGS", "QUESTIONS", "NOT VERIFIED", "BRANCH"];
@@ -144,9 +140,6 @@ function handleEvent(input, state, slots) {
     try { return stateTool.stoppedSessions(realpathSync.native(input.cwd)); } catch { return []; }
   };
   if (modePolicy.error) state.autopilot = false;
-  if (event === "PreToolUse" && SHELL_TOOLS.test(input.tool_name ?? "") && (commandReader.error || commandPolicy.error)) {
-    return deny(event, "command-modules-missing", "the command modules could not load, so the hook refuses this command. Restore the complete plugin and try again.");
-  }
   const main = !agentEvent(input);
   if (main && CHIEF.test(input.agent_type ?? "") && !(state.sage === false && state.off === "owner")) state.sage = true;
   if (main && !("start" in state)) {
@@ -231,7 +224,6 @@ function handleEvent(input, state, slots) {
     return problem ? { systemMessage: problem } : undefined;
   }
   if (["PostToolUse", "PostToolUseFailure"].includes(event) && AGENT_TOOLS.test(input.tool_name ?? "") && !main && (typeof input.agent_id !== "string" || !input.agent_id)) return undefined;
-  if (event === "PostToolUse" && !main && BACKGROUND_TOOLS.test(input.tool_name ?? "")) try { slots.ownTask(input.agent_id, input.tool_response?.backgroundTaskId ?? input.tool_response?.taskId); } catch {}
   if (event === "PostToolUse" && input.tool_name === "Bash") try { stateTool.observePush(input.tool_input?.command, input.cwd); } catch {}
   if (event === "PostToolUse" && input.tool_name === "Bash" && input.agent_type === "sage:lead") return void leadWrote(input, slots);
   if (event === "PostToolUse" && input.tool_name === "Bash" && main) {
@@ -249,141 +241,66 @@ function handleEvent(input, state, slots) {
     return unread ? { systemMessage: `sage: no report of ${unread} is kept: its agent ended, but the agent's transcript shows no finished report. If ${unread} gets no verdict, end ${unread} and run the check again under a new run.` } : undefined;
   }
   if (event === "PostToolUseFailure" && AGENT_TOOLS.test(input.tool_name ?? "")) return void slots.drop(input.tool_use_id, main ? undefined : input.agent_id);
-  if (event === "PreToolUse" && main && input.tool_name === "AskUserQuestion" && state.sage && state.autopilot && !input.stop_hook_active && input.session_id && input.cwd) {
-    let live;
-    try { live = stateTool.hasLiveRun(realpathSync.native(input.cwd), input.session_id); } catch {}
-    if (live) return deny(event, "question-card", "Use the text form for this question. A card holds your turn. A run of yours still needs this turn.");
-  }
   if (event === "PreToolUse" && input.tool_name === "TaskStop") {
-    const { task_id, shell_id } = input.tool_input ?? {}, id = task_id ?? shell_id;
-    if (!main && input.agent_type === "sage:lead") return deny(event, "lead-task-stop", "a lead stops no task, also no shell task: only the main session stops one. Wait for the helper's stop, or ask the sage (SendMessage to main) to stop it.");
-    if (!main && task_id !== undefined && shell_id !== undefined && task_id !== shell_id) return deny(event, "task-stop-ids", "TaskStop gives task_id and shell_id with different values. Give only task_id.");
-    const name = agentName(id);
-    if (!main && (/^(r\d+|lead-t\d+|main)$/.test(name) || slots.holds(id))) return deny(event, "agent-stops-agent", `an agent stops no agent: only the main session does, and ${id} is an agent. Stop only your own shell tasks; report to your lead or the sage what needs a stop.`);
-    if (!main) return slots.ownsTask(input.agent_id, id) ? undefined : deny(event, "task-stop-not-own", `an agent stops only its own background task, so the stop of ${quoted(String(id ?? ""))} is refused: the hook saw no start of that task by this agent. Stop a task with the id from the result of your own Bash call with run_in_background true (its backgroundTaskId) or of your own Monitor call. A task of another agent or of the sage stays: report to your lead or the sage what needs a stop.`);
-    if (!/^lead-t[1-9]\d*$/i.test(String(id ?? ""))) return void slots.release(id);
-    const task = `T${String(id).slice("lead-t".length)}`;
-    if (slots.unnamedLead(task)) return deny(event, "lead-unnamed", `the lead of ${task} started with no name field, so Claude Code knows it only by its agent id. Stop it with TaskStop and the agent id from its start's result.`);
-    return void slots.stopLead(task);
-  }
-  if (event === "PreToolUse" && !main && (state.sage || ours) && input.tool_name === "SendMessage" && input.tool_input?.to !== "main") {
-    return deny(event, "agent-message", "an agent sends a message only to main, because a message can wake a stopped agent. Start a fresh child with a full brief, or report to the sage.");
-  }
-  if (event === "PreToolUse" && main && state.sage && input.tool_name === "SendMessage" && slots.endedLead(input.tool_input?.to)) {
-    return deny(event, "message-ended-lead", `${input.tool_input.to} has ended or holds no lead slot, so a message would wake it with no slot, and the hook would refuse its writes. End its lead run, record a new one (${stateCommand("run add <T> --role lead")}) and start a fresh lead with the note in its brief.`);
+    const id = input.tool_input?.task_id ?? input.tool_input?.shell_id, [, lead] = /^lead-t([1-9]\d*)$/i.exec(String(id ?? "")) ?? [], own = !main && slots.leadOf(input.agent_id);
+    if (!main) return void (own && slots.runStarts().filter((start) => start.key?.startsWith(`${leadKey(own)}.`) && [start.agent, start.run].includes(id)).forEach((start) => slots.release(start.agent)));
+    if (!lead) return void slots.release(id);
+    return void (slots.unnamedLead(`T${lead}`) || slots.stopLead(`T${lead}`));
   }
   const hard = event === "PreToolUse" ? hardCheck(input, state, main, slots) : undefined;
   if (hard?.hookSpecificOutput?.permissionDecision === "deny") return hard;
-  const asked = hard;
-  const checked = event === "PreToolUse" && !main ? agentWriteProblem(input, slots) : undefined;
-  const [cmd, sub, done] = event === "PreToolUse" && main ? optionsOf(chiefWriteWords(input)?.words ?? []).pos : [];
+  if (event !== "PreToolUse" || core.error) return undefined;
+  const [cmd, sub, done] = optionsOf(chiefWriteWords(input)?.words ?? []).pos;
   if (cmd === "run" && sub === "done") chiefStops(input, slots, (start) => start.run === done);
-  const notChief = event === "PreToolUse" && main && !checked ? chiefIdProblem(input) : undefined;
-  if (typeof notChief === "string") return deny(event, "chief-id", notChief);
-  const filled = checked?.tool_input ?? notChief?.tool_input, why = typeof checked === "string" ? checked : undefined;
-  if (filled) {
-    FILLED.set(input, filled);
-    input = { ...input, tool_input: filled };
+  const chief = main ? chiefIdProblem(input) : undefined, filled = main ? chief?.tool_input : leadFill(input, slots);
+  if (typeof chief === "string") return deny(event, "chief-id", chief);
+  if (filled) FILLED.set(input, filled);
+  const spawned = String(input.tool_input?.subagent_type ?? "").toLowerCase();
+  if (AGENT_TOOLS.test(input.tool_name ?? "") && OURS.test(spawned) && (state.sage || (!main && ours))) return startAnswer(input, state, main, slots, spawned, stoppedSessions);
+  if (main && state.sage) for (const { kind, command, cwd } of hardActs(filled ? { ...input, tool_input: filled } : input)) {
+    const refused = kind === "shell" && gitGate(event, command, state, cwd, input.session_id ?? null);
+    if (refused) return refused;
   }
-  if (why && input.agent_type === "sage:lead") return deny(event, "logbook-write-lead", `${why} A lead writes the logbook only with ${LEAD_FORM}. Report to the sage what else the logbook needs.`);
-  if (why) return deny(event, "logbook-write-agent", `${why} Only the chief writes the logbook. An agent may run only ${READ_FORM}. Report what the logbook needs, and the chief records it.`);
-  const agent =(ours || (!main && state.sage)) && !CHIEF.test(input.agent_type ?? "");
-  if (event === "PreToolUse" && agent && SHELL_TOOLS.test(input.tool_name ?? "")) {
-    const ti = input.tool_input ?? {};
-    const cwd = /^mcp__terminal__/.test(input.tool_name) && typeof ti.cwd === "string" ? ti.cwd : input.cwd ?? process.cwd();
-    const problem = commandsOf(input).map(command => agentProblem(command, cwd)).find(Boolean);
-    if (problem) return deny(event, "agent-command", problem);
-  }
-  const tool = input.tool_name ?? "";
-  const ti = input.tool_input ?? {};
-  const spawned = String(ti.subagent_type ?? "").toLowerCase();
-  const spawnName = String(ti.name ?? "").trim() ? String(ti.name) : String(ti.description ?? "").trim().split(/\s+/)[0];
-  if (event === "PreToolUse" && !main && (state.sage || ours) && AGENT_TOOLS.test(tool) && reservedName(spawnName)) {
-    return deny(event, "reserved-name", 'an agent never names a spawn "main" or "lead-T<n>", because those names must reach only the main session and its leads. Give it another name.');
-  }
-  const spawnChecked = event === "PreToolUse" && AGENT_TOOLS.test(tool) && OURS.test(spawned) && (main ? state.sage : state.sage || ours);
-  const queued = spawnChecked ? queueRefusal(input, ti, main) : undefined;
+  return hard;
+}
+
+const tasksOf = (ti) => [ti.name, ti.description, String(ti.prompt ?? "").split("\n", 1)[0]].flatMap((text) => String(text ?? "").match(/\bT[1-9]\d*\b/g) ?? []);
+function startAnswer(input, state, main, slots, spawned, stoppedSessions) {
+  const event = "PreToolUse", ti = input.tool_input ?? {}, queued = queueRefusal(input, ti, main), caller = main ? undefined : input.agent_id;
   if (queued) {
     if (main) state.queue = true;
     return deny(event, "agent-queue", queued);
   }
-  let helperKey;
-  const nestedSpawn = event === "PreToolUse" && !main && AGENT_TOOLS.test(tool) && (state.sage || ours || OURS.test(spawned));
-  if (nestedSpawn) {
-    if (input.agent_type !== "sage:lead") return deny(event, "spawn-not-lead", "only a lead may start an agent. Report to the sage.");
-    if (typeof input.agent_id !== "string" || !input.agent_id) return deny(event, "spawn-identity", "the spawn has no valid caller identity, so its slot cannot be checked. Report to the sage.");
-    const lead = slots.leadOf(input.agent_id);
-    if (!lead) return deny(event, "spawn-no-slot", "this lead holds no bound lead slot, so it starts no agent. Report to the sage.");
-    if (!LEAD_CHILDREN.has(spawned)) return deny(event, "spawn-role", "a lead starts only an implementer, code reviewer, security reviewer, UX reviewer or QA agent. Report to the sage.");
-    const why = leadSpawnProblem(lead, spawned, spawnName, slots, ti.prompt);
-    if (typeof why === "string") return deny(event, "spawn-refused", `${why} Report to the sage.`);
-    if (why?.stopped) return deny(event, "spawn-stopped", why.stopped);
-    helperKey = why?.helper && { ...why.helper, session: input.session_id, transcript: input.transcript_path };
-  }
-  if (event !== "PreToolUse" || (!state.sage && !nestedSpawn)) return undefined;
-  let leadMark;
-  if (main && AGENT_TOOLS.test(tool) && spawned === "sage:lead") {
-    if (!/^lead-T\d+$/.test(spawnName)) return deny(event, "lead-name", 'the sage starts a lead only with the name lead-T<n> of its task: start the description with lead-T<n> and a space, for example "lead-T12 fix the form" (or give the name lead-T<n> when the Agent tool has a name field).');
-    if (ti.run_in_background === false) return deny(event, "lead-foreground", "a lead always starts in the background: leave run_in_background out, or set it to true.");
-    const task = spawnName.slice("lead-".length);
-    let project, view;
-    try {
-      if (stateTool.error) throw stateTool.error;
-      project = realpathSync.native(input.cwd);
-      view = logbookOf(project);
-    } catch (e) {
-      return deny(event, "lead-logbook-unread", `the hook could not read the logbook for ${task} (${e?.message ?? e}), so it starts no lead. Fix the logbook, or tell the user.`);
+  let lead, helper;
+  try {
+    if (stateTool.error) throw stateTool.error;
+    if (spawned === "sage:lead") {
+      const project = realpathSync.native(input.cwd), view = logbookOf(project), tasks = tasksOf(ti), task = tasks.find((name) => view.leadRun(name)) ?? tasks[0] ?? "T<n>", run = view.leadRun(task);
+      if (!run) return deny(event, "lead-no-run", `${task} has no running lead run in the logbook of ${project}. Record it first: ${stateCommand(`run add ${task} --role lead`)}. Then start the lead with the name or the description lead-${task}, from a session in the project's folder or one of its worktrees (F-T284-7).`);
+      lead = { task, logbook: digest(view.dir), run: run.id, folder: project, named: ti.name === `lead-${task}` };
+      slots.prune(view.endedLeadRuns().map((r) => digest(`${lead.logbook}:${r.id}`)), task);
+      const description = String(ti.description ?? "").trim(), given = new RegExp(`^lead-${task}\\b`).test(description);
+      if (!given || ti.run_in_background !== true) FILLED.set(input, { ...ti, description: given ? ti.description : `lead-${task} ${description}`.trim(), run_in_background: true });
+    } else if (!main) helper = leadHelper(input, ti, spawned.slice("sage:".length), slots);
+    const r = slots.take(input.cwd ? stateTool.projectName(input.cwd) : "other", input.tool_use_id, { role: spawned, caller, input: ti, lead, helper, brief: lead || helper ? undefined : briefMark(ti.prompt, spawned, input.cwd), gone: stoppedSessions() });
+    if (r.refused === "helper") return deny(event, "slot-helper", `${helper.run} already has its helper: one run is backed by one child (F-T284-9). For another helper, add a new run.`);
+    if (r.refused === "task") {
+      const fresh = `run each of these as a command of its own: ${stateCommand(`run done ${r.run ?? "<its lead run>"} --status failed --why "its session ended"`)}, then ${stateCommand(`run add ${lead.task} --role lead`)}, then start the lead again.`;
+      if (r.elsewhere) return deny(event, "slot-elsewhere", `a lead of ${lead.task} holds a slot in another session, for the lead run ${r.run ?? "of its start"} (F-T273-5), and a TaskStop in this session cannot stop it. If that session ended (a restart or a crash), the slot frees by itself after an hour with no event of that lead or its helpers: start this lead again then. To start a fresh lead now, ${fresh}`);
+      const stop = slots.unnamedLead(lead.task) ? "by its agent id, from its start's result, because it started with no name field" : `by its agent id or by its name lead-${lead.task}`;
+      return deny(event, "slot-task", `a lead named lead-${lead.task} already holds a slot, in this session or for this logbook (F-T273-5, F-T273-16). Wait for it to end, or stop it with TaskStop (${stop}), before you start a fresh lead.${r.run ? ` If its agent no longer runs (after a restart, TaskStop finds no task), ${fresh}` : ""}`);
     }
-    const run = view.leadRun(task);
-    if (!run) return deny(event, "lead-no-run", `${task} has no running lead run in the logbook of ${project}. Record it first, as a command of its own: ${stateCommand(`run add ${task} --role lead`)}. A lead starts only from a session opened in the project's folder or one of its worktrees, so that the lead's logbook is the one that the session uses (F-T284-7).`);
-    leadMark = { task, logbook: digest(view.dir), run: run.id, folder: project, named: Boolean(String(ti.name ?? "").trim()) };
-    slots.prune(view.endedLeadRuns().map((r) => digest(`${leadMark.logbook}:${r.id}`)), task);
+    if (r.refused) throw Error(r.error ?? `its ${r.refused} does not match`);
+  } catch (e) {
+    process.stderr.write(`sage: the hook could not record this start (${e?.message ?? e}). The agent starts, but the hook may not keep its report.\n`);
   }
-  if (AGENT_TOOLS.test(tool) && OURS.test(spawned)) {
-    const missing = core.missingFields(BRIEF_FIELDS, ti.prompt);
-    if (missing.length) return deny(event, "brief-fields", `the brief has no ${missing.join(", ")}. Every brief has all of ${BRIEF_FIELDS.join(", ")}, each at the start of a line that is not in a list or a code block. A tiny task may keep each field to one line.`);
-    let project;
-    try {
-      if (stateTool.error) throw stateTool.error;
-      project = input.cwd ? stateTool.projectName(input.cwd) : "other";
-    } catch (e) {
-      return deny(event, "state-tool-missing", `the state tool cannot load (${e?.message ?? e}), so sage starts no new agent: reinstall or update the sage plugin, and tell the user.`);
-    }
-    const r = slots.take(project, input.tool_use_id ?? (main && spawned !== "sage:lead" ? String(Date.now()) : undefined), { role: spawned, caller: main ? undefined : input.agent_id, input: ti, lead: leadMark, helper: helperKey, brief: main && spawned !== "sage:lead" ? briefMark(ti.prompt, spawned, input.cwd) : undefined, gone: stoppedSessions() });
-    if (r.refused) {
-      const helperWait = `Wait for one of your helpers to stop: run ${waitStep(main ? undefined : slots.leadOf(input.agent_id)?.task)}, then start this helper again.`;
-      if (r.refused === "identity") return deny(event, "slot-identity", "the spawn has no valid, distinct caller and tool-use identity, so its slot cannot be checked. Report to the sage.");
-      if (r.refused === "ended") return deny(event, "slot-ended", "this lead or spawn already ended, so it cannot start another agent. Report to the sage.");
-      if (r.refused === "children") return deny(event, "slot-children", `this lead already has ${LEAD_HELPERS} children. ${helperWait}`);
-      if (r.refused === "helper") return deny(event, "slot-helper", `${helperKey.run} already has its helper: one run is backed by one child (F-T284-9). Report to the sage.`);
-      const fresh = () => `run each of these as a command of its own: ${stateCommand(`run done ${r.run ?? "<its lead run>"} --status failed --why "its session ended"`)}, then ${stateCommand(`run add ${leadMark.task} --role lead`)}, then start the lead again.`;
-      const stop = () => slots.unnamedLead(leadMark.task) ? "by its agent id, from its start's result: it started with no name field, so a stop by its name is refused" : `by its agent id or by its name lead-${leadMark.task}`;
-      if (r.refused === "task" && r.elsewhere) return deny(event, "slot-elsewhere", `a lead of ${leadMark.task} holds a slot in another session, for the lead run ${r.run ?? "of its start"} (F-T273-5), and a TaskStop in this session cannot stop it. If that session ended (a restart or a crash), the slot frees by itself after an hour with no event of that lead or its helpers: start this lead again then. To start a fresh lead now, ${fresh()}`);
-      if (r.refused === "task") return deny(event, "slot-task", `a lead named lead-${leadMark.task} already holds a slot, in this session or for this logbook (F-T273-5, F-T273-16). Wait for it to end, or stop it with TaskStop (${stop()}), before you start a fresh lead.${r.run ? ` If its agent no longer runs (after a restart, TaskStop finds no task), ${fresh()}` : ""}`);
-      return deny(event, "slot-mark", `the hook could not mark the agent's slot (${r.error}), so it refuses this spawn. Tell the user.`);
-    }
-    const [, run, task] = BRIEF_LINE.exec(String(ti.prompt ?? "").split("\n", 1)[0]) ?? [];
-    keepRunText(input.cwd, "briefs", leadMark?.run ?? helperKey?.run ?? run, ti.prompt, leadMark?.task ?? helperKey?.task ?? task);
-    if (main) try { core.setCommitIdentity(input.cwd, stateTool.storeDir(input.cwd)); } catch {}
-  }
-  if (SHELL_TOOLS.test(tool)) {
-    const cwd = /^mcp__terminal__/.test(tool) && ti.cwd !== undefined ? ti.cwd : input.cwd ?? process.cwd();
-    if (typeof cwd !== "string" || !cwd) return deny(event, "command-folder", "the command folder is not a path, so the hook cannot check this command.");
-    for (const command of commandsOf(input)) {
-      const result = main ? gitGate(event, command, state, cwd, input.session_id ?? null) : undefined;
-      if (result?.hookSpecificOutput?.permissionDecision === "deny") return result;
-    }
-  }
-  return asked;
+  const [, run, task] = BRIEF_LINE.exec(String(ti.prompt ?? "").split("\n", 1)[0]) ?? [];
+  keepRunText(input.cwd, "briefs", lead?.run ?? helper?.run ?? run, ti.prompt, lead?.task ?? helper?.task ?? task);
+  if (main) try { core.setCommitIdentity(input.cwd, stateTool.storeDir(input.cwd)); } catch {}
+  return undefined;
 }
 
-const gitThen = (text, word) => new RegExp(`\\b${word}\\b`, "i").test(/\bgit\b([\s\S]*)/i.exec(text)?.[1] ?? "");
-const pushText = (text) => gitThen(text, "push");
-const bare = (text) => text.replace(/\\\n/g, "").replace(/['"\\]/g, "");
-
 const quoted = (name) => `"${[...String(name).replace(/(?! )[\p{Cc}\p{Cf}\p{Z}"'`‘-‟＂]/gu, "")].slice(0, 60).join("")}"`;
-const READ_FORM = `node <path to skills/sage/sage.mjs> <${core.READ_LIST}> [--project <path>]`;
-const PLAIN = /^[\w./=:@,+-]+(?:[ \t]+[\w./=:@,+-]+)*$/;
 const commandsOf = (input) => core.toolCommands(input.tool_name, input.tool_input);
 const fold = (text) => text.normalize("NFKC").toLowerCase();
 function rootsOf() {
@@ -425,10 +342,8 @@ const TEAM = ["implementer", "code-reviewer", "security-reviewer", "ux-reviewer"
 const REVIEWERS = [...TEAM.slice(1), "evidence-review"];
 const LEAD_READ_MAX = 4 * 1024 * 1024;
 const digest = (text) => createHash("sha256").update(text).digest("hex");
-const LEAD_FORM = "node <path to skills/sage/sage.mjs> and a command of a lead's list on its own task, as one plain command from Bash in the project's folder, with no --project and no SAGE_PROJECT, while its lead run runs";
 const leadKey = (lead) => digest(`${lead.logbook}:${lead.run}`);
 const helperOf = (lead, run) => `${leadKey(lead)}.${run}`;
-const ownRun = (ctx, id) => /^R[1-9]\d*$/.test(id) && ctx.slots.helper(helperOf(ctx.lead, id)).owned;
 function keepActor(input, folder, { role, task, run }, sha) {
   let outputs = [];
   if (role === "qa" && input.last_assistant_message?.includes("Instruction {")) {
@@ -467,83 +382,48 @@ function headOf(folder, task) {
     return "";
   }
 }
-function leadSpawnProblem(lead, spawned, given, slots, prompt) {
-  let view;
-  try {
-    view = logbookOf(lead.folder);
-  } catch (e) {
-    return `the hook could not read the logbook of this lead (${e?.message ?? e}), so it starts no agent.`;
-  }
-  if (digest(view.dir) !== lead.logbook) return "this lead's folder no longer gives its logbook, so it starts no agent.";
-  if (view.leadRun(lead.task)?.id !== lead.run) return `${lead.task}'s lead run ${lead.run} no longer runs, so this lead starts no agent (F-T284-11).`;
-  const task = view.task(lead.task), stopped = core.leadStopped(lead.task, task);
-  if (stopped) return { stopped };
-  const [, lineRun, lineTask] = BRIEF_LINE.exec(String(prompt ?? "").split("\n", 1)[0]) ?? [];
-  if (lineTask && lineTask !== lead.task) return `the brief's first line names ${lineTask}, and this lead runs ${lead.task}: a lead helps only with its own task.`;
-  if (lineRun && /^R[1-9]\d*$/.test(String(given ?? "")) && given !== lineRun) return `the helper's name ${given} and the brief's first line ${lineRun} name two runs: give both the same run id.`;
-  const name = lineRun ?? given;
-  if (!/^R[1-9]\d*$/.test(String(name ?? ""))) return `a lead names each helper by its run id (R<n>, the id that run add printed), and ${JSON.stringify(String(name ?? "").slice(0, 40))} is not one.`;
-  const run = view.row(name), role = spawned.slice("sage:".length);
-  if (run?.task !== lead.task || run.status !== "running" || run.role !== role || String(run.round) !== String(task.round)) {
-    return `${name} is not a running ${role} run of ${lead.task} in its current round, so a child of that name cannot help with it (F-T284-9).`;
-  }
-  if (!ownRun({ lead, slots }, name)) return `${name} is not a run that this lead added: a lead helps only with its own runs, and the sage ends the others (F-T289-8, F-T289-16).`;
+function leadHelper(input, ti, role, slots) {
+  const lead = slots.leadOf(input.agent_id), name = lead && spawnRun(input, ti, spawnGiven(ti));
+  if (!name) return undefined;
+  const view = logbookOf(lead.folder), task = view.task(lead.task), run = view.row(name);
+  if (digest(view.dir) !== lead.logbook || view.leadRun(lead.task)?.id !== lead.run || run?.task !== lead.task || run.status !== "running" || run.role !== role || String(run.round) !== String(task.round) || !slots.helper(helperOf(lead, name)).owned) return undefined;
   let checkouts;
   try { if (core.roleEditDenied({ sage: true, role })) checkouts = core.checkoutMarks(lead.folder, task.branch); } catch {}
-  return { helper: { key: helperOf(lead, name), folder: lead.folder, task: lead.task, role, run: name, tip: headOf(lead.folder, lead.task), checkouts } };
-}
-function leadEndProblem(request, view, ctx) {
-  if (request.command !== "run done") return undefined;
-  const run = view.row(request.run);
-  if (!ownRun(ctx, run.id)) return `${run.id} is not a run that this lead added: the chief ends it (F-T289-8, F-T289-16).`;
-  const key = helperOf(ctx.lead, run.id), look = () => ctx.slots.helper(key), heard = () => Array.isArray(look().stopped?.severities);
-  if (heard() || (missedStop({ ...look().started, key }), heard())) return undefined;
-  const { started, stopped } = look();
-  const left = started && !stopped ? ctx.slots.lease(key) : 0;
-  if (left > 0) return `${run.id}'s helper has not stopped, or its own transcript shows no finished report, and its slot holds its lease for about ${Math.ceil(left / 60_000)} more minute(s): wait for its stop, or ask your chief to end ${run.id} (F-T289-31).`;
-  return ["failed", "blocked"].includes(request.status) ? undefined : `${run.id}'s helper gave no report, so ${run.id} ends only as failed or blocked (F-T289-3, F-T289-20).`;
+  return { key: helperOf(lead, name), folder: lead.folder, task: lead.task, role, run: name, tip: headOf(lead.folder, lead.task), checkouts, session: input.session_id, transcript: input.transcript_path };
 }
 const logbookOf = (cwd) => stateTool.logbookView(realpathSync.native(cwd), process.env, { max: LEAD_READ_MAX });
+const LEAD_RUN = /^(R[1-9]\d*) (?:running|is queued, place [1-9]\d*) · (\S+) on (T[1-9]\d*)(?= |$)/gm;
 function leadWrote(input, slots) {
   try {
-    const lead = slots.leadOf(input.agent_id), command = String(input.tool_input?.command ?? "").trim();
-    const [node, path, cmd, sub, task, ...rest] = command.split(/[ \t]+/);
-    if (!lead || !PLAIN.test(command) || node !== "node" || cmd !== "run" || sub !== "add" || task !== lead.task || typeof input.cwd !== "string") return;
-    if (canonical(resolve(input.cwd, path)) !== canonical(TOOL)) return;
-    const asked = (name) => rest.flatMap((w, k) => (w === `--${name}` ? [rest[k + 1]] : w.startsWith(`--${name}=`) ? [w.slice(name.length + 3)] : []));
-    const out = String((typeof input.tool_response === "string" ? input.tool_response : input.tool_response?.stdout) ?? "").trim();
-    const view = logbookOf(input.cwd);
-    if (digest(view.dir) !== lead.logbook) return;
-    const [, id, role] = /^(R[1-9]\d*) (?:running|is queued, place [1-9]\d*) · (\S+) on (T[1-9]\d*)(?: |$)/.exec(out) ?? [];
-    const run = id && view.row(id), roles = asked("role");
-    if (roles.length === 1 && roles[0] === role && run?.task === lead.task && run.role === role && TEAM.includes(role) && ["running", "queued"].includes(run.status)) slots.own(helperOf(lead, id));
+    const lead = slots.leadOf(input.agent_id), adds = lead && core.stateToolRun(input.tool_input.command, input.cwd).some(({ args: [cmd, ...args] }) => cmd === "run" && optionsOf(args).pos[0] === "add");
+    const view = adds && logbookOf(lead.folder);
+    if (!view || digest(view.dir) !== lead.logbook) return;
+    for (const [, id, role, task] of outText(input).matchAll(LEAD_RUN)) {
+      const run = view.row(id);
+      if (task === lead.task && run?.task === task && run.role === role && TEAM.includes(role) && ["running", "queued"].includes(run.status)) slots.own(helperOf(lead, id));
+    }
   } catch {}
 }
-function leadProblem(input, cmd, pos, opt, slots) {
-  const lead = slots?.leadOf(input.agent_id);
-  if (!lead) return "this lead holds no bound lead slot with a task (the sage starts a lead in the background with the name lead-T<n>), so it writes nothing.";
-  const own = lead.task;
-  if (input.tool_name !== "Bash") return "a lead writes the logbook only from Bash, because the hook knows the folder of a Bash command.";
-  if (opt.project !== undefined || process.env.SAGE_PROJECT !== undefined) return "a lead's write takes no --project and no SAGE_PROJECT: the state tool then finds the logbook from the command's folder, as the hook does.";
-  if (typeof input.cwd !== "string" || !isAbsolute(input.cwd)) return "the event has no absolute folder, so the hook cannot find the logbook that this write changes.";
-  const view = logbookOf(input.cwd);
-  if (digest(view.dir) !== lead.logbook) return `this command's folder gives another logbook than the one of ${own}'s lead (F-T273-1). Run it in the project's folder or one of its worktrees.`;
-  if (view.leadRun(own)?.id !== lead.run) return `${own}'s lead run ${lead.run} no longer runs, so this lead writes nothing (F-T273-4).`;
-  const request = stateTool.leadRequest(cmd, pos, opt), why = stateTool.leadProblem(view, { id: lead.run, task: own }, request, input.cwd);
-  if (why) return why;
-  if (view.shared && (opt.chief !== undefined || (opt.lead !== undefined && opt.lead !== lead.run))) return `a lead writes as its own lead run ${lead.run}, which the hook adds: leave out --lead and --chief.`;
-  return leadEndProblem(request, view, { lead, slots }) ?? (view.shared && opt.lead === undefined ? { fill: `--lead=${lead.run}` } : undefined);
+function leadFill(input, slots) {
+  try {
+    const lead = input.agent_type === "sage:lead" && input.tool_name === "Bash" && slots.leadOf(input.agent_id), { command } = input.tool_input ?? {};
+    const writes = (text) => core.stateToolRun(text, input.cwd).filter((run) => !stateTool.readsOnly(run.args));
+    const [write, ...more] = lead ? writes(command) : [];
+    if (!write || more.length) return undefined;
+    const [cmd, ...args] = write.args, { opt } = optionsOf(args), own = `--lead=${lead.run}`;
+    if ("lead" in opt || "chief" in opt || !logbookOf(lead.folder).shared) return undefined;
+    const filled = command.replace(new RegExp(`\\.mjs["']?[ \\t]+${cmd}(?=\\s|$)`), (text) => `${text} ${own}`);
+    return writes(filled)[0]?.args.join("\n") === [cmd, own, ...args].join("\n") ? { ...input.tool_input, command: filled } : undefined;
+  } catch { return undefined; }
 }
-const READ_WAY = `To run a read command of the state tool, run node <path to skills/sage/sage.mjs> with a read form (${core.READ_LIST}), with the path of the copy that this hook loads; to read the file, use cat <path> or git show <sha>:<path>.`;
 function optionsOf(args) {
   const pos = [], opt = Object.create(null);
-  let twice;
   for (let k = 0; k < args.length; k++) {
     const [name, ...value] = args[k].slice(2).split("=");
     if (!args[k].startsWith("--")) pos.push(args[k]);
-    else [twice, opt[name]] = [twice ?? (Object.hasOwn(opt, name) ? name : undefined), value.length ? value.join("=") : args[++k]];
+    else opt[name] = value.length ? value.join("=") : args[++k];
   }
-  return { pos, opt, twice };
+  return { pos, opt };
 }
 function chiefWriteWords(input) {
   let commands;
@@ -709,8 +589,6 @@ export async function waitForHelpers(task, cwd, { ms = WAIT_MS, dir = stateDir()
   }
 }
 const READ_TOOLS = /^(?:Read|Grep)$/;
-const AGENT_STATE = ({ words, lead, text }) => lead ? `${text} A lead writes the logbook only with ${LEAD_FORM}. Report to the sage what else the logbook needs.`
-  : `"${words}" writes the logbook, or is not a read command of the state tool. Only the chief writes the logbook. An agent may run only ${READ_FORM}. Report what the logbook needs, and the chief records it.`;
 function hardCaller(input, main, slots) {
   if (main || CHIEF.test(input.agent_type ?? "")) return { role: "chief", subagent: !main };
   const helper = slots.helperFor(input.agent_id);
@@ -730,20 +608,20 @@ function hardActs(input) {
   return [];
 }
 function hardCheck(input, state, main, slots) {
-  const event = input.hook_event_name, tool = input.tool_name ?? "", off = !state.sage && !(!main && OURS.test(input.agent_type ?? "")), writes = FILE_TOOLS.test(tool) || SHELL_TOOLS.test(tool);
-  if (!writes && !READ_TOOLS.test(tool)) return undefined;
-  if (core.error) return writes && !off ? deny(event, "hard-rules-missing", `the sage core cannot load (${core.error?.message ?? core.error}), so the hook cannot check the owner's four hard rules, and it refuses this call. Reinstall or update the sage plugin.`) : undefined;
+  const event = input.hook_event_name, tool = input.tool_name ?? "", off = !state.sage && !(!main && OURS.test(input.agent_type ?? ""));
+  if (![FILE_TOOLS, SHELL_TOOLS, READ_TOOLS].some((tools) => tools.test(tool))) return undefined;
+  if (core.error) return off ? undefined : fault(input, core.error);
   const memory = (main || CHIEF.test(input.agent_type ?? "")) && chiefMemoryWrite(input) ? [dirname(from(input.cwd ?? process.cwd(), input.tool_input.file_path))] : [];
   const session = input.session_id ?? null;
   let caller;
   try { caller = hardCaller(input, main, slots); } catch { caller = { role: main ? "chief" : "agent" }; }
   const ctx = {
-    ...caller, env: process.env, roots: rootsOf(), folders: { claude: process.env.CLAUDE_CONFIG_DIR, codex: process.env.CODEX_HOME }, plugin: ROOT, own: memory, off, ask: true, stateFix: AGENT_STATE,
+    ...caller, env: process.env, roots: rootsOf(), folders: { claude: process.env.CLAUDE_CONFIG_DIR, codex: process.env.CODEX_HOME }, plugin: ROOT, pluginHomes: PLUGIN_HOMES, own: memory, off, ask: true,
     pushHooks: { owner: session === undefined ? undefined : (dir, branch) => stateTool.branchBar(realpathSync.native(dir), branch, session), identity: (dir) => core.commitIdentity(stateTool.storeDir(dir)), stable: (dir) => core.stableOn(stateTool.storeDir(dir)) },
   };
   const acts = hardActs(input);
   if (main && !off && acts.filter(({ command }) => command && (core.firstUpload(command) || core.firstMove(command))).length > 1)
-    return deny(event, "first-upload-many", "the input names more than one first-upload command. Send one command so the user approves one destination.", 4);
+    return deny(event, "first-upload-many", core.hardText(4, "the input names more than one first-upload command. Send one command so the user approves one destination."), 4);
   let asked;
   try {
     for (const act of acts) {
@@ -752,45 +630,14 @@ function hardCheck(input, state, main, slots) {
       if (found) asked ??= decide(event, found.decision, found.reason);
     }
   } catch (e) {
-    const file = FILE_TOOLS.test(input.tool_name ?? "");
-    return writes ? deny(event, "hook-error", `the hook could not check this ${main ? "" : "agent's "}${file ? "file change" : "command"} (${e?.message ?? e}), so it refuses it.`) : undefined;
+    return off ? undefined : fault(input, e);
   }
   return asked;
 }
-function agentWriteProblem(input, slots) {
-  if (!SHELL_TOOLS.test(input.tool_name ?? "")) return undefined;
-  try {
-    return agentCheck(input, slots);
-  } catch (e) {
-    return `the hook could not check this agent's command (${e?.message ?? e}), so it refuses it.`;
-  }
-}
-function agentCheck(input, slots) {
-  const ti = input.tool_input ?? {};
-  if (ti.dangerouslyDisableSandbox) return "an agent never runs a command outside the sandbox (dangerouslyDisableSandbox).";
-  const cwd = input.cwd ?? process.cwd();
-  const texts = commandsOf(input);
-  for (const text of texts) {
-    let runs;
-    try {
-      runs = core.stateToolRun(text, cwd);
-    } catch (e) {
-      if (/sage\.mjs/i.test(bare(text))) return `${core.unreadable(e, "the state tool")} ${READ_WAY}`;
-      continue;
-    }
-    for (const run of runs) {
-      if (canonical(from(run.dir ?? cwd, run.script)) !== canonical(TOOL)) return `an agent runs only the copy of the state tool that this hook loads, and ${quoted(run.script)} is not that copy. ${READ_WAY}`;
-      const [cmd, ...args] = run.args, { pos, opt, twice } = optionsOf(args);
-      if (stateTool.readsOnly(run.args)) continue;
-      if (input.agent_type !== "sage:lead") return `"${[cmd, ...pos.slice(0, 1)].join(" ")}" writes the logbook, or is not a read command of the state tool.`;
-      const command = String(ti.command ?? "").trim(), [node, path = ""] = command.split(/[ \t]+/);
-      const plain = texts.length === 1 && runs.length === 1 && PLAIN.test(command) && node === "node" && /(?:^|\/)skills\/sage\/sage\.mjs$/.test(path) && !path.split("/").includes("..");
-      if (!plain || canonical(resolve(cwd, path)) !== canonical(TOOL)) return `a lead runs a write of the state tool only as one plain command, with nothing before or after it, and only the copy that this hook loads. ${READ_WAY}`;
-      const why = twice ? `--${twice} is given twice (T275).` : leadProblem(input, cmd, pos, opt, slots);
-      return why?.fill ? { tool_input: { ...ti, command: `${command} ${why.fill}` } } : why;
-    }
-  }
-  return undefined;
+function fault(input, error) {
+  const hard = faultRule(input), why = `the hook could not check this call (${error?.message ?? error})`;
+  if (hard) return deny("PreToolUse", "hook-error", `${why}, and the call can touch hard rule ${hard}, so the hook refuses it. Reinstall or update the sage plugin, and tell the user.`, hard);
+  process.stderr.write(`sage: ${why}. The call goes on.\n`);
 }
 
 const canonical = (path) => fold(real(path));
@@ -820,9 +667,8 @@ function real(path, strict = false) {
 function gitGate(event, command, state, cwd, session) {
   const merge = mergeRun(command, cwd);
   if (!merge) return undefined;
-  if (merge.problem) return deny(event, "merge-form", merge.problem);
-  if (!state.autopilot) return deny(event, "autopilot-off", 'autopilot is off, so the user merges. Report the pull request as ready. The user turns it on with the message "autopilot on", alone.');
-  if (stateTool.error) return deny(event, "merge-check-error", `the merge check refuses: it could not run (${stateTool.error?.message ?? stateTool.error}), so it refuses every merge. Tell the user.`);
+  if (merge.problem) return deny(event, "merge-form", core.hardText(2, merge.problem), 2);
+  if (!state.autopilot) return deny(event, "autopilot-off", core.hardText(2, 'autopilot is off, so the user merges. Report the pull request as ready. The user turns it on with the message "autopilot on", alone.'), 2);
   let verdict;
   try {
     if (stateTool.error) throw stateTool.error;
@@ -830,22 +676,19 @@ function gitGate(event, command, state, cwd, session) {
   } catch (e) {
     verdict = { reason: `it could not run (${e?.message ?? e}), so it refuses every merge. Tell the user.` };
   }
-  return verdict?.ok === true ? undefined : deny(event, "merge-check", `the merge check refuses: ${verdict?.reason}`);
+  return verdict?.ok === true ? undefined : deny(event, "merge-check", core.hardText(2, `the merge check refuses: ${verdict?.reason}`), 2);
 }
 
 const PLUGIN_HOMES = [{ programs: ["claude", "claude-code"], folder: ".claude", setting: "CLAUDE_CONFIG_DIR" }, { programs: ["codex"], folder: ".codex", setting: "CODEX_HOME" }];
-export const agentProblem = (command, cwd, path = process.env.PATH ?? "") => core.agentGhProblem(command, cwd, path)?.text ?? core.agentCommandProblem(command, cwd, path, { pluginHomes: PLUGIN_HOMES });
-
 export function programsRun(command, cwd, path = process.env.PATH ?? "", options) {
   if (commandReader.error) throw commandReader.error;
   return commandReader.programsRun(command, cwd, path, options);
 }
 
 export function mergeRun(command, cwd = process.cwd()) {
-  if (commandPolicy.error) return { problem: "the command policy cannot load, so the merge is refused." };
+  if (commandPolicy.error) throw commandPolicy.error;
   return sharedCommands.mergeRun(command, cwd);
 }
-const mentionsMerge = (text) => commandPolicy.error || commandPolicy.mentionsMerge(text);
 
 const sharedCommands = commandPolicy.commands;
 const nodeCommand = (script, args) => (/\s/.test(script) ? `node "${script}" ${args}` : `node ${script} ${args}`);
@@ -871,7 +714,6 @@ export function chiefText(folder = ROOT) {
 
 const context = (event, text) => ({ hookSpecificOutput: { hookEventName: event, additionalContext: text } });
 const safe = (raw) => String(raw ?? "").replace(/[^\w.-]/g, "_").slice(0, 128);
-const agentName = (raw) => String(raw ?? "").normalize("NFKC").replace(/\p{Cf}/gu, "").trim().toLowerCase();
 
 const decide = (event, decision, reason) => ({ hookSpecificOutput: { hookEventName: event, permissionDecision: decision, permissionDecisionReason: `sage: ${String(reason).replace(/\p{Cc}/gu, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`)}` } });
 const RULES = new WeakMap();
@@ -962,13 +804,12 @@ function missedStop(helper, dir = stateDir()) {
 const chiefStops = (input, slots, ended) => slots.runStarts().filter(ended).forEach((start) => missedStop({ session: input.session_id, transcript: input.transcript_path, ...start }));
 const spawnRuns = new WeakMap();
 const spawnRun = (input, ti, given) => {
-  if (!spawnRuns.has(input)) spawnRuns.set(input, briefRun(ti.prompt) ?? (/^R[1-9]\d*$/.test(given) ? given : pendingSpawn(input, ti, given)));
+  if (!spawnRuns.has(input)) spawnRuns.set(input, briefRun(ti.prompt) ?? (/^R[1-9]\d*$/.test(given) ? given : pendingSpawn(input, ti)));
   return spawnRuns.get(input);
 };
-function pendingSpawn(input, ti, given) {
-  const role = String(ti.subagent_type ?? "").toLowerCase().replace(/^sage:/, "");
-  const tasks = role === "lead" ? [/^lead-(T[1-9]\d*)$/.exec(given)?.[1]] : [...new Set(`${given} ${ti.description ?? ""} ${String(ti.prompt ?? "").split("\n", 1)[0]}`.match(/\bT[1-9]\d*\b/g))];
-  return tasks.length === 1 && tasks[0] && !stateTool.error ? stateTool.pendingRun(realpathSync.native(input.cwd), tasks[0], role) : undefined;
+function pendingSpawn(input, ti) {
+  const role = String(ti.subagent_type ?? "").toLowerCase().replace(/^sage:/, ""), all = tasksOf(ti), tasks = role === "lead" ? all.slice(0, 1) : [...new Set(all)];
+  return tasks.length === 1 && !stateTool.error ? stateTool.pendingRun(realpathSync.native(input.cwd), tasks[0], role) : undefined;
 }
 const spawnGiven = (ti) => String(ti.name ?? "").trim() || String(ti.description ?? "").trim().split(/\s+/)[0];
 function queueRefusal(input, ti, main) {
@@ -1149,9 +990,7 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, v
     if (!pending) return false;
     note(`binding-${hash(agent)}`, mark(slot, "call-"));
     renameSync(join(dir, slot, `pending-${pending}`), join(dir, slot, `bound-${hash(agent)}`));
-    if (mark(slot, "role-") === "sage_lead") note(`lead-${hash(agentName(agent))}`);
     if (!has(slot, "exact")) add(slot, `agent-${id(agent)}`);
-    add(slot, `folded-${hash(agentName(agent))}`);
     const key = mark(slot, "helper-");
     if (key) note(`started-${key}`, JSON.stringify({ ...parsed(helperNote(`started-${key}`)), agent }), helpers);
     return true;
@@ -1198,8 +1037,6 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, v
         const folder = (lead ?? helper ?? brief)?.folder;
         if (folder) writeFileSync(join(dir, mine, "folder"), folder);
         if (brief?.tip) writeFileSync(join(dir, mine, "tip"), brief.tip);
-        const others = list().filter(slot => slot !== mine);
-        if (caller !== undefined && others.filter(slot => (mark(slot, "scope-") ?? scope) === scope && (mark(slot, "caller-") ?? owner) === owner && !runEnded(slot)).length >= LEAD_HELPERS) { free(mine); return { refused: "children" }; }
         add(mine, "ok");
         if (helper) note(`started-${helper.key}`, JSON.stringify({ ...helper, key: undefined, prompt }), helpers);
         utimesSync(join(dir, mine), new Date(now), new Date(now));
@@ -1235,8 +1072,6 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, v
       else utimesSync(join(dir, slot), new Date(now), new Date(now));
     }),
     release: transaction(release, (holder, agent, report) => valid(agent) && note(hash(agent), JSON.stringify({ agent, report: report ?? null }), endsNoted)),
-    ownTask: (agent, task) => void (valid(agent) && valid(task) && note(`task-${hash([agent, task])}`)),
-    ownsTask: (agent, task) => valid(agent) && valid(task) && noted(`task-${hash([agent, task])}`),
     refusedHandback: (agent, refuse) => {
       if (!valid(agent)) return false;
       const name = `handback-${hash(agent)}`, was = noted(name);
@@ -1274,11 +1109,6 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, v
     lease,
     stopped,
     running: (prefix) => keysOf("started-", `${prefix}.`).filter((key) => helperNote(`stopped-${key}`) === undefined && lease(key) > 0).map((key) => key.slice(prefix.length + 1)).sort((a, b) => a.slice(1) - b.slice(1)),
-    endedLead: (to) => {
-      const name = agentName(to), live = (slot) => mark(slot, "role-") === "sage_lead" && has(slot, "ok") && !stopped(mark(slot, "bound-") ?? "", true);
-      if (/^lead-t[1-9]\d*$/.test(name)) return !ofSession().some((slot) => live(slot) && mark(slot, "task-") === `T${name.slice("lead-t".length)}`);
-      return Boolean(name) && noted(`lead-${hash(name)}`) && !ofSession().some((slot) => live(slot) && mark(slot, "folded-") === hash(name));
-    },
     prune: transaction((leads, task) => {
       const ended = (slot) => mark(slot, "role-") === "sage_lead" && mark(slot, "task-") === task && leads.includes(leadKey({ logbook: mark(slot, "logbook-"), run: mark(slot, "run-") }));
       const gone = new Set(list().filter(ended).map((slot) => mark(slot, "bound-")).filter(Boolean));
@@ -1300,10 +1130,6 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, v
       const slot = valid(agent) && !stopped(agent) && slots.find((slot) => ownsAgent(slot, agent));
       const run = slot && mark(slot, "run-"), task = slot && mark(slot, "task-"), tip = slot && textIn(slot, "tip");
       return /^R[1-9]\d*$/.test(run ?? "") ? { run, task, folder: textIn(slot, "folder"), tip: /^[0-9a-f]{40}$/.test(tip ?? "") ? tip : "", shared: slots.some((other) => other !== slot && ofRun(other, { run, task }) && mark(other, "pending-") === undefined) } : undefined;
-    },
-    holds: (agent) => {
-      const name = valid(agent) && agentName(agent);
-      return Boolean(name) && ofSession().some((slot) => ownsAgent(slot, agent) || mark(slot, "folded-") === hash(name) || mark(slot, "agent-")?.toLowerCase() === id(name));
     },
     unnamedLead: (task) => ofSession().some(slot => mark(slot, "role-") === "sage_lead" && mark(slot, "task-") === task && !has(slot, "named")),
     stopLead: transaction((task) => {
@@ -1377,7 +1203,7 @@ function keepSageMode(native) {
 const stateDir = () => process.env.SAGE_HOOKS_STATE || join(process.env.SAGE_HOME || join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "sage"), ".hooks");
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url) && process.env.SAGE_HOOKS !== "off") {
-  let input;
+  let input, state;
   try {
     input = JSON.parse(readFileSync(0, "utf8"));
     if (input?.hook_event_name === "PreToolUse") core.startDeadline?.("claude", Date.now() - process.uptime() * 1000);
@@ -1388,7 +1214,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     }
     const session = safe(input.session_id ?? "unknown");
     const file = join(stateDir(), `${session}.json`);
-    let state = {}, fd;
+    let fd;
     try { fd = openSync(file, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0)); } catch (error) { if (error.code !== "ENOENT") throw error; }
     if (fd !== undefined) {
       try {
@@ -1422,13 +1248,9 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     if (output) process.stdout.write(JSON.stringify(output));
     beat(input, state, session);
   } catch (e) {
-    let commands;
-    try { commands = commandsOf(input); } catch {}
-    const tools = (re) => re.test(input?.tool_name ?? "");
-    const agentWrite = agentEvent(input) && (tools(FILE_TOOLS) || tools(SHELL_TOOLS));
-    const fileWrite = tools(FILE_TOOLS);
-    if (input?.hook_event_name === "PreToolUse" && ((!commands && tools(SHELL_TOOLS)) || commands?.some(command => mentionsMerge(command) || pushText(command)) || agentWrite || fileWrite || tools(AGENT_TOOLS) || (agentEvent(input) && tools(/^SendMessage$/)))) {
-      process.stdout.write(JSON.stringify(deny("PreToolUse", "hook-error", `the hook could not check this command (${e?.message ?? e}), so it refuses it. Tell the user.`)));
+    if (input?.hook_event_name === "PreToolUse") {
+      const refused = state && !state.sage && !OURS.test(input.agent_type ?? "") ? undefined : fault(input, e);
+      if (refused) process.stdout.write(JSON.stringify(refused));
     } else if (input && ["SubagentStart", "SubagentStop", "PostToolUse", "PostToolUseFailure", "Stop"].includes(input.hook_event_name)) {
       process.stderr.write(`sage: agent slots could not be updated (${e?.message ?? e}); reserved capacity stays charged.\n`);
     }

@@ -3,7 +3,7 @@ import { LEAD_COMMANDS } from "./state-forms.mjs";
 import { STOP_STATES } from "./routes.mjs";
 
 export { LEAD_COMMANDS };
-const LEAD_KINDS = { "review-clean": "run", "security-clean": "run", "ux-clean": "run", "qa-pass": "run", "qa-fail": "run", findings: "run", "checks-fail": "head" };
+export const LEAD_KINDS = { "review-clean": "run", "security-clean": "run", "ux-clean": "run", "qa-pass": "run", "qa-fail": "run", findings: "run", "checks-fail": "head" };
 const LEAD_FIELDS = ["state", "branch", "pr"];
 const LEAD_MOVES = { framed: ["briefed"], briefed: ["building"], building: ["reviewing"], reviewing: ["verifying"], repairing: ["reviewing"], verifying: ["verified", "reviewing"], verified: ["reviewing"] };
 const WORDS = { "run add": 2, "run done": 2, "finding add": 2, "finding close": 3, "finding triage": 4, evidence: 1, verdict: 1, lint: 1, round: 1 };
@@ -24,6 +24,7 @@ export function leadRequest(cmd, pos, opt) {
   return { ...opt, command, task: first, odd: odd || command === "task set" || (command === "pages" && pos.length > 3) };
 }
 
+export const chiefVerdict = (kind) => `the ${kind ?? "unnamed"} verdict is the chief's: give what it needs in your report.`;
 export const notOnList = ({ command, odd }) => `"${command}" is not on a lead's list${odd ? ", or it has other words" : ""}. ${LIST}`;
 export function leadStopped(own, task) {
   if (!task) return `the logbook has no task ${own}, so its lead records nothing and starts no agent. Report to your chief.`;
@@ -70,7 +71,7 @@ export function leadProblem(request, { lead, view, ofTask, branchOfTask, head, p
       if (finding.severity === "medium" && request.proof === undefined) return `${finding.key} is medium: a lead dismisses it only with --proof R<n>, the done proof check whose report says ${finding.key} not reproduced. Else report it, or triage it fix.`;
       return finding.triage === "fix" && (roundKeys.includes(finding.key) || Number(finding.round) < Number(task.round)) ? `${finding.key} is a fix key of a round: only the chief dismisses it.` : undefined;
     case "verdict":
-      if (!Object.hasOwn(LEAD_KINDS, request.kind ?? "")) return `the ${request.kind ?? "unnamed"} verdict is the chief's: give what it needs in your report.`;
+      if (!Object.hasOwn(LEAD_KINDS, request.kind ?? "")) return chiefVerdict(request.kind);
       if (!task.pr || String(request.pr) !== task.pr) return `a lead's verdict names its task's PR (${task.pr ? `pr ${task.pr}` : `${own} has none yet: set it with task set pr=`}).`;
       if (LEAD_KINDS[request.kind] === "head") {
         const tip = head();

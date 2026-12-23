@@ -98,7 +98,7 @@ test("the dispatcher runs each hook only for the sources and tools that its matc
   const pre = (tool_name, command) => ({ hook_event_name: "PreToolUse", session_id: "s1", turn_id: "t1", cwd: "/", tool_name, tool_use_id: "c1", tool_input: { command } });
   const deny = await dispatch("PreToolUse", pre("Bash", MERGE), {});
   assert.equal(deny.hookSpecificOutput.permissionDecision, "deny");
-  assert.match(deny.hookSpecificOutput.permissionDecisionReason, /^sage: in Codex, only sage's merge command merges/);
+  assert.match(deny.hookSpecificOutput.permissionDecisionReason, /^sage: hard rule 2 .*: in Codex, only sage's merge command merges/);
   assert.equal(readTime(3_600_000, "a later read"), 3_600_000, "the hook call's 24 s deadline ends with the call, so a later read in this process keeps its own cap (F-T1214-5)");
   for (const tool of ["read_file", "web_search", "Edit"]) assert.equal(await dispatch("PreToolUse", pre(tool, MERGE), {}), undefined, tool);
   assert.equal(await dispatch("PermissionRequest", { ...pre("apply_patch", "x"), hook_event_name: "PermissionRequest" }, {}), undefined);

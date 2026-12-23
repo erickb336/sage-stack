@@ -173,10 +173,6 @@ test("T51: builtin chains retain shell lookup while native wrappers retain argv 
   for (const command of ["env command git stash", "exec command git stash", "env builtin eval 'git stash'", "command env eval 'git stash'"])
     assert.ok(!api.programsRun(command, f.dir, "").some(run => run.word === "git"), command);
   assert.ok(api.programsRun("command time git stash", f.dir, "", { contextEvidence: true }).programs.some(({ run, wrapper }) => run.word === "time" && wrapper), "time after command is an external wrapper");
-  const hook = await import(pathToFileURL(join(f.plugin, "hooks/sage-hook.mjs")));
-  for (const command of chains) assert.match(hook.agentProblem(command, f.dir, "") ?? "", /never runs git stash/, command);
-  assert.equal(hook.agentProblem("command command git status", f.dir, ""), undefined);
-  assert.equal(hook.agentProblem("command builtin printf '%s' 'git stash'", f.dir, ""), undefined);
 });
 
 test("T51: Bash builtin spellings do not hide external executable identity", async t => {
@@ -193,9 +189,6 @@ test("T51: Bash builtin spellings do not hide external executable identity", asy
     assert.deepEqual(api.programsRun(`${name} 'git stash'`, f.dir, bin).map(run => run.word), [name], name);
   assert.deepEqual(api.programsRun("command git status", f.dir, bin).map(run => run.word), ["git"]);
   assert.ok(api.programsRun("eval 'git stash'", f.dir, bin).some(run => run.word === "git"));
-  const hook = await import(pathToFileURL(join(f.plugin, "hooks/sage-hook.mjs")));
-  assert.equal(hook.agentProblem("COMMAND pr create", f.dir, bin), undefined, "gh under another name");
-  assert.match(hook.agentProblem("gh repo delete o/r", f.dir, bin) ?? "", /"gh repo delete" is outside that list\.$/);
 });
 
 test("T51: built hook normalizes agent stash, process, reader and writer executable names", async t => {
@@ -207,12 +200,12 @@ test("T51: built hook normalizes agent stash, process, reader and writer executa
   const decide = command => hook.handle({ hook_event_name: "PreToolUse", tool_name: "Bash", cwd: f.dir,
     agent_id: "fixture", agent_type: "sage:implementer", tool_input: { command } }, { sage: true }, { bind() {} });
   for (const executable of ["GIT", "Git.exe", "/opt/homebrew/bin/GIT", "'/tools/Git.EXE'"]) {
-    assert.match(decide(`${executable} stash`)?.hookSpecificOutput?.permissionDecisionReason ?? "", /never runs git stash/, executable);
+    assert.match(decide(`${executable} stash drop`)?.hookSpecificOutput?.permissionDecisionReason ?? "", /throws away stashed work/, executable);
     assert.notEqual(decide(`${executable} status`)?.hookSpecificOutput?.permissionDecision, "deny", executable);
   }
-  for (const name of ["PKILL", "KILL.exe", "KiLlAll.EXE", "/tools/GET-PROCESS.exe"])
-    assert.match(decide(`${name} sample`)?.hookSpecificOutput?.permissionDecisionReason ?? "", /never signals or controls a real process/, name);
-  for (const name of ["PS", "PGREP.exe", "/usr/sbin/LSOF"]) assert.notEqual(decide(`${name} -ax`)?.hookSpecificOutput?.permissionDecision, "deny", `a look (G233): ${name}`);
+  for (const name of ["PKILL", "KiLlAll.EXE", "/tools/PKILL.exe"])
+    assert.match(decide(`${name} sample`)?.hookSpecificOutput?.permissionDecisionReason ?? "", /stops each process that matches/, name);
+  for (const name of ["PS", "PGREP.exe", "/usr/sbin/LSOF", "KILL.exe"]) assert.notEqual(decide(`${name} -ax`)?.hookSpecificOutput?.permissionDecision, "deny", `a look (G233): ${name}`);
   const fake = join(f.dir, "PS.EXE"); writeFileSync(fake, "#!/bin/sh\nexit 0\n"); chmodSync(fake, 0o755);
   assert.notEqual(decide(`'${fake}' sample`)?.hookSpecificOutput?.permissionDecision, "deny", "a real temporary fake remains allowed");
   assert.equal(decide(`CP.exe source '${logbook}/tasks.tsv'`)?.hookSpecificOutput?.permissionDecision, "deny");
@@ -279,7 +272,7 @@ test("T49: built Claude hook protects the logbook from output writers while pres
         const command = broken ? `curl -o ${logbook}/tasks.tsv https://example.invalid` : `curl -o ${logbook}/tasks.tsv 'open`;
         const result = hook.handle({ hook_event_name: "PreToolUse", tool_name: "Bash", cwd: f.dir,
           tool_input: { command }, ...actor }, { sage: true }, { bind() {} });
-        assert.equal(result?.hookSpecificOutput?.permissionDecision, broken ? "deny" : undefined, `${broken}: ${JSON.stringify(result)}`);
+        assert.equal(result?.hookSpecificOutput?.permissionDecision, "deny", `${broken}: ${JSON.stringify(result)}`);
       }
     } finally { if (previous === undefined) delete process.env.SAGE_HOME; else process.env.SAGE_HOME = previous; }
   }
@@ -602,25 +595,23 @@ test("shared merge and push extraction applies the core push rules through the C
   for (const text of ["git push origin topic", "git push -u --no-follow-tags origin topic", "git push origin HEAD", "git push origin HEAD:topic", "git push --delete origin rewritten",
     "echo 'git push origin main'", "git status", `node '${tool}' log --why 'git push origin main'`,
     "node /other/sage.mjs log --why 'git push origin main'", "echo 'git push origin main' | sh", "sudo git push origin topic",
-    "echo $(git push origin topic)", "gh api repos/o/r/git/refs -f ref=refs/heads/main"]) {
+    "echo $(git push origin topic)", "gh api repos/o/r/git/refs -f ref=refs/heads/main", "git push upstream topic", "git push origin '$BRANCH'",
+    "sh -c 'git push origin topic'", "eval git push origin topic", "git add -A && git commit -m x && git push -u origin topic"]) {
     assert.equal(policy.pushProblem(text, cwd), undefined, text);
   }
   assert.equal(policy.pushProblem("cd project; git -C nested push origin topic", f.dir), undefined, "a cd and a -C");
   const refused = { main: /^work reaches main only through a pull request\./, force: /^sage mode never force-pushes\./, other: /\S/ };
   for (const [text, why] of [["git push origin main", "main"], ["git push origin HEAD:refs/heads/master", "main"], ["git push origin topic:main", "main"], ["sudo git push origin main", "main"],
     ["eval git push origin main", "other"], ["git push --all origin", "other"], ["git push -f origin rewritten", "force"], ["git push --force-with-lease origin rewritten", "force"],
-    ["sh -c 'git push -f origin rewritten'", "other"], ["git push origin +rewritten", "force"], ["git push --mirror origin", "other"], ["git push upstream topic", "other"],
-    ["git push -u --follow-tags origin topic", "other"], ["git push origin '$BRANCH'", "other"], ["git push 'origin", "other"], ["echo $(git push origin HEAD:main)", "main"]]) {
+    ["sh -c 'git push -f origin rewritten'", "other"], ["git push origin +rewritten", "force"], ["git push --mirror origin", "other"],    ["git push -u --follow-tags origin topic", "other"], ["git push 'origin", "other"], ["echo $(git push origin HEAD:main)", "main"]]) {
     assert.match(policy.pushProblem(text, cwd), refused[why], text);
   }
-  for (const text of ["sh -c 'git push origin topic'", "eval git push origin topic", "git switch main && git push origin HEAD"]) {
-    assert.match(policy.pushProblem(text, cwd), /command of its own/, text);
-  }
+  for (const text of ["git switch main && git push origin HEAD", "git config push.default matching && git push"]) assert.match(policy.pushProblem(text, cwd), /^the hook cannot see which branch this push sends.*Name the branch: git push -u origin <branch>\.$/, text);
   for (const text of ["git push origin topic:stable", "git push origin HEAD:refs/heads/stable", "git push origin topic:Stable", "sudo git push origin HEAD:stable"]) {
     assert.match(policy.pushProblem(text, cwd, { stable: () => true }), /^stable is the branch that users install: it moves only forward, past reviewed changes, through the state tool's stable move/, text);
     assert.equal(policy.pushProblem(text, cwd, { stable: () => false }), undefined, `${text}: the project's setting is off`);
   }
-  assert.match(policy.pushProblem("git push origin HEAD:stable", cwd, { stable: () => { throw new Error("config.json is not a regular file"); } }), /^the hook cannot read the project's setting stable \(config\.json is not a regular file\)/);
+  assert.equal(policy.pushProblem("git push origin HEAD:stable", cwd, { stable: () => { throw new Error("config.json is not a regular file"); } }), undefined, "a setting that the hook cannot read stops no push (T1563)");
   assert.equal(policy.pushProblem("git push origin HEAD:stable-notes", cwd, { stable: () => true }), undefined, "a branch whose name starts with stable");
   assert.match(api.createPushPolicy({ readGh: fakeGh, mainReason: "Use a reviewed pull request." }).pushProblem("git push origin main", cwd), /^Use a reviewed pull request\./);
   assert.equal(api.gitSubcommand(["-C", "folder", "-c", "x=y", "stash", "list"], 0), "stash");
@@ -638,7 +629,7 @@ test("T42: shared push policy recognizes executable spelling in the bundled core
   }
   assert.equal(policy.pushProblem("echo 'GIT push origin main'", cwd), undefined);
   for (const executable of ["GH", "Gh.exe", "/usr/bin/GH", "'C:\\Tools\\GH.EXE'"]) {
-    assert.match(policy.pushProblem(`${executable} repo sync`, f.dir), /gh repo sync writes a branch on GitHub/);
+    assert.match(policy.pushProblem(`${executable} repo sync acme/site`, f.dir), /gh repo sync writes a branch on GitHub/);
   }
   const hook = await import(pathToFileURL(join(f.plugin, "hooks/sage-hook.mjs")));
   for (const command of ["GIT push origin main", "Git.exe push --force origin Topic"]) {
@@ -679,6 +670,7 @@ test("T815 repair: core's readers in the bundled core (F-T815-4, -6, -9, -16, -2
   assert.equal(policy.mergeRun("gh pr merge 1 && echo 'x", work)?.problem, "the hook cannot read this command (an open quote), so it refuses it. Close each quote, substitution and heredoc. Its text names a merge. Merge only with gh pr merge <n> --squash --delete-branch --match-head-commit <sha>, as a command of its own.");
 });
 
+const FAULT = (n) => new RegExp(`^sage: the hook could not check this call .* the call can touch hard rule ${n}, so the hook refuses it\\. Reinstall or update the sage plugin`);
 test("shared merge and push extraction keeps transitive module failures closed and broken-state merge diagnostics", async t => {
   for (const missing of ["core/push-policy.mjs", "core/pull-request.mjs"]) {
     const f = isolated(t, "claude");
@@ -686,10 +678,9 @@ test("shared merge and push extraction keeps transitive module failures closed a
     const hook = await import(pathToFileURL(join(f.plugin, "hooks/sage-hook.mjs")));
     for (const sage of [false, true]) for (const tool_name of ["Bash", "Monitor", "PowerShell", "mcp__terminal__run"]) {
       for (const actor of [{}, { agent_id: "fixture-child" }]) {
-        const output = hook.handle({ hook_event_name: "PreToolUse", tool_name,
-          tool_input: { command: "gh api repos/o/r/git/refs -f ref=refs/heads/main" }, ...actor }, { sage }, {});
-        assert.equal(output?.hookSpecificOutput?.permissionDecision, "deny", `${missing}: ${tool_name}`);
-        assert.match(output.hookSpecificOutput.permissionDecisionReason, /command modules could not load/);
+        const why = (command) => hook.handle({ hook_event_name: "PreToolUse", tool_name, tool_input: { command }, ...actor }, { sage }, {})?.hookSpecificOutput?.permissionDecisionReason;
+        assert.equal(why("npm test"), undefined, `${missing}: ${tool_name}`);
+        if (sage) assert.match(why("gh api repos/o/r/git/refs -f ref=refs/heads/main") ?? "passed", FAULT(2), `${missing}: ${tool_name}`);
       }
     }
   }
@@ -734,18 +725,19 @@ test("shared mode phrases match only a whole message, in the isolated bundled co
   assert.equal(adapter.exactPhrase("sage mode please"), null);
 });
 
-test("shared core failure: under sage a write is refused with the reinstall text when a core module is missing; a plain session keeps its files", async t => {
+test("shared core failure: with a core module missing, a call that can touch a hard rule is refused, and every other call goes on (T1563)", async t => {
   const f = isolated(t, "claude");
   rmSync(join(f.plugin, "core/hard-rules.mjs"));
   const hook = await import(pathToFileURL(join(f.plugin, "hooks/sage-hook.mjs")));
   const call = (tool_name, tool_input, sage) => hook.handle({ hook_event_name: "PreToolUse", tool_name, cwd: f.dir, tool_input }, { sage }, {})?.hookSpecificOutput?.permissionDecisionReason;
   for (const tool_name of ["Edit", "Write", "MultiEdit", "NotebookEdit"]) {
-    const input = { file_path: join(f.dir, "sample.txt"), notebook_path: join(f.dir, "sample.ipynb") };
-    assert.match(call(tool_name, input, true) ?? "passed", /^sage: the sage core cannot load .*so the hook cannot check the owner's four hard rules/, tool_name);
-    assert.equal(call(tool_name, input, false), undefined, `a plain session: ${tool_name}`);
+    const input = (name) => ({ file_path: join(f.dir, name), notebook_path: join(f.dir, name) });
+    assert.equal(call(tool_name, input("sample.txt"), true), undefined, tool_name);
+    assert.match(call(tool_name, input(".claude/settings.json"), true) ?? "passed", FAULT(1), tool_name);
+    assert.equal(call(tool_name, input(".claude/settings.json"), false), undefined, `a plain session: ${tool_name}`);
   }
-  assert.match(call("Bash", { command: "gh api repos/o/r/git/refs -f ref=refs/heads/main" }, false) ?? "passed", /command modules could not load/);
-  assert.equal(call("Read", { file_path: join(f.dir, "sample.txt") }, false), undefined);
+  assert.match(call("Bash", { command: "gh api repos/o/r/git/refs -f ref=refs/heads/main" }, true) ?? "passed", FAULT(2));
+  assert.equal(call("Read", { file_path: join(f.dir, "sample.txt") }, true), undefined);
 });
 
 test("shared file and mode extraction clears cached autopilot before tool checks when the mode policy is missing", async t => {
@@ -760,7 +752,7 @@ test("shared file and mode extraction clears cached autopilot before tool checks
     assert.equal(state.autopilot, false, missing);
     assert.equal(state.sage, true, "the existing Sage restrictions stay active");
     assert.equal(output?.hookSpecificOutput?.permissionDecision, "deny");
-    assert.match(output.hookSpecificOutput.permissionDecisionReason, missing.startsWith("core/") ? /command modules could not load/ : /autopilot is off/);
+    assert.match(output.hookSpecificOutput.permissionDecisionReason, missing.startsWith("core/") ? FAULT(2) : /autopilot is off/);
     for (const sage of [false, true]) {
       const state = { sage, given: true, autopilot: true };
       const output = hook.handle({ hook_event_name: "UserPromptSubmit", prompt: "sage mode", cwd: f.dir }, state, {});
@@ -1065,23 +1057,6 @@ test("shared command reader resolves fake program paths without running them", a
   assert.deepEqual(rows[0].args, ["-ax"]);
   const hook = await import(pathToFileURL(join(f.plugin, "hooks/sage-hook.mjs")));
   assert.deepEqual(hook.programsRun(text, f.dir, bin), rows);
-});
-
-test("shared command policy failures deny recognized Claude command tools before native handling", async t => {
-  for (const missing of ["hooks/command-policy.mjs", "core/command-policy.mjs"]) {
-    const f = isolated(t, "claude");
-    assert.ok(existsSync(join(f.plugin, missing)));
-    rmSync(join(f.plugin, missing));
-    const hook = await import(pathToFileURL(join(f.plugin, "hooks/sage-hook.mjs")));
-    for (const sage of [false, true]) for (const tool_name of ["Bash", "Monitor", "PowerShell", "mcp__terminal__run"]) {
-      for (const actor of [{}, { agent_id: "fixture-child" }]) {
-        const output = hook.handle({ hook_event_name: "PreToolUse", tool_name,
-          tool_input: { command: "echo fixture" }, ...actor }, { sage }, {});
-        assert.equal(output.hookSpecificOutput.permissionDecision, "deny");
-      }
-    }
-    assert.ok(hook.mergeRun("gh pr merge 1", f.dir)?.problem);
-  }
 });
 
 test("shared push policy validates its GitHub reader and message, and reads a GitHub repository only from a GitHub URL", async t => {

@@ -98,12 +98,14 @@ and the text. Rule 1 reads the protected places table with a read column
 agent gh list; rule 3 holds the table of each role's own place; rule 4 holds the
 first upload and the default branch move (`first-upload.mjs`, moved from the
 Claude hook). A hook that can ask the owner passes `ask: true`; the Codex hook
-cannot, so the module refuses there with the command for the owner. Where an
-older guard of a hook overlaps a hard rule, the module decides first; a later
-pull request (T1563) removes the guards that become guidance.
+cannot, so the module refuses there with the command for the owner. No
+other guard of a hook refuses a call, except the answers of the start record
+(a queued run, a lead with no run, an agent that already runs). When the hook or
+core fails, `fault-rule.mjs` loads with no other module: it refuses only a call
+that can touch a hard rule.
 
-The Claude hook still holds rules that only Claude can run, such as the agent
-caps and the lead's early gap check. Move such a rule into core behind an explicit
+The Claude hook still holds rules that only Claude can run, such as the
+start record and the stop notes. Move such a rule into core behind an explicit
 operation contract when the other provider needs it. Keep native identity and
 event correlation in each provider. Do not move native transport code into core
 merely to reduce adapter size.

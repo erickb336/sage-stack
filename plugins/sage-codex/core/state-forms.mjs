@@ -89,6 +89,5 @@ export const writerClass = formOf;
 export const namesNoChief = (kind) => kind === "read" || kind === "free";
 
 export const READ_FORMS = FORMS.filter((r) => r.need === READ).map((r) => r.form);
-export const READ_LIST = `${READ_FORMS.slice(0, -1).join(", ")} or ${READ_FORMS.at(-1)}`;
 export const LEAD_COMMANDS = [...new Set(FORMS.flatMap((r) => (r.lead ? [r.lead] : [])))];
 export const FORM_COMMANDS = [...new Set(FORMS.map(commandOf))];

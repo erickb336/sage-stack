@@ -521,7 +521,7 @@ test("F-T1335-86: a merge that starts in a subfolder of the checkout reads the w
     h.cli("verdict","T1","--sha",head,"--kind","checks-pass","--cycle","1","--pr","41");
     const claude = withProcessEnv(h.env, () => handle({hook_event_name:"PreToolUse",tool_name:"Bash",cwd:subfolder,
       tool_input:{command:"gh pr merge 41 --squash --delete-branch --match-head-commit " + head}}, {sage:true,autopilot:true},
-      slotsFor(join(h.folder,"slots"),"harbor"))?.hookSpecificOutput?.permissionDecisionReason);
+      slotsFor(join(h.folder,"slots"),"harbor"))?.hookSpecificOutput?.permissionDecisionReason.replace("hard rule 2 (main and the merge): ",""));
     return { claude, codex:await checkMerge({pr:"41",sha:head},subfolder,h.env) };
   };
   const guide = await merges(h.commit({"docs/guide.md":"# Guide\n\nThe harbor opens at six, also on Sundays.\n"}));
@@ -555,7 +555,7 @@ test("both provider merges and the read-only board use the same retained evidenc
   const codex = () => checkMerge({pr:"41",sha:head},h.project,h.env);
   const claude = () => withProcessEnv(h.env, () => handle({hook_event_name:"PreToolUse",tool_name:"Bash",cwd:h.project,
     tool_input:{command:"gh pr merge 41 --squash --delete-branch --match-head-commit " + head}}, {sage:true,autopilot:true},
-    slotsFor(join(h.folder,"slots"),"harbor"))?.hookSpecificOutput?.permissionDecisionReason);
+    slotsFor(join(h.folder,"slots"),"harbor"))?.hookSpecificOutput?.permissionDecisionReason.replace("hard rule 2 (main and the merge): ",""));
   const reasons = async () => {
     const checked = board(), c = await codex(), reason = "sage: the merge check refuses: " + checked.reason;
     assert.equal(c.ok,checked.ok);

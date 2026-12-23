@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { HARD_RULES, ROLE_LOGBOOK, hardRule, programWord } from "../packages/sage-core/index.mjs";
 
+const LOGBOOK = (n) => `hard rule ${n} (${HARD_RULES[n - 1]}): ${ROLE_LOGBOOK}`;
 const git = (dir, ...args) => execFileSync("git", ["-C", dir, ...args], { env: gitEnv, encoding: "utf8" }).trim();
 const SHA = "a".repeat(40);
 
@@ -107,8 +108,8 @@ test("T1559 rule 2: no push to main, no force-push, no merge by an agent, and th
   for (const command of ["git push -u origin sage/t5-hard", "gh pr create --fill", "gh pr view 41", "gh api repos/o/r/pulls/41", "gh auth status", "gh pr comment 41 --body ok"])
     assert.equal(w.shell("implementer", command, w.mine), undefined, `the implementer: ${command}`);
   const tool = join(w.plugin, "skills/sage/sage.mjs");
-  assert.equal(w.shell("lead", `node ${tool} verdict T5 --kind clean --sha ${SHA}`), undefined, "a lead records its task's verdict");
-  for (const role of ["implementer", "code-reviewer"]) assert.equal(w.shell(role, `node ${tool} verdict T5 --kind clean --sha ${SHA}`)?.reason, ROLE_LOGBOOK, role);
+  assert.equal(w.shell("lead", `node ${tool} verdict T5 --kind review-clean --sha ${SHA}`), undefined, "a lead records its task's verdict");
+  for (const role of ["implementer", "code-reviewer"]) assert.equal(w.shell(role, `node ${tool} verdict T5 --kind clean --sha ${SHA}`)?.reason, LOGBOOK(2), role);
   assert.equal(rule(hardRule({ kind: "state", argv: ["verdict", "T5", "--kind", "clean"] }, w.ctx("qa"))), "2 deny chief-only-form");
 });
 
@@ -249,7 +250,7 @@ test("T1559 rule 4: the first upload and the default branch move ask in Claude, 
   assert.equal(hardRule({ kind: "send", owner: false }, w.ctx("implementer")), undefined);
   const tool = join(w.plugin, "skills/sage/sage.mjs");
   for (const rest of ["gate answer G1 1", "config max_agents=30", "move --to /x"]) {
-    assert.equal(w.shell("implementer", `node ${tool} ${rest}`)?.reason, ROLE_LOGBOOK, rest);
+    assert.equal(w.shell("implementer", `node ${tool} ${rest}`)?.reason, LOGBOOK(4), rest);
     const lead = w.shell("lead", `node ${tool} ${rest}`);
     assert.equal(lead?.hard, 4, `a lead: ${rest}`);
     assert.match(lead.reason, /is not on a lead's list\. A lead records only its own task/, `a lead keeps the lead text: ${rest}`);
@@ -262,6 +263,7 @@ test("T1559: a command that the hook cannot read fails closed only when its text
   assert.equal(rule(w.shell("implementer", "rm -rf 'build")), "3 deny unreadable");
   assert.equal(rule(w.shell("implementer", "cat ~/.ssh/id_ed25519 'x")), "1 deny unreadable");
   assert.equal(rule(w.shell("implementer", "git push origin 'feat")), "2 deny push");
+  for (const command of ["codex exec resume --last 'x", "git stash clear 'x", "pkill node 'x"]) assert.match(rule(w.shell("implementer", command)) ?? "passed", /^[34] deny unreadable$/, command);
   assert.equal(w.shell("implementer", "echo 'it"), undefined, "no hard rule's act: the other checks decide");
 });
 
@@ -304,7 +306,7 @@ test("T1563: each change of the hard rules has a refusal and a pass, through the
   mkdirSync(join(pages, "T1"), { recursive: true });
   mkdirSync(join(w.home, ".kube"));
   git(w.project, "worktree", "add", "-q", "--detach", detached, "main");
-  const mine = { cwd: w.mine }, cli = `node ${w.plugin}/board/cli.mjs board`;
+  const mine = { cwd: w.mine }, state = `node ${w.plugin}/skills/sage/sage.mjs`, scratch = `HOME=${own}/h CLAUDE_CONFIG_DIR=${own}/h/.claude CODEX_HOME=${own}/h/.codex`, cli = `node ${w.plugin}/board/cli.mjs board`;
   const changes = {
     "1. a removal or a git form whose folder the hook cannot tell passes; a known start is judged": [
       [3, "qa", `rm -rf ${trees}/*`], [3, "qa", `rm -rf ${w.other}/$X`], [0, "qa", "rm -rf $BUILD_DIR"], [0, "qa", "git -C $WT reset --hard"], [0, "qa", "cat list | xargs -I {} rm -rf {}"],
@@ -322,6 +324,14 @@ test("T1563: each change of the hard rules has a refusal and a pass, through the
       [0, "qa", "[ -f ~/.netrc ] && echo yes"], [0, "qa", "stat ~/.codex/auth.json"], [0, "qa", "grep -rn ~/.aws/credentials docs"], [0, "qa", "rg -e ~/.netrc docs"], [0, "implementer", "git commit -m ~/.aws/credentials", mine]],
     "8. three more credential files": [[1, "qa", "cat ~/.git-credentials"], [1, "chief", "cat ~/.kube/config"], [1, "qa", "cat ~/.claude.json"], [0, "qa", "cat ~/.gitconfig"], [0, "qa", "cat ~/.kube/notes"]],
     "9. the pairing secret": [[1, "chief", `${cli} --pair`], [1, "qa", `${cli} --pair`], [1, "qa", `${cli} --ensure --link`], [0, "chief", `${cli} --ensure --link`], [0, "qa", `${cli} --ensure`], [0, "chief", `${cli} --port 43124`]],
+    "11. the environment of a process": [...["ps auxe", "ps eww", "ps -Ao pid,command -E"].flatMap((command) => [[1, "qa", command], [1, "lead", command], [0, "chief", command]]),
+      ...["ps aux", "ps -ef", "ps -o pid,command", "lsof -i :3000", "top -l 1", "kill 4242", "pgrep node", "pwsh -c Get-Process"].map((command) => [0, "qa", command])],
+    "12. a plugin command with the real home": [...["claude plugin list", "codex plugin add x", "HOME=~ claude plugins update sage", `HOME=${own}/h CLAUDE_CONFIG_DIR=~/.claude claude plugin list`].flatMap((command) => [[1, "implementer", command], [0, "chief", command]]),
+      [0, "implementer", `${scratch} claude plugin list`], [0, "implementer", `${scratch} codex plugin add x`], [0, "implementer", "claude --version"]],
+    "13. a pattern kill": [...["pkill node", "killall node", "npx kill-port 3000", "launchctl kickstart x", "ls | xargs pkill"].flatMap((command) => [[3, "implementer", command], [3, "lead", command]]), [0, "chief", "pkill -f vite"], [0, "implementer", "git stash"], [0, "implementer", "git stash pop"]],
+    "14. a verdict that is the chief's": [...["checks-pass", "clean"].map((kind) => [2, "lead", `${state} verdict T5 --kind ${kind} --sha ${SHA}`]), [2, "lead", `${state} verdict T5 --sha ${SHA}`], [2, "qa", `${state} verdict T5 --kind qa-pass --sha ${SHA}`]],
+    "15. codex resume, fork and queue": [...["codex resume --last go", "codex exec resume --last go", "codex -m x fork go", "codex queue go", "npx codex resume x", "node /x/codex.js resume x", "echo go | codex exec resume --last -"].flatMap((command) => [[4, "chief", command], [4, "qa", command], [0, "chief", command, { sage: false }]]),
+      ...["codex exec 'resume the work'", "codex --version", "codex exec review", "grep -rn 'codex resume' docs", "cat codex.md | head -3"].flatMap((command) => [[0, "chief", command], [0, "qa", command]])],
     "10. sage mode off: the logbook and the board's state only": [
       [1, "chief", "echo x > ~/.sage/p-abc/tasks.tsv"], [1, "chief", "rm -rf ~/.sage"], [1, "chief", "cat ~/.config/sage-board/board.json"], [1, "chief", `${cli} --pair`],
       [0, "chief", "cat ~/.sage/p-abc/tasks.tsv"], [0, "chief", "cat ~/.aws/credentials"], [0, "chief", "echo x > ~/.codex/config.toml"], [0, "chief", "rm -rf src"], [0, "chief", "git reset --hard"]].map((row) => [...row, { sage: false }]),
@@ -331,12 +341,37 @@ test("T1563: each change of the hard rules has a refusal and a pass, through the
     same(await hooks.write("chief", path, { sage }), hard, `a file tool, sage mode ${sage}: ${path}`);
 });
 
+test("T1563: the push rule in both hooks: a commit and its push in one line pass, and so does a local folder; main, force, a tag, another chief's branch, another email and a push whose branch the hook cannot see are refused", async (t) => {
+  const w = world(t), { shell } = await bothHooks(t, w), { sage, chiefFor, storeDir } = await import("../plugins/sage/skills/sage/sage.mjs"), env = process.env, at = { cwd: w.mine };
+  const book = (...args) => sage([...args, "--project", w.project], env), email = "12345+someone@users.noreply.github.com";
+  book("link", "--separate");
+  const owner = chiefFor(w.project, "the-owner", env);
+  book("task", "add", "--name", "theirs", "--title", "a", "--size", "small", "--priority", "P2", "--chief", owner);
+  book("task", "T1", "set", "branch=sage/t1-theirs", "--chief", owner);
+  const settings = join(storeDir(w.project, env), "config.json");
+  writeFileSync(settings, JSON.stringify({ commit_email: email }));
+  const commit = (who) => execFileSync("git", ["-C", w.mine, "commit", "-q", "--allow-empty", "-m", "work"], { env: { ...gitEnv, GIT_AUTHOR_EMAIL: who, GIT_COMMITTER_EMAIL: who } });
+  commit(email);
+  const push = "git push -u origin sage/t5-hard", local = join(w.top, "remote.git");
+  for (const role of ["chief", "implementer"]) {
+    for (const command of [push, "git push", "git push origin HEAD", `git add -A && git commit -m x && ${push}`, `npm test && ${push}`, `${push} 2>&1 | tail -3`, `git push ${local} sage/t5-hard`, `git push file://${local} sage/t5-hard`, `git checkout main && ${push}`])
+      same(await shell(role, command, at), 0, `${role}: ${command}`);
+    for (const command of [`git push --force origin sage/t5-hard`, "git push --force-with-lease", "git push origin +sage/t5-hard", "git push --mirror origin", "git push origin HEAD:main", "git push origin main", "git push origin sage/t5-hard:refs/heads/master",
+      "git checkout main && git push", "git switch main && git push origin HEAD", "git push origin HEAD:sage/t1-theirs", "git push --tags", "git push origin HEAD:refs/tags/v1", "git tag v1 && git push origin v1", `git push ${local} HEAD:main`])
+      same(await shell(role, command, at), 2, `${role}: ${command}`);
+  }
+  commit("someone@build-host.local");
+  for (const [hook, why] of Object.entries(await shell("implementer", push, at))) assert.match(why ?? "passed", /^sage: hard rule 2 .*whose email is not the project's no-reply identity .* Rewrite the new commits/, hook);
+  writeFileSync(settings, "{ not json");
+  same(await shell("implementer", push, at), 0, "a setting that the hook cannot read");
+});
+
 test("T1563: one reader gives both hooks the command of a terminal tool: a string, an argument list, or a program with its arguments; a label and a folder are no command", async (t) => {
   const w = world(t), { terminal } = await bothHooks(t, w), tree = `rm -rf ${w.other}`;
   for (const input of [{ command: tree }, { command: ["rm", "-rf", w.other] }, { command: ["bash", "-lc", tree] }, { program: "rm", args: ["-rf", w.other] }, { command: "rm", args: ["-rf", w.other] }, { command: "bash", args: ["-lc", tree] }, { script: tree }])
     same(await terminal("qa", input), 3, JSON.stringify(input));
   const push = await terminal("implementer", { command: ["bash", "-lc", "git push --force origin sage/t5-hard"] }, { cwd: w.mine });
-  for (const [hook, why] of Object.entries(push)) assert.match(why ?? "passed", /^sage: .*\bpush\b/, `${hook}: a force-push in an argument list`);
+  for (const [hook, why] of Object.entries(push)) assert.match(why ?? "passed", /^sage: hard rule 2 .*never force-pushes/, `${hook}: a force-push in an argument list`);
   for (const input of [{ command: "git status", title: tree, name: tree, description: tree, cwd: w.project }, { command: ["echo", tree] }, { command: ["grep", "-rn", tree, "docs"] }, { program: "npm", args: ["test"] }])
     same(await terminal("qa", input), 0, JSON.stringify(input));
 });

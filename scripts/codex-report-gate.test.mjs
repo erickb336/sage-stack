@@ -293,7 +293,7 @@ test("T552: a reviewer under a lead has its report bound and kept, so that it ba
   assert.match(verdict(other).stderr, new RegExp(`^sage: ${other} has no kept report`), "a child under another task's lead backs no verdict");
 });
 
-test("F-T551-7: after a spawn with no checked brief, a lead gets the steps that it can take: no message, a fresh agent on a new run", () => {
+test("F-T551-7: after a spawn with no checked brief, a lead is told to check the next brief; its agent works on", () => {
   const project = mkdtempSync(join(dir, "warn-project-"));
   spawnSync("git", ["init", "-q", project]);
   assert.equal(spawnSync("node", [TOOL, "init", "--project", project], { encoding: "utf8", env: ENV }).status, 0);
@@ -303,9 +303,9 @@ test("F-T551-7: after a spawn with no checked brief, a lead gets the steps that 
   };
   const lead = warn({ agent_id: "agent-1" });
   assert.match(lead, /^sage: sage_qa_t1_r7 started with no checked brief: no brief is on record/);
-  assert.match(lead, /A lead sends no message, so this agent stays without the note\. Stop it with `interrupt_agent`, end its run as failed with the sage tool `run_done`, add a new run with `run_add`, run the sage tool `brief` with the new run's task name/);
+  assert.match(lead, /It works from the brief of its first message\. Before the next spawn, run the sage tool `brief` with the task name and the whole brief\. sage_qa_t1_r7 started without fork_turns/);
   assert.doesNotMatch(lead, /with `send_message`/);
-  assert.match(warn({}), /then send the agent the fixed brief with `send_message`\.$/, "the chief's steps stay");
+  assert.match(warn({}), /then send the agent the fixed brief with `send_message`\./, "the chief's steps stay");
 });
 
 test("T560: a review child's unreadable report gets one fix chance at its first stop, as in the Claude stop gate", () => {
@@ -497,15 +497,15 @@ test("T553: role.mjs lead adds the Codex steps to the lead's text, and no other 
   assert.match(lead, /Call `wait_agent` again until that helper's report comes\./);
   assert.match(lead, /Save the whole report verbatim with `pages`/);
   for (const tool of ["run_add", "run_done", "brief", "finding_add", "finding_triage", "finding_close", "round", "verdict", "task_set"]) assert.ok(lead.includes(`\`${tool}\``), tool);
-  assert.match(lead, /The gate refuses `send_message`, `followup_task` and `send_input` from a lead/);
+  assert.doesNotMatch(lead, /The gate refuses `(?:send_message|resume_agent)`|30 minutes/);
   const ciRepair = join(ROOT, "plugins/sage-codex/core/references/ci-repair.md");
   assert.ok(lead.includes("give `checks-fail` with `task`, `sha` (that head), `cycle` and `pr`, and no `run` " +
     `(see [the CI repair](<${ciRepair}>)). The \`checks-pass\` verdict is the chief's.`));
   assert.match(lead, /the findings with `finding_add` [^\n]*, then `run_done`, then the `verdict` after the proof check and the triage/, "F-T1488-4: the order of helper-gaps");
-  assert.match(lead, /the gate refuses your next `run_add` of that role, your `run_done` of that run, a state move and a `round` \(the gap rule, as in Claude\)/);
+  assert.match(lead, /the sage tools refuse your next `run_add` of that role, your `run_done` of that run, a state move and a `round` \(the gap rule, as in Claude\)/);
   assert.match(lead, /`collab spawn failed: agent thread limit reached` means that no thread is free/);
   assert.doesNotMatch(lead, /\{\{|<role\.mjs>/);
-  assert.deepEqual(named(lead).filter((name) => !V2.includes(name) && !MCP.includes(name)), ["send_input", "resume_agent"], "each tool that the steps name exists on v2");
+  assert.deepEqual(named(lead).filter((name) => !V2.includes(name) && !MCP.includes(name)), [], "each tool that the steps name exists on v2");
   assert.match(lead, /stop it with `interrupt_agent`, end its run as failed/);
   assert.match(lead, /wait for a helper that runs, then call `spawn_agent` again/);
   assert.match(lead, /For an implementer, also give `branch`, the task's branch\./);
@@ -533,7 +533,7 @@ test("T553: the helper name of a lead's steps is one that keeps the helper's rep
   const under = (child) => reviewChild({ id: "thread-1", agent_path: `/root/sage_lead_t12_r40/${child}` });
   assert.deepEqual(under(name), { role: "code-reviewer", task: "T12", run: "R41", thread: "thread-1" });
   assert.equal(under(name.replace(/_r\d+$/, "")), undefined, "the warning in the steps: no run, no kept report");
-  assert.match(text, /A name with no run still starts, but sage keeps no report for that run, and no verdict can use it/);
+  assert.match(text, /A name in another form, or with no run, still starts, but sage keeps no report for that run, and no verdict can use it/);
 });
 
 test("T83 public role allowlist rejects aliases and file paths without reading them", () => {

@@ -86,7 +86,7 @@ function world({ lines = withMode(RECORDS["exec-on"]).filter((row) => row.payloa
     model: "m", permission_mode: "default", tool_name: "Bash", tool_input: { command, description: "merge" }, ...extra });
   return { home, project, env, transcript, modeFile, checks, paths, deps, input, ask, run: (i, d = {}) => gate(i, { ...deps, ...d }) };
 }
-const denied = (out) => (out?.hookSpecificOutput?.permissionDecision === "deny" ? out.hookSpecificOutput.permissionDecisionReason : out);
+const denied = (out) => (out?.hookSpecificOutput?.permissionDecision === "deny" ? out.hookSpecificOutput.permissionDecisionReason.replace(/^sage: hard rule 2 \([^)]*\): /, "sage: ") : out);
 const permits = () => (permitFolder && existsSync(permitFolder) ? readdirSync(permitFolder) : []);
 const clearPermits = () => permitFolder && rmSync(permitFolder, { recursive: true, force: true });
 const ALLOW = { hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "allow" } } };

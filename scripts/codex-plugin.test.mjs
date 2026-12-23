@@ -97,7 +97,7 @@ test("T677 lifecycle: startup and resume turn autopilot off in the mode file; a 
       const result = await gate({ ...input, ...extra, hook_event_name: "PreToolUse", tool_name: "Bash", cwd: home,
         tool_input: { command: `gh pr merge 41 --squash --delete-branch --match-head-commit ${"a".repeat(40)}` } }, { env });
       assert.equal(result.hookSpecificOutput.permissionDecision, "deny");
-      assert.match(result.hookSpecificOutput.permissionDecisionReason, /^sage: in Codex, only sage's merge command merges/);
+      assert.match(result.hookSpecificOutput.permissionDecisionReason, /^sage: hard rule 2 .*: in Codex, only sage's merge command merges/);
     }
   };
   for (const source of ["startup", "resume", "compact", "fork"]) {

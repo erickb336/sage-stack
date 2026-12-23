@@ -134,17 +134,13 @@ for (const provider of ["claude", "codex"]) {
     w.ready(other(provider));
     w.as(other(provider), "run", "add", "T2", "--role", "lead");
     act("config", "max_agents=4");
-    const card = () => claudeEvent(w, { hook_event_name: "PreToolUse", tool_name: "AskUserQuestion", tool_input: {} })?.hookSpecificOutput?.permissionDecision;
     const design = w.stop();
-    const choice = provider === "claude" && card();
     act("run", "add", "T1", "--role", "designer");
     assert.equal(claude.read(w.dir, "runs")[1].status, "running");
     assert.equal(design?.decision, undefined);
-    if (provider === "claude") assert.equal(choice, undefined);
     act("run", "done", "R2", "--status", "done", "--tokens", "100");
     act("config", "max_agents=1");
     assert.equal(w.stop()?.decision, undefined, "the PE needs an agent slot");
-    if (provider === "claude") assert.equal(card(), undefined);
     act("config", "max_agents=4");
     assert.equal(w.stop()?.decision, undefined, "a free place does not trigger another turn");
     assert.match(act("run", "add", "T1", "--role", "pe"), /running · pe on T1/);
@@ -293,22 +289,6 @@ test("T1462 Codex: an aborted turn or a missing owner record cannot continue wor
   assert.equal(w.stop()?.decision, undefined);
   writeFileSync(file, "");
   assert.equal(w.stop({ turn_id: "turn-2" })?.decision, undefined);
-});
-
-test("T1565 Claude: only a live run of this chief holds a choice card", t => {
-  const w = waiting(t, "claude");
-  const ask = () => claudeEvent(w, { hook_event_name: "PreToolUse", tool_name: "AskUserQuestion", tool_input: {} })?.hookSpecificOutput;
-  assert.equal(ask()?.permissionDecision, undefined);
-  w.add();
-  assert.equal(ask()?.permissionDecision, undefined, "framing alone leaves the card free");
-  w.as("claude", "task", "T2", "set", "state=briefed");
-  assert.equal(ask()?.permissionDecision, undefined, "briefed work alone leaves the card free");
-  w.as("claude", "run", "add", "T2", "--role", "lead");
-  const answer = ask();
-  assert.equal(answer?.permissionDecision, "deny", "a running lead still needs the chief");
-  assert.match(answer.permissionDecisionReason, /text/);
-  w.as("claude", "run", "done", "R1", "--status", "done", "--tokens", "100");
-  assert.equal(ask()?.permissionDecision, undefined);
 });
 
 test("both chiefs are registered at sage mode on: C1 in Claude and C2 in Codex", (t) => {

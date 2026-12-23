@@ -7,7 +7,7 @@ import { lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpath
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { FORMS, FORM_COMMANDS, LEAD_COMMANDS, READ_FORMS, READ_LIST, formOf } from "../plugins/sage/core/state-forms.mjs";
+import { FORMS, FORM_COMMANDS, LEAD_COMMANDS, READ_FORMS, formOf } from "../plugins/sage/core/state-forms.mjs";
 import * as claude from "../plugins/sage/skills/sage/sage.mjs";
 import { tool as codex } from "../plugins/sage-codex/skills/sage/sage.mjs";
 import { argvFor } from "../plugins/sage-codex/mcp/tools.mjs";
@@ -94,7 +94,7 @@ test("T1282: the table has one row for each read form, each command of the state
   assert.deepEqual(codex.LEAD_COMMANDS, LEAD_COMMANDS, "the lead's list is the table's lead rows");
 });
 
-test("T1282: each read form passes for an agent in the Claude hook and the Codex hook; every other form is refused in both", (t) => {
+test("T1282: each read form passes for an agent in the Claude hook and the Codex hook; another form passes too, for the state tool to answer, or both refuse it under one hard rule (T1563)", (t) => {
   const w = world(t);
   for (const argv of READ_SAMPLES) {
     assert.equal(w.claudeBash(argv), undefined, `the Claude hook: ${argv.join(" ")}`);
@@ -102,14 +102,13 @@ test("T1282: each read form passes for an agent in the Claude hook and the Codex
     assert.equal(w.codexBash(argv), undefined, `the Codex hook: ${argv.join(" ")}`);
   }
   for (const argv of WRITE_SAMPLES) {
-    const refused = w.claudeBash(argv) ?? "";
-    assert.match(refused, /writes the logbook, or is not a read command of the state tool\./, `the Claude hook: ${argv.join(" ")}`);
-    assert.ok(refused.includes(`An agent may run only node <path to skills/sage/sage.mjs> <${READ_LIST}> [--project <path>].`), `the refusal names the table's read forms: ${refused}`);
-    assert.equal(w.codexBash(argv), LOGBOOK, `the Codex hook: ${argv.join(" ")}`);
+    const claudeSays = w.claudeBash(argv), codexSays = w.codexBash(argv);
+    assert.equal(codexSays, claudeSays?.replace(/\.$/, ""), argv.join(" "));
+    if (claudeSays) assert.match(claudeSays, /^sage: hard rule [24] \(.*only the chief records the logbook/, argv.join(" "));
   }
 });
 
-test("T1282: one caller and one call get one answer from the Claude hook, the Codex hook and the Codex server, by the table", async (t) => {
+test("T1282, T1563: a child's read passes in both hooks and the Codex server; its write with a sage tool stays refused, because the server would record it as the chief's", async (t) => {
   const w = world(t);
   const { callerRefusal } = await import(GATE);
   const calls = [["status", {}, true], ["standing", {}, true], ["merge_check", { sha: SHA }, true], ["worktrees", {}, true], ["worktrees", { prune: true }, false], ["pages", { task: "T1" }, true],
@@ -119,10 +118,9 @@ test("T1282: one caller and one call get one answer from the Claude hook, the Co
   for (const [name, input, reads] of calls) {
     const argv = argvFor(name, { project: w.project, ...input });
     const want = reads ? undefined : LOGBOOK;
-    const claudeHook = w.claudeHook({ tool_name: "Bash", tool_input: { command: `node ${CLAUDE_TOOL} ${argv.map((word) => `'${word}'`).join(" ")}` } });
-    const codexHook = w.codexHook({ tool_name: `mcp__sage__${name}`, tool_input: { project: w.project, ...input } });
-    const server = callerRefusal(child, name, { project: w.project, ...input }, w.env, argv);
-    assert.deepEqual([claudeHook === undefined, codexHook, server], [reads, want, want && `${want}.`], `${name} ${JSON.stringify(input)}`);
+    const codexHook = w.codexHook({ tool_name: `mcp__sage__${name}`, tool_input: { project: w.project, ...input } })?.replace(/hard rule \d \([^)]*\): /, "");
+    assert.deepEqual([codexHook, callerRefusal(child, name, argv)], [want, want && `${want}.`], `${name} ${JSON.stringify(input)}`);
+    if (reads) assert.equal(w.claudeBash(argv), undefined, name);
   }
 });
 

@@ -8,11 +8,11 @@ Each role agent (lead, implementer, pe, designer, arena-judge, code-reviewer, se
 
 1. Print the role text. Run the `role.mjs` script beside this skill with inspected absolute Node and script paths, for example `<absolute Node path> <absolute skill folder>/role.mjs implementer`.
 2. Write the message: the whole output of step 1, without a change, then a blank line, then the brief (see [briefs and reports](briefs.md)). Include the [canonical first read](#canonical-first-read) in the brief for this recorded role, task and run.
-3. Call the sage tool `brief` with the task name of step 4 and the whole brief. Supply [required file metadata](#long-required-documents) in `required_documents`. Fix each missing field, and call it again until it says `checked`. Include the returned plan unchanged before GOAL in the message. The gate starts a `sage_` agent only in the 30 minutes after this check.
+3. Call the sage tool `brief` with the task name of step 4 and the whole brief. Supply [required file metadata](#long-required-documents) in `required_documents`. Fix each missing field, and call it again until it says `checked`. Include the returned plan unchanged before GOAL in the message.
 4. Call `spawn_agent` in the `collaboration` namespace with:
    - `task_name`: `sage_`, the role with `_` for `-`, the task, then the run id that `run_add` printed, for example `sage_implementer_t12_r40` or `sage_code_reviewer_t12_r41`. Codex refuses a task name that an open agent of the session already has, so the run id makes each name new, also for a second run of a role on the same task. A name without the run (`sage_implementer_t12`) still starts, but sage keeps no report for that run, so always give the run. The report check knows a sage role agent by the `sage_` start. A name that starts with `sage_` in another form counts as a read-only role: it changes no files.
    - `message`: the message of step 2.
-   - `fork_turns: "none"`. The gate refuses an omitted value or `all`. The start note cannot prove what history Codex delivered.
+   - `fork_turns: "none"`. With another value the child also gets this conversation. The start note cannot prove what history Codex delivered.
    - Leave out `agent_type`: sage has no Codex role of that name.
 5. Wait for the agent, as **Run the route** says, and read its report. `wait_agent` has no target, and it wakes on any message or after `timeout_ms` (default 30 s, at most one hour). It returns no report, so read the sender of each message in your next input, and call it again until the agent's report comes.
 
@@ -103,7 +103,7 @@ The chief's steps are in **Run the route**. The task name is `sage_lead_t<n>_r<k
 - the task's required clean cycles, including two review and QA cycles for auth, input and data risks, even with autopilot off;
 - each upstream report that `run_add` names, in full.
 
-The gate lets a lead start only `sage_<role>_t<n>_r<k>`, with its own task number, for the roles implementer, code_reviewer, security_reviewer, ux_reviewer and qa. Its agent path must have only leads above it. A lead changes no files and sends no message: to steer its team, it starts a new agent on a new run.
+A lead starts only `sage_<role>_t<n>_r<k>`, with its own task number, for the roles implementer, code_reviewer, security_reviewer, ux_reviewer and qa. Another name starts too, but sage keeps no report for it. A lead changes no files. To steer its team, it starts a new agent on a new run.
 
 The chief records the lead run, the checks verdicts, the move to verified, and its own design, PE, arena and investigation runs. The lead records the runs of its team, their findings, their verdicts, and the task's moves through the cycle. It also sends the branch and opens the pull request, because a Codex implementer does neither.
 
@@ -122,7 +122,7 @@ Steps 3 and 4 need the network, as do the push and the pull request after an are
 
 For a higher agent limit (max_agents, one limit for all projects on this Mac), ask for a number and this exact message alone, for example “Raise this project's Sage agent limit to 12”. Only on that direct owner turn, call `config` with the current checkout and only `max_agents` set to that number. Report the requested and saved limits, running and queued counts, Codex estimate and any action for the owner.
 
-Codex limits each session separately. For `collab spawn failed: agent thread limit reached`, wait for a running agent with `wait_agent`, then call `spawn_agent` again with the same task name. When its brief was checked more than 30 minutes before, call `brief` again first. Leave places for helpers. Only the owner changes Codex settings in the trusted checkout and checks a new session.
+Codex limits each session separately. For `collab spawn failed: agent thread limit reached`, wait for a running agent with `wait_agent`, then call `spawn_agent` again with the same task name. Leave places for helpers. Only the owner changes Codex settings in the trusted checkout and checks a new session.
 
 ## The report check
 
@@ -160,7 +160,7 @@ Without a digest, `report_compare` gives these facts without the text.
 
 Use `role.mjs investigate` for the investigator and `role.mjs evidence-review` for a separate evidence reviewer. Each prints its own instructions and the shared report contract. These names are exact; do not relabel another role.
 
-Both roles use the existing assigned-project read approval. In Sage mode, the gate explicitly refuses their file changes. The existing configuration, logbook-write, child-spawn, messaging and foreign-project read refusals still apply. Keep Codex's sandbox restrictions; the hook does not inspect every program's effects.
+Both roles use the existing assigned-project read approval. They change no files. The hard rules apply to them. Keep Codex's sandbox restrictions; the hook does not inspect every program's effects.
 
 Give each child its real task and run in the task name. The trusted start and stop hooks can retain its exact report only for the matching direct child, task, run and role. A no-build task can retain a report without a SHA. The hook also retains the exact report of an `implementer` and of an `arena-judge` run; no verdict depends on it. An `implementer`, `arena-judge` or `designer` run gets the head of its own branch at its stop, also when it committed during the run; a missing branch gives no SHA. Any other run reads the branch of its task, and that branch must not move during the run, or the run gets no SHA. A missing or conflicting identity does not become a retained report. Incomplete reports continue once; a second stop preserves their limitations.
 
@@ -170,7 +170,7 @@ This support concerns the public skill-led helper. Installed execution remains u
 
 Use `role.mjs pe` and `role.mjs designer`. Both print the existing shared role text and every report field. PE checks the design and changes nothing. The designer makes one page in the design format (`core/references/design-format.md` in the plugin's folder), with its diagrams, labelled sample data and screenshots, and runs the design check on it. Give the designer explicit artifact paths in the task's pages folder, and an arena candidate its own branch and worktree too. Give PE those actual artifacts and the complete designer report.
 
-Both roles keep the existing assigned-project reads. PE edits refuse. The designer keeps its existing edit authority; the brief scopes its prototype files. This adds no path confinement. Configuration, logbook writes, child spawning, messaging and foreign-project read refusals still apply to both roles. Keep Codex's sandbox restrictions.
+Both roles keep the existing assigned-project reads. PE changes no files. The designer keeps its existing edit authority; the brief scopes its prototype files. This adds no path confinement. The hard rules apply to both roles. Keep Codex's sandbox restrictions.
 
 Use a direct child with its task, run and role in the name, such as `sage_designer_t12_r40` or `sage_pe_t12_r41`. The trusted start hook binds that identity to the running run. The stop hook retains its exact report, with a SHA when available. A missing SHA is allowed. Missing, conflicting, nested or ended-run identities cannot retain a report. An exact repeat preserves the first report; different text cannot replace it.
 
