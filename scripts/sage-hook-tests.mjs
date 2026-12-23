@@ -2145,10 +2145,11 @@ test("T936: a reviewer's git that throws away work in the checkout is refused an
   const s = session();
   s.send(prompt("sage mode"));
   const reviewer = { agent_id: "t936-cr", agent_type: "sage:code-reviewer" }, implementer = briefedHelper(s, "implementer", "R1");
-  for (const command of ["git reset --hard", "git checkout -- .", "git clean -fd", "git restore .", "git -C $WT reset --hard"]) {
+  for (const command of ["git reset --hard", "git checkout -- .", "git clean -fd", "git restore ."]) {
     assert.match(denied(s.send(bash(command, FEATURE, reviewer))) ?? "", HARD(3), command);
     assert.equal(s.send(bash(command, FEATURE, implementer)), undefined, `the implementer: ${command}`);
   }
+  for (const who of [reviewer, implementer]) assert.match(denied(s.send(bash("git -C $WT reset --hard", FEATURE, who))) ?? "", HARD(3), `a folder that the hook cannot read: ${who.agent_type}`);
   for (const command of ["git commit -am 'a fix'", "git add -A", "git branch -D claude/t1", "git config user.email a@b.example", "git apply fix.patch", "git worktree add .claude/worktrees/x claude/t1", "git worktree add /sage-t936-not-created/wt claude/t1", `git worktree add --detach ${SCRATCH}/head HEAD`, `git -C ${SCRATCH}/head reset --hard HEAD~1`, `cd ${SCRATCH} && git -C head checkout main`, "git fetch origin", "git apply --check fix.patch", `chmod +x ${SCRATCH}/ps`, `awk '{print > "out.txt"}' a.txt`]) {
     assert.equal(s.send(bash(command, FEATURE, reviewer)), undefined, command);
   }
