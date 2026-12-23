@@ -338,6 +338,8 @@ test("T1563: each change of the hard rules has a refusal and a pass, through the
     "1. a removal or a git form whose folder the hook cannot tell passes; a known start is judged": [
       [3, "qa", `rm -rf ${trees}/*`], [3, "qa", `rm -rf ${w.other}/$X`], [0, "qa", "rm -rf $BUILD_DIR"], [0, "qa", "git -C $WT reset --hard"], [0, "qa", "cat list | xargs -I {} rm -rf {}"],
       [0, "implementer", "find . -name node_modules -prune -exec rm -rf {} +", mine], [0, "qa", "find $BUILD_DIR -delete"]],
+    "1b. a pattern stands for the names that it matches": [
+      [0, "implementer", `mv ${w.env.TMPDIR}/t9-*.log ${own}/`, mine], [0, "qa", `rm -rf ${trees}/no-such-*`], [3, "qa", `rm -rf ${trees}/p-a*`], [3, "qa", `mv ${w.project}/.claude/worktrees/det* ${own}/`], [3, "qa", `rm -rf ${w.env.TMPDIR}/*`]],
     "2. mv removes its sources, not its destination": [[3, "qa", `mv ${w.other} ${own}/t6`], [0, "qa", `mv ${own}/a ${w.other}`], [0, "implementer", `mv ${own}/a ${w.project}`, mine]],
     "3. no folder tree inside the main checkout goes, unless it is the agent's own place": [
       [3, "qa", "rm -rf src"], [3, "implementer", "rm -rf src"], [3, "lead", `rm -rf ${w.project}`], [3, "qa", "find . -name '*.log' -delete"], [3, "implementer", `find ${w.project}/src -execdir rm {} +`, mine],

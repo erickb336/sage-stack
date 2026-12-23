@@ -416,13 +416,18 @@ const REMOVES = {
   find: (args) => args.some((arg, i) => arg === "-delete" || (FIND_RUNS.test(arg) && programName(args[i + 1] ?? "") === "rm")) ? findStarts(args) : [],
   git: (args) => [gitTargets(args, true)].flat().filter((target) => target !== true),
 };
+function removedPaths(target, home, dir) {
+  const known = knownPart(target, home), folder = known && resolve(dir, known), start = /([^/]+)\u0001$/.exec(target)?.[1];
+  if (!start || !folder) return folder ? [folder] : [];
+  try { return readdirSync(folder).filter((name) => name.startsWith(start)).map((name) => join(folder, name)); } catch { return []; }
+}
 export const destroyParts = (text, cwd, options) => onePass(() => {
   const { programs, home } = evidenceOf(text, cwd, options);
   return programs.filter(({ run, wrapper }) => !wrapper && Object.hasOwn(REMOVES, programName(run.word))).map((entry) => {
     const { word, args, literals } = entry.run, name = programName(word), known = args.map((arg, i) => marked(arg, literals ? literals[i] : !/[*?[{$`~]/.test(arg)));
     const sub = name === "git" ? gitSubcommand(args, 0) : "";
-    const paths = REMOVES[name](known).map((target) => knownPart(target, home)).filter((path) => path !== undefined && (!entry.uncertainDirectory || isAbsolute(path)));
-    return { part: [word, ...args].join(" "), kind: /^(?:worktree|stash)$/.test(sub) ? sub : name === "find" ? "rm" : name, form: args[args.indexOf(sub) + 1], paths: [...new Set(paths.map((path) => resolve(entry.run.dir ?? cwd, path)))] };
+    const targets = REMOVES[name](known).filter((target) => !entry.uncertainDirectory || isAbsolute(knownPart(target, home) ?? ""));
+    return { part: [word, ...args].join(" "), kind: /^(?:worktree|stash)$/.test(sub) ? sub : name === "find" ? "rm" : name, form: args[args.indexOf(sub) + 1], paths: [...new Set(targets.flatMap((target) => removedPaths(target, home, entry.run.dir ?? cwd)))] };
   });
 });
 export const PATH_LIMIT = 4096;

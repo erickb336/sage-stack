@@ -336,8 +336,8 @@ process.exit(require("node:child_process").spawnSync(${JSON.stringify(git)}, arg
 });
 
 test("T1498: agents can read status but cannot print tokens, run a workflow or use unsupported reads", () => {
-  for (const words of ["auth status", "status", "workflow list", "pr checks", "api repos/a/b"]) assert.equal(agentGh(ghRuns("gh " + words, "/")[0]), true, words);
-  for (const words of ["auth status --show-token", "auth status --show-token=true", "auth status -t", "auth status -at", "auth token", "workflow run", "api repos/a/b -f x=y", "repo clone"]) {
+  for (const words of ["auth status", "status", "workflow list", "pr checks", "api repos/a/b", "run rerun --help", "release --help"]) assert.equal(agentGh(ghRuns("gh " + words, "/")[0]), true, words);
+  for (const words of ["auth status --show-token", "auth status --show-token=true", "auth status -t", "auth status -at", "auth token", "workflow run", "api repos/a/b -f x=y", "repo clone", "release create v1 --notes --help"]) {
     const run = ghRuns("gh " + words, "/")[0];
     assert.equal(agentGh(run), false, words);
     assert.doesNotMatch(agentGhWhy(run), /writes on GitHub/);

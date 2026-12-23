@@ -41,6 +41,7 @@ export function ghRuns(command, cwd, path) {
 }
 const GH_READS = new Set(["view", "list", "status", "checks", "diff", "watch"]);
 export function agentGh({ group, sub, method, args = [] }) {
+  if (args.length < 4 && args.at(-1) === "--help") return true;
   if (group === "auth") return sub === "status" && !args.some((a) => /^(?:-[^-]*t|--show-token)/.test(a));
   if (group === "api") return method === "GET";
   return group === "status" || group === "search" || GH_READS.has(sub) || (group === "pr" && ["create", "comment", "edit"].includes(sub));
