@@ -1,6 +1,8 @@
 import { flowOf, shellCommands, programsRun } from "./command-reader.mjs";
 import { OUTPUT_TARGETS, curlTargets, ghTargets, given, gitOutputTargets, optionsOf } from "./output-writes.mjs";
 import { GIT_VALUE, gitSubcommand, programName } from "./command-policy.mjs";
+import { GIT_READ_MS, timeLeft } from "./host-limits.mjs";
+import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 
@@ -32,10 +34,16 @@ const BRANCH_VALUE = /^--(?:sort|format|contains|no-contains|merged|no-merged|po
 const CONFIG_CHANGES = /^(?:--(?:unset|unset-all|add|replace-all|rename-section|remove-section|edit)|-e)$/;
 const CONFIG_VALUE = /^(?:-f|--file|--blob|--type|--default|--comment|--value)$/;
 const CONFIG_READS = /^--(?:get|get-all|get-regexp|get-urlmatch|get-color|get-colorbool|list|show-origin|show-scope|name-only|null)$|^-[lz]$/;
-function gitDestroys(sub, rest) {
+const CHECKOUT_BRANCH = /^(?:-[a-zA-Z]*[bBt]|--(?:orphan|track))/;
+function gitDestroys(sub, rest, isFile) {
   const options = rest.slice(0, rest.includes("--") ? rest.indexOf("--") : undefined), paths = rest.length - options.length > 1;
   if (sub === "reset") return options.includes("--hard");
-  if (sub === "checkout") return paths || options.some((a) => a === "." || /^(?:-f|--force)$/.test(a));
+  if (sub === "checkout") {
+    if (paths || options.some((a) => a === "." || /^(?:-f|--force)$/.test(a))) return true;
+    const names = options.filter((a) => !a.startsWith("-"));
+    return !options.some((a) => CHECKOUT_BRANCH.test(a)) && (names.length > 1 || names.some(isFile));
+  }
+  if (sub === "rm") return !options.some((a) => GIT_DRY.add.test(a) || a === "--cached") && options.some((a) => /^(?:-[a-zA-Z]*f[a-zA-Z]*|--force)$/.test(a));
   if (sub === "switch") return options.some((a) => /^(?:-f|--force|--discard-changes)$/.test(a));
   if (sub === "clean") return !options.some((a) => GIT_DRY.clean.test(a)) && options.some((a) => /^(?:-[a-zA-Z]*f[a-zA-Z]*|--force)$/.test(a));
   if (sub !== "restore") return false;
@@ -57,7 +65,7 @@ function gitDestroys(sub, rest) {
 }
 const CLONE_VALUE = /^(?:-[obucj]|--(?:origin|branch|initial-branch|upload-pack|reference|reference-if-able|depth|shallow-since|shallow-exclude|config|template|jobs|filter|server-option|bundle-uri|ref-format|object-format|revision))$/;
 const repoName = (url) => url && basename(url.replace(/\/+$/, "").replace(/\/\.git$/, "").replace(/^[^/]*:/, "")).replace(/\.(?:git|bundle)$/, "") || undefined;
-function gitTargets(args, destroys = false) {
+function gitTargets(args, destroys) {
   let tree = ".", gitDir, k = 0;
   const from = (folder) => (isAbsolute(folder) ? folder : join(tree, folder));
   for (; args[k]?.startsWith("-"); k++) {
@@ -69,7 +77,7 @@ function gitTargets(args, destroys = false) {
   if (tree === true || gitDir === true) return true;
   const places = [tree, ...(gitDir ? [gitDir] : [])];
   if (destroys && args[k] === "worktree" && args[k + 1] === "remove") return args.slice(k + 2).some((a) => /^(?:-f+|--force)$/.test(a)) ? gitTargets(args) : [];
-  if (destroys) return !gitDestroys(args[k] ?? "", args.slice(k + 1)) ? [] : places;
+  if (destroys) return !gitDestroys(args[k] ?? "", args.slice(k + 1), (word) => destroys(tree, word)) ? [] : places;
   const sub = args[k] ?? "", rest = args.slice(k + 1);
   if (GIT_CHANGES.test(sub)) return Object.hasOwn(GIT_DRY, sub) && rest.some((a) => GIT_DRY[sub].test(a)) ? [] : places;
   if (sub === "branch") {
@@ -414,8 +422,9 @@ const REMOVES = {
   rm: (args) => { const { operands, values } = optionsOf(args); return values.r || values.R || values.recursive ? operands : []; },
   mv: (args) => { const { operands, values } = optionsOf(args, "St", ["target-directory", "suffix"]); return given(values.t, values["target-directory"]) === undefined ? operands.slice(0, -1) : operands; },
   find: (args) => args.some((arg, i) => arg === "-delete" || (FIND_RUNS.test(arg) && programName(args[i + 1] ?? "") === "rm")) ? findStarts(args) : [],
-  git: (args) => [gitTargets(args, true)].flat().filter((target) => target !== true),
+  git: (args, isFile) => [gitTargets(args, isFile)].flat().filter((target) => target !== true),
 };
+const isCommit = (folder, word) => spawnSync("git", ["-C", folder, "rev-parse", "--verify", "--quiet", `${word}^{commit}`], { timeout: timeLeft(GIT_READ_MS) || 1, killSignal: "SIGKILL", stdio: "ignore" }).status === 0;
 function removedPaths(target, home, dir) {
   const known = knownPart(target, home), folder = known && resolve(dir, known), start = /([^/]+)\u0001$/.exec(target)?.[1];
   if (!start || !folder) return folder ? [folder] : [];
@@ -426,7 +435,11 @@ export const destroyParts = (text, cwd, options) => onePass(() => {
   return programs.filter(({ run, wrapper }) => !wrapper && Object.hasOwn(REMOVES, programName(run.word))).map((entry) => {
     const { word, args, literals } = entry.run, name = programName(word), known = args.map((arg, i) => marked(arg, literals ? literals[i] : !/[*?[{$`~]/.test(arg)));
     const sub = name === "git" ? gitSubcommand(args, 0) : "";
-    const targets = REMOVES[name](known).filter((target) => !entry.uncertainDirectory || isAbsolute(knownPart(target, home) ?? ""));
+    const isFile = (tree, file) => {
+      const folder = resolve(entry.run.dir ?? cwd, knownPart(tree, home) ?? "."), path = resolve(folder, file.split(GLOB)[0]);
+      return existsSync(path) && !(path !== folder && isCommit(folder, file));
+    };
+    const targets = REMOVES[name](known, isFile).filter((target) => !entry.uncertainDirectory || isAbsolute(knownPart(target, home) ?? ""));
     return { part: [word, ...args].join(" "), kind: /^(?:worktree|stash)$/.test(sub) ? sub : name === "find" ? "rm" : name, form: args[args.indexOf(sub) + 1], paths: [...new Set(targets.flatMap((target) => removedPaths(target, home, entry.run.dir ?? cwd)))] };
   });
 });

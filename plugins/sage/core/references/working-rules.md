@@ -4,14 +4,14 @@ Each agent in sage mode reads this page before it starts, in Claude Code and in 
 
 ## The four hard rules
 
-A refusal starts with `hard rule <n>` and gives the way forward. Use the form that it names, or stop and put the command in your report. Never work around it. "Your" in a rule's name is the owner's.
+A refusal by a hard rule starts with `hard rule <n>` and gives the way forward. Two answers have no number: a start that the logbook cannot take, and a sage tool of Codex that is not for your role. Use the form that it names, or stop and put the command in your report. Never work around it. "Your" in a rule's name is the owner's.
 
 | Rule | What it refuses | The way forward |
 | --- | --- | --- |
 | 1. Your settings and credentials | A write into the owner's settings, shell files and credential files, the installed plugins, the board's state or a logbook file. A read of a credential file, and of the environment of a process (`ps eww`) | Change the logbook with the state tool. For the rest, ask in your report |
-| 2. Main and the merge | A push to main, to a tag or to another chief's branch, a force-push, a commit with another email, a merge by an agent, a verdict that is the chief's, the move of `stable` | Push your task's branch. Report the pull request as ready |
-| 3. No destroyed work | A removal, a move or a reset of a place that is not your own: the main checkout, another worktree, a `.git` folder, the pages folder. `git stash drop` and `git stash clear`. `pkill`, `killall` and `launchctl` | `git worktree remove <path>` without `--force`. `kill <process id>` for a process that you started |
-| 4. Your yes | The first upload of a blank repository, the move of its default branch, each `gh` write but `gh pr create`, `comment` and `edit`, the forms that record the owner's answer, and a message to the main thread in Codex | Put the question or the command in your report. The chief asks the owner |
+| 2. Main and the merge | A push to main, to a tag or to another chief's branch, a force-push, a commit with another email, a merge by an agent, a verdict that is the chief's, the move of `stable` | Push your task's branch by its name. Report the pull request as ready |
+| 3. No destroyed work | A removal, a move or a reset of a place that is not your own: the main checkout, another worktree, a `.git` folder, the pages folder. `git checkout <file>` and `git rm -f` count too. `git stash drop` and `git stash clear`. `pkill`, `killall` and `launchctl` (the chief may run these three) | `git worktree remove <path>` without `--force`. `kill <process id>` for a process that you started |
+| 4. Your yes | The first upload of a blank repository, the move of its default branch, each `gh` write but `gh pr create`, `comment` and `edit` (the chief may run more, such as `gh pr ready` and `gh issue create`), the forms that record the owner's answer, and a message to the main thread in Codex | Put the question or the command in your report. The chief asks the owner |
 
 Your own place is your run's scratch folder, `<scratch>/<run id>/`. An implementer, a designer and an arena judge also own the worktree of their branch. The chief and a lead own the temp folder.
 
@@ -31,7 +31,7 @@ Your own place is your run's scratch folder, `<scratch>/<run id>/`. An implement
 
 ## Known limits
 
-- The hook reads the plain forms of a command. It does not read a path in a variable, code in a script, or text piped into a shell.
+- The hook reads the plain forms of a command. It does not read a path in a variable, code in a script, or text piped into a shell. A push whose branch or folder is in a variable counts as a push from your current checkout.
 - In Claude Code, no hook sees an MCP tool, except a terminal tool.
 - The email check does not see a commit that the same line makes before its push.
 - On a logbook that is not shared, only the hard rules check a lead's writes.

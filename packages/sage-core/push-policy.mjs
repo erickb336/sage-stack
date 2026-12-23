@@ -5,6 +5,7 @@ import { GIT_VALUE, gitSubcommand, programName, unreadable } from "./command-pol
 import { identityWords, sh } from "./agent-rules.mjs";
 import { GH_READ_MS, GIT_READ_MS, PUSH_DRY_RUN_MS, readTime, SlowRead, timedOut } from "./host-limits.mjs";
 import { ghReadLimit } from "./pull-request.mjs";
+import { literalNames } from "./shell-write-policy.mjs";
 import { STABLE } from "./stable.mjs";
 
 export function gitHubRepository(url) {
@@ -36,7 +37,8 @@ const TAG = "this push sends a tag. Nothing was sent. sage mode pushes branches 
 const SETTING = /^(?:user\.(?:email|name)|push\.(?:default|followTags)|remote\.[\w-]+\.push)=/i;
 const FLAG = /^(-[qvnud46]+|--(all|branches|tags|delete|set-upstream|porcelain|quiet|verbose|atomic|progress|prune|(no-)?(dry-run|verify|follow-tags)|recurse-submodules=no|push-option=.+))$/;
 const FORCED = /^(-[^-o]*f|--(force|mi))/, DELETE = /^(-[^-o]*d|--delete$)/;
-const MAIN = /^(?:main|master)$/i, MOVES = /^(?:checkout|switch|branch|config|remote|symbolic-ref)$/i;
+const MAIN = /^(?:main|master)$/i, MOVES = /^(?:checkout|switch|branch|config|remote|symbolic-ref)$/i, READS = /^(?:--show-current|--short|--list|--get|get-url|-v)$/;
+const UNREAD = /^(?:[^:+][^:]*:)?(?:refs\/)?(?:heads\/)?\$[^:/]*$/;
 const LOCAL = (url) => /^file:/i.test(url) || !/^[^/]*:/.test(url);
 const TO_STABLE = `${STABLE} is the branch that users install: it moves only forward, past reviewed changes, through the state tool's stable move, which only the chief runs. Push the task's branch and open a pull request.`;
 
@@ -48,7 +50,7 @@ export function createPushPolicy({ readGh: ghReader = readGh, mainReason = "work
   function pushProblem(command, cwd, hooks = {}) {
     let programs;
     try {
-      ({ programs } = programsRun(command, cwd, undefined, { contextEvidence: true }));
+      ({ programs } = programsRun(literalNames(command, { HOME: process.env.HOME, TMPDIR: process.env.TMPDIR }), cwd, undefined, { contextEvidence: true }));
     } catch (e) {
       return pushText(bare(command)) ? `${unreadable(e, "a push")} Write the push as a plain git push.` : undefined;
     }
@@ -56,21 +58,31 @@ export function createPushPolicy({ readGh: ghReader = readGh, mainReason = "work
     for (const { run, wrapper, uncertainDirectory } of programs) {
       if (wrapper) continue;
       const sub = programName(run.word) === "git" ? gitSubcommand(run.args, 0).toLowerCase() : "";
-      const why = sub === "push" ? pushWhy(run.args, uncertainDirectory ? undefined : run.dir ?? cwd, hooks, earlier) : sendsOtherwise(run.word, run.args);
+      const why = sub === "push" ? pushWhy(run, run.dir ?? cwd, uncertainDirectory, hooks, earlier) : sendsOtherwise(run.word, run.args);
       if (why) return why;
       earlier.run ||= programName(run.word) !== "cd";
-      earlier.moved ||= MOVES.test(sub);
+      earlier.moved ||= MOVES.test(sub) && !run.args.some((a) => READS.test(a));
       if (sub === "tag") earlier.tags.push(...run.args);
     }
     return undefined;
   }
-  function pushWhy(words, cwd, hooks, earlier) {
-    let k = 0, known = true, remove = false;
-    for (; !/^push$/i.test(words[k]); k += GIT_VALUE.test(words[k]) ? 2 : 1) known &&= words[k] === "-C" || words[k] === "--no-pager" || (words[k] === "-c" && SETTING.test(words[k + 1]));
-    const before = words.slice(0, k), rest = words.slice(k + 1), end = rest.includes("--") ? rest.indexOf("--") : rest.length;
+  function pushWhy({ args: words, literals }, cwd, unseenFolder, hooks, earlier) {
+    let k = 0, known = true, remove = false, unseenBranch = false;
+    const before = [];
+    for (; !/^push$/i.test(words[k]); k += GIT_VALUE.test(words[k]) ? 2 : 1) {
+      known &&= words[k] === "-C" || words[k] === "--no-pager" || (words[k] === "-c" && SETTING.test(words[k + 1]));
+      const folder = words[k] === "-C" && !literals?.[k + 1] ? words[k + 1].replace(/^~(?=\/|$)/, process.env.HOME ?? "~") : undefined;
+      if (folder?.includes("$")) unseenFolder = true;
+      else before.push(...(folder ? ["-C", folder] : words.slice(k, k + (GIT_VALUE.test(words[k]) ? 2 : 1))));
+    }
+    const rest = words.slice(k + 1), end = rest.includes("--") ? rest.indexOf("--") : rest.length;
     const names = [], kept = [];
     for (let i = 0; i < end; i++) {
       if (rest[i] === "-o" || rest[i] === "--push-option") { i++; continue; }
+      if (names.length && !remove && !literals?.[k + 1 + i] && UNREAD.test(rest[i].replace(/\$\{[^}]*\}/g, "$"))) {
+        unseenBranch = true;
+        rest[i] = "HEAD";
+      }
       if (!rest[i].startsWith("--push-option=")) kept.push(rest[i]);
       if (!rest[i].startsWith("-")) names.push(rest[i]);
       else if (FORCED.test(rest[i])) return FORCE;
@@ -86,10 +98,11 @@ export function createPushPolicy({ readGh: ghReader = readGh, mainReason = "work
     if (nameless && earlier.moved) return UNSEEN;
     const branches = (list) => list.map((ref) => ({ ...ref, branch: ref.to.replace(/^(?:refs\/)?heads\//, "") }));
     if (branches(literal).some(({ branch }) => MAIN.test(branch))) return mainReason;
-    if (cwd === undefined || !isAbsolute(cwd)) return undefined;
+    if (cwd === undefined || !isAbsolute(cwd) || (unseenFolder && !nameless)) return undefined;
     const read = (args) => { const r = runGit(cwd, [...before, ...args], args[0]); return r.status === 0 ? r.stdout : undefined; };
     let place, facts, slow = false;
     const quick = (args) => { try { return slow ? undefined : read(args); } catch (e) { if (!(e instanceof SlowRead)) throw e; slow = true; } };
+    if (unseenFolder && quick(["rev-parse", "--git-dir"]) === undefined) return UNSEEN;
     try {
       place = destinationOf(given, refspecs, read);
       if (place === FORCE) return FORCE;
@@ -104,8 +117,9 @@ export function createPushPolicy({ readGh: ghReader = readGh, mainReason = "work
     if (facts?.some(({ to }) => !to.startsWith("refs/heads/"))) return TAG;
     const current = nameless && !facts ? quick(["symbolic-ref", "--short", "HEAD"])?.trim() : undefined;
     const sent = branches(facts ?? (nameless ? (current ? [{ from: current, to: current }] : []) : literal)).filter(({ branch }) => branch);
-    if (!sent.length) return undefined;
-    if (sent.some(({ branch }) => MAIN.test(branch))) return mainReason;
+    const unseen = unseenFolder || unseenBranch;
+    if (!sent.length) return unseen && !facts ? UNSEEN : undefined;
+    if (sent.some(({ branch }) => MAIN.test(branch))) return unseen ? UNSEEN : mainReason;
     const dir = quick(["rev-parse", "--show-toplevel"])?.trim() || cwd, setting = (look, ...args) => { try { return look?.(dir, ...args); } catch { return undefined; } };
     if (sent.some(({ branch }) => branch.toLowerCase() === STABLE) && setting(hooks.stable)) return TO_STABLE;
     for (const { branch } of sent) {

@@ -9,7 +9,8 @@ Find what you see in the first column. For a question that this page does not an
 | A new version of sage has no effect | Start a new session ([Update](install.md#update)). |
 | A merge "waits for review" | The project has `team_review=yes`, and no teammate with write access approved the head commit, or a teammate requested changes ([Team review on GitHub](team-review.md)). |
 | A push is refused because a commit has another email | Run `git fetch <remote>` and push again. If it is still refused, the agent runs the rewrite line of the refusal. A merge commit, a root commit or another person's commit goes to you ([The commit identity of agents](autopilot.md#the-commit-identity-of-agents)). |
-| A push or a merge is refused: a read "did not answer in" its time, or "the hook's deadline ran out" | GitHub or git was slow. Do what the refusal says, "Run the merge again in a minute" or "Push again in a minute", and tell the chief if it is refused again. |
+| A merge is refused: a read "did not answer in" its time, or "the hook's deadline ran out" | GitHub or git was slow. Run the merge again in a minute, and tell the chief if it is refused again. |
+| A push is refused: "the hook cannot see which branch this push sends" | Name the branch: `git push -u origin <branch>` ([The push rules](autopilot.md#the-push-rules)). |
 | A shell command is blocked, and Claude Code says that a hook failed or timed out | Nothing ran. Run the command again in a minute. If it is blocked again, start a new session. |
 | A merge is refused because the checkout does not have a merge into main | Run `git fetch origin`, then merge again. For a shallow checkout, run `git fetch --unshallow origin`. |
 | A push or a merge is refused | A push never writes the default branch, a tag or another chief's branch, never rewrites a remote branch, and an agent never merges ([The push rules](autopilot.md#the-push-rules)). Ask the chief what it needs. |

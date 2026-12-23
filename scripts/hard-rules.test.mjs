@@ -345,7 +345,8 @@ test("T1563: each change of the hard rules has a refusal and a pass, through the
       [3, "qa", "rm -rf src"], [3, "implementer", "rm -rf src"], [3, "lead", `rm -rf ${w.project}`], [3, "qa", "find . -name '*.log' -delete"], [3, "implementer", `find ${w.project}/src -execdir rm {} +`, mine],
       [0, "implementer", "rm -rf dist", mine], [0, "implementer", "find . -name '*.log' -delete", mine], [0, "qa", "rm README.md"], [0, "qa", "mv src lib"], [0, "qa", "find . -name '*.log'"]],
     "4. the pages folder stays": ["chief", "lead", "implementer", "qa"].flatMap((role) => [
-      [3, role, `rm -rf ${pages}`], [3, role, `rm -rf ${pages}/T1`], [3, role, `rm -rf ${trees}/p-abc`], [3, role, `find ${pages} -name '*.html' -delete`], [0, role, `rm ${pages}/T1/a.png`], [0, role, `cp a.png ${pages}/T1/a.png`]]),
+      [3, role, `rm -rf ${pages}`], [3, role, `rm -rf ${pages}/T1`], [3, role, `rm -rf ${trees}/p-abc`], [3, role, `find ${pages} -name '*.html' -delete`], [0, role, `rm ${pages}/T1/a.png`], [0, role, `cp a.png ${pages}/T1/a.png`],
+      [3, role, `mv ${pages} ${own}/z`], [3, role, `mv ${trees}/p-abc ${own}/z`], [0, role, `mv ${pages}/T1/a.html ${pages}/T1/b.html`]]),
     "5. git stash drop and clear throw away stashed work": [...["chief", "lead", "implementer", "qa"].flatMap((role) => [[3, role, "git stash drop"], [3, role, "git stash clear"]]), [0, "chief", "git stash list"], [0, "chief", "git stash"]],
     "6. a detached worktree is a review copy only in the temp folder": [[3, "qa", `git -C ${detached} reset --hard`], [0, "qa", `git -C ${w.review} reset --hard`]],
     "7. test, [, ls and stat read no content, and a pattern or a message is text": [
@@ -393,6 +394,43 @@ test("T1563: the push rule in both hooks: a commit and its push in one line pass
   for (const [hook, why] of Object.entries(await shell("implementer", push, at))) assert.match(why ?? "passed", /^sage: hard rule 2 .*whose email is not the project's no-reply identity .* Rewrite the new commits/, hook);
   writeFileSync(settings, "{ not json");
   same(await shell("implementer", push, at), 0, "a setting that the hook cannot read");
+});
+
+test("F-T1563-33: both hooks judge a push whose branch or folder they cannot read by the current checkout: refused on main with the way forward, free in a task's worktree on its own branch", async (t) => {
+  const w = world(t), { shell } = await bothHooks(t, w), wt = w.mine;
+  git(w.project, "commit", "-q", "--allow-empty", "-m", "a change on main");
+  git(wt, "commit", "-q", "--allow-empty", "-m", "work");
+  const unread = ['git push -u origin "$(git branch --show-current)"', "git push origin `git branch --show-current`", "git add -A && git commit -m x && git push origin $(git rev-parse --abbrev-ref HEAD)", "git push origin $(git symbolic-ref --short HEAD)", "git push origin $B", 'git push origin "${B:-x}"',
+    'git push origin "HEAD:$B"', 'git push origin "refs/heads/$B"', 'cd "$(git rev-parse --show-toplevel)" && git push', 'cd "$REPO" && git add -A && git commit -m x && git push', "git -C $DIR push", 'git -C "$DIR" push -u origin HEAD', 'git -C "$DIR" push origin "$B"'];
+  for (const role of ["chief", "implementer"]) for (const command of unread) {
+    for (const [hook, why] of Object.entries(await shell(role, command))) assert.match(why ?? "passed", /^sage: hard rule 2 .*Name the branch: git push -u origin <branch>/, `${hook}, on main: ${role}: ${command}`);
+    same(await shell(role, command, { cwd: wt }), 0, `in the worktree: ${role}: ${command}`);
+  }
+  for (const role of ["chief", "implementer"]) {
+    for (const command of ["B=main; git push origin $B", "B=main && git push origin HEAD:$B"]) for (const cwd of [w.project, wt]) same(await shell(role, command, { cwd }), 2, `${role}: ${command}`);
+    for (const command of ["git push -u origin sage/t5-hard", "cd $REPO && git push origin sage/t5-hard", "git -C $DIR push -u origin sage/t5-hard", "B=sage/t5-hard; git push origin $B", `WT=${wt}; cd $WT && git push`, `WT=${wt}; git -C $WT push`, `if cd ${wt}; then git push; fi`,
+      "git push origin sage/$NAME", "git push origin --delete $OLD", "git push origin '$B'"]) same(await shell(role, command), 0, `on main: ${role}: ${command}`);
+  }
+  for (const [hook, why] of Object.entries(await shell("chief", 'cd "$REPO" && git push', { cwd: w.top }))) assert.match(why ?? "passed", /Name the branch/, `${hook}: no checkout to judge by`);
+});
+
+test("F-T1563-34: both hooks count git checkout <file> and git rm -f as git checkout -- <file>; a switch of the branch stays free, and so does each form in the caller's own worktree", async (t) => {
+  const w = world(t), { shell } = await bothHooks(t, w);
+  for (const tree of [w.project, w.mine, w.other]) for (const dir of ["src", "docs"]) {
+    mkdirSync(join(tree, dir), { recursive: true });
+    writeFileSync(join(tree, dir, "a.js"), "x");
+  }
+  git(w.project, "branch", "docs");
+  const lost = ["git checkout src/a.js", "git checkout -q src/a.js", "git checkout src", "git checkout src/*.js", "git checkout HEAD src/a.js", "git checkout main src", "git checkout main gone.js", "git checkout --theirs src/a.js", "git rm -f src/a.js", "git rm -rf src", "git rm --force src/a.js"];
+  const free = ["git checkout main", "git checkout docs", "git checkout -b x origin/main", "git checkout -qB x origin/main", "git checkout --track origin/x", "git checkout -t origin/x", "git checkout --orphan src", "git checkout --detach origin/main", "git checkout $BRANCH", "git rm src/a.js", "git rm -r --cached -f src", "git rm -nf src/a.js"];
+  for (const role of ["chief", "lead", "implementer", "qa"]) {
+    for (const command of lost) {
+      same(await shell(role, command), 3, `${role}: ${command}`);
+      same(await shell(role, command.replace("git", `git -C ${w.other}`)), 3, `${role}, another task's worktree: ${command}`);
+    }
+    for (const command of free) same(await shell(role, command), 0, `${role}: ${command}`);
+  }
+  for (const command of [...lost, ...free]) same(await shell("implementer", command, { cwd: w.mine }), 0, `the implementer in its own worktree: ${command}`);
 });
 
 test("T1563: one reader gives both hooks the command of a terminal tool: a string, an argument list, or a program with its arguments; a label and a folder are no command", async (t) => {

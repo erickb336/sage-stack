@@ -153,16 +153,16 @@ const scratchTree = (root, checkout, c) => inScratch(root, c) && !taskHome(root,
 const scratchRepo = (tree, checkout, c) => Boolean(tree) && !(checkout && tree.root === realOf(checkout)) && scratchTree(tree.root, checkout, c);
 const ownPlace = (tree, checkout, cwd, c) => ownTree(tree, cwd, c) || scratchRepo(tree, checkout, c);
 const folderAt = (path) => { try { return lstatSync(path).isDirectory(); } catch { return false; } };
-function pagesPlace(path, c) {
-  const folder = realOf(worktreeRoot(c.env)), [logbook, inner] = path === folder ? [] : within(path, folder) ? relative(folder, path).split(sep) : [];
-  return inner === "pages" || (logbook && !inner && existsSync(join(path, "pages"))) ? `the pages folder ${join(folder, logbook, "pages")}, which holds the owner's saved designs` : undefined;
+function pagesPlace(path, c, whole) {
+  const folder = realOf(worktreeRoot(c.env)), [logbook, inner, ...rest] = path === folder ? [] : within(path, folder) ? relative(folder, path).split(sep) : [];
+  return (inner === "pages" && (whole || !rest.length)) || (logbook && !inner && existsSync(join(path, "pages"))) ? `the pages folder ${join(folder, logbook, "pages")}, which holds the owner's saved designs` : undefined;
 }
 function removalPlace(target, cwd, c, whole) {
   const path = realOf(target), checkout = projectCheckout(cwd), main = checkout && realOf(checkout), tree = workTreeOf(path), roots = checkoutsOf(cwd).map(realOf);
   if (main && within(main, path)) return `the project's checkout ${main}`;
   const git = [scratchRepo(tree, checkout, c) ? undefined : tree?.root, ...roots].filter(Boolean).map(commonDirOf).find((dir) => dir && (within(path, dir) ? folderAt(path) : within(dir, path)));
   if (git) return `the git folder ${git}, which holds the project's history`;
-  const pages = whole && pagesPlace(path, c);
+  const pages = pagesPlace(path, c, whole);
   if (pages) return pages;
   if (ownTree(tree, cwd, c)) return undefined;
   for (const root of roots) {
