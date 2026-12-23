@@ -69,7 +69,7 @@ The board opens on **All projects**. It answers four questions with no click: wh
 Each page under More shows one project. Pick the project with its name at the start of the top bar.
 
 - **The Overview:** the agents against the limit (for example "Agents 8 of 40"), one chip for each chief with its autopilot state, the sessions, Needs you, the milestones, and what changed since you looked.
-- **Sessions:** each chief is live, quiet (no action for 30 min), stopped or ended. The session that took a stopped session's work says "picked up 146 tasks at 15:59", and the changes since you looked list each pick-up, for example "20 Nov, 15:59 · Claude · C3 picked up 146 tasks: 69 from Claude · C1, 2 from Codex · C2 and 75 with no owning chief · no run lost".
+- **Sessions:** each chief is live, quiet (no action for 30 min), stopped or ended. A free session takes one task at a time, and its row then says "picked up 1 task at 15:59". The changes since you looked list each pick-up, for example "22 Dec, 15:59 · Claude · C3 picked up 1 task: 1 from Claude · C1 · no run lost".
 - **Tasks:** every task, grouped by milestone, priority, chief or state. "may conflict" shows when another chief's open branch changes the same file.
 - **Agents:** every agent of the project that runs now, by chief and lead, the queued runs, and a timeline.
 - **Pull requests:** the tasks with a PR, grouped by the next action, with their clean cycles, CI and open findings. **Graph** draws which task waits for which.
