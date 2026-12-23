@@ -7706,7 +7706,7 @@ test("T1175 F-T1175-8: the brief's run line binds a helper only to the slot of t
     return { run, child, transcript: helperTranscript(s, child, `Run ${run} · task T9 (another logbook) · qa\n${BRIEF}`) };
   });
   for (const { child } of kids) s.send({ hook_event_name: "SubagentStart", ...child });
-  for (const { transcript } of kids) assert.equal(transcript.stop(report("PASS")), undefined);
+  for (const { run, transcript } of kids) assert.deepEqual(transcript.stop(report("PASS")), { systemMessage: NO_SLOT("qa", run) });
   for (const { run } of kids) assert.match(keptQa(s, run), /has no kept report/, `${run}: a run line of another task binds no slot`);
 });
 
