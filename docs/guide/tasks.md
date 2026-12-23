@@ -32,7 +32,7 @@ The chief's `status` shows one line for each release, for example `release 1.0 Â
 
 ## Try a local sample
 
-Before a change to the app, you can ask the chief for a local prototype with sample data. For example: "Show me a local sample where I choose pickup or delivery and see a confirmation." Use invented details.
+In a project with a [shared logbook](shared-logbooks.md), you can ask the chief for a local prototype with sample data before a change to the app. For example: "Show me a local sample where I choose pickup or delivery and see a confirmation." Use invented details.
 
 - The chief gives you the file path. Each change that you ask for saves a new file, and earlier links still work.
 - A sample uses no helpers, server, real data or external services. Its files stay on your Mac, in the project's `previews` folder in the sage worktrees area.

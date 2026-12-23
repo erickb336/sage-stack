@@ -267,8 +267,8 @@ test("T1096, F-T1182-4: the guide's mark key and Agents page key show the table'
   for (const [state, flag] of [["work"], ["wait"], ["work", { level: "red", text: "Stopped without a report" }], ["work", { level: "amber", text: "Look at it" }], ["work", { level: "calm", text: "Codex: activity unknown" }]]) { const { mark, text } = runWord(state, flag); assert.ok(guide.includes(`| ${mark} ${text} |`), text); }
   assert.ok(guide.includes(`\`${MARKS_TABLE.problem}\` is a problem: ${FLAGS.slice(0, -1).join(", ")} or ${FLAGS.at(-1)}.`) && guide.includes(`\`${MARKS_TABLE.unknown}\` is a state that the board does not know.`), "the two more marks");
   assert.doesNotMatch(guide, /offer line|⇄/, "F-T1182-4: the guide names no offer line: the board shows none");
-  assert.match(guide, /"picked up 146 tasks at 15:59"/, "F-T1182-4: the guide shows the pick-up note of a session row");
-  assert.ok(guide.includes(`"${words.pickupLine?.({ at: "2026-11-20T15:59:00Z", to: "C3", toProvider: "claude", tasks: 146, lost: [], sources: [{ from: "C1", fromProvider: "claude", tasks: 69 }, { from: "C2", fromProvider: "codex", tasks: 2 }, { from: "", fromProvider: "", tasks: 75 }] }, () => "20 Nov, 15:59")}"`), "F-T1182-4: the guide's pick-up line is the board's line");
+  assert.match(guide, /"picked up 1 task at 15:59"/, "F-T1182-4: the guide shows the pick-up note of a session row");
+  assert.ok(guide.includes(`"${words.pickupLine?.({ at: "2026-12-22T15:59:00Z", to: "C3", toProvider: "claude", tasks: 1, lost: [], sources: [{ from: "C1", fromProvider: "claude", tasks: 1 }] }, () => "22 Dec, 15:59")}"`), "F-T1182-4: the guide's pick-up line is the board's line");
   for (const mark of [MARKS_TABLE["cannot start"], "🔴"]) assert.match(guide, new RegExp(`^- \`?${mark}\`? `, "m"), `F-T1099-58: the guide's key explains ${mark}, which the boards show`);
 });
 
