@@ -21,7 +21,7 @@ The owner asks in plain words, and a fresh agent does the whole job. This works 
 
 **1. The command**
 
-Extend an existing tool before you make one. Use only the project's language and packages.
+Extend an existing tool before you make one. Each form that works today keeps working: a job that you cannot see can use it. Use only the project's language and packages.
 
 - **One documented command.** `--help` shows each form with an example.
 - **No prompts.** Each input is an argument, with a safe default where possible. `--confirm` replaces a yes/no question (part 6).
@@ -36,7 +36,7 @@ Add one line to `AGENTS.md` at the root: the job in the owner's likely words, th
 
 **3. The test**
 
-Run it twice, and cause one error. For part 6, test without `--confirm`, or on test data that touches nothing real. Then give a fresh agent only the repository and one plain request. It does the whole job with no hand step, and asks only for part 6's yes. Repair each gap. When you cannot start one, follow the text yourself in a fresh clone, and say so.
+Run it twice, and cause one error. For part 6, test only the form that changes nothing, or on test data that touches nothing real. Then give a fresh agent only the repository and one plain request. It does the whole job with no hand step, and asks only for part 6's yes. Repair each gap. When you cannot start one, follow the text yourself in a fresh clone, and say so.
 
 **4. A tool that keeps running**
 
@@ -58,6 +58,7 @@ It says when to run what and how to read each result. The logic stays in the com
 
 A tool gives no new authority.
 
-- **An action in the table's last row:** without `--confirm`, the form changes nothing and shows what it would do. An agent adds `--confirm` only after the owner's yes to that. The help and the line in `AGENTS.md` say so.
+- **An action in the table's last row:** one form changes nothing and shows what it would do. An agent runs the other only after the owner's yes to that. The help and the line in `AGENTS.md` say so.
+- **A tool that acts today without a question** keeps that form, and gets `--dry-run`.
+- **Each other tool** acts only with `--confirm`.
 - **A form that only reads** needs no new yes, unless a rule of the project or `cloud-work` asks for one.
-- **A job that already does the action** (CI, a schedule, another script) still does it, with no new yes. Find each one, add `--confirm` there in the same change, and tell the owner. When you cannot do that, ask first.
