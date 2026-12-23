@@ -515,7 +515,8 @@ function ready(dir, env, skip = []) {
     return;
   }
   for (const [table, { cols }] of Object.entries(check(dir, skip))) knownColumns(dir, table, cols);
-  return env && !skip.length ? Object.fromEntries(dueRuns(dir).map((run) => [run, recordDue(dir, env, run)])) : undefined;
+  const due = env && !skip.length ? dueRuns(dir) : undefined;
+  return due && Object.fromEntries([...new Set([...due.filter((run) => dueOf(dir, run).rows), ...due])].map((run) => [run, recordDue(dir, env, run)]));
 }
 function knownColumns(dir, table, cols) {
   const extra = cols.filter((c) => c && !TABLES[table].includes(c));
@@ -721,7 +722,9 @@ const keptFile = (dir, run) => join(dir, "kept", `${run}.json`);
 const recordedRef = (run) => `kept/${run}.json`;
 const dueFile = (dir, run) => join(dir, "due", `${run}.json`);
 const dueRuns = (dir) => (existsSync(join(dir, "due")) ? readdirSync(join(dir, "due")) : []).flatMap((name) => /^(R[1-9]\d*)\.json$/.exec(name)?.[1] ?? []);
-const dueLine = (dir, run) => `${run}'s report is kept, but not recorded yet: ${jsonObject(dueFile(dir, run))?.problem ?? "the next write of any session records it"}`;
+const tableRows = (parts) => Array.isArray(parts) && parts.every((part) => Object.hasOwn(TABLES, part?.[0]) && Array.isArray(part[1]) && part[1].every((row) => row && typeof row === "object"));
+const dueOf = (dir, run, due = jsonObject(dueFile(dir, run)) ?? {}) => (tableRows(due.rows) ? due : { ...due, rows: undefined });
+const dueLine = (dir, run) => `${run}'s report is kept, but not recorded yet: ${dueOf(dir, run).problem ?? "the next write of any session records it"}`;
 const IN_CYCLE = ["reviewing", "repairing", "verifying", "verified", "pr-ready"];
 
 function testedTree(checkout, sha, started) {
@@ -1407,11 +1410,12 @@ function recordRows(dir, env, run) {
 }
 function recordDue(dir, env, run) {
   const file = dueFile(dir, run);
-  let due = jsonObject(file) ?? {};
+  let due = dueOf(dir, run);
   if (!due.rows) {
     try {
-      linkOnce(file, keptFile(dir, run));
-      due = keptOf(dir, run).text === due.text ? recordRows(dir, env, run) : { rows: [] };
+      if (typeof due.text === "string") linkOnce(file, keptFile(dir, run));
+      if (typeof due.text !== "string" || keptOf(dir, run)?.text !== due.text) refuse(`${file} does not hold the kept report of ${run}. Ask the user to move this file away, then end ${run} by hand`);
+      due = recordRows(dir, env, run);
     } catch (error) { due.problem = error.message; }
     swap(file, JSON.stringify(due));
   }
@@ -1425,7 +1429,7 @@ function recordReport(project, { run } = {}, env = process.env) {
   return dueRuns(dir).length ? withLock(dir, () => {
     const out = ready(dir, env)?.[run];
     status(dir, true);
-    return dueRuns(dir).includes(run) ? refuse(jsonObject(dueFile(dir, run))?.problem) : out ?? "";
+    return dueRuns(dir).includes(run) ? refuse(dueOf(dir, run).problem) : out ?? "";
   }) : "";
 }
 function stopReport(project, report, env = process.env, release = () => {}) {
@@ -1433,7 +1437,7 @@ function stopReport(project, report, env = process.env, release = () => {}) {
   const tried = (how, step) => { try { step(project, report, env); } catch (error) { line = `sage: ${report.run}'s report is ${how}: ${error?.message ?? error}`; } };
   tried("not kept", keepReport);
   release(line);
-  if (!line) tried("kept, but not recorded yet (the next write of any session records it)", recordReport);
+  if (!line && report.record) tried("kept, but not recorded yet (the next write of any session records it)", recordReport);
   return line;
 }
 

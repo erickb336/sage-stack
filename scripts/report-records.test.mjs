@@ -6,7 +6,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlin
 import { join } from "node:path";
 import { after, afterEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { chiefFor, keepReport, recordReport, storeDir } from "../plugins/sage/skills/sage/sage.mjs";
+import { chiefFor, keepReport, recordReport, stopReport, storeDir } from "../plugins/sage/skills/sage/sage.mjs";
 import { fixClock } from "./fixed-clock.mjs";
 
 const TOOL = fileURLToPath(new URL("../plugins/sage/skills/sage/sage.mjs", import.meta.url));
@@ -569,6 +569,38 @@ test("T1560: a stop that ends before any of its writes loses nothing after the r
   assert.ok(keptCuts > 12, `${keptCuts} cuts after the report is kept`);
 });
 
+test("F-T1560-1: a due file that holds its rows is finished before the others: with three waiting reports, no finding, verdict or decision of one replaces another's, wherever the first stop ended", () => {
+  const { s, sha } = repairReview(), [low, cut, high] = [1, 2, 3].map(() => s.addRun("code-reviewer")), nextWrite = otherSession(s), saved = `${s.dir}.saved`, due = join(s.dir, "due", `${cut}.json`);
+  const given = (run) => ({ task: "T1", run, role: "code-reviewer", sha, text: report({ result: "FINDINGS", findings: `\n- K1 low src/${run}.js:1 the label is long`, evidence: "F-T1-1 fixed", sha }), record: true });
+  cpSync(s.dir, saved, { recursive: true });
+  let cuts = 0;
+  for (let writes = 10, child; child?.status !== 0; writes++) {
+    rmSync(s.dir, { recursive: true });
+    cpSync(saved, s.dir, { recursive: true });
+    child = spawnSync("node", ["--input-type=module", "-e", RECORD_UNTIL_WRITE, s.project, JSON.stringify(given(cut)), String(writes)], { env: s.env, encoding: "utf8" });
+    s.env.SAGE_TEST_PIDS = JSON.stringify({ [child.pid]: null });
+    if (!existsSync(due) || !JSON.parse(readFileSync(due, "utf8")).rows) continue;
+    for (const run of [low, high]) keepReport(s.project, given(run), s.env);
+    nextWrite();
+    const own = (table) => s.table(table).filter((r) => [low, cut, high].includes(r.run));
+    assert.deepEqual(own("findings").map((f) => [f.key, f.run, f.summary]).sort(), [[2, cut], [3, low], [4, high]].map(([n, run]) => [`F-T1-${n}`, run, `src/${run}.js:1 the label is long`]), `the stop ended after ${writes} writes`);
+    assert.deepEqual(own("ledger").map((v) => [v.run, v.kind, v.cycle]).sort((a, b) => a[2] - b[2]), [cut, low, high].map((run, k) => [run, "review-clean", String(k + 1)]));
+    assert.deepEqual([low, cut, high].map((run) => s.table("runs").find((r) => r.id === run).status), ["done", "done", "done"]);
+    assert.equal(s.table("decisions").filter((d) => d.decision === "F-T1-1 closed").length, 1);
+    cuts++;
+  }
+  assert.ok(cuts > 4, `${cuts} cuts between the saved rows and the end`);
+});
+
+test("F-T1560-4: a report that sage only keeps does not say that a later write records it", () => {
+  const s = setup(), run = s.addRun("code-reviewer"), lock = join(s.dir, ".lock");
+  s.keep("qa", report({ result: "PASS", sha: s.h1 }), s.h1, true);
+  mkdirSync(lock);
+  writeFileSync(join(lock, "held"), "another session");
+  assert.equal(stopReport(s.project, { task: "T1", run, role: "code-reviewer", sha: s.h1, text: "a report", record: false }, s.env), "");
+  rmSync(lock, { recursive: true });
+});
+
 test("T1560: run done finishes the record of a run whose stop left its end and its findings, but no verdict and an open fix key", () => {
   const { s, sha } = repairReview();
   const before = Object.fromEntries(["ledger", "decisions", "tasks"].map((name) => [name, readFileSync(join(s.dir, `${name}.tsv`), "utf8")]));
@@ -606,7 +638,7 @@ test("T1560: a report that meets a busy logbook is kept, status names it, and th
 
 for (const [name, ...events] of [
   ["run done", { hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: `node ${TOOL} run done @R --status done --tokens 5000` } }],
-  ["end of turn", { hook_event_name: "Stop", stop_hook_active: true, background_tasks: [] }],
+  ["end of turn in the folder of another project", { hook_event_name: "Stop", stop_hook_active: true, background_tasks: [], cwd: tempDir("sage-elsewhere-") }],
 ]) test(`T1560: when the stop hook of a review that the chief started never ran, the chief's ${name} records the report from the agent's own transcript, with the closed fix key`, () => {
   const { s, sha } = repairReview(), run = s.addRun("code-reviewer"), main = join(s.dir, "transcripts", "session-a.jsonl"), agentId = "a1b2";
   const launcher = fileURLToPath(new URL("../plugins/sage/hooks/launcher.mjs", import.meta.url));
@@ -630,16 +662,19 @@ for (const [name, ...events] of [
   assert.deepEqual([s.table("ledger").filter((r) => r.run === run).map((r) => [r.kind, r.sha]), s.table("findings").map((f) => [f.status, f.severity]), s.table("decisions").filter((d) => d.decision === "F-T1-1 closed").length], [[["review-clean", sha]], [["closed", "medium"], ["open", "low"], ["open", "low"]], 1]);
 });
 
+const BAD_DUE = /^report {2}(R\d+)'s report is kept, but not recorded yet: \S+\/due\/\1\.json does not hold the kept report of \1\. Ask the user to move this file away, then end \1 by hand$/m;
 for (const [name, spoil, seen] of [
-  ["damaged", (file) => writeFileSync(file, "{")],
+  ["damaged", (file) => writeFileSync(file, "{"), BAD_DUE],
+  ["empty in the due file", (file, due) => (rmSync(due), writeFileSync(due, "")), BAD_DUE],
+  ["of another shape in the due file", (file, due) => (rmSync(due), writeFileSync(due, '{"rows":[["runs",null]]}')), BAD_DUE],
   ["a link to a foreign file", (file) => (renameSync(file, `${file}.moved`), symlinkSync(`${file}.moved`, file)), /not recorded yet: .*kept/],
-  ["changed after the stop", (file) => ((kept) => (rmSync(file), writeFileSync(file, JSON.stringify({ ...kept, text: kept.text.replace("RESULT FINDINGS", "RESULT CLEAN") }))))(JSON.parse(readFileSync(file, "utf8")))],
+  ["changed after the stop", (file) => ((kept) => (rmSync(file), writeFileSync(file, JSON.stringify({ ...kept, text: kept.text.replace("RESULT FINDINGS", "RESULT CLEAN") }))))(JSON.parse(readFileSync(file, "utf8"))), BAD_DUE],
   ["from a helper that changed a checkout"],
 ]) test(`T1560: a kept report that is ${name} records nothing by itself, and the next write records the other report`, () => {
   const s = setup(), [bad, good] = ["code-reviewer", "qa"].map(s.addRun);
   s.keep("code-reviewer", report({ result: "FINDINGS", findings: LOW, sha: s.h1 }), s.h1, spoil !== undefined, bad);
   s.keep("qa", report({ result: "PASS", sha: s.h1 }), s.h1, true, good);
-  spoil?.(join(s.dir, "kept", `${bad}.json`));
+  spoil?.(...["kept", "due"].map((folder) => join(s.dir, folder, `${bad}.json`)));
   otherSession(s)();
   assert.deepEqual([bad, good].map((id) => s.table("runs").find((r) => r.id === id).status), ["running", "done"]);
   assert.deepEqual([s.table("ledger").map((r) => [r.run, r.kind]), s.table("findings")], [[[good, "qa-pass"]], []]);
