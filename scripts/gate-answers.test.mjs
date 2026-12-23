@@ -612,7 +612,8 @@ test("F-T1378-7: a message that breaks a rule while a gate waits: one stop gives
   assert.equal(stop(message, true), undefined, "never two stops in a row");
 });
 
-test("wait.mjs --gates ends when a board answer comes, names it, and at its end with no change says to start again with no message to the owner", async (t) => {
+const SAY_FIRST_LOOK = "data:text/javascript,const later = setTimeout; globalThis.setTimeout = (...args) => (process.stderr.write('looked'), later(...args));";
+test("wait.mjs --gates ends when an answer comes from the board or another chat, names it and its place, and at its end with no change says to start again with no message to the owner", async (t) => {
   const w = shared(t);
   w.as("claude", "task", "add", "--name", tname(), "--title", "a", ...ADD);
   w.as("claude", "gate", "add", "--message", QUESTION, "T1", "--question", "Ship it?", "--options", "yes|no", "--recommend", "yes");
@@ -620,14 +621,19 @@ test("wait.mjs --gates ends when a board answer comes, names it, and at its end 
   assert.equal(wait(300, "C1").stdout, "No answer yet to G1: this wait saw no change. Run this command again, in the background with the timeout 7200000, and send the owner no message about it: the owner gets a message only when something changed.\n");
   assert.match(wait(300).stdout, /^usage: node wait\.mjs --gates \[C<n>\]/, "a shared logbook needs the chief id");
   assert.equal(wait(300, "C2").stdout, "No gate of yours waits for the owner, so there is nothing to wait for.\n");
-  const child = spawn(process.execPath, [WAIT, "--gates", "C1"], { cwd: w.project, env: { ...w.env, SAGE_WAIT_MS: "30000" }, stdio: ["ignore", "pipe", "pipe"] });
-  let out = "";
-  child.stdout.on("data", (d) => (out += d));
-  const ended = new Promise((done) => child.on("close", done));
-  await new Promise((done) => setTimeout(done, 500));
-  w.owner("codex", "gate", "answer", "G1", "--option", "1", "--via", "board");
-  await ended;
-  assert.match(out, /^G1 \(T1\) has the owner's answer "yes" from the board, at .*\.\nRun .* status now, as a command of its own: this hook applies the answer then, and tells you what it did\.\n$/);
+  const woken = async (...answer) => {
+    const child = spawn(process.execPath, ["--import", SAY_FIRST_LOOK, WAIT, "--gates", "C1"], { cwd: w.project, env: { ...w.env, SAGE_WAIT_MS: "30000" }, stdio: ["ignore", "pipe", "pipe"] });
+    let out = "";
+    child.stdout.on("data", (d) => (out += d));
+    const ended = new Promise((done) => child.on("close", done));
+    await Promise.race([ended, new Promise((done) => child.stderr.once("data", done))]);
+    w.owner("codex", "gate", "answer", ...answer);
+    await ended;
+    return out;
+  };
+  w.as("claude", "gate", "add", "--message", QUESTION, "T1", "--question", "Merge it now?", "--options", "yes|no, wait for Friday", "--recommend", "yes");
+  assert.match(await woken("G2", "--option", "2", "--via", "chat"), /^G2 \(T1\) has the owner's answer "no, wait for Friday" from the chat at \d{4}-[^ ]*Z\.\nGo on with your work\.\n$/, "F-T1581-57");
+  assert.match(await woken("G1", "--option", "1", "--via", "board"), /^G1 \(T1\) has the owner's answer "yes" from the board, at .*\.\nRun .* status now, as a command of its own: this hook applies the answer then, and tells you what it did\.\n$/);
   assert.equal(w.gate("G1").answer, "", "the wait applies nothing: the hook does");
 });
 
@@ -905,8 +911,7 @@ test("F-T1386-12: in a logbook that is not shared, a question that opens while t
   run("init");
   run("task", "add", "--name", tname(), "--title", "a", ...ADD);
   run("gate", "add", "T1", "--question", "Ship it?", "--options", "yes|no", "--recommend", "yes", "--message", QUESTION);
-  const sayFirstLook = "data:text/javascript,const later = setTimeout; globalThis.setTimeout = (...args) => (process.stderr.write('looked'), later(...args));";
-  const child = spawn(process.execPath, ["--import", sayFirstLook, WAIT, "--gates", "G1"], { cwd: w.project, env: { ...w.env, SAGE_WAIT_MS: "30000" }, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(process.execPath, ["--import", SAY_FIRST_LOOK, WAIT, "--gates", "G1"], { cwd: w.project, env: { ...w.env, SAGE_WAIT_MS: "30000" }, stdio: ["ignore", "pipe", "pipe"] });
   let out = "", closed = false;
   child.stdout.on("data", (d) => (out += d));
   const ended = new Promise((done) => child.on("close", () => done((closed = true))));

@@ -74,7 +74,7 @@ test("T1581 test 1: each row of the held table refuses the take with who, why an
   assert.match(c1("task", "T3"), / · only for Claude/, "sage task shows the mark");
   at(t, 29);
   s.alive("C1", "C2");
-  refused(w, () => c2("pickup", "T5"), new RegExp("T5 belongs to chief C1 \\(claude\\), not to C2\\. Nothing changed\\. T5 \"[^\"]+\" \\(not started\\) is not free: its last change was at " + clock(0) + " UTC, so it is free at " + clock(30) + " UTC at the earliest\\. When the owner says in your chat to take it now: sage pickup T5 --why"));
+  refused(w, () => c2("pickup", "T5"), new RegExp("T5 belongs to chief C1 \\(claude\\), not to C2\\. Nothing changed\\. T5 \"[^\"]+\" \\(not started\\) is not free: its last change was at " + clock(0) + " UTC, so it is free at " + clock(30) + " UTC at the earliest\\. When the owner says in your chat to take it now: sage pickup T5 --why \"<the owner's words>\"\\. To pass on the owner's words: sage log T5 \"<the words>\" --why \"<reason>\"\\.$"));
   at(t, 40);
   s.alive("C1", "C2");
   refused(w, () => c2("pickup", "T1"), /R1 \(code-reviewer\) works on it, and it is free 30 minutes after that run ends/);

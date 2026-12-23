@@ -3574,7 +3574,7 @@ function ownerBar(dir, task, chief, env, lead = false) {
   const owner = task.chief ? `${task.id} belongs to chief ${chiefLabel(dir, task.chief)}, not to ${chief}.` : `${task.id} has no chief.`;
   if (lead) return `${owner} Nothing changed. Report this to your chief: a lead writes only while its chief owns the task.`;
   const { held } = factsOf(task, workFacts(dir, env));
-  return held ? `${owner} Nothing changed. ${taskLabel(task)} is not free: ${held}. When the owner says in your chat to take it now: sage pickup ${task.id} --why "<the owner's words>".`
+  return held ? `${owner} Nothing changed. ${taskLabel(task)} is not free: ${held}. When the owner says in your chat to take it now: sage pickup ${task.id} --why "<the owner's words>". To pass on the owner's words: sage log ${task.id} "<the words>" --why "<reason>".`
     : `${task.id} is free: take it with sage pickup ${task.id}. Nothing changed. It is ${taskLabel(task)}, ${task.chief ? `last with chief ${chiefLabel(dir, task.chief)}` : "with no chief"}.`;
 }
 const liveBar = (dir, task, chief, env) => (ENDED.includes(task.state) ? "" : ownerBar(dir, task, chief, env));
@@ -3691,7 +3691,8 @@ function ownGates(project, { native, chief } = {}, env = process.env) {
   const place = locate(project, env), { dir } = place;
   const me = !place.shared ? "" : chief !== undefined ? (CHIEF.test(chief) ? chief : undefined) : rowOf(dir, native)?.id;
   const gates = me === undefined || !existsSync(join(dir, "tasks.tsv")) ? [] : openOf(dir, me, env);
-  return { dir, me, gates, open: gates.filter((g) => !pendingOf(g)).map((g) => g.id), pending: pickable(dir, gates).map((g) => ({ id: g.id, task: g.task, ...pendingOf(g) })) };
+  return { dir, me, gates, open: gates.filter((g) => !pendingOf(g)).map((g) => g.id), pending: pickable(dir, gates).map((g) => ({ id: g.id, task: g.task, ...pendingOf(g) })),
+    said: (id) => read(dir, "gates").filter((g) => g.id === id && g.answer).map((g) => `${id}${g.task ? ` (${g.task})` : ""} has the owner's answer "${visible(g.answer)}" ${placeOf(answeredOf(g))}.`)[0] };
 }
 const pickable = (dir, gates) => (archivedIn(dir) ? [] : gates.filter(pendingOf));
 
@@ -4575,13 +4576,13 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       refuse("gate add, gate answer or gate undo");
     }
     case "log": {
+      const named = sub === "-" ? undefined : taskOf(dir, need(sub, "the task id, or - for the decisions with no task")).task, on = named?.id ?? "", rows = read(dir, "decisions");
       if (id === undefined && opt.why === undefined) {
-        const task = sub === "-" ? "" : taskOf(dir, need(sub, "the task id, or - for the decisions with no task")).task.id;
-        const rows = read(dir, "decisions").filter((d) => d.task === task);
-        return rows.length ? rows.map((d) => `${d.at} · ${d.decision}${d.why ? ` · ${d.why}` : ""}`).join("\n") : `no decisions ${task ? `on ${task}` : "with no task"}`;
+        const lines = rows.filter((d) => d.task === on).map((d) => `${d.at} · ${d.decision}${d.why ? ` · ${d.why}` : ""}`);
+        return lines.join("\n") || `no decisions ${on ? `on ${on}` : "with no task"}`;
       }
-      const rows = read(dir, "decisions"), task = opt.chief !== undefined && read(dir, "tasks").find((t) => t.id === sub), own = task && task.chief === opt.chief, notes = own && openNotes(task, rows);
-      write(dir, "decisions", [...rows, { at: now(), task: sub === "-" ? "" : sub, decision: need(id, "the decision"), why: need(opt.why, "--why"), ...(task && { by: `${own ? "own " : ""}${opt.chief}` }) }]);
+      const task = opt.chief !== undefined && named, own = task && task.chief === opt.chief, notes = own && openNotes(task, rows);
+      write(dir, "decisions", [...rows, { at: now(), task: on, decision: need(id, "the decision"), why: need(opt.why, "--why"), ...(task && { by: `${own ? "own " : ""}${opt.chief}` }) }]);
       if (notes) return `logged. It counts as your answer to this: ${notes}. Do what it asks before ${sub} merges.`;
       return !task || own || ENDED.includes(task.state) ? "logged" : `logged. ${task.chief ? `Chief ${chiefLabel(dir, task.chief)} has ${sub}` : `No session has ${sub} now`}: the session that merges it must read this note and answer it first.`;
     }
