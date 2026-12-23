@@ -2716,6 +2716,10 @@ function carryOver(checkout, task, head, all) {
 function takenAt(decisions, id) {
   return decisions.findLast((d) => ((h) => h && crossed(h) && (d.task === id || h.tasks.includes(id)))(handoverOf(d)))?.at ?? "";
 }
+function openNotes(task, decisions) {
+  const rows = ENDED.includes(task.state) ? [] : decisions.filter((d) => d.task === task.id), answered = rows.findLastIndex((d) => d.by === `own ${task.chief}`);
+  return rows.slice(answered + 1).filter((d) => CHIEF.test(d.by ?? "") && d.by !== task.chief).map((d) => visible(`${d.by} wrote "${d.decision}" (${d.why}) at ${d.at}`)).join("; ");
+}
 const olderThan = (since, runs) => (r) => !(Date.parse(r.at) > Date.parse(since)) || (!!r.run && !(Date.parse(runs.find((x) => x.id === r.run)?.started) > Date.parse(since)));
 
 const group = (rows) => rows.reduce((m, r) => (m.has(r.task) ? m.get(r.task).push(r) : m.set(r.task, [r]), m), new Map());
@@ -2940,10 +2944,11 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
         const since = near && task && takenAt(decisions, id), older = since && olderThan(since, runsOf.get(id) ?? []);
         const fresh = since && !cleanCycles(task, own.filter((r) => !older(r)), docs) && { ok: false, reason: `${id} came from a session of another provider (${since}), so the cycles before that do not merge it alone: ${takeoverCycle ? takeoverCycle(id) : "its owning chief runs one cycle of its reviews and QA on this SHA, and records each verdict"}.` };
         const notOwn = chief && task && liveBar(dir, task, chief, env), owner = notOwn && { ok: false, reason: notOwn };
+        const notes = task && openNotes(task, decisionsOf.get(id) ?? []), noted = notes && { chief: true, reason: `${id}: ${CHIEF_STEP}: answer a note of another session. ${notes}. Read it, do what it asks, then write your answer: sage log ${id} "<answer>" --why "<reason>".` };
         const archived = shut && { ok: false, reason: mine !== undefined && basename(dir) !== mine
           ? `${id} is in the logbook ${visible(basename(dir))}, and that project is archived, so ${id} does not merge: an archived project merges nothing. A chat restores only its own project, so do not restore that one from here. To merge the change, push a new commit, and record its verdicts only under this project's tasks. If the owner wants that project back, the owner restores it on the board or in that project's own chat.`
           : `${id} is in an archived project, so it does not merge: an archived project merges nothing. ${RESTORE}, then check again.` };
-        const gaps = [...judged.gaps.map((g, i) => (i ? g : { ...g, text: g.text + tail })), ...[fresh, busy, arena, held, owner, archived].filter(Boolean).map((g) => ({ text: g.reason }))];
+        const gaps = [...judged.gaps.map((g, i) => (i ? g : { ...g, text: g.text + tail })), ...[fresh, busy, arena, held, owner, noted, archived].filter(Boolean).map((g) => ({ chief: g.chief, text: g.reason }))];
         return { dir, id, ofPr: ofPr.has(id), owns: owns(id), back: !owns(id) && back(id), own: own.length, done, gaps };
       });
       if (instructionReason) {
@@ -4526,9 +4531,10 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         const rows = read(dir, "decisions").filter((d) => d.task === task);
         return rows.length ? rows.map((d) => `${d.at} · ${d.decision}${d.why ? ` · ${d.why}` : ""}`).join("\n") : `no decisions ${task ? `on ${task}` : "with no task"}`;
       }
-      const other = sub !== "-" && opt.chief !== undefined && read(dir, "tasks").some((t) => t.id === sub && t.chief !== opt.chief);
-      write(dir, "decisions", [...read(dir, "decisions"), { at: now(), task: sub === "-" ? "" : sub, decision: need(id, "the decision"), why: need(opt.why, "--why"), ...(other && { by: opt.chief }) }]);
-      return "logged";
+      const rows = read(dir, "decisions"), task = opt.chief !== undefined && read(dir, "tasks").find((t) => t.id === sub), own = task && task.chief === opt.chief, notes = own && openNotes(task, rows);
+      write(dir, "decisions", [...rows, { at: now(), task: sub === "-" ? "" : sub, decision: need(id, "the decision"), why: need(opt.why, "--why"), ...(task && { by: `${own ? "own " : ""}${opt.chief}` }) }]);
+      if (notes) return `logged. It counts as your answer to this: ${notes}. Do what it asks before ${sub} merges.`;
+      return !task || own || ENDED.includes(task.state) ? "logged" : `logged. ${task.chief ? `Chief ${chiefLabel(dir, task.chief)} has ${sub}` : `No session has ${sub} now`}: the session that merges it must read this note and answer it first.`;
     }
     case "status":
       return [status(dir), updateLine(updatePlaces(env), runningOf(read(dir, "runs")).length)].filter(Boolean).join("\n");

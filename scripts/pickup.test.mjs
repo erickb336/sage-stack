@@ -409,6 +409,42 @@ for (const [name, from, fresh] of [["a Codex session", codex, true], ["another C
   });
 }
 
+for (const [name, hears, has, other] of [["a Claude session hears the owner, a Codex session has the task", "C1", "C2", codex], ["a Codex session hears the owner, a Claude session has the task", "C2", "C1", codex], ["two Claude sessions", "C1", "C2", claude]]) {
+  test(`F-T1581-51: ${name}: a note of another session holds the merge until the session that has the task answers it, also after a take`, (t) => {
+    at(t, 0);
+    const s = two(t, other), { w } = s, tools = { C1: claude, C2: other, C3: claude }, cli = { C1: s.c1, C2: s.c2, C3: w.as(claude, w.chief(claude, "s-c")) }, writer = cli[hears], holder = cli[has];
+    const check = (id) => tools[id].sage(["merge-check", "--sha", SHA, "--pr", "41", "--project", w.project, "--chief", id], w.env), clean = "T1 may merge: 1 clean cycle on this SHA";
+    const wrote = (id, words, minutes) => `${id} wrote "${words}" (said in the chat) at ${ran(minutes)}`, WAIT = "the owner said: do not merge T1 before Friday";
+    const bar = (...notes) => `T1: chief's step: answer a note of another session. ${notes.join("; ")}. Read it, do what it asks, then write your answer: sage log T1 "<answer>" --why "<reason>".`;
+    const refusal = (id) => { try { return check(id); } catch (e) { return e.message; } };
+    s.add(holder, "a");
+    for (const kind of ["checks-pass", "review-clean", "qa-pass"]) holder(...backed(["verdict", "T1", "--sha", SHA, "--kind", kind, "--pr", "41"], { cli: holder, keep: (fields) => tools[has].keepReport(w.project, fields, w.env) }));
+    assert.equal(holder("log", "T1", "a decision of its own session", "--why", "w"), "logged");
+    assert.equal(check(has), clean, "its own lines never hold it");
+    at(t, 1);
+    assert.equal(writer("log", "T1", WAIT, "--why", "said in the chat"), `logged. Chief ${has} (${has === "C1" || other === claude ? "claude" : "codex"}) has T1: the session that merges it must read this note and answer it first.`);
+    const trail = w.rows("decisions").length;
+    for (const side of ["claude", "none"]) holder("task", "T1", "set", `offer=${side}`);
+    assert.equal(w.rows("decisions").length, trail + 2);
+    assert.equal(refusal(has), bar(wrote(hears, WAIT, 1)), "with the words; the changes of the task that the tool wrote are no answer");
+    writer("log", "T1", "and ask me on Friday", "--why", "said in the chat");
+    const both = `${wrote(hears, WAIT, 1)}; ${wrote(hears, "and ask me on Friday", 1)}`;
+    assert.equal(refusal(has), bar(both), "each note, not only the newest");
+    assert.equal(holder("log", "T1", "it waits until Friday", "--why", "the owner's word"), `logged. It counts as your answer to this: ${both}. Do what it asks before T1 merges.`, "a line that did not know of the note shows it");
+    assert.equal(check(has), clean);
+    at(t, 40);
+    s.alive("C1", "C2", "C3");
+    cli.C3("log", "T1", "my own note before the take", "--why", "w");
+    cli.C3("pickup", "T1", "--why", "take T1");
+    assert.ok(refusal("C3").includes(bar(both)), "the answer of the session before is not the answer of this one; its own note holds nothing");
+    cli.C3("log", "T1", "it is Friday, and the owner said yes", "--why", "said in the chat");
+    assert.doesNotMatch(refusal("C3"), /a note of another session/);
+    w.set("tasks", "T1", { state: "merged" });
+    assert.equal(writer("log", "T1", "thank you", "--why", "said in the chat"), "logged", "a note on an ended task asks for no answer");
+    assert.doesNotMatch(refusal("C3"), /a note of another session/);
+  });
+}
+
 test("T1581 test 8: a session of the version before reads and writes a logbook with takes and an offer mark, and nothing is lost", (t) => {
   const s = two(t), { w, c1, c2 } = s;
   for (const title of ["a", "b"]) s.add(c1, title);

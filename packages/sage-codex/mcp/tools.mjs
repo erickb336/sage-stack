@@ -164,7 +164,7 @@ export const TOOLS = {
     argv: () => ["merge-check"],
   },
   log: {
-    describe: "Add a line to the decision trail, also on a task of another session. Put the id that the decision is about first.",
+    describe: "Add a line to the decision trail, also on a task of another session, which must then answer it with log before the task merges. Put the id that the decision is about first.",
     input: { task: z.union([task, z.literal("-")]).describe("the task id, or - for none"), decision: word.describe("the decision"), why: z.string().describe("the reason") },
     pos: ["task", "decision"], argv: (i) => ["log", i.task, i.decision],
   },
