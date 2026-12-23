@@ -67,7 +67,7 @@ const CLONE_VALUE = /^(?:-[obucj]|--(?:origin|branch|initial-branch|upload-pack|
 const repoName = (url) => url && basename(url.replace(/\/+$/, "").replace(/\/\.git$/, "").replace(/^[^/]*:/, "")).replace(/\.(?:git|bundle)$/, "") || undefined;
 function gitTargets(args, destroys) {
   let tree = ".", gitDir, k = 0;
-  const from = (folder) => (isAbsolute(folder) ? folder : join(tree, folder));
+  const from = (folder) => (isAbsolute(folder) || /^~(?:\/|$)/.test(folder) ? folder : MARK.test(tree) ? `${tree}/${folder}` : join(tree, folder));
   for (; args[k]?.startsWith("-"); k++) {
     const named = /^(-C|--git-dir|--work-tree)(?:=(.*))?$/.exec(args[k]), value = named?.[2] ?? (named && args[k + 1]);
     if (named?.[1] === "--git-dir") gitDir = value === undefined ? true : from(value);
@@ -90,7 +90,7 @@ function gitTargets(args, destroys) {
     }
     return [];
   }
-  const into = (paths) => paths.map((p) => (isAbsolute(p) || /^~(?:\/|$)/.test(p) ? p : join(tree, p)));
+  const into = (paths) => paths.map(from);
   if (sub === "config") {
     const operands = [];
     let change = false, file = places;
@@ -299,7 +299,7 @@ const WRITES = {
   ...Object.fromEntries(POWERSHELL_WRITES.map((name) => [name, name === "copy-item" ? copies("") : each()])),
   gh: ghTargets, curl: curlTargets, ...OUTPUT_TARGETS,
 };
-const GLOB = "\u0001", UNKNOWN = "\u0002";
+const GLOB = "\u0001", UNKNOWN = "\u0002", MARK = /[\u0001\u0002]/;
 function marked(arg, literal) {
   if (literal === null || arg.startsWith("{}")) return UNKNOWN;
   if (literal) return arg.startsWith("~") ? `./${arg}` : arg;
@@ -311,7 +311,7 @@ function knownPart(target, home) {
     if (!/^~(?:\/|$)/.test(target) || typeof home !== "string") return undefined;
     target = home + target.slice(1);
   }
-  const cut = target.search(/[\u0001\u0002]/);
+  const cut = target.search(MARK);
   if (cut < 0) return target;
   return target.slice(0, target.lastIndexOf("/", cut) + 1) || (target[cut] === GLOB ? "." : undefined);
 }
@@ -418,7 +418,7 @@ export function literalNames(text, known = {}) {
     if (start === c.words.length || !c.syntax.slice(start).every((s) => s.assignment)) return;
     for (const word of c.words.slice(start)) {
       const name = word.slice(0, word.indexOf("=")), at = scan.bare.get(name), lead = /^(?:~|"?\$(?:(\w+)|\{(\w+)\}))(?=\/)/.exec(text.slice(at?.[0] + name.length + 1));
-      const from = lead && (lead[1] ?? lead[2] ?? "HOME"), base = values.get(from)?.value ?? (!scan.bare.has(from) && known[from]);
+      const from = lead && (lead[1] ?? lead[2] ?? "HOME"), base = start && c.words.some((other) => other.startsWith(`${from}=`)) ? undefined : values.get(from)?.value ?? (!scan.bare.has(from) && known[from]);
       const value = lead && base ? base + word.slice(word.indexOf("/")) : word.slice(name.length + 1);
       values.set(name, at?.length === 1 && text[at[0] + name.length] === "=" && SAFE_VALUE.test(value) && !KEPT_NAMES.test(name) && !values.has(name) && !scan.bad.has(name) ? { value, at: at[0] } : null);
     }
@@ -450,20 +450,20 @@ export const destroyParts = (text, cwd, options) => onePass(() => {
   const { programs, home } = evidenceOf(text, cwd, options);
   return programs.filter(({ run, wrapper }) => !wrapper && Object.hasOwn(REMOVES, programName(run.word))).map((entry) => {
     const { word, args, literals } = entry.run, name = programName(word), known = args.map((arg, i) => marked(arg, literals ? literals[i] : !/[*?[{$`~]/.test(arg)));
-    const sub = name === "git" ? gitSubcommand(args, 0) : "", dir = entry.run.dir ?? cwd;
-    const isUnread = (target) => {
-      const folder = knownPart(target, home);
-      return folder === undefined ? "unread" : !isAbsolute(folder) && entry.uncertainDirectory;
-    };
-    const foldersOf = (target) => (isUnread(target) === "unread" ? entry.folders : [dir]);
-    const isFile = (tree, file) => /^:|[*?[]/.test(args[known.lastIndexOf(file)].slice(0, file.length)) || foldersOf(tree).some((from) => {
-      const folder = resolve(from, knownPart(tree, home) ?? "."), path = resolve(folder, file.split(GLOB)[0]);
+    const sub = name === "git" ? gitSubcommand(args, 0) : "", dir = entry.run.dir ?? cwd, act = args.slice(args.indexOf(sub));
+    const relative = (target) => !isAbsolute(knownPart(target, home) ?? "/") && entry.uncertainDirectory;
+    const isUnread = (target) => MARK.test(target) || knownPart(target, home) === undefined || relative(target) === "unread";
+    const isFile = (tree, file) => {
+      const shown = args[known.lastIndexOf(file)];
+      if (/^:|[*?[]/.test(shown.slice(0, file.length))) return true;
+      if (isUnread(tree)) return !file.includes(UNKNOWN) && !isCommit(cwd, shown);
+      const folder = resolve(dir, knownPart(tree, home)), path = resolve(folder, file.split(GLOB)[0]);
       return existsSync(path) && !(path !== folder && isCommit(folder, file));
-    });
-    const targets = REMOVES[name](known, isFile), unread = targets.filter(isUnread);
-    const judged = unread.flatMap((target) => foldersOf(target).flatMap((from) => (name === "git" ? [from] : removedPaths(target, home, from).filter((path) => path !== from && existsSync(path)))));
-    const paths = targets.filter((target) => !unread.includes(target)).flatMap((target) => removedPaths(target, home, dir));
-    return { part: [word, ...args].join(" "), kind: /^(?:worktree|stash)$/.test(sub) ? sub : name === "find" ? "rm" : name, form: args[args.indexOf(sub) + 1], paths: [...new Set([...judged, ...paths])], unread: judged.length > 0 };
+    };
+    const targets = REMOVES[name](known, isFile), unread = name === "git" && targets.some(isUnread);
+    const paths = targets.flatMap((target) => name === "git" || !relative(target) ? removedPaths(target, home, dir)
+      : (relative(target) === "unread" ? entry.folders : [dir]).flatMap((from) => removedPaths(target, home, from).filter((path) => path !== from && existsSync(path))));
+    return { part: [word, ...args].join(" "), kind: /^(?:worktree|stash)$/.test(sub) ? sub : name === "find" ? "rm" : name, act, paths: [...new Set(paths)], unread };
   });
 });
 export const PATH_LIMIT = 4096;

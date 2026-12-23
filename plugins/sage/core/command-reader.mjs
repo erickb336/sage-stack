@@ -271,7 +271,7 @@ function readPrograms(command, dir, path, depth, found, uncertainDirectory = fal
         k = wrapped.next - 1;
         here = wrapped.path;
         vars.push(...(wrapped.vars ?? []));
-        if (wrapped.dir !== at && wrapped.absoluteDir) uncertain = false;
+        if (wrapped.dir !== at) uncertain = /[$`*?]|\/~/.test(wrapped.dir) ? "unread" : !wrapped.absoluteDir && uncertain;
         at = wrapped.dir;
         if (wrapped.call) {
           inner(wrapped.call, at, here, uncertain);
@@ -285,7 +285,7 @@ function readPrograms(command, dir, path, depth, found, uncertainDirectory = fal
         const change = w === "cd" ? cdDirectory(to, dir, found.home, uncertain) : stackDirectory(w, to, dir, stack, found.home, uncertain);
         nextDir = change.dir; status = change.ok; nextStack = change.stack ?? stack;
         scope.directoryEffect = true;
-        nextUncertain = change.uncertain || scope.opaque;
+        nextUncertain = change.uncertain || (scope.opaque && (/^\.\./.test(to.at(-1)) ? "unread" : true));
       } else if (!viaExec && w === "export") {
         for (const word of args) if (word.startsWith("PATH=")) path = pathAssignment(word, path);
       }
@@ -299,7 +299,7 @@ function readPrograms(command, dir, path, depth, found, uncertainDirectory = fal
       if (exec >= 0 && args[exec + 1]) {
         const end = args.findIndex((a, j) => j > exec && /^[;+]$/.test(a));
         const found = args.slice(exec + 2, end < 0 ? undefined : end);
-        emit({ word: args[exec + 1], file: program(args[exec + 1], at, here, uncertain), args: found, literals: found.map((arg, j) => arg.includes("{}") ? null : argLiterals?.[exec + 2 + j]), dir: at, path: here, stdin: [], piped: false }, false, uncertain);
+        emit({ word: args[exec + 1], file: program(args[exec + 1], at, here, uncertain), args: found, literals: found.map((arg, j) => arg.includes("{}") ? null : argLiterals?.[exec + 2 + j]), dir: at, path: here, stdin: [], piped: false }, false, /dir$/.test(args[exec]) ? "unread" : uncertain);
       }
       break;
     }
@@ -383,7 +383,7 @@ function cdDirectory(args, dir, home, uncertain) {
       return { dir: next, ok: true, uncertain: false };
     }
   } catch (error) {
-    if (!["ENOENT", "ENOTDIR", "EACCES", "EPERM"].includes(error.code)) return unknown;
+    if (/[*?[{]/.test(target) || !["ENOENT", "ENOTDIR", "EACCES", "EPERM"].includes(error.code)) return unknown;
   }
   return { dir, ok: false, uncertain };
 }

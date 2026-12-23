@@ -45,7 +45,7 @@ Open the printed localhost URL in a desktop browser on the Mac. The address `/` 
 
 A config from an earlier version can still hold the keys `allowedHosts`, `password` or `secret`. It still loads, and this version of the board ignores those keys. An installed copy of an earlier version does not ignore them: the login service runs that copy, and the copy does not change when sage updates. So after an update, remove the keys from the file, then restart the board. To run this version at login, stop the login service with `launchctl bootout` (below), remove the old install folder and the login file, then run the install step again.
 
-The sage hook, in Claude Code and in Codex, refuses the ordinary command shapes by which a session or an agent reads, copies or replaces the configuration file, or lists, searches, copies or moves its folder. An agent runs as your own user, so a script that builds the path while it runs can still pass the hook. Full protection needs the sandbox (tasks T97 to T99).
+The sage hook, in Claude Code and in Codex, refuses the ordinary command shapes by which a session or an agent reads, copies, replaces or moves the configuration file or its folder, or searches the folder's content. An agent runs as your own user, so a script that builds the path while it runs can still pass the hook. Full protection needs the sandbox (tasks T97 to T99).
 
 The default port is 43123. Setup accepts `--port` from 1024 to 65535. A busy port causes an error that names the command below; the service does not choose another port.
 

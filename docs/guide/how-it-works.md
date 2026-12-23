@@ -42,16 +42,16 @@ In sage mode, four rules hold for the chief and for every agent, in Claude Code 
 
 Each refusal by a hard rule starts with `hard rule <n>` and gives the way forward. Everything else is guidance, on one page that every agent reads at its start: `core/references/working-rules.md` in each plugin. So an agent can run a script, stop a process that it started or push after a commit in one line.
 
-Two answers have no rule number. The hook answers a start that the record cannot take, such as a run that waits in the queue, and gives the command to run. In Codex, a sage tool that writes answers an agent whose role may not use it.
+Three answers have no rule number. The hook answers a start that the record cannot take, such as a run that waits in the queue, and gives the command to run. In Codex, a sage tool that writes answers an agent whose role may not use it; in Claude Code, a state tool write that names another chief gets the session's own chief.
 
 | Rule | What the hooks refuse | Who it binds |
 | --- | --- | --- |
 | 1. Your settings and credentials | A write into a protected place: the 17 places of the sandbox table (`sage sandbox entries`), `~/.config/gh`, the board's state, Claude's and Codex's settings and credential files, the sage plugin's folder, and the project's `.codex` folder and `.claude/settings*.json`. A read of a credential place: `~/.ssh`, `~/.aws`, `~/.netrc`, `~/.npmrc`, `~/.docker/config.json`, `~/.gnupg`, `~/.git-credentials`, `~/.kube/config`, `~/.config/gh/hosts.yml`, `~/.claude.json`, `~/.claude/.credentials.json`, `~/.claude/settings*.json`, `~/.codex/auth.json`, `~/.codex/config.toml` and the board's state (`board.json`, `state/` and its temporary `.board-*.json` files; `board.log` stays readable, and the board's own command may name its config with `--config`). | Everyone |
-| 2. Main and the merge | A push to main, a force-push, a merge by an agent, and the gh forms that merge or move a branch (`gh api -X PUT .../merge`, `gh api -X PATCH .../refs/heads/main`). An agent's verdict, unless it is the task's lead. The move of stable. | Everyone for a push; agents for the rest. The chief merges only through the merge check |
-| 3. No destroyed work | A removal or a move of the project's checkout, of a git folder (`.git`, which holds the history; one file in it, such as `index.lock`, may go), of the sage worktrees folder, of a pages folder or of a worktree that is not your own; a removal of a folder tree in the project's checkout; `git reset --hard`, `git clean`, `git checkout <path>` (with or without `--`), `git restore` and `git rm -f` in a checkout that is not your own; `git stash drop` and `git stash clear`; and, for agents, a kill by a name or a pattern (`pkill`, `killall`, `kill-port`, `fkill`, `launchctl`). | Everyone, in a place that is not their own |
+| 2. Main and the merge | A push to main, a force-push, a merge by an agent, and the gh forms that merge or move a branch (`gh api -X PUT .../merge`, `gh api -X PATCH .../refs/heads/main`). An agent's verdict, unless it is the task's lead. The move of stable. | Everyone for a push; agents for the rest. The chief's `gh pr merge` needs the merge check, but no hook stops its merge through `gh api` |
+| 3. No destroyed work | A removal or a move of the project's checkout, of a git folder (`.git`, which holds the history; one file in it, such as `index.lock`, may go), of the sage worktrees folder, of a pages folder or of a worktree that is not your own; a removal of a folder tree in the project's checkout; `git reset --hard`, `git clean`, `git checkout <path>` (with or without `--`), `git restore` and `git rm -f` in a checkout that is not your own, or in a folder that the hook cannot read (a variable, a `$(…)`, `cd -`); `git stash drop` and `git stash clear`; and, for agents, a kill by a name or a pattern (`pkill`, `killall`, `kill-port`, `fkill`, `launchctl`). | Everyone, in a place that is not their own |
 | 4. Your yes | The first upload of a blank repository, the move of its default branch, gh publishing forms, a message to the session's main thread in Codex, `codex resume`, `fork` and `queue`, and the state tool's forms that record your words (gate answers, config, moves). | Agents. The chief asks you first (in Codex, it gives you the command to run). In Codex, no thread sends to the main thread |
 
-Each role has its own place, and rule 3 never refuses work there:
+Each role has its own place. Rule 3 refuses no work there when the hook can read the folder, so write it out: `git -C <the folder> …`.
 
 | Role | Own place |
 | --- | --- |
@@ -64,7 +64,7 @@ Rule 3 protects the project, its worktrees and the pages. It does not protect ev
 
 Rule 1 checks the place that a command writes or reads, never a name in its text. So the state tool and the sage plugin's references under `~/.claude/plugins` and `~/.codex/plugins`, the chief's memory and the logbook's files stay readable.
 
-A command on the whole home folder (for example `chmod -R u+w ~`) is refused, and the refusal names the home folder. The logbook is one row of the places table: only the state tool writes it.
+A command on the whole home folder (for example `chmod -R u+w ~`) is refused, and the refusal names the home folder. A copy or an unpack into it is refused only when the command names the settings file (`cp x ~/.zshrc`, not `cp .zshrc ~/`). The logbook is one row of the places table: only the state tool writes it.
 
 A refused command keeps one row in the logbook's `refusals.jsonl`: the rule, the hard rule's number, and the first program word of the command (for example `rm`), with no other word of it. In Claude Code, a file write fails closed: when the hook does not answer, Claude Code refuses the write.
 

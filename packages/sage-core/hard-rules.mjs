@@ -183,13 +183,13 @@ function gitPlace(target, cwd, c) {
   if (tree.linked) return branchOf(tree.root) || !inTemp(tree.root) || taskHome(tree.root, checkout, c) ? `the worktree ${tree.root}, which is not yours` : undefined;
   return inScratch(tree.root, c) ? undefined : `the checkout ${tree.root}`;
 }
-const UNREAD = " The hook cannot read the folder of this command, so it judged your current folder and the last folder that it could read. Write the folder as a literal path.";
 function destroyShell(command, cwd, c) {
-  for (const { part, kind, form, paths, unread } of destroyParts(command, cwd, knownOf(c))) {
-    if (kind === "stash" && /^(?:drop|clear)$/.test(form)) return answer(3, "destroy", `${quoted(part)} throws away stashed work, and every worktree of a repository shares one stash list. Leave the stash, or ask the owner.`);
+  for (const { part, kind, act, paths, unread } of destroyParts(command, cwd, knownOf(c))) {
+    if (kind === "stash" && /^(?:drop|clear)$/.test(act[1])) return answer(3, "destroy", `${quoted(part)} throws away stashed work, and every worktree of a repository shares one stash list. Leave the stash, or ask the owner.`);
+    if (unread) return answer(3, "destroy", `the hook cannot read the folder of ${quoted(part)}, which can throw work away, so write the folder out: ${quoted(kind === "worktree" ? "git worktree remove --force <the path, written out>" : `git -C <the folder, written out> ${act.join(" ")}`)}.`);
     for (const path of paths) {
       const place = kind === "git" ? gitPlace(path, cwd, c) : removalPlace(path, cwd, c, kind === "rm");
-      if (place) return answer(3, "destroy", `${quoted(part)} ${kind === "git" ? "throws away uncommitted work in" : "removes"} ${place}. You may do this only in your own place: ${OWN(c)}. To remove a worktree, run git worktree remove <path> without --force: git refuses a worktree with changes. Else ask the owner.${unread ? UNREAD : ""}`);
+      if (place) return answer(3, "destroy", `${quoted(part)} ${kind === "git" ? "throws away uncommitted work in" : "removes"} ${place}. You may do this only in your own place: ${OWN(c)}. To remove a worktree, run git worktree remove <path> without --force: git refuses a worktree with changes. Else ask the owner.`);
     }
   }
   return undefined;
