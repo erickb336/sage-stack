@@ -64,9 +64,10 @@ try {
       input = JSON.parse(readFileSync(0, "utf8"));
     } catch {}
     const reason = `sage: the ${name} hook could not load (${first?.message ?? first}; ${e?.message ?? e}). Tell the user.`;
-    const command = [].concat(input?.tool_input?.command ?? []).join(" ");
-    if (name === "sage-hook.mjs" && input?.hook_event_name === "PreToolUse" && input.tool_name === "Bash" && /\b(merge|push)\b/.test(command))
-      process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: `${reason} It refuses a merge or a push until a hook loads.` } }));
+    const { faultRule } = await import(new URL("../core/fault-rule.mjs", import.meta.url).href).catch(() => ({}));
+    const off = () => { try { return !JSON.parse(readFileSync(join(hooksState, `${input.session_id}.json`), "utf8")).sage && !/^sage:/.test(input.agent_type); } catch { return false; } };
+    const hard = name === "sage-hook.mjs" && input?.hook_event_name === "PreToolUse" && !off() && (faultRule ? faultRule(input) : /\b(?:merge|push)\b/.test(input.tool_input?.command) ? 2 : undefined);
+    if (hard) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: `${reason} The call can touch hard rule ${hard}, so it is refused until a hook loads.` } }));
     else process.stderr.write(`${reason}\n`);
   }
 }

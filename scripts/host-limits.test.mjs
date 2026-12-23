@@ -54,7 +54,7 @@ test("T1214: a logbook lock wait takes the time left of the hook's deadline when
   }
 });
 
-test("T1214: a deadline at zero refuses the push before any read starts; with time left, the same push runs its git reads, each with GIT_NO_LAZY_FETCH=1", async (t) => {
+test("T1214: a deadline at zero starts no read: a push that names its branch passes, and a bare push is asked for the name; with time left, the same push runs its git reads, each with GIT_NO_LAZY_FETCH=1", async (t) => {
   const dir = tempDir("sage-deadline-zero-");
   const path = process.env.PATH;
   const { createPushPolicy, endDeadline, startDeadline } = await import("../packages/sage-core/index.mjs");
@@ -63,9 +63,11 @@ test("T1214: a deadline at zero refuses the push before any read starts; with ti
   mkdirSync(fakes);
   for (const name of ["git", "gh"]) writeFileSync(join(fakes, name), `#!${process.execPath}\nrequire("node:fs").appendFileSync(${JSON.stringify(seen)}, ${JSON.stringify(name)} + " lazy-fetch=" + process.env.GIT_NO_LAZY_FETCH + " " + process.argv.slice(2).join(" ") + "\\n");\n`, { mode: 0o755 });
   process.env.PATH = `${fakes}:${path}`;
-  const push = () => createPushPolicy().pushProblem(`git -C ${dir} push -u origin sage/t9-push`, dir);
+  const push = (words = "-u origin sage/t9-push") => createPushPolicy().pushProblem(`git -C ${dir} push ${words}`, dir);
   startDeadline("claude", Date.now() - 9000);
-  assert.match(push() ?? "passed", /^the hook could not check this push in time \(the hook's 8 s deadline ran out before the read of the push's settings \(git config\)\), so it refuses the push\. Nothing was sent\. Push again in a minute\. If it is refused again, report it: an agent tells the chief, and the chief tells the user\.$/);
+  assert.equal(push(), undefined);
+  assert.match(push("origin HEAD:main"), /^work reaches main only through a pull request/);
+  assert.match(push(""), /^the hook cannot see which branch this push sends, .* Name the branch: git push -u origin <branch>\.$/);
   assert.equal(readFileSync(seen, { encoding: "utf8", flag: "a+" }), "", "no git or gh read started");
   startDeadline("claude");
   push();

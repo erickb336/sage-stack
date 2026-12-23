@@ -1,44 +1,12 @@
-# The rules of the programs that a command line runs
+# The commands of a tool call, and the programs that they run
 
-`command-runs.mjs` holds the shared rules that judge the programs that a command
-line runs, as the command reader (`programsRun`) sees them, and the literal paths
-in their words, never free text (T815). The Claude hook uses them. The Codex
-gate uses `mergeRun`, the push readers and `logbookWrite`, with its own roots
-(T903). None of them runs the command that it judges.
+`command-runs.mjs` holds the rules that both hooks share for the programs of a command line, as the command reader (`programsRun`) sees them (T815). None of them runs the command that it judges.
 
-- `logbookWrite(command, cwd, roots, home)` gives the word with which a command
-  line writes into one of `roots` (the sage root and the shared root), or
-  undefined. It judges a line with a write form (`commandWrites`): each word of a
-  program that is not a reader, the value of a `key=value` or an
-  `--option=value`, and each redirection's target. A word counts by its literal
-  part, the text before its first `$`, backtick or pattern character, resolved
-  from the program's folder (after a literal `cd`, `pushd` or `popd`). Only the
-  roots are resolved through links: a word is judged as written, so `rm` of a
-  link to a root removes the link and passes. A word whose text holds a root's
-  path counts too. In any line, a word of a program that removes or moves a whole
-  folder (`rm`, `mv` but its last word, `rsync --delete`) also counts when it
-  names a root or a folder above one; for a pattern or a variable, the folder of
-  its literal part counts. `chmod`, `chown`, `chgrp` and `chflags` with `-R`
-  count in any line when a word names a root or a path in one, not a folder
-  above one. `find -delete` counts only as a write: a word in a root.
-  `python3 -c` (any `python`) with code that only reads is a reader, like
-  `cat` (T1210): core's `pythonRead`, in `python-read.mjs`.
-- `stateToolRun(command, cwd)` gives each run of `sage.mjs`:
-  node or the script itself as the program. A program that only reads the file
-  is no run.
-- `ghRuns(command, cwd, path)` gives each gh run's command words and, for
-  `gh api`, its method (core's `ghApiMethod`).
-  `agentGh` allows the listed reads, including `gh status`, `gh workflow list`
-  and `gh auth status` without `--show-token` or `-t`. It allows only three
-  writes, `gh pr create`, `comment` and `edit`. `agentGhWhy` gives the reason.
+- `toolCommands(tool, input)` gives the command lines of a tool call. For Bash, Monitor and PowerShell this is the field `command`. For a terminal MCP tool (`mcp__terminal__*`) it reads a command string, a list of words (each word quoted, so `["bash", "-lc", "git push"]` reads as a shell with its script), and a program with its `args` in a second field. The fields `title`, `name`, `description` and `cwd` are not commands.
+- `stateToolRun(command, cwd)` gives each run of `sage.mjs`: node or the script itself as the program. A program that only reads the file is no run.
+- `ghRuns(command, cwd, path)` gives each gh run's command words and, for `gh api`, its method (core's `ghApiMethod`).
+- `agentGh` allows the listed reads, including `gh status`, `gh workflow list` and `gh auth status` without `--show-token` or `-t`. It allows only three writes: `gh pr create`, `comment` and `edit`. `agentGhWhy` gives the reason.
 
-The merge rule is `mergeRun`, a method of `createCommandPolicy`, because it
-needs the policy's pull request pattern for the one merge form.
+The merge rule is `mergeRun`, a method of `createCommandPolicy`, because it needs the policy's pull request pattern for the one merge form.
 
-These rules guard the common forms against honest mistakes (standing order 70).
-A wrapper program that the reader does not know, a variable or a substitution in
-a program word or a path, a pattern in a path after its literal part, a path
-through a link, code (`node -e`), a script and text piped into a shell can build
-a path or a command while the line runs. These
-are limits of the hook ([What the hook does not stop](../../docs/guide/sandbox.md#what-the-hook-does-not-stop)),
-and the sandbox, GitHub's protection of main and the merge check are the guards.
+These rules guard the common forms against honest mistakes. A wrapper program that the reader does not know, a variable or a substitution in a program word, code (`node -e`), a script and text piped into a shell can build a command while the line runs. These are limits of the hook ([What the hook does not stop](../../docs/guide/sandbox.md#what-the-hook-does-not-stop)). The sandbox, GitHub's protection of main and the merge check are the guards.

@@ -32,7 +32,7 @@ test("the tables on the guide's pages hold every phrase, every command form and 
 
 test("a table fills only between its two lines, and the page text around it stays", (t) => {
   const pages = guideTables(guide(t, ALL)), b = pages.get(`${GUIDE}/b.md`);
-  assert.ok(b.startsWith(`# B\n\n${tableStart("commands")}\n\nAn agent runs only the read forms: `), b.slice(0, 200));
+  assert.ok(b.startsWith(`# B\n\n${tableStart("commands")}\n\nAny agent may run the read forms: `), b.slice(0, 200));
   assert.ok(b.includes(`${tableEnd("commands")}\n\nText after.\n\n${tableStart("limits")}`));
   assert.ok(b.includes("| `max_agents` | 40 | 1 to 50 |"));
   assert.equal(guideTables(guide(t, Object.fromEntries([...pages].map(([f, s]) => [f.split("/").pop(), s])))).get(`${GUIDE}/b.md`), b, "a second build gives the same page");

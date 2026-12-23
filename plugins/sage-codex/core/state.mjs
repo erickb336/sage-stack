@@ -2168,10 +2168,6 @@ function stateForm([cmd, ...args]) {
   } catch { return undefined; }
 }
 const readsOnly = (argv) => stateForm(argv)?.kind === "read";
-function roleReadProject(argv) {
-  const form = stateForm(argv), project = form?.opt?.project;
-  return form?.scoped && typeof project === "string" && isAbsolute(project) ? project : undefined;
-}
 
 const need = (value, what) => value || refuse(`missing ${what}`);
 const shell = (word) => (/^[\w./-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`);
@@ -3698,12 +3694,6 @@ function ownGates(project, { native, chief } = {}, env = process.env) {
 }
 const pickable = (dir, gates) => (archivedIn(dir) ? [] : gates.filter(pendingOf));
 
-function hasLiveRun(project, native, env = process.env) {
-  const { dir, shared } = locate(project, env);
-  const me = shared && rowOf(dir, native)?.id;
-  return !!me && !archivedIn(dir) && read(dir, "runs").some(r => r.chief === me && LIVE.includes(r.status));
-}
-
 function pickupAnswers(project, native, env = process.env) {
   const { dir, me, pending } = ownGates(project, { native }, env);
   if (!pending.length) return [];
@@ -4838,5 +4828,5 @@ const { bindings, fillCommits, link, locate, movePlans, notePlugin, ownFolder, p
   listed: (root) => known(root, undefined, undefined, true),
   enroll });
 const { chiefs, chiefRow, rowOf } = createChiefs({ now, provider, readRegular, refuse, rowsOf, sheetText, swap });
-return { capacityWrite, capacityPlace, sandboxRows, SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, branchBar, actorOptions, git, projectRoot, roleReadProject, readsOnly, stateForm, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, mergeAnswer, boardLandingCheck, carryOver, logbookView, sage, keepRunActor, keepReport, recordReport, stopReport, keepRunText, keepSpend, keepUsage, keepRefusal, observePush, compareRetainedReport, ownGates, hasLiveRun, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
+return { capacityWrite, capacityPlace, sandboxRows, SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, branchBar, actorOptions, git, projectRoot, readsOnly, stateForm, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, mergeAnswer, boardLandingCheck, carryOver, logbookView, sage, keepRunActor, keepReport, recordReport, stopReport, keepRunText, keepSpend, keepUsage, keepRefusal, observePush, compareRetainedReport, ownGates, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
 }

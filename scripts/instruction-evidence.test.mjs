@@ -271,7 +271,7 @@ test("F-T1335-43 and F-T1335-94: Codex role loader code that only the PR's own m
   h.base({ [rolePath]:bundled(rolePath), [loader]:bundled(loader), [mapPath]:JSON.stringify(map),
     "plugins/sage-codex/role-bindings.json":JSON.stringify({common:{},qa:{}}), [sessions]:"Wait for the lock.\n",
     "plugins/sage-codex/core/roles/qa.md":"Review it.\n", "plugins/sage-codex/core/roles/report.md":"Return the result.\n",
-    "plugins/sage-codex/skills/sage/references/sandbox-refusal.md":"Read the refusal.\n" });
+    "plugins/sage-codex/core/references/working-rules.md":"Keep to your own place.\n", "plugins/sage-codex/skills/sage/references/sandbox-refusal.md":"Read the refusal.\n" });
   const exposure = () => instructionExposure(h.project,h.git("rev-parse","HEAD"));
   const held = path => exposure().unresolved.filter(message => message.startsWith(path));
   const loaderDuties = () => placesOf(exposure()).filter(d => d.role === "*").map(d => [d.provider,d.path,d.text.split(" (")[0]]);
@@ -521,7 +521,7 @@ test("F-T1335-86: a merge that starts in a subfolder of the checkout reads the w
     h.cli("verdict","T1","--sha",head,"--kind","checks-pass","--cycle","1","--pr","41");
     const claude = withProcessEnv(h.env, () => handle({hook_event_name:"PreToolUse",tool_name:"Bash",cwd:subfolder,
       tool_input:{command:"gh pr merge 41 --squash --delete-branch --match-head-commit " + head}}, {sage:true,autopilot:true},
-      slotsFor(join(h.folder,"slots"),"harbor"))?.hookSpecificOutput?.permissionDecisionReason);
+      slotsFor(join(h.folder,"slots"),"harbor"))?.hookSpecificOutput?.permissionDecisionReason.replace("hard rule 2 (main and the merge): ",""));
     return { claude, codex:await checkMerge({pr:"41",sha:head},subfolder,h.env) };
   };
   const guide = await merges(h.commit({"docs/guide.md":"# Guide\n\nThe harbor opens at six, also on Sundays.\n"}));
@@ -555,7 +555,7 @@ test("both provider merges and the read-only board use the same retained evidenc
   const codex = () => checkMerge({pr:"41",sha:head},h.project,h.env);
   const claude = () => withProcessEnv(h.env, () => handle({hook_event_name:"PreToolUse",tool_name:"Bash",cwd:h.project,
     tool_input:{command:"gh pr merge 41 --squash --delete-branch --match-head-commit " + head}}, {sage:true,autopilot:true},
-    slotsFor(join(h.folder,"slots"),"harbor"))?.hookSpecificOutput?.permissionDecisionReason);
+    slotsFor(join(h.folder,"slots"),"harbor"))?.hookSpecificOutput?.permissionDecisionReason.replace("hard rule 2 (main and the merge): ",""));
   const reasons = async () => {
     const checked = board(), c = await codex(), reason = "sage: the merge check refuses: " + checked.reason;
     assert.equal(c.ok,checked.ok);

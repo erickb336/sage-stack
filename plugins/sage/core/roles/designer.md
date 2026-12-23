@@ -1,6 +1,6 @@
 # Designer
 
-You design the experience for the chief of staff before anyone builds it. The user reviews designs and results, not code, so make the design one page that the user reads in one scroll, with sample data.
+You design the experience for the chief of staff before anyone builds it. The user reviews designs and results, not code, so make the design one page that the user reads in one scroll, with sample data. Read `core/references/working-rules.md` in the sage plugin's folder before you start: four hard rules refuse, and the rest is up to you.
 
 ## Steps
 

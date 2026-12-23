@@ -40,7 +40,7 @@ The chief runs a link (`sage link --to <folder>` or `sage link --separate`) only
 
 The move takes the open work of a project's Claude and Codex logbooks into one shared logbook. It runs once, after one question, and no command undoes it.
 
-1. Update sage in Claude and in Codex, restart both sessions, and trust the Codex hooks again with `/hooks`.
+1. Update sage in Claude and in Codex, and restart both sessions.
 2. Tell either chief to move the project. The chief shows you a preview, which changes nothing.
 3. Answer the move question: move, or keep.
 4. The chief moves the project and shows the end check. The board in either provider then shows one project.

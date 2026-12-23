@@ -664,14 +664,15 @@ function hookWorld(t) {
   const denied = (out) => out?.hookSpecificOutput?.permissionDecision === "deny" ? out.hookSpecificOutput.permissionDecisionReason : undefined;
   const said = (command, session, more = {}) => {
     const out = send({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command, description: "kept" }, ...more }, session), given = out?.hookSpecificOutput?.updatedInput;
-    if (given) assert.deepEqual([given.description, given.command.slice(0, command.length)], ["kept", command], "the hook adds to the end of the command and keeps the other fields");
-    return denied(out) ?? (given && `added ${given.command.slice(command.length).trim()}`);
+    const [added] = / --(?:lead|chief)=\S+/.exec(given?.command ?? "") ?? [];
+    if (given) assert.deepEqual([given.description, given.command.replace(added, "")], ["kept", command], "the hook adds one option to the command and keeps the other fields");
+    return denied(out) ?? (given && `added ${added.trim()}`);
   };
   const bash = (command, session, more) => said(`node ${TOOL} ${command}`, session, more);
   return { ...w, env, send, said, bash, denied };
 }
 
-test("T1491: a fresh Claude session in sage mode gets its first sample, because the hook adds its chief row as at any chief write; a lead, a helper, another chief's id, another project's id and an unshared logbook stay refused", t => {
+test("T1491: a fresh Claude session in sage mode gets its first sample, because the hook adds its chief row as at any chief write; another chief's id, another project's id and an unshared logbook stay refused", t => {
   const w = hookWorld(t);
   const args = (project, request, ...more) => ["preview", ...more, "--project", project, "--json", JSON.stringify(request)];
   const line = words => words.slice(0, -1).join(" ") + " '" + words.at(-1) + "'";
@@ -703,8 +704,9 @@ test("T1491: a fresh Claude session in sage mode gets its first sample, because 
   assert.equal(w.denied(w.send({ hook_event_name: "PreToolUse", tool_name: "Agent", tool_input: start, tool_use_id: "start-1" }, "old")), undefined);
   w.send({ hook_event_name: "PostToolUse", tool_name: "Agent", tool_use_id: "start-1", tool_response: { status: "async_launched", agentId: "lead-1" } }, "old");
   w.send({ hook_event_name: "SubagentStart", agent_id: "lead-1", agent_type: "sage:lead" }, "old");
-  assert.match(w.bash("preview --json x --lead R1", "old", { agent_id: "lead-1", agent_type: "sage:lead" }), /"preview" is not on a lead's list/);
-  assert.match(w.bash("preview --json x", "old", { agent_id: "impl-1", agent_type: "sage:implementer" }), /"preview" writes the logbook, or is not a read command/);
+  assert.equal(w.bash("preview --json x", "old", { agent_id: "lead-1", agent_type: "sage:lead" }), "added --lead=R1", "the state tool answers it");
+  assert.match(owned(w, "Claude", ...args(w.project, picker, "--lead", "R1")).stderr, /A preview needs an existing chief of this shared project/);
+  assert.equal(w.bash("preview --json x", "old", { agent_id: "impl-1", agent_type: "sage:implementer" }), undefined, "the state tool answers it");
   const other = join(w.base, "other");
   gitRepo(other);
   assert.equal(w.bash(line(args(other, picker)), "s1"), undefined, "an unshared logbook has no chief for the hook to name");
@@ -814,13 +816,13 @@ test("F-T618-17: in the Claude hook the gh pr merge of the chief before a take r
   const first = claude.chiefFor(w.project, "s1", w.env), second = claude.chiefFor(w.project, "s2", w.env);
   verified("--chief", first);
   assert.equal(merge("s1"), undefined, "the owning chief merges");
-  assert.match(merge("s2"), /^sage: the merge check refuses: T1 belongs to chief C1 \(claude\), not to C2\. Nothing changed\./, "a chief that never owned it");
+  assert.match(merge("s2"), /^sage: hard rule 2 .*: the merge check refuses: T1 belongs to chief C1 \(claude\), not to C2\. Nothing changed\./, "a chief that never owned it");
   sage("pickup", "T1", "--why", "take it", "--chief", second);
-  assert.match(merge("s1"), /^sage: the merge check refuses: T1 belongs to chief C2 \(claude\), not to C1\. Nothing changed\. T1 "[^"]+" \(.*\) is not free: /, "the chief before");
+  assert.match(merge("s1"), /^sage: hard rule 2 .*: the merge check refuses: T1 belongs to chief C2 \(claude\), not to C1\. Nothing changed\. T1 "[^"]+" \(.*\) is not free: /, "the chief before");
   assert.equal(merge("s2"), undefined, "the new owning chief merges");
   for (const prompt of ["sage mode", "autopilot on"]) w.send({ hook_event_name: "UserPromptSubmit", prompt, session_id: undefined });
   const anonymous = w.denied(w.send({ hook_event_name: "PreToolUse", tool_name: "Bash", session_id: undefined, tool_input: { command: `gh pr merge 41 --squash --delete-branch --match-head-commit ${SHA}` } }));
-  assert.match(anonymous ?? "", /^sage: the merge check refuses: the merge check refuses every merge, because sage has no session identity for this chief/, "F-T618-27: an event with no session id gets no pass on a shared logbook");
+  assert.match(anonymous ?? "", /^sage: hard rule 2 .*: the merge check refuses: the merge check refuses every merge, because sage has no session identity for this chief/, "F-T618-27: an event with no session id gets no pass on a shared logbook");
 });
 
 test("F-T618-26: an ended task of another chief on the same SHA never bars a live task's merge; a live one still does", (t) => {
@@ -870,7 +872,7 @@ test("the Claude hook adds the chief to a take, adds none to a gate answer, and 
   assert.equal(JSON.parse(readFileSync(kept, "utf8")).text, text, "the stop after the run's end keeps the report");
 });
 
-test("the Claude hook adds a lead's own lead run to its write in a shared logbook, refuses another id, and a helper writes nothing; the lead's start gives the project its commit identity", (t) => {
+test("the Claude hook adds a lead's own lead run to its write in a shared logbook, also in a chain, and the state tool checks each other write; the lead's start gives the project its commit identity", (t) => {
   const w = hookWorld(t);
   const sage = (...args) => claude.sage([...args, "--project", w.project], w.env);
   const local = (key) => spawnSync("git", ["-C", w.project, "config", "--local", "--get", key], { encoding: "utf8" }).stdout.trim();
@@ -893,20 +895,19 @@ test("the Claude hook adds a lead's own lead run to its write in a shared logboo
   assert.equal(execFileSync("git", ["-C", tree, "log", "-1", "--format=%an <%ae> %cn <%ce>"], { encoding: "utf8" }).trim(), "Some One <12345+someone@users.noreply.github.com> Some One <12345+someone@users.noreply.github.com>", "a task worktree commits with it, also with a scratch home");
   const lead = { agent_id: "lead-1", agent_type: "sage:lead" };
   assert.equal(w.bash("task T1 set state=building", "s1", lead), "added --lead=R1");
-  const ONE = /^sage: a lead writes as its own lead run R1, which the hook adds: leave out --lead and --chief\. /;
-  assert.match(w.bash(`task T1 set state=building --lead R1 --chief ${chief}`, "s1", lead), ONE);
-  assert.match(w.bash(`task T1 set state=building --chief ${chief}`, "s1", lead), ONE);
-  assert.match(w.bash("task T1 set state=building --lead R9", "s1", lead), ONE);
-  assert.match(w.bash("standing add order", "s1", lead), /A lead writes the logbook only with .*, while its lead run runs\./);
-  assert.equal(w.bash("task T1 set state=building --lead R1", "s1", lead), undefined);
-  assert.match(w.bash("task T1 set state=building", "s1", { agent_id: "qa-1", agent_type: "sage:qa" }), /writes the logbook, or is not a read command/);
+  for (const given of ["--lead R1", "--lead R9", `--chief ${chief}`, `--lead R1 --chief ${chief}`]) assert.equal(w.bash(`task T1 set state=building ${given}`, "s1", lead), undefined, `the state tool checks ${given}`);
+  assert.equal(w.said(`cd ${w.project} && node ${TOOL} task T1 set state=building | tail -1`, "s1", lead), "added --lead=R1", "a chain and a pipe");
+  assert.equal(w.bash("standing add order", "s1", lead), "added --lead=R1");
+  assert.throws(() => sage("standing", "add", "order", "--lead", "R1"), /is not on a lead's list/, "the state tool answers it");
+  assert.equal(w.bash("task T1 set state=building", "s1", { agent_id: "qa-1", agent_type: "sage:qa" }), undefined);
+  assert.throws(() => sage("task", "T1", "set", "state=building"), /--chief/, "a write that names no owner");
 });
 
-test("T928: one lead policy in core: a lead's write to another task, a command off its list and a wrong state move get the same plain reason from the state tool of each provider, the Claude hook and the Codex gate", async (t) => {
+test("T928: one lead policy in core: a lead's write to another task, a command off its list and a wrong state move get the same plain reason from the state tool of each provider and the Codex server; the Claude hook leaves it to the state tool", async (t) => {
   const w = hookWorld(t);
   const { callerRefusal: refusal } = await import(at("../plugins/sage-codex/hooks/gate-hook.mjs"));
   const { argvFor } = await import(at("../plugins/sage-codex/mcp/state-server.mjs"));
-  const callerRefusal = (caller, name, input, env) => refusal(caller, name, input, env, argvFor(name, input));
+  const callerRefusal = (caller, name, input) => refusal(caller, name, argvFor(name, input));
   const sage = (...args) => claude.sage([...args, "--project", w.project], w.env);
   sage("link", "--separate");
   w.send({ hook_event_name: "UserPromptSubmit", prompt: "sage mode" });
@@ -929,19 +930,17 @@ test("T928: one lead policy in core: a lead's write to another task, a command o
     for (const [provider, tool] of [["Claude", claude], ["Codex", codex]]) {
       assert.throws(() => tool.sage([...words, "--project", w.project, "--lead", "R1"], w.env), { message: `${reason} Nothing changed.` }, `the ${provider} state tool: ${words.join(" ")}`);
     }
-    const hook = w.bash([...words.map((word) => (word.includes("|") ? "a,b" : word)), "--lead", "R1"].join(" "), "s1", lead) ?? "";
-    assert.ok(hook.startsWith(`sage: ${reason} A lead writes the logbook only with`), `the Claude hook: ${words.join(" ")}: ${hook}`);
-    assert.equal(callerRefusal(caller, name, { project: w.project, ...input }, w.env), `sage: ${reason}`, `the Codex gate and server: ${name}`);
+    assert.equal(w.bash([...words.map((word) => (word.includes("|") ? "a,b" : word)), "--lead", "R1"].join(" "), "s1", lead), undefined, `the Claude hook: ${words.join(" ")}`);
+    assert.equal(callerRefusal(caller, name, { project: w.project, ...input }), undefined, `the Codex gate: ${name}`);
   }
   assert.equal(readFileSync(join(claude.storeDir(w.project, w.env), "tasks.tsv"), "utf8"), before, "nothing changed");
   assert.equal(w.bash("task T1 set state=building --lead R1", "s1", lead), undefined);
-  assert.equal(callerRefusal(caller, "task_set", { project: w.project, task: "T1", fields: { state: "building" } }, w.env), undefined);
-  assert.equal(callerRefusal(caller, "merge_check", { project: w.project, sha: "0".repeat(40), pr: 41 }, w.env), undefined, "T1239: a Codex lead reads the merge check, which names a docs-only head");
+  assert.equal(callerRefusal(caller, "merge_check", { project: w.project, sha: "0".repeat(40), pr: 41 }), undefined, "T1239: a Codex lead reads the merge check, which names a docs-only head");
   assert.equal(w.bash(`merge-check --sha ${"0".repeat(40)} --pr 41`, "s1", lead), undefined, "T1239: a Claude lead reads the merge check too");
   assert.match(codex.sage(["task", "T1", "set", "state=building", "--project", w.project, "--lead", "R1"], w.env), /^T1 building/);
 });
 
-test("T927, T1282: the Claude chief runs worktrees and its prune with no --chief in a shared logbook; a lead and a helper read the list (a read form) and never prune", (t) => {
+test("T927, T1282: the Claude chief runs worktrees and its prune with no --chief in a shared logbook; a lead and a helper read the list (a read form)", (t) => {
   const w = hookWorld(t);
   const sage = (...args) => claude.sage([...args, "--project", w.project], w.env);
   sage("link", "--separate");
@@ -956,11 +955,9 @@ test("T927, T1282: the Claude chief runs worktrees and its prune with no --chief
   w.send({ hook_event_name: "SubagentStart", agent_id: "lead-1", agent_type: "sage:lead" });
   for (const line of ["worktrees", "worktrees prune --yes"]) assert.equal(w.bash(line), undefined, `the chief: ${line}`);
   assert.deepEqual([w.bash("worktrees", "s1", { agent_id: "qa-1", agent_type: "sage:qa" }), w.bash("worktrees", "s1", { agent_id: "lead-1", agent_type: "sage:lead" })], [undefined, undefined], "worktrees is a read form");
-  assert.match(w.bash("worktrees prune --yes", "s1", { agent_id: "qa-1", agent_type: "sage:qa" }), /"worktrees prune" writes the logbook, or is not a read command of the state tool\./, "a helper never prunes");
-  assert.match(w.bash("worktrees prune --yes --lead R1", "s1", { agent_id: "lead-1", agent_type: "sage:lead" }), /is not on a lead's list/, "a lead never prunes");
 });
 
-test("F-T1143-1, T1282: the Claude hook lets the chief run the documented prior-art add from a file, with no --chief in a shared logbook; a lead and a helper read the index (a read form) and add no rows", (t) => {
+test("F-T1143-1, T1282: the Claude hook lets the chief run the documented prior-art add from a file, with no --chief in a shared logbook; a lead and a helper read the index (a read form)", (t) => {
   const w = hookWorld(t);
   const sage = (...args) => claude.sage([...args, "--project", w.project], w.env);
   sage("link", "--separate");
@@ -976,8 +973,6 @@ test("F-T1143-1, T1282: the Claude hook lets the chief run the documented prior-
   const add = `prior-art reviews add --file '${join(w.base, "R9", "prior-art-reviews.md")}'`;
   for (const line of ["prior-art", "prior-art reviews", add]) assert.equal(w.bash(line), undefined, `the chief: ${line}`);
   for (const line of ["prior-art", "prior-art reviews"]) for (const agent of [{ agent_id: "qa-1", agent_type: "sage:qa" }, { agent_id: "lead-1", agent_type: "sage:lead" }]) assert.equal(w.bash(line, "s1", agent), undefined, `${agent.agent_type}: ${line} is a read form`);
-  assert.match(w.bash(add, "s1", { agent_id: "qa-1", agent_type: "sage:qa" }), /writes the logbook, or is not a read command of the state tool\./, "a helper adds no rows");
-  assert.match(w.bash(`${add} --lead R1`, "s1", { agent_id: "lead-1", agent_type: "sage:lead" }), /is not on a lead's list|a lead runs a write of the state tool only as one plain command/, "a lead adds no rows");
   const shown = ["plugins/sage/agents/chief-of-staff.md", "plugins/sage/skills/sage/SKILL.md", "plugins/sage/skills/sage/references/commands.md", "plugins/sage/core/references/prior-art.md"]
     .flatMap((path) => [...readFileSync(at(`../${path}`), "utf8").matchAll(/`(?:sage )?(prior-art <topic> add [^`]*)`/g)].map((m) => [path, m[1]]));
   assert.equal(shown.length, 4, "each Claude text shows the add command once");
@@ -1247,7 +1242,7 @@ function pushWorld(t) {
   const sage = (tool, ...args) => tool.sage([...args, "--project", w.project], w.env);
   return { ...w, env, tree, calls, hook, push, sage };
 }
-const pushBar = (branch, owner, provider, me) => new RegExp(`^sage: ${branch} is a branch of T1, so only its owning chief pushes it\\. T1 belongs to chief ${owner} \\(${provider}\\), not to ${me}\\. Nothing changed\\. T1 .* is not free: `);
+const pushBar = (branch, owner, provider, me) => new RegExp(`^sage: hard rule 2 \\(main and the merge\\): ${branch} is a branch of T1, so only its owning chief pushes it\\. T1 belongs to chief ${owner} \\(${provider}\\), not to ${me}\\. Nothing changed\\. T1 .* is not free: `);
 const providerOf = (tool) => (tool === claude ? "claude" : "codex");
 
 for (const [name, own, other] of pairs) {
@@ -1271,7 +1266,7 @@ for (const [name, own, other] of pairs) {
       for (const tool of [own, other]) assert.equal(w.push(tool, `git -C ${w.tree} push origin sage/t9-free`, agent), undefined, "a branch that no task uses");
     }
     w.hook(claude, { hook_event_name: "UserPromptSubmit", prompt: "sage mode", session_id: undefined });
-    assert.match(w.push(claude, sent, false, { session_id: undefined }) ?? "passed", /^sage: the hook cannot tell which chief owns sage\/t1-a \(sage has no session identity for this chief/);
+    assert.equal(w.push(claude, sent, false, { session_id: undefined }), undefined, "an owner that the hook cannot tell stops no push (T1563)");
     assert.equal(w.push(claude, `git -C ${w.tree} push origin sage/t9-free`, false, { session_id: undefined }), undefined, "a branch that no task uses needs no chief");
     w.sage(other, "run", "add", "T1", "--role", "qa", "--branch", "sage/t1-r", "--chief", after);
     assert.match(w.push(own, `git -C ${w.tree} push origin sage/t1-r`), pushBar("sage/t1-r", after, providerOf(other), before));
@@ -1285,7 +1280,7 @@ for (const [name, own, other] of pairs) {
     legacy.sage(own, "task", "T1", "set", "branch=sage/t1-a");
     for (const tool of [own, other]) for (const agent of [false, true]) {
       assert.equal(legacy.push(tool, `git -C ${legacy.tree} push -u origin sage/t1-a`, agent), undefined, "a legacy logbook");
-      assert.match(legacy.push(tool, `git -C ${legacy.tree} push --force origin rewritten`, agent) ?? "passed", /^sage: sage mode never force-pushes/, "the hook judges this push");
+      assert.match(legacy.push(tool, `git -C ${legacy.tree} push --force origin rewritten`, agent) ?? "passed", /^sage: hard rule 2 .*: sage mode never force-pushes/, "the hook judges this push");
     }
   });
 }
@@ -1298,7 +1293,7 @@ test(`T901: a legacy Claude logbook with a damaged table: a plain push passes as
   writeFileSync(join(claude.storeDir(w.project, w.env), "findings.tsv"), "");
   for (const hook of [claude, codex]) for (const agent of [false, true]) {
     assert.equal(w.push(hook, `git -C ${w.tree} push -u origin sage/t1-a`, agent), undefined, `${providerOf(hook)}${agent ? "'s agent" : ""}: a legacy logbook`);
-    assert.match(w.push(hook, `git -C ${w.tree} push --force origin rewritten`, agent) ?? "passed", /^sage: sage mode never force-pushes/, "the hook judges this push");
+    assert.match(w.push(hook, `git -C ${w.tree} push --force origin rewritten`, agent) ?? "passed", /^sage: hard rule 2 .*: sage mode never force-pushes/, "the hook judges this push");
   }
 });
 

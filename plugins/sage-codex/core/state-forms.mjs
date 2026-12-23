@@ -13,13 +13,13 @@ export const FORMS = [
   { form: "status", when: (pos) => !pos.length, need: READ },
   { form: "logbook", when: (pos) => !pos.length, need: READ },
   { form: "standing [--all]", when: (pos) => !pos.length, need: READ },
-  { form: "config", when: (pos) => !pos.length, need: READ, scoped: true },
-  { form: "task <T>", when: (pos, opt) => one(pos) && task(pos[0]) && none(opt, "why"), need: READ, scoped: true },
+  { form: "config", when: (pos) => !pos.length, need: READ },
+  { form: "task <T>", when: (pos, opt) => one(pos) && task(pos[0]) && none(opt, "why"), need: READ },
   { form: "log <T>", when: (pos, opt) => one(pos) && (task(pos[0]) || pos[0] === "-") && none(opt, "why", "owner"), need: READ },
   { form: "finding show <T> <key>", when: ([sub, id, key, ...more]) => sub === "show" && task(id) && key !== undefined && !more.length, need: READ },
   { form: "pages <T>", when: (pos, opt) => one(pos) && task(pos[0]) && none(opt, "run", "text"), need: READ },
   { form: "merge-check --sha <sha>", when: (pos) => !pos.length, need: READ },
-  { form: "board <T> --view task", when: (pos, opt) => one(pos) && task(pos[0]) && opt.view === "task" && none(opt, "name-hex"), need: READ, scoped: true },
+  { form: "board <T> --view task", when: (pos, opt) => one(pos) && task(pos[0]) && opt.view === "task" && none(opt, "name-hex"), need: READ },
   { form: "pickup", when: (pos) => !pos.length, need: READ },
   { form: "stats [--task <T>]", when: (pos) => !pos.length, need: READ },
   { form: "worktrees", when: (pos) => !pos.length, need: READ },
@@ -88,6 +88,5 @@ export const writerClass = formOf;
 export const namesNoChief = (kind) => kind === "read" || kind === "free";
 
 export const READ_FORMS = FORMS.filter((r) => r.need === READ).map((r) => r.form);
-export const READ_LIST = `${READ_FORMS.slice(0, -1).join(", ")} or ${READ_FORMS.at(-1)}`;
 export const LEAD_COMMANDS = [...new Set(FORMS.flatMap((r) => (r.lead ? [r.lead] : [])))];
 export const FORM_COMMANDS = [...new Set(FORMS.map(commandOf))];

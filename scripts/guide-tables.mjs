@@ -50,7 +50,7 @@ function whoRuns(row) {
 
 function commands() {
   return [
-    `An agent runs only the read forms: ${list(READ_FORMS.map(code))}. Every other form writes the logbook.`,
+    `Any agent may run the read forms: ${list(READ_FORMS.map(code))}. Every other form writes the logbook: only the chief and a lead record there.`,
     "",
     table(["Command", "Who runs it"], FORMS.map((row) => [code(`sage ${row.form}`), whoRuns(row)])),
   ].join("\n");

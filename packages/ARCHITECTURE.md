@@ -61,10 +61,10 @@ not another source layer. Tests run each bundle outside the checkout.
 
 Task state, the state tool, the board, role rules and role text, the principles
 of each role, brief and report reading, the command reader and the shared
-policies live in core. The shared policies are the merge-command reading, the
-push rule, the logbook-write rule, the agent `gh` list, the stash, process and
-board config rules, the edit rules of the chief and of the read-only roles,
-and the mode phrases. Both providers call them.
+policies live in core. The shared policies are the four hard rules
+(`hard-rules.mjs`), the merge-command reading, the push rule, the agents'
+state-tool rule, the agent `gh` list, the stash and process rules, and the mode
+phrases. Both providers call them.
 
 The sandbox reader (`sandbox-state.mjs`) reads the sandbox keys of Claude Code's
 settings and of Codex's `config.toml`, kept as data. It names no host
@@ -73,7 +73,7 @@ configuration path: each provider passes the places of the files
 command shows both providers from either plugin. It never writes those files.
 
 The protected places (`protected-places.mjs`, T1518) are one table of the 17
-places that no agent command may write. The hook's read-only rule, `sage sandbox
+places that no agent command may write. Hard rule 1 of the hook, `sage sandbox
 entries` and the probe all read it. The probe
 (`skills/sage/probe.mjs` in each plugin) runs inside the sandbox, because the
 state tool is an excluded command. The lines of a place follow the kernel's
@@ -98,12 +98,16 @@ and the text. Rule 1 reads the protected places table with a read column
 agent gh list; rule 3 holds the table of each role's own place; rule 4 holds the
 first upload and the default branch move (`first-upload.mjs`, moved from the
 Claude hook). A hook that can ask the owner passes `ask: true`; the Codex hook
-cannot, so the module refuses there with the command for the owner. Where an
-older guard of a hook overlaps a hard rule, the module decides first; a later
-pull request (T1563) removes the guards that become guidance.
+cannot, so the module refuses there with the command for the owner. No
+other guard of a hook refuses a call, except the answers of the start record
+(a queued run, a lead with no run, an agent that already runs) and, in Claude Code,
+to a state tool write that names another chief. When the hook or
+core fails, `fault-rule.mjs` loads with no other module: it refuses only a call
+that can touch a hard rule. In Codex, when the gate itself does not load or
+answer, the launcher (`launch.mjs`) refuses only a merge or a push.
 
-The Claude hook still holds rules that only Claude can run, such as the agent
-caps and the lead's early gap check. Move such a rule into core behind an explicit
+The Claude hook still holds rules that only Claude can run, such as the
+start record and the stop notes. Move such a rule into core behind an explicit
 operation contract when the other provider needs it. Keep native identity and
 event correlation in each provider. Do not move native transport code into core
 merely to reduce adapter size.

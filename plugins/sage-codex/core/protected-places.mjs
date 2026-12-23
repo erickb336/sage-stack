@@ -8,7 +8,7 @@ export function protectedPlaces(roots, env = process.env, folders = {}) {
   const home = resolve(env.HOME || homedir()), at = (file) => join(home, file);
   const rows = (place, ...lines) => lines.filter((line) => line.path).map((line) => ({ place, ...line, path: resolve(line.path) }));
   return [
-    ...rows("the logbook", ...roots.map((path) => ({ path }))),
+    ...rows(LOGBOOK, ...roots.map((path) => ({ path }))),
     ...rows("~/.claude", { path: folders.claude, name: "the Claude config folder" }, { path: at(".claude") }),
     ...rows("~/.claude.json", { path: at(".claude.json"), prefix: true }, { path: at(".claude.json.backup") }),
     ...rows("~/.codex", { path: folders.codex, name: "the Codex config folder" }, { path: at(".codex") }),
@@ -16,13 +16,13 @@ export function protectedPlaces(roots, env = process.env, folders = {}) {
   ];
 }
 
-const BOARD = "the board's state (~/.config/sage-board)";
-const CREDENTIALS = [".aws", ".netrc", ".npmrc", ".docker/config.json", ".gnupg"];
+export const LOGBOOK = "the logbook", BOARD = "the board's state (~/.config/sage-board)";
+const CREDENTIALS = [".aws", ".netrc", ".npmrc", ".docker/config.json", ".gnupg", ".git-credentials", ".kube/config"];
 export function hardPlaces(roots, env = process.env, folders = {}, { plugin, checkouts = [] } = {}) {
   const home = resolve(env.HOME || homedir()), at = (file) => join(home, file);
   const each = (folder, dot) => [...new Set([folders[folder], at(dot)].filter(Boolean).map((path) => resolve(path)))];
   const line = (place, path, more = {}) => ({ place, path: resolve(path), ...more });
-  const sandbox = protectedPlaces(roots, env, folders).map((row) => ({ ...row, ...(row.place === "~/.ssh" ? { read: true } : {}) }));
+  const sandbox = protectedPlaces(roots, env, folders).map((row) => ({ ...row, ...(["~/.ssh", "~/.claude.json"].includes(row.place) ? { read: true } : {}) }));
   return [
     ...sandbox,
     ...CREDENTIALS.map((file) => line(`~/${file}`, at(file), { read: true })),
@@ -31,7 +31,7 @@ export function hardPlaces(roots, env = process.env, folders = {}, { plugin, che
     line(BOARD, at(".config/sage-board")),
     ...["board.json", "state"].map((file) => line(BOARD, at(`.config/sage-board/${file}`), { read: true })),
     line(BOARD, at(".config/sage-board/.board-"), { read: true, prefix: true }),
-    ...each("claude", ".claude").flatMap((dir) => [line("~/.claude/.credentials.json", join(dir, ".credentials.json"), { read: true }), line("~/.claude/settings*.json", join(dir, "settings"), { read: true, prefix: true })]),
+    ...each("claude", ".claude").flatMap((dir) => [line("~/.claude.json", join(dir, ".claude.json"), { read: true }), line("~/.claude/.credentials.json", join(dir, ".credentials.json"), { read: true }), line("~/.claude/settings*.json", join(dir, "settings"), { read: true, prefix: true })]),
     ...each("codex", ".codex").flatMap((dir) => [line("~/.codex/auth.json", join(dir, "auth.json"), { read: true }), line("~/.codex/config.toml", join(dir, "config.toml"), { read: true }), line("Codex's work trees", join(dir, "worktrees"), { open: true })]),
     ...(plugin ? [line("the sage plugin's folder", plugin)] : []),
     ...checkouts.flatMap((dir) => [".codex", ".claude/settings.json", ".claude/settings.local.json"].map((file) => line(file === ".codex" ? "the project's .codex folder" : "the project's Claude settings", join(dir, file), { inner: true }))),

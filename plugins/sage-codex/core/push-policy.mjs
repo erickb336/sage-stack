@@ -5,9 +5,8 @@ import { GIT_VALUE, gitSubcommand, programName, unreadable } from "./command-pol
 import { identityWords, sh } from "./agent-rules.mjs";
 import { GH_READ_MS, GIT_READ_MS, PUSH_DRY_RUN_MS, readTime, SlowRead, timedOut } from "./host-limits.mjs";
 import { ghReadLimit } from "./pull-request.mjs";
+import { gitChanges, literalNames } from "./shell-write-policy.mjs";
 import { STABLE } from "./stable.mjs";
-
-const capital = (text) => text[0].toUpperCase() + text.slice(1);
 
 export function gitHubRepository(url) {
   const m = /^(?:(?:https|ssh):\/\/(?:[^@\/\s?#%]+@)?(?:ssh\.)?github\.com(?::\d+)?\/|[^@\/\s:?#%]+@(?:ssh\.)?github\.com:)([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/i.exec(url ?? "");
@@ -30,16 +29,17 @@ export const readGh = (args) => {
 const MOST_COMMITS = 1000;
 const REPORT = "report it: an agent tells the chief, and the chief tells the user";
 const shown = (email) => JSON.stringify(email.length > 80 ? `${email.slice(0, 80)}…` : email).slice(1, -1).replace(/[\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
-const anonymous = (url) => url.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/]*@/i, "$1").replace(/^[^/:@]+@(?=[^/]*:)/, "");
 const DRY_RUN = ["--dry-run", "--porcelain", "--no-quiet", "--no-verify", "--recurse-submodules=check", "--receive-pack=git-receive-pack", "--dry-run"];
-const REF_LINE = /^([ +\-*=!])\t([^\t]*):([^\t]*)\t/;
+const REF_LINE = /^([ +\-*=])\t([^\t]*):([^\t]*)\t/;
 const FORCE = "sage mode never force-pushes. Push a new commit instead.";
-const LATE = "the hook checks a push before its command starts, so a program before the push in the same command (such as a commit) could change what it sends. Nothing was sent. Run git push as a command of its own; a cd before it and a pipe after it are fine.";
-const OPTIONS = "the hook cannot check these options safely before the dry run. Nothing was sent. Use git push -u <remote> <branch>.";
-const UNKNOWN = "the hook cannot verify this destination before the dry run. Nothing was sent. Use a GitHub remote of this checkout, by name.";
-const INCOMPLETE = "git's dry run gave an incomplete list of refs. Nothing was sent. Check the remote and push the task's branch by name.";
+const UNSEEN = "the hook cannot see which branch this push sends, so it refuses the push. Nothing was sent. Name the branch: git push -u origin <branch>.";
+const TAG = "this push sends a tag. Nothing was sent. sage mode pushes branches only; a release makes its tag with gh release create. When git follows tags (--follow-tags, or the git setting push.followTags), push with --no-follow-tags.";
+const SETTING = /^(?:user\.(?:email|name)|push\.(?:default|followTags)|remote\.[\w-]+\.push)=/i;
 const FLAG = /^(-[qvnud46]+|--(all|branches|tags|delete|set-upstream|porcelain|quiet|verbose|atomic|progress|prune|(no-)?(dry-run|verify|follow-tags)|recurse-submodules=no|push-option=.+))$/;
-const FORCED = /^(-[^-]*f|--(force|mirror))/;
+const FORCED = /^(-[^-o]*f|--(force|mi))/, DELETE = /^(-[^-o]*d|--delete$)/;
+const MAIN = /^(?:main|master)$/i, MOVES = /^(?:checkout|switch|branch|config|remote|symbolic-ref)$/i;
+const UNREAD = /^(?:[^:+][^:]*:)?(?:refs\/)?(?:heads\/)?\$[^:/]*$/;
+const LOCAL = (url) => /^file:/i.test(url) || !/^[^/]*:/.test(url);
 const TO_STABLE = `${STABLE} is the branch that users install: it moves only forward, past reviewed changes, through the state tool's stable move, which only the chief runs. Push the task's branch and open a pull request.`;
 
 export function createPushPolicy({ readGh: ghReader = readGh, mainReason = "work reaches main only through a pull request. Push the task's branch and open a pull request.", moveNote = "" } = {}) {
@@ -50,124 +50,118 @@ export function createPushPolicy({ readGh: ghReader = readGh, mainReason = "work
   function pushProblem(command, cwd, hooks = {}) {
     let programs;
     try {
-      ({ programs } = programsRun(command, cwd, undefined, { contextEvidence: true }));
+      ({ programs } = programsRun(literalNames(command, { HOME: process.env.HOME, TMPDIR: process.env.TMPDIR }), cwd, undefined, { contextEvidence: true }));
     } catch (e) {
       return pushText(bare(command)) ? `${unreadable(e, "a push")} Write the push as a plain git push.` : undefined;
     }
-    let later = false;
-    try {
-      for (const { run, wrapper, uncertainDirectory } of programs) {
-        if (wrapper) continue;
-        const push = programName(run.word) === "git" && /^push$/i.test(gitSubcommand(run.args, 0));
-        const why = push ? (later ? LATE : pushWhy(run.args, uncertainDirectory ? undefined : run.dir ?? cwd, hooks)) : sendsOtherwise(run.word, run.args);
-        if (why) return why;
-        later ||= programName(run.word) !== "cd";
-      }
-    } catch (e) {
-      if (!(e instanceof SlowRead)) throw e;
-      return `the hook could not check this push in time (${e.message}), so it refuses the push. Nothing was sent. Push again in a minute. If it is refused again, ${REPORT}.`;
+    const earlier = { run: false, moved: false, tags: [] };
+    for (const { run, wrapper, uncertainDirectory, folders } of programs) {
+      if (wrapper) continue;
+      const sub = programName(run.word) === "git" ? gitSubcommand(run.args, 0).toLowerCase() : "";
+      const why = sub === "push" ? pushWhy(run, folders, uncertainDirectory, hooks, earlier) : sendsOtherwise(run.word, run.args);
+      if (why) return why;
+      earlier.run ||= programName(run.word) !== "cd";
+      earlier.moved ||= MOVES.test(sub) && gitChanges(run.args);
+      if (sub === "tag") earlier.tags.push(...run.args);
     }
     return undefined;
   }
-  function pushWhy(words, cwd, { owner, identity, stable }) {
-    if (cwd === undefined || !isAbsolute(cwd)) return "the hook cannot tell which checkout this push runs in, after a cd that it cannot follow (cd $X, cd -). Name the checkout with git -C <dir>.";
-    let k = 0;
+  function pushWhy(run, [cwd, ...others], unseenFolder, hooks, earlier) {
+    const { args: words, literals } = run;
+    let k = 0, known = true, remove = false, unseenBranch = false;
+    const before = [];
     for (; !/^push$/i.test(words[k]); k += GIT_VALUE.test(words[k]) ? 2 : 1) {
-      if (words[k] === "-C" || words[k] === "--no-pager") continue;
-      if (words[k] !== "-c" || !/^(?:user\.(?:email|name)|push\.(?:default|followTags))=/i.test(words[k + 1])) return OPTIONS;
+      known &&= words[k] === "-C" || words[k] === "--no-pager" || (words[k] === "-c" && SETTING.test(words[k + 1]));
+      const folder = words[k] === "-C" && !literals?.[k + 1] ? words[k + 1].replace(/^~(?=\/|$)/, process.env.HOME ?? "~") : undefined;
+      if (folder?.includes("$")) unseenFolder = "unread";
+      else before.push(...(folder ? ["-C", folder] : words.slice(k, k + (GIT_VALUE.test(words[k]) ? 2 : 1))));
     }
-    const before = words.slice(0, k), rest = words.slice(k + 1), end = rest.includes("--") ? rest.indexOf("--") : rest.length;
-    const read = (args) => { const r = runGit(cwd, [...before, ...args], args[0]); return r.status === 0 ? r.stdout : undefined; };
+    const elsewhere = unseenFolder === "unread" && others.length ? pushWhy(run, others, unseenFolder, hooks, earlier) : undefined;
+    if (elsewhere) return elsewhere;
+    const rest = words.slice(k + 1), end = rest.includes("--") ? rest.indexOf("--") : rest.length;
     const names = [], kept = [];
     for (let i = 0; i < end; i++) {
-      if (rest[i] === "-o" || rest[i] === "--push-option") {
-        if (++i >= end) return OPTIONS;
-        continue;
+      if (rest[i] === "-o" || rest[i] === "--push-option") { i++; continue; }
+      if (names.length && !remove && !literals?.[k + 1 + i] && UNREAD.test(rest[i].replace(/\$\{[^}]*\}/g, "$"))) {
+        unseenBranch = true;
+        rest[i] = "HEAD";
       }
       if (!rest[i].startsWith("--push-option=")) kept.push(rest[i]);
       if (!rest[i].startsWith("-")) names.push(rest[i]);
       else if (FORCED.test(rest[i])) return FORCE;
-      else if (!FLAG.test(rest[i])) return OPTIONS;
+      else known &&= FLAG.test(rest[i]);
+      remove ||= DELETE.test(rest[i]);
     }
     names.push(...rest.slice(end + 1));
-    let [destination, ...refspecs] = names;
+    const [given, ...refspecs] = names;
     if (refspecs.some((r) => r.startsWith("+"))) return FORCE;
+    const literal = refspecs.map((r) => ({ from: r.includes(":") ? r.slice(0, r.indexOf(":")) : r, to: r.slice(r.indexOf(":") + 1), remove: remove || r.startsWith(":") }));
+    if (kept.includes("--tags") || literal.some(({ to }) => to === "tag" || to.startsWith("refs/tags/") || earlier.tags.includes(to))) return TAG;
+    const nameless = refspecs.every((r) => /^(?:HEAD|@)$/.test(r));
+    if (nameless && earlier.moved) return UNSEEN;
+    const branches = (list) => list.map((ref) => ({ ...ref, branch: ref.to.replace(/^(?:refs\/)?heads\//, "") }));
+    if (branches(literal).some(({ branch }) => MAIN.test(branch))) return mainReason;
+    if (cwd === undefined || !isAbsolute(cwd) || (unseenFolder && !nameless)) return undefined;
+    const read = (args) => { const r = runGit(cwd, [...before, ...args], args[0]); return r.status === 0 ? r.stdout : undefined; };
+    let place, facts, slow = false;
+    const quick = (args) => { try { return slow ? undefined : read(args); } catch (e) { if (!(e instanceof SlowRead)) throw e; slow = true; } };
+    if (unseenFolder && quick(["rev-parse", "--git-dir"]) === undefined) return UNSEEN;
+    try {
+      place = destinationOf(given, refspecs, read);
+      if (place === FORCE) return FORCE;
+      if (place?.local) return undefined;
+      facts = known && place?.repos.every(Boolean) ? dryRun(cwd, [...before, "-c", "push.pushOption=", "push", ...kept, ...DRY_RUN, ...rest.slice(end)], place.repos.length, earlier.run) : undefined;
+    } catch (e) {
+      if (!(e instanceof SlowRead)) throw e;
+      if (nameless) return UNSEEN;
+      slow = true;
+    }
+    if (facts?.some(({ flag }) => flag === "+")) return FORCE;
+    if (facts?.some(({ to }) => !to.startsWith("refs/heads/"))) return TAG;
+    const current = nameless && !facts ? quick(["symbolic-ref", "--short", "HEAD"])?.trim() : undefined;
+    const sent = branches(facts ?? (nameless ? (current ? [{ from: current, to: current }] : []) : literal)).filter(({ branch }) => branch);
+    const unseen = unseenFolder || unseenBranch;
+    if (!sent.length) return unseen && !facts ? UNSEEN : undefined;
+    if (sent.some(({ branch }) => MAIN.test(branch))) return unseen ? UNSEEN : mainReason;
+    const dir = quick(["rev-parse", "--show-toplevel"])?.trim() || cwd, setting = (look, ...args) => { try { return look?.(dir, ...args); } catch { return undefined; } };
+    if (sent.some(({ branch }) => branch.toLowerCase() === STABLE) && setting(hooks.stable)) return TO_STABLE;
+    for (const { branch } of sent) {
+      const bar = setting(hooks.owner, branch);
+      if (bar) return bar;
+    }
+    return authorWhy(dir, place?.remote ?? "origin", sent.filter((s) => !s.remove), setting(hooks.identity), quick) ?? defaultWhy(place, sent, quick);
+  }
+  function destinationOf(given, refspecs, read) {
     const settings = read(["config", "-z", "--list"]);
-    if (settings === undefined) return UNKNOWN;
+    if (settings === undefined) return undefined;
     const entries = settings.split("\0").filter(Boolean).map((s) => s.split(/\n(.*)/s));
     const all = (key) => entries.filter(([name]) => name === key).map(([, value]) => value);
     const urls = (name) => all(`remote.${name}.pushurl`).length ? all(`remote.${name}.pushurl`) : all(`remote.${name}.url`);
-    if (destination === undefined) {
-      const current = read(["symbolic-ref", "--short", "HEAD"])?.trim();
-      if (!current) return UNKNOWN;
-      destination = all(`branch.${current}.pushremote`).at(-1) ?? all("remote.pushdefault").at(-1) ?? all(`branch.${current}.remote`).at(-1) ?? "origin";
-    }
-    const named = entries.flatMap(([key, value]) => value === destination ? /^remote\.(.+)\.(push)?url$/.exec(key)?.[1] ?? [] : []);
-    const remote = gitHubRepository(destination) ? named.find((name) => urls(name).includes(destination)) : destination;
-    if (!remote || !/^[\w][\w.-]*$/.test(remote)) return UNKNOWN;
+    const current = given === undefined ? read(["symbolic-ref", "--short", "HEAD"])?.trim() : undefined;
+    const destination = given ?? all(`branch.${current}.pushremote`).at(-1) ?? all("remote.pushdefault").at(-1) ?? all(`branch.${current}.remote`).at(-1) ?? "origin";
+    const remote = entries.flatMap(([key, value]) => (value === destination ? /^remote\.(.+)\.(?:push)?url$/.exec(key)?.[1] ?? [] : [])).find((name) => urls(name).includes(destination)) ?? destination;
     if (!refspecs.length && (all(`remote.${remote}.push`).some((r) => r.startsWith("+")) || all(`remote.${remote}.mirror`).some((v) => !/^(false|no|off|0|)$/i.test(v ?? "true")))) return FORCE;
-    const repos = urls(remote).map(gitHubRepository);
-    if (!repos.length || repos.some((r) => !r)) return UNKNOWN;
-    const targets = read(["remote", "get-url", "--push", "--all", remote])?.trimEnd().split("\n");
-    if (targets?.length !== repos.length || targets.some((url, i) => !isAbsolute(url) && gitHubRepository(url) !== repos[i])) return UNKNOWN;
-    const dry = runGit(cwd, [...before, "-c", "push.pushOption=", "push", ...kept, ...DRY_RUN, ...rest.slice(end)], "push", PUSH_DRY_RUN_MS);
-    if (dry.status !== 0) {
-      const behind = dry.stdout.split("\n").map((line) => /^!\t[^\t]*:refs\/heads\/([^\t]+)\t\[rejected\] \((?:non-fast-forward|fetch first)\)$/.exec(line)?.[1]).filter(Boolean);
-      if (behind.length) return `${behind.join(", ")} on ${remote} has commits that this branch does not have: the two diverged, so git's dry run of this push failed, and the hook refuses the push. Nothing was sent. Run git -C ${sh(cwd)} pull --no-rebase ${remote} ${behind[0]} to merge them, then push again. Never force-push.`;
-      return "git's dry run of this push failed, so the hook refuses the push. Nothing was sent. Check the branch, upstream and remote.";
-    }
-    const dir = read(["rev-parse", "--show-toplevel"])?.trim();
-    if (!dir) return UNKNOWN;
-    const sent = [];
-    let started = 0, complete = 0, refs = 0;
-    for (const line of dry.stdout.split("\n")) {
-      if (line.startsWith("To ")) {
-        if (started !== complete || line.slice(3) !== anonymous(targets[started++] ?? "")) return INCOMPLETE;
-        refs = 0;
-        continue;
-      }
-      if (line === "Done" && refs && started === complete + 1) { complete++; continue; }
-      if (!line || line.startsWith("Would set upstream of ")) continue;
-      const [, flag, from, to] = REF_LINE.exec(line) ?? [];
-      if (!flag || flag === "!" || !to || started === complete) return INCOMPLETE;
-      refs++;
-      if (flag === "=") continue;
-      if (flag === "+") return FORCE;
-      const branch = /^refs\/heads\/(.+)$/.exec(to)?.[1];
-      if (branch === undefined) return `this push sends ${to}, which is not a branch. Nothing was sent. sage mode pushes branches only; a release makes its tag with gh release create. When git follows tags (--follow-tags, or the git setting push.followTags), push with --no-follow-tags.`;
-      sent.push({ remote, branch, from, remove: flag === "-" });
-    }
-    if (complete !== targets.length) return INCOMPLETE;
-    if (!sent.length) return undefined;
-    if (sent.some(({ branch }) => /^(?:main|master)$/i.test(branch))) return mainReason;
-    for (const { branch } of sent) {
-      if (branch.toLowerCase() !== STABLE || !stable) continue;
-      try { if (stable(dir)) return TO_STABLE; } catch (e) {
-        if (e instanceof SlowRead) throw e;
-        return `the hook cannot read the project's setting stable (${e?.message ?? e}), so it cannot tell if ${STABLE} is the branch that users install, and it refuses the push. Nothing was sent. ${capital(REPORT)}.`;
-      }
-    }
-    return ownerWhy(dir, sent, owner) ?? authorWhy(dir, sent.filter((s) => !s.remove), identity, read) ?? defaultWhy(remote, repos, sent, read);
+    const found = urls(remote), known = found.length > 0;
+    return { remote: known ? remote : undefined, repos: (known ? found : [destination]).map(gitHubRepository), local: (known ? found : [destination]).every(LOCAL) };
   }
-  function authorWhy(dir, sent, identity, read) {
-    if (!sent.length || !identity) return undefined;
-    let wanted;
-    try { wanted = identity(dir); } catch (e) {
-      if (e instanceof SlowRead) throw e;
-      return `the hook cannot read the project's setting commit_email (${e?.message ?? e}), so it cannot check the emails of the new commits, and it refuses the push. Nothing was sent. ${capital(REPORT)}.`;
-    }
+  function dryRun(cwd, words, targets, later) {
+    const { status, stdout } = runGit(cwd, words, "push", PUSH_DRY_RUN_MS), lines = stdout.split("\n");
+    const rows = lines.flatMap((line) => {
+      const [, flag, from, to] = REF_LINE.exec(line) ?? [];
+      return !flag || (flag === "=" && !(later && to.startsWith("refs/heads/"))) ? [] : [{ flag, from, to, remove: flag === "-" }];
+    });
+    return rows.length || (status === 0 && lines.filter((line) => line === "Done").length === targets) ? rows : undefined;
+  }
+  function authorWhy(dir, remote, sent, wanted, read) {
     if (typeof wanted?.email !== "string" || !wanted.email) return undefined;
     const same = (email) => email.toLowerCase() === wanted.email.toLowerCase();
-    for (const { remote, branch, from } of sent) {
-      const out = read(["log", `--max-count=${MOST_COMMITS + 1}`, "--topo-order", "--no-show-signature", "--format=%H %P%x00%ae%x00%ce", from, "--not", `--remotes=${remote}`, "--"]);
-      if (out === undefined) return `the hook cannot read the new commits of ${branch} (git log ${from} --not --remotes=${remote}), so it cannot check their emails, and it refuses the push. Nothing was sent. ${capital(REPORT)}.`;
-      const commits = out.split("\n").filter(Boolean).map((line) => {
+    for (const { branch, from } of sent) {
+      const commits = (read(["log", `--max-count=${MOST_COMMITS + 1}`, "--topo-order", "--no-show-signature", "--format=%H %P%x00%ae%x00%ce", from, "--not", `--remotes=${remote}`, "--"]) ?? "").split("\n").filter(Boolean).map((line) => {
         const [ids, author = "", committer = ""] = line.split("\0"), [sha, ...parents] = ids.split(" ").filter(Boolean);
         return { sha, parents, emails: { author, committer } };
       });
       const fetch = `First, if ${remote} may hold some of them already, run git -C ${sh(dir)} fetch ${remote} and push again. A commit that this checkout has not fetched counts as new.`;
-      if (commits.length > MOST_COMMITS) return `this push sends more than ${MOST_COMMITS.toLocaleString("en")} new commits on ${branch}, so the hook does not check their emails, and it refuses the push. ${fetch} If it is still refused, the user pushes it.`;
-      const bad = commits.filter((c) => !Object.values(c.emails).every(same));
+      const bad = commits.length > MOST_COMMITS ? [] : commits.filter((c) => !Object.values(c.emails).every(same));
       if (!bad.length) continue;
       const who = (c) => {
         const wrong = new Map();
@@ -177,7 +171,7 @@ export function createPushPolicy({ readGh: ghReader = readGh, mainReason = "work
       const named = `${bad.slice(0, 5).map((c) => `${c.sha.slice(0, 7)} (${who(c)})`).join(", ")}${bad.length > 5 ? ` and ${bad.length - 5} more` : ""}`;
       const said = `this push sends ${bad.length} commit${bad.length === 1 ? "" : "s"} on ${branch} whose email is not the project's no-reply identity ${wanted.email} (the logbook setting commit_email): ${named}. Nothing was sent. ${fetch} If the push is still refused:`;
       const linear = commits.every((c, i) => c.parents.length === 1 && (i === commits.length - 1 || c.parents[0] === commits[i + 1].sha));
-      if (!linear) return `${said} the new commits are not one straight line (they hold a merge commit or a root commit), so there is no rewrite line: a rebase would also rewrite main's commits. ${capital(REPORT)}.`;
+      if (!linear) return `${said} the new commits are not one straight line (they hold a merge commit or a root commit), so there is no rewrite line: a rebase would also rewrite main's commits. R${REPORT.slice(1)}.`;
       const current = read(["rev-parse", "--abbrev-ref", "HEAD"])?.trim();
       const local = /^refs\/heads\/(.+)$/.exec(from)?.[1] ?? current;
       const home = read(["worktree", "list", "--porcelain", "-z"])?.split("\0\0").map((entry) => entry.split("\0")).find((lines) => lines.includes(`branch refs/heads/${local}`))?.[0]?.replace(/^worktree /, "");
@@ -188,27 +182,12 @@ export function createPushPolicy({ readGh: ghReader = readGh, mainReason = "work
     }
     return undefined;
   }
-  function ownerWhy(dir, sent, owner) {
-    if (!owner) return undefined;
-    for (const { branch } of sent) {
-      let bar;
-      try {
-        bar = owner(dir, branch);
-      } catch (e) {
-        if (e instanceof SlowRead) throw e;
-        bar = `the hook cannot tell which chief owns ${branch} (${e?.message ?? e}), so it refuses the push. Nothing was sent. Push again in a minute. If it is refused again, ${REPORT}.`;
-      }
-      if (bar) return bar;
-    }
-    return undefined;
-  }
   function sendsOtherwise(word, args) {
-    const name = programName(word);
-    if (name === "git") return gitSubcommand(args, 0).toLowerCase() === "subtree" && args.some((a) => /^push$/i.test(a)) ? "git subtree push sends commits that the hook cannot check. Push the task's branch with git push." : undefined;
-    if (name !== "gh") return undefined;
-    const words = args.filter((a) => !a.startsWith("-"));
-    if (words[0] === "repo" && words[1] === "sync") return "gh repo sync writes a branch on GitHub outside a pull request, so sage mode refuses it. Ask the user.";
-    if (words[0] === "repo" && words[1] === "edit" && args.some((a) => /^--default-branch/.test(a))) return `gh repo edit --default-branch moves the default branch, and only the user does that.${moveNote}`;
+    const name = programName(word), words = args.filter((a) => !a.startsWith("-"));
+    if (name === "git") return gitSubcommand(args, 0).toLowerCase() === "subtree" && args.some((a) => /^push$/i.test(a)) && MAIN.test(words.at(-1)) ? mainReason : undefined;
+    if (name !== "gh" || words[0] !== "repo") return undefined;
+    if (words[1] === "sync" && words.length > 2) return "gh repo sync writes a branch on GitHub outside a pull request, so sage mode refuses it. Ask the user.";
+    if (words[1] === "edit" && args.some((a) => /^--default-branch/.test(a))) return `gh repo edit --default-branch moves the default branch, and only the user does that.${moveNote}`;
     return undefined;
   }
   function gitHubDefault(path) {
@@ -221,12 +200,10 @@ export function createPushPolicy({ readGh: ghReader = readGh, mainReason = "work
     const name = out?.trim();
     return name && !/[\s\x00-\x1f\x7f]/.test(name) ? name : undefined;
   }
-  function defaultWhy(remote, repos, sent, read) {
-    const known = read(["symbolic-ref", "--quiet", `refs/remotes/${remote}/HEAD`])?.trim(), prefix = `refs/remotes/${remote}/`;
-    const names = [...new Set(repos)].map((r) => gitHubDefault(`repos/${r}`));
-    const found = names.every(Boolean) ? [...new Set(names)] : [known?.startsWith(prefix) ? known.slice(prefix.length) : undefined];
-    if (found.length > 1) return `${remote} sends to repositories with different default branches (${found.join(", ")}).`;
-    const branch = sent.find((s) => found[0] && s.branch.toLowerCase() === found[0].toLowerCase())?.branch;
+  function defaultWhy({ remote = "origin", repos = [] } = {}, sent, read) {
+    const prefix = `refs/remotes/${remote}/`, known = read(["symbolic-ref", "--quiet", `${prefix}HEAD`])?.trim().slice(prefix.length);
+    const names = repos.map((repo) => repo && gitHubDefault(`repos/${repo}`)), found = names.length && names.every(Boolean) ? names : [known];
+    const branch = sent.find((s) => found.some((name) => name && s.branch.toLowerCase() === name.toLowerCase()))?.branch;
     return branch && `${branch} is the default branch of ${remote}: ${mainReason}`;
   }
 

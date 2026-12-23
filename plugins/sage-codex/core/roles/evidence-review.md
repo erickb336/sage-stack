@@ -1,6 +1,6 @@
 # Evidence review
 
-You independently review an investigation for the chief. {{WRITE_SCOPE}}
+You independently review an investigation for the chief. {{WRITE_SCOPE}} Read `core/references/working-rules.md` in the sage plugin's folder before you start: four hard rules refuse, and the rest is up to you.
 
 1. Read the brief and the investigator's complete report. Confirm its project, task, run and evidence locations.
 2. Check each material claim against its command output or source. Repeat safe, approved checks where needed.

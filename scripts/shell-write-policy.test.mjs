@@ -5,6 +5,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import * as core from "../packages/sage-core/index.mjs";
+import { protectedWrite } from "../packages/sage-core/shell-write-policy.mjs";
 
 const base = tempDir("sage-t1485-");
 process.on("exit", () => rmSync(base, { recursive: true, force: true }));
@@ -18,10 +19,11 @@ git("-C", project, "add", ".");
 git("-C", project, "commit", "-qm", "start");
 git("-C", project, "worktree", "add", "-q", "-b", "claude/t1", own);
 git("-C", project, "worktree", "add", "-q", "-b", "claude/t2", other);
-const place = core.readOnlyPlace([logbook], { HOME: home, SAGE_WORKTREES: worktrees, TMPDIR: process.env.TMPDIR });
-const write = (command, cwd = project) => core.commandWritePart(command, cwd, core.TEMP, place);
+const protect = [[logbook, "the logbook"], [project, "the project's checkout"], [worktrees, "the sage worktrees folder"],
+  ...[".claude", ".codex", ".ssh", ".zshrc", ".gitconfig", ".config/git"].map((name) => [join(home, name), `~/${name}`])].map(([path, name]) => ({ path, name }));
+const write = (command, cwd = project) => protectedWrite(command, cwd, [], { protect, home, known: { HOME: home } });
 
-test("T1485: a reviewer's or QA's write whose target the hook cannot tell passes", () => {
+test("T1485: a write whose target the hook cannot tell passes", () => {
   for (const command of [
     `node -e "require('fs').writeFileSync('a.js', 'y')"`, "echo x > $OUT/a.txt", "perl -pi -e s/x/y/ $F", `awk '{print > "out.txt"}' a.js`,
     "tar -xf files.tar -C $D", "xargs rm -f < list.txt", "find $D -name '*.tmp' -delete", "find $D -name '*.js' -exec rm {} +", "git -C $WT reset --hard", "git --work-tree=$WT checkout .",
@@ -43,13 +45,11 @@ test("T1485: a named write into each protected place is refused and names the pl
     [`rm -rf ${worktrees}/project-1/t3`, "the sage worktrees folder"],
     [`echo x > ${pages}/screen.png`, "the sage worktrees folder"],
   ]) {
-    const found = write(command);
-    assert.equal(found?.place, name, command);
-    assert.match(core.readOnlyShell("qa", found), new RegExp(`^in sage mode, the qa agent changes no file in a protected place, also not from the shell, so "[^"]+" is refused: it writes into ${name.replace(/[.~]/g, "\\$&")}\\.`), command);
+    assert.equal(write(command)?.place, name, command);
   }
 });
 
-test("T1485: each destructive git form is refused for a read-only role in the main checkout and in a task worktree, and runs in a scratch worktree", () => {
+test("T1485: each git form that changes files writes into the checkout or the worktree that it names, and not from a scratch worktree", () => {
   const forms = ["reset --hard", "reset --hard HEAD~1", "checkout -- .", "checkout .", "checkout 0123abc", "checkout claude/t2", "switch main", "restore .", "clean -fd", "commit -am fix", "add -A", "merge main", "rebase main", "branch -D claude/t2"];
   for (const form of forms) {
     assert.equal(write(`git ${form}`)?.place, "the project's checkout", `main checkout: git ${form}`);
@@ -192,11 +192,9 @@ const SAMPLES = {
   uniq: "uniq a.js ~/.ssh/k", unlink: "unlink ~/.ssh/k", unzip: "unzip -d ~/.ssh /tmp/x.zip", wget: `wget -O ~/.ssh/k ${URL}`,
 };
 
-test("F-T1485-28: every program that a write rule names has a target reader, so a literal target in a protected place is refused", async () => {
+test("F-T1485-28: every program that a write rule names has a target reader, so a literal target in a protected place is refused", () => {
   const passed = Object.entries(SAMPLES).filter(([, command]) => write(command)?.place !== "~/.ssh").map(([program]) => program);
   assert.deepEqual(passed, [], "each of these programs wrote into ~/.ssh and passed");
-  const { WRITE_PROGRAMS } = await import("../packages/sage-core/shell-write-policy.mjs");
-  assert.deepEqual(Object.keys(SAMPLES).sort(), WRITE_PROGRAMS, "each program that a write rule names needs a sample here");
   for (const command of [`node -e "require('fs').writeFileSync('a.js', 'y')"`, `python3 -c 'open("a.js", "w").write("y")'`])
     assert.equal(write(command), undefined, `${command}: the target is inside code, so the hook cannot tell it`);
 });
@@ -225,25 +223,4 @@ test("F-T1485-3: a quoted path with [ ] { } ~ or ! is literal, and is refused in
   for (const command of ["cp /tmp/x 'app/[id]/page.tsx'", "sed -i '' s/x/y/ 'app/[id]/page.tsx'", "echo x > 'app/[id]/page.tsx'", "touch 'notes{1}~!'"])
     assert.equal(write(command)?.place, "the project's checkout", command);
   assert.equal(write(`cp /tmp/x '${scratch}/[id].tsx'`), undefined, "a quoted bracket path in scratch passes");
-});
-
-test("F-T1485-9: the refusal names the protected place and the scratch way, and never says that a command the hook cannot tell passes", () => {
-  const text = core.readOnlyShell("qa", write("cp /tmp/x ~/.codex/config.toml"));
-  assert.match(text, /it writes into ~\/\.codex\./);
-  assert.match(text, /A write into your scratch folder in the temp folder passes/);
-  assert.doesNotMatch(text, /cannot tell/);
-});
-
-test("T1499: a read-only role's file write (Claude's file tools and Codex's apply_patch) passes only in its scratch places: the temp folder and the logbook's run scratch folder, and for investigate its pages", () => {
-  const away = "/sage-t1499-not-created", pagesRoot = join(away, "worktrees", "project-1", "pages");
-  for (const role of ["qa", "investigate", "lead"]) {
-    const scratch = core.readOnlyScratch(role, () => pagesRoot), file = (path) => core.readOnlyFile(role, "apply_patch", [path], project, scratch);
-    for (const path of [join(base, "R1", "notes.md"), join(away, "worktrees", "project-1", "scratch", "R1", "probe.mjs")]) assert.equal(file(path), undefined, `${role}: ${path}`);
-    assert.equal(file(join(pagesRoot, "T1", "research.md")) === undefined, role === "investigate", `${role}: its pages`);
-    for (const path of ["a.js", join(project, "src", "a.js"), join(away, "worktrees", "project-1", "t2", "a.js"), join(away, "home", ".ssh", "k"), join(away, "home", ".sage", "p1", "tasks.tsv"), ""]) {
-      assert.match(file(path) ?? "", new RegExp(`^in sage mode, the ${role} agent changes no project files, so its apply_patch of "[^"]*" is refused\\.`), `${role}: ${path}`);
-    }
-  }
-  assert.match(core.readOnlyFile("qa", "Write", [], project, core.TEMP) ?? "", /its Write of "" is refused/, "a call with no path");
-  assert.deepEqual(core.readOnlyScratch("qa", () => { throw Error("no logbook"); }), core.TEMP, "with no logbook, the temp folder alone");
 });
