@@ -4840,12 +4840,11 @@ test("F-T255-12: the main session's TaskStop frees a lead's slot; an agent's Tas
 
 test("F-T255-13: a child whose type comes in another letter case keeps its slot through its events", () => {
   const s = nestedSession();
-  for (let n = 1; n <= 9; n++) {
-    assert.equal(s.send(spawnAgent("Sage:QA", BRIEF, `case-${n}`, LEAD)), undefined);
-    s.send(start(`kid-${n}`, { agent_type: "Sage:QA" }));
-  }
+  assert.equal(s.send(spawnAgent("Sage:QA", BRIEF, "case-1")), undefined);
+  s.send(start("kid-1", { agent_type: "Sage:QA" }));
   ageSlots(s, 11);
-  assert.match(denied(s.send(nested("sage:qa", "case-10"))) ?? "", /this lead already has 9 children/);
+  assert.equal(s.send(nested("sage:qa", "case-2")), undefined);
+  assert.ok(slotsOf(s).holds("kid-1"), "a bound place outlives the ten minutes of a waiting one");
 });
 
 function leadSession(env = {}, size = "small", named = true) {
@@ -6416,9 +6415,9 @@ const CUTS = [
 ];
 for (const [name, place, files] of CUTS) test(`T1560: when the stop hook ${name}, the wait and run done record the whole report from the agent's own transcript, once`, () => {
   const { s, start, recorded, done, whole } = reviewing();
-  const waited = start(says(LOWS)), endedByLead = start(handsBack(LOWS), "security-reviewer"), foreground = start(says(LOWS), "ux-reviewer");
+  const given = `${LOWS}\n`, waited = start(says(given)), endedByLead = start(handsBack(given), "security-reviewer"), foreground = start(says(given), "ux-reviewer");
   for (const { run, stop } of [waited, endedByLead, foreground]) {
-    if (place) stop(place);
+    if (place) stop(place, given);
     const book = s.sage("logbook");
     assert.deepEqual([`reports/${run}.md`, `kept/${run}.json`].filter((file) => existsSync(join(book, file))).map((file) => file.replace(/R\d.*/, "")), files, "what the ended hook left");
   }
@@ -6429,6 +6428,7 @@ for (const [name, place, files] of CUTS) test(`T1560: when the stop hook ${name}
   const out = waitOut(s);
   for (const { run } of [waited, foreground]) assert.match(out, new RegExp(`^${run} stopped · \\S+ · FINDINGS · findings low,low · .* · recorded: F-T1-\\d+ low, F-T1-\\d+ low · verdict \\S+-clean, cycle 1$`, "m"));
   assert.match(out, /^No helper of R1 runs\.$/m, "the lead goes on");
+  assert.doesNotMatch(out, /not kept/);
   waitOut(s);
   for (const [{ run }, kind] of [[waited, "review-clean"], [endedByLead, "security-clean"], [foreground, "ux-clean"]]) {
     assert.deepEqual(recorded(run), whole(kind), run);
@@ -6436,7 +6436,70 @@ for (const [name, place, files] of CUTS) test(`T1560: when the stop hook ${name}
   }
 });
 
+test("F-T1560-3: the stop of an agent whose handback the wait has already read is not blocked, and it changes nothing", () => {
+  const { s, start, recorded, whole } = reviewing(), { run, agent, path } = start(handsBack(LOWS));
+  s.send(tool("SubagentHandback", { message: LOWS }, { tool_use_id: "h1", ...agent }));
+  assert.match(waitOut(s), new RegExp(`^${run} stopped .* verdict review-clean, cycle 1$`, "m"));
+  assert.equal(s.send(ended(agent.agent_id, agent.agent_type, { ...agent, stop_hook_active: false, agent_transcript_path: path, last_assistant_message: "I gave my report." })), undefined);
+  assert.deepEqual(recorded(run), whole("review-clean"));
+});
+
 const CLEAN_QA = report("PASS");
+for (const when of ["at the start", "only at the first tool call", "only at the stop"]) test(`F-T1560-9: when an agent's brief is readable ${when}, the agent takes no place of another run, also when only that place waits, and the run's own agent takes it`, () => {
+  const { s, spawn, recorded } = reviewing(), late = spawn("qa"), own = spawn("qa"), runOf = ({ agent }) => slotsOf(s).runOf(agent.agent_id)?.run;
+  s.sage("run", "done", late.run, "--status", "failed", "--why", "its start seemed dead");
+  spawn("ux-reviewer");
+  assert.equal(helperSlots(s).length, 2, "the place of the ended run is free, so only one QA place waits");
+  const works = (helper, text) => {
+    const steps = { "at the start": helper.starts, "only at the first tool call": helper.call, "only at the stop": () => helper.stop(undefined, text) };
+    for (const [name, step] of Object.entries(steps)) {
+      if (name === when) helper.write(says(text));
+      step();
+      if (helper === late) assert.equal(runOf(late), undefined, `after its step "${name}"`);
+    }
+  };
+  works(late, CLEAN_QA);
+  assert.deepEqual([late, own].map(({ run }) => recorded(run)), [["failed", [], []], ["running", [], []]], "the report of the other run's agent gives no verdict");
+  works(own, LOWS.replace("RESULT FINDINGS", "RESULT PASS"));
+  assert.deepEqual(recorded(own.run), ["done", ["src/a.js:1 the label is long", "src/a.js:2 the hint is long"], [["qa-pass", s.head()]]]);
+});
+
+for (const [name, launched] of [["in the background", true], ["in the foreground", false]]) test(`F-T1560-2: when the app stopped the chief's first start of a run with no event, the report of the second start ${name} is recorded`, () => {
+  const { s, recorded, whole } = reviewing(), run = s.sage("run", "add", "T1", "--role", "code-reviewer").split(" ")[0], brief = firstLine(run);
+  const call = (id) => assert.equal(denied(s.send(spawnAgent("sage:code-reviewer", `${brief}\n${BRIEF}`, id, { cwd: s.dir }))), undefined);
+  call("stopped-by-the-app");
+  s.commit();
+  call("again");
+  if (launched) s.send(resultOf("again", "rev-1"));
+  s.send(startEvent("rev-1", "sage:code-reviewer", brief));
+  assert.equal(s.send(ended("rev-1", "sage:code-reviewer", { cwd: s.dir, stop_hook_active: false, last_assistant_message: LOWS })), undefined);
+  assert.deepEqual(recorded(run), whole("review-clean"), "with the head that the second start saw");
+});
+
+test("T1560: two leads in one session: a dead place of lead A takes no report of the three QA agents of lead B, each of them gets its own run's verdict, and the dead place goes after its ten minutes", () => {
+  const { s, spawn, recorded } = reviewing(), dead = spawn("qa"), B = { agent_id: "lead-b", agent_type: "sage:lead" };
+  s.sage("run", "add", "T2", "--role", "lead");
+  spawnSync("git", ["-C", s.dir, "branch", "claude/t2", "claude/t1"]);
+  s.sage("task", "T2", "set", "state=briefed");
+  s.sage("task", "T2", "set", "state=building", "branch=claude/t2");
+  s.sage("task", "T2", "set", "state=reviewing");
+  assert.equal(denied(s.send(leadSpawn("lead-b-call", 2, { cwd: s.dir }))), undefined);
+  s.send(resultOf("lead-b-call", "lead-b"));
+  for (const id of ["b-1", "b-2", "b-3"]) {
+    const out = s.sage("run", "add", "T2", "--role", "qa"), run = out.split(" ")[0], brief = firstLine(run, "T2");
+    s.send({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: `node ${TOOL} run add T2 --role qa` }, tool_response: { stdout: out }, cwd: s.dir, ...B });
+    assert.equal(denied(s.send(tool("Agent", { subagent_type: "sage:qa", prompt: `${brief}\n${BRIEF}`, name: run }, { tool_use_id: `help-${id}`, cwd: s.dir, ...B }))), undefined);
+    s.send(startEvent(id, "sage:qa", brief));
+    s.send(ended(id, "sage:qa", { cwd: s.dir, stop_hook_active: false, last_assistant_message: CLEAN_QA }));
+    s.send(resultOf(`help-${id}`, id, B, "completed"));
+    assert.deepEqual(recorded(run), ["done", [], [["qa-pass", s.head()]]], run);
+  }
+  assert.deepEqual([recorded(dead.run), helperSlots(s).length], [["running", [], []], 1]);
+  ageSlots(s, 11);
+  assert.equal(waitOut(s), "No helper of R1 runs.", "lead A no longer waits for it");
+  spawn("ux-reviewer");
+  assert.equal(helperSlots(s).length, 1, "the dead place is gone");
+});
 test("T1560: two starts that gave no event take no report and get no renewal: the next QA agent binds to its own run, its report gives that run's verdict, and the dead places go", () => {
   const { s, spawn, recorded, done } = reviewing(), dead = [spawn("qa"), spawn("qa")], places = helperSlots(s), qa = spawn("qa");
   qa.starts();
@@ -6982,8 +7045,8 @@ test("T483 R1932-1 R1933-1: the sage's own review keeps a report only for its ow
   assert.equal(kept(other), false, "the brief names another task than the run's");
   const twice = add("code-reviewer"), a = spawn("code-reviewer", `Run ${twice} · task T1`);
   spawn("code-reviewer", `Run ${twice} · task T1`);
-  stop(a, "code-reviewer");
-  assert.equal(kept(twice), false, "one run in two slots");
+  assert.match(stop(a, "code-reviewer")?.systemMessage ?? "", new RegExp(`^sage: the report of this sage:code-reviewer is not kept: another agent works on ${twice} too, .* run the check again under a new run\\.$`));
+  assert.equal(kept(twice), false, "two agents on one run");
   const qa = add("qa");
   stop(spawn("code-reviewer", `Run ${qa} · task T1`), "code-reviewer");
   assert.equal(kept(qa), false, "a code reviewer for a qa run");
@@ -7005,11 +7068,16 @@ test("T483 R1932-1 R1933-1: the sage's own review keeps a report only for its ow
 
 const firstLine = (run, task = "T1") => `Run ${run} · task ${task}`;
 const foregroundSpawn = (run, role, line = firstLine(run), description = `${run} check`) => tool("Agent", { subagent_type: `sage:${role}`, prompt: `${line}\n${BRIEF}`, description }, { tool_use_id: `fg-${run}`, ...LEAD });
-const startEvent = (agent_id, agent_type) => ({ hook_event_name: "SubagentStart", agent_id, agent_type });
+function startEvent(agent_id, agent_type, brief) {
+  const main = join(tempDir("sage-started-"), "s1.jsonl"), folder = join(dirname(main), "s1/subagents");
+  mkdirSync(folder, { recursive: true });
+  if (brief) writeFileSync(join(folder, `agent-${agent_id}.jsonl`), transcriptOf(agent_id, `${brief}\n${BRIEF}`, []));
+  return { hook_event_name: "SubagentStart", agent_id, agent_type, transcript_path: main };
+}
 const slotsOf = (s) => slotsFor(join(s.vars.SAGE_HOOKS_STATE, "slots"), "s1", Date.now(), "s1");
 function foregroundHelper(s, run, role, message = cleanOf(role), seen = () => {}) {
   assert.equal(denied(s.send(foregroundSpawn(run, role))), undefined, `the helper of ${run}`);
-  s.send(startEvent(`child-${run}`, `sage:${role}`));
+  s.send(startEvent(`child-${run}`, `sage:${role}`, firstLine(run)));
   seen();
   assert.equal(s.send(ended(`child-${run}`, `sage:${role}`, { stop_hook_active: false, last_assistant_message: message })), undefined, `the stop of ${run}`);
   s.send(resultOf(`fg-${run}`, `child-${run}`, LEAD, "completed"));
@@ -7056,7 +7124,7 @@ test("T581: a brief's first line gives the run with no name, and the lead rules 
   assert.match(denied(s.send(foregroundSpawn(leadAdd(s, "code-reviewer"), "qa"))) ?? "", /is not a running qa run of T1/, "the wrong role");
   assert.match(denied(s.send(tool("Agent", { subagent_type: "sage:qa", prompt: BRIEF, description: "check" }, { tool_use_id: "no-run", ...LEAD }))) ?? "", /a lead names each helper by its run id/, "no run at all");
   assert.equal(spawn(firstLine(run), "check"), "", "the line alone, with a description that is no run id");
-  s.send(startEvent("line-child", "sage:qa"));
+  s.send(startEvent("line-child", "sage:qa", firstLine(run)));
   s.send(ended("line-child", "sage:qa", { stop_hook_active: false, last_assistant_message: cleanOf("qa") }));
   assert.equal(existsSync(keptReport(s, run)), true, "the helper of the line's run keeps its report");
   assert.match(denied(s.send({ ...foregroundSpawn(run, "qa"), tool_use_id: "second" })) ?? "", new RegExp(`^sage: ${run} already has its helper`), "a shared run: one child backs one run");
@@ -7067,8 +7135,8 @@ test("T581: helpers of different roles bind at their starts; two calls of one ro
   s.sage("run", "done", "R2", "--status", "done", "--tokens", "1");
   const review = leadAdd(s, "code-reviewer"), qa = leadAdd(s, "qa");
   for (const [run, role] of [[review, "code-reviewer"], [qa, "qa"]]) assert.equal(denied(s.send(foregroundSpawn(run, role))), undefined);
-  s.send(startEvent(`child-${qa}`, "sage:qa"));
-  s.send(startEvent(`child-${review}`, "sage:code-reviewer"));
+  s.send(startEvent(`child-${qa}`, "sage:qa", firstLine(qa)));
+  s.send(startEvent(`child-${review}`, "sage:code-reviewer", firstLine(review)));
   assert.equal(slotsOf(s).runOf(`child-${qa}`)?.run, qa);
   assert.equal(slotsOf(s).runOf(`child-${review}`)?.run, review);
   for (const [run, role] of [[review, "code-reviewer"], [qa, "qa"]]) {
@@ -7095,7 +7163,7 @@ test("T581: a foreground helper whose Agent call fails frees its slot, and its r
   s.sage("run", "done", "R2", "--status", "done", "--tokens", "1");
   const run = leadAdd(s, "qa");
   assert.equal(denied(s.send(foregroundSpawn(run, "qa"))), undefined);
-  s.send(startEvent(`child-${run}`, "sage:qa"));
+  s.send(startEvent(`child-${run}`, "sage:qa", firstLine(run)));
   assert.equal(helperSlots(s).length, 1);
   s.send({ hook_event_name: "PostToolUseFailure", tool_name: "Agent", tool_use_id: `fg-${run}`, ...LEAD });
   assert.deepEqual(helperSlots(s), [], "the failed call frees the slot");
