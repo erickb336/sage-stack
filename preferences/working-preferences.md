@@ -45,4 +45,5 @@ These preferences apply to every agent that works for me.
 **Tools**
 
 - Prefer mature, maintained, open-source tools with permissive licences to tools you build yourself. Pin their versions.
+- Make each script, utility and tool that stays in a project agent friendly: an agent runs it with one documented command, in Claude and in Codex, with no prompts and nothing to install beyond the project itself (see the `agent-ready-tools` skill).
 - Keep my artifacts on my machine unless I ask to publish them.

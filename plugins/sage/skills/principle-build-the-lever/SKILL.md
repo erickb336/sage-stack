@@ -20,6 +20,6 @@ When the work is not trivial, build a tool that does it or proves it: a script, 
 - Edits get a codemod or script, repeated files a generator, analysis a query, and verification a check that reruns.
 - When one pass covers every unit, run the tool yourself instead of sending subagents to do the work by hand.
 - For subagents, write the tool as one skill: the recipe, the check and the files not to touch, outside their write scope.
-- Keep the tool small, never a framework. Commit it when the work outlives the session.
+- Keep it small, never a framework. Commit it when the work outlives the session (skill: `agent-ready-tools`).
 
 **The test.** If you cite this principle and the diff has no script, codemod, generator or skill, you did not apply it.

@@ -54,6 +54,8 @@ export function outputs() {
   out.set("plugins/sage/skills/readme-guide/SKILL.md", skill("readme-guide", `${r.meta.name}. Apply when ${r.meta.applyWhen}`, r.meta.source, `# ${r.meta.name}\n\n${r.body}`));
   const c = parseSource(readFileSync(join(ROOT, "writing/cloud-work.md"), "utf8"), "writing/cloud-work.md");
   out.set("plugins/sage/skills/cloud-work/SKILL.md", skill("cloud-work", `${c.meta.name}. Apply when ${c.meta.applyWhen}`, c.meta.source, `# ${c.meta.name}\n\n${c.body}`));
+  const t = parseSource(readFileSync(join(ROOT, "writing/agent-ready-tools.md"), "utf8"), "writing/agent-ready-tools.md");
+  out.set("plugins/sage/skills/agent-ready-tools/SKILL.md", skill("agent-ready-tools", `${t.meta.name}. Apply when ${t.meta.applyWhen}`, t.meta.source, `# ${t.meta.name}\n\n${t.body}`));
   const m = parseSource(readFileSync(join(ROOT, "writing/presentation.md"), "utf8"), "writing/presentation.md");
   if (!m.body.includes(KINDS_MARK)) throw new Error(`writing/presentation.md has no ${KINDS_MARK}`);
   out.set("plugins/sage/skills/presentation/SKILL.md", skill("presentation", `${m.meta.name}: each kind of message, its parts in order, the pictures, the pages and the message command. Apply to ${m.meta.applyWhen}`, m.meta.source, `# ${m.meta.name}\n\n${m.body.replace(KINDS_MARK, kindsTable())}`));
