@@ -11,7 +11,7 @@ import { hostname, platform, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { boardView, sessionRoots, sessionSources } from "./board-view.mjs";
 import { projectName as shownName } from "./board-model.mjs";
-import { ADMIT_LEASE_MS, COUNT_KEYS, KEPT_FILE_MAX, KEPT_TEXT_MAX, LAPSED, bootTime, mayRun, queueOrder, slug, stableOn } from "./logbook-fields.mjs";
+import { ADMIT_LEASE_MS, COUNT_KEYS, KEPT_FILE_MAX, KEPT_TEXT_MAX, LAPSED, bootTime, mayRun, queueOrder, slug, stableOn, testsOnMac } from "./logbook-fields.mjs";
 import { checkoutFact, logbookIdentity } from "./board-reader.mjs";
 import { approvalWait } from "./github-review.mjs";
 import { EVALS_FOLDER, PR, USERS_FOLDER, USERS_TITLE, evalPagePull, githubReads, lateMerge, mainOverlap, pullRequestBase, pullRequestBody, pullRequestHead, usersPart } from "./pull-request.mjs";
@@ -20,7 +20,7 @@ import { cachedMachine, cachedRoot } from "./start-cache.mjs";
 import { BACKS, REPORT_FIELDS } from "./report.mjs";
 import { RESULT_WORDS, branchCommits, cleanReport, fieldsOf, fixResults, proofResults, readReport, unreadFix, validProof } from "./report-reader.mjs";
 import { ROLES } from "./roles.mjs";
-import { TEAM, article } from "./role-policy.mjs";
+import { CANDIDATES, TEAM, WRITERS, article } from "./role-policy.mjs";
 import { BREAKS, COMMIT_EMAIL, COMMIT_NAME, FINDING_CLASSES, HIDDEN, HOLD_GATE, HOLD_OPTIONS, LINE, MAX_AGENTS, PRIORITIES, PRIORITY_SCALE, ROUND_CEILING, START_SAGE_MODE, TABLES as PLAIN_TABLES, TASK_ADDED, TASK_KINDS, asksHold, boardAnswer, breakdownLine, countOf, findingMoveOf, gateDigest, heldByRound, nameProblem, optionsOf, proposalOf } from "./logbook-fields.mjs";
 import { BREAKDOWN, ENDED, GATE_ID, MET, MILESTONE_ID, TASK_ID, breakdownGate, renameRows, renamedIds, byIds, dead, droppedBy, gateLines, lostClause, milestoneState, milestoneWordOf, progressOf, progressText, releaseKey, releaseNameProblem, releasesOf, shownGraph, shownMilestoneState, shownWaits, unmetWaits, waitGraph, waitWords, waitsOf, waitsWithState } from "./milestone-rules.mjs";
 import { FILES_MAX, FILE_PATH_MAX_BYTES, OBSERVATIONS_MAX_BYTES, OBSERVATION_DATA_MAX_BYTES, validateObservation, validateObservations } from "./observations.mjs";
@@ -49,7 +49,7 @@ import { DESIGN_OPTIONS, WORDS_MAX, answerOption, taskWord, withWords } from "./
 import { AST_GREP_VERSION, LINT_CONFIG, LINT_KINDS, toolsAstGrep, lintBase, lintChange } from "./lint.mjs";
 import { adoptBrief, languageList, placeToolFiles, projectLanguages } from "./lint-offer.mjs";
 import { DOCS_RULE, docsNote, docsPathsProblem, globsOf } from "./docs-only.mjs";
-import { TASK_NAME_MAX, taskNameProblem, taskNameTwin, taskNames } from "./task-name.mjs";
+import { BRANCH, ofTask, TASK_NAME_MAX, taskNameProblem, taskNameTwin, taskNames } from "./task-name.mjs";
 import { NEXT, SIZES, STOP_STATES } from "./routes.mjs";
 import { armOf, armRow, ARM_ROW, covers, coverText, decide, failedBranches, resultLine, trialData } from "./scorecard.mjs";
 import { updateLine } from "./plugin-update.mjs";
@@ -84,8 +84,6 @@ const NOT_CLEAN = ["checks-fail", ...FOUND];
 const CLEAN = Object.values(VERDICT).filter((k) => k !== "checks-pass");
 const REVIEWED = [...CLEAN, ...FOUND];
 const KINDS = [...Object.values(VERDICT), ...NOT_CLEAN];
-const CANDIDATES = ["implementer", "designer"];
-const WRITERS = [...CANDIDATES, "arena-judge"];
 const RUN_ROLES = [...ROLES];
 const CHECKERS = ["code-reviewer", "security-reviewer", "ux-reviewer", "qa", "evidence-review"];
 const STATES = Object.keys(NEXT);
@@ -235,8 +233,6 @@ const pagesDir = (project, task, env) => join(pagesRoot(project, env), task);
 const MESSAGE_MAX = 1024 * 1024;
 const FAILURE_MAX = 200;
 
-const BRANCH = /^(?![-./])(?!(?:refs|heads|remotes|origin)\/)(?!(?:main|master|HEAD)$)(?!.*(?:\.\.|\/\/|\/\.|\.lock(?:\/|$)|[/.]$))[A-Za-z0-9._/-]+$/i;
-const ofTask = (task, name) => BRANCH.test(name) && new RegExp(`^(?:[A-Za-z0-9_-]+/)?${task}(?:-[A-Za-z0-9._-]+)?$`, "i").test(name);
 const sameBranch = (a, b) => typeof a === "string" && typeof b === "string" && a.toLowerCase() === b.toLowerCase();
 const isCandidate = (run) => !!run.candidate && !!run.branch && CANDIDATES.includes(run.role);
 const arenaOpen = (task, runs) => task.state !== "abandoned"
@@ -444,11 +440,12 @@ function renameLogbook(dir, skip) {
 function programColumn(dir) {
   try { return sheetText(readRegular(join(dir, "tasks.tsv")) ?? "").cols.includes("program"); } catch { return false; }
 }
+let batch;
 function fileSheet(dir, table, also = [], max = Infinity) {
   const file = join(dir, `${table}.tsv`);
   let text;
   try {
-    text = readRegular(file, { max });
+    text = batch?.get(file) ?? readRegular(file, { max });
   } catch (e) {
     if (e instanceof Refusal || !e.code) throw e;
     refuse(`${file} cannot be read (${e.code}). ${fixIt(file, e.code)}`);
@@ -513,6 +510,8 @@ function ready(dir, env, skip = []) {
     return;
   }
   for (const [table, { cols }] of Object.entries(check(dir, skip))) knownColumns(dir, table, cols);
+  const due = env && !skip.length ? dueRuns(dir) : undefined;
+  return due && Object.fromEntries([...new Set([...due.filter((run) => dueOf(dir, run).rows), ...due])].map((run) => [run, recordDue(dir, env, run)]));
 }
 function knownColumns(dir, table, cols) {
   const extra = cols.filter((c) => c && !TABLES[table].includes(c));
@@ -716,6 +715,11 @@ function enrichUsage(dir, id, opt) {
 
 const keptFile = (dir, run) => join(dir, "kept", `${run}.json`);
 const recordedRef = (run) => `kept/${run}.json`;
+const dueFile = (dir, run) => join(dir, "due", `${run}.json`);
+const dueRuns = (dir) => (existsSync(join(dir, "due")) ? readdirSync(join(dir, "due")) : []).flatMap((name) => /^(R[1-9]\d*)\.json$/.exec(name)?.[1] ?? []);
+const tableRows = (parts) => Array.isArray(parts) && parts.every((part) => Object.hasOwn(TABLES, part?.[0]) && Array.isArray(part[1]) && part[1].every((row) => row && typeof row === "object"));
+const dueOf = (dir, run, due = jsonObject(dueFile(dir, run)) ?? {}) => (tableRows(due.rows) ? due : { ...due, rows: undefined });
+const dueLine = (dir, run) => `${run}'s report is kept, but not recorded yet: ${dueOf(dir, run).problem ?? "the next write of any session records it"}`;
 const IN_CYCLE = ["reviewing", "repairing", "verifying", "verified", "pr-ready"];
 
 function testedTree(checkout, sha, started) {
@@ -851,7 +855,8 @@ function recordInstruction(dir, project, task, opt, env) {
     (duty.places.length > 1 ? ": one record for the " + duty.places.length + " places of this text" : "");
 }
 
-function keepReport(project, { task, run, role, sha = "", text } = {}, env = process.env) {
+const linkOnce = (from, to) => { try { linkSync(from, to); } catch (e) { if (e.code !== "EEXIST") throw e; } };
+function keepReport(project, { task, run, role, sha = "", text, record } = {}, env = process.env) {
   const dir = storeDir(project, env);
   if (!existsSync(join(dir, "tasks.tsv"))) refuse(`no logbook for the project ${visible(project)}, so no report is kept.`);
   if (lstatSync(join(dir, "moved.json"), { throwIfNoEntry: false })) refuse(`this logbook moved to the shared root (${join(dir, "moved.json")}), so no report is kept.`);
@@ -861,12 +866,11 @@ function keepReport(project, { task, run, role, sha = "", text } = {}, env = pro
   const row = read(dir, "runs").find((r) => r.id === run);
   if (row?.task !== task || row.role !== role) refuse(`${run} is not ${article(role)} run of ${task}, so no report is kept.`);
   if (!["running", "blocked", "failed"].includes(row.status) && row.report !== recordedRef(run)) refuse(`${run} ended as ${row.status} before this stop, so no report is kept.`);
-  const folder = join(dir, "kept"), file = keptFile(dir, run), temporary = join(folder, `.kept-${randomUUID()}`);
-  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const file = keptFile(dir, run), temporary = join(dir, "kept", `.kept-${randomUUID()}`);
+  for (const folder of [file, dueFile(dir, run)].map(dirname)) mkdirSync(folder, { recursive: true, mode: 0o700 });
   writeFileSync(temporary, JSON.stringify({ task, run, role, sha, text, at: now(), decisions: read(dir, "decisions").length }), { flag: "wx", mode: 0o600 });
-  let kept = true;
-  try { linkSync(temporary, file); } catch (e) { if (e.code !== "EEXIST") throw e; kept = false; } finally { unlinkSync(temporary); }
-  if (!kept && keptOf(dir, run)?.text !== text) refuse(`${run} already has a kept report, and a report is kept once: this other report of ${run} is not kept.`);
+  try { for (const to of record && !existsSync(file) ? [dueFile(dir, run), file] : [file]) linkOnce(temporary, to); } finally { unlinkSync(temporary); }
+  if (keptOf(dir, run)?.text !== text) refuse(`${run} already has a kept report, and a report is kept once: this other report of ${run} is not kept.`);
   return file;
 }
 
@@ -966,7 +970,7 @@ function keepSpend(project, { run, spend } = {}, env = process.env) {
   const values = SPEND_FIELDS.map((c) => spend?.[c.slice(6)]);
   if (!/^R[1-9]\d*$/.test(String(run)) || !values.every((v) => Number.isSafeInteger(v) && v >= 0 && v < 1e15)) refuse("kept spend needs its run id and a whole number of 0 or more for each of input, cache_write, cache_read, output and weighted. No spend is kept.");
   return withLock(dir, () => {
-    assertNoPendingWrite(dir);
+    ready(dir, env);
     const runs = read(dir, "runs"), row = runs.find((r) => r.id === run);
     if (!row) refuse(`no run ${run}, so no spend is kept.`);
     SPEND_FIELDS.forEach((c, i) => { row[c] = String(values[i]); });
@@ -974,7 +978,7 @@ function keepSpend(project, { run, spend } = {}, env = process.env) {
     return run;
   });
 }
-const REFUSAL_FIELDS = { provider: /^[a-z][a-z0-9-]{0,31}$/, event: /^[A-Za-z]{1,32}$/, tool: /^(?:[A-Za-z_][\w-]{0,63})?$/, rule: /^[a-z][a-z0-9-]{0,47}$/, role: /^(?:[a-z][a-z-]{0,31})?$/, task: /^(?:T[1-9]\d*)?$/, run: /^(?:R[1-9]\d*)?$/ };
+const REFUSAL_FIELDS = { provider: /^[a-z][a-z0-9-]{0,31}$/, event: /^[A-Za-z]{1,32}$/, tool: /^(?:[A-Za-z_][\w-]{0,63})?$/, rule: /^[a-z][a-z0-9-]{0,47}$/, hard: /^[1-4]?$/, program: /^(?:[a-z0-9][a-z0-9._+-]{0,31})?$/, role: /^(?:[a-z][a-z-]{0,31})?$/, task: /^(?:T[1-9]\d*)?$/, run: /^(?:R[1-9]\d*)?$/ };
 function keepRefusal(project, fields = {}, env = process.env) {
   const dir = storeDir(project, env);
   if (!existsSync(join(dir, "tasks.tsv")) || lstatSync(join(dir, "moved.json"), { throwIfNoEntry: false })) return undefined;
@@ -1349,9 +1353,17 @@ function settled(dir, id, runIds) {
   }).join("");
 }
 
-function recordStop(dir, project, env, id) {
+const takesRecord = (task) => (builds(task) ? IN_CYCLE.includes(task.state) : !["held", "replan", ...ENDED].includes(task.state));
+function finishRecord(dir, run) {
+  const { task } = taskOf(dir, run.task), kind = BACKS[run.role]?.[0], kept = keptOf(dir, run.id), late = takesRecord(task) ? settled(dir, task.id, [run.id]) : "";
+  if (late || !kind || read(dir, "ledger").some((r) => r.run === run.id && !r.kind.startsWith("checks-"))) return late;
+  const why = takesRecord(task) && backingProblem(dir, task, kind, { run: run.id, sha: kept?.text && reportHead(kept, run.id).sha });
+  return ` · no verdict: ${why || `${run.id}'s report backs none while ${task.id} is ${task.state} in round ${task.round}. If ${task.id} still needs it, run the check again under a new run.`}`;
+}
+
+function recordStop(dir, env, id) {
   const runs = read(dir, "runs"), run = runs.find((r) => r.id === id), tasks = read(dir, "tasks"), task = tasks.find((t) => t.id === run?.task);
-  if (!run || run.status !== "running" || !Object.hasOwn(BACKS, run.role) || !task || !(builds(task) ? IN_CYCLE.includes(task.state) : !["held", "replan", ...ENDED].includes(task.state))) return "";
+  if (!run || run.status !== "running" || !Object.hasOwn(BACKS, run.role) || !task || !takesRecord(task)) return "";
   const kept = keptOf(dir, run.id), text = kept && !kept.damaged && kept.task === task.id && kept.role === run.role ? kept.text : undefined;
   if (text === undefined) return "";
   const report = readReport(text, { requireComplete: true }), proof = proofCheck(dir, run, text);
@@ -1381,15 +1393,47 @@ function recordStop(dir, project, env, id) {
   return [`${run.id} done · recorded from its report: ${added.length ? `findings ${list(added)}` : "no new finding"}${again.length ? ` · reported again: ${list(again)}` : ""}${((v) => (v ? ` · ${v}` : ""))(reportVerdict(dir, tasks, task, run))}`, ...admitted].join("\n");
 }
 
+const ROW_KEYS = { tasks: ["id"], runs: ["id"], findings: ["task", "key"] };
+const sameCells = (was, row, cols = Object.keys(row)) => cols.every((c) => (was?.[c] ?? "") === row[c]);
+const putRow = (all, row, cols, at = all.findIndex((was) => sameCells(was, row, cols))) => (at < 0 ? [...all, row] : all.with(at, row));
+function recordRows(dir, env, run) {
+  const texts = (batch = new Map());
+  let out;
+  try { out = recordStop(dir, env, run); } finally { batch = undefined; }
+  const changed = (table, text, before = read(dir, table)) => [table, rowsIn(table, sheetText(text)).filter((row, i) => !sameCells(before[i], row))];
+  return { out, rows: [...texts].map(([file, text]) => changed(basename(file, ".tsv"), text)).sort(([a], [b]) => (a === "runs") - (b === "runs")) };
+}
+function recordDue(dir, env, run) {
+  const file = dueFile(dir, run);
+  let due = dueOf(dir, run);
+  if (!due.rows) {
+    try {
+      if (typeof due.text === "string") linkOnce(file, keptFile(dir, run));
+      if (typeof due.text !== "string" || keptOf(dir, run)?.text !== due.text) refuse(`${file} does not hold the kept report of ${run}. Ask the user to move this file away, then end ${run} by hand`);
+      due = recordRows(dir, env, run);
+    } catch (error) { due.problem = error.message; }
+    swap(file, JSON.stringify(due));
+  }
+  if (!due.rows) return undefined;
+  for (const [table, rows] of due.rows) write(dir, table, rows.reduce((all, row) => putRow(all, row, ROW_KEYS[table]), read(dir, table)));
+  unlinkSync(file);
+  return due.out;
+}
 function recordReport(project, { run } = {}, env = process.env) {
   const dir = storeDir(project, env);
-  if (!existsSync(join(dir, "tasks.tsv"))) return "";
-  return withLock(dir, () => {
-    ready(dir, env);
-    const out = recordStop(dir, project, env, run);
-    if (out) status(dir, true);
-    return out;
-  });
+  return dueRuns(dir).length ? withLock(dir, () => {
+    const out = ready(dir, env)?.[run];
+    status(dir, true);
+    return dueRuns(dir).includes(run) ? refuse(dueOf(dir, run).problem) : out ?? "";
+  }) : "";
+}
+function stopReport(project, report, env = process.env, release = () => {}) {
+  let line = "";
+  const tried = (how, step) => { try { step(project, report, env); } catch (error) { line = `sage: ${report.run}'s report is ${how}: ${error?.message ?? error}`; } };
+  tried("not kept", keepReport);
+  release(line);
+  if (!line && report.record) tried("kept, but not recorded yet (the next write of any session records it)", recordReport);
+  return line;
 }
 
 function recordedFrom(dir, run, findings) {
@@ -1485,7 +1529,8 @@ function tableText(table, rows, cols = columnsOf(table, rows)) {
   return [cols.join("\t"), ...rows.map((r) => cols.map((c) => cell(r[c])).join("\t"))].join("\n") + "\n";
 }
 function write(dir, table, rows) {
-  put(join(dir, `${table}.tsv`), tableText(table, rows));
+  const file = join(dir, `${table}.tsv`), text = tableText(table, rows);
+  return batch ? batch.set(file, text) : put(file, text);
 }
 
 const now = () => new Date().toISOString().slice(0, 19) + "Z";
@@ -2037,6 +2082,7 @@ const lostName = (file) => {
 const list = (s) => (s ? s.split(",").map((x) => x.trim()).filter(Boolean) : []);
 const builds = (task) => list(task.route).includes("build");
 
+const TESTS_ON_MAC = "This project's full tests run on the Mac, not on GitHub (the owner's setting). There, a saved full pass of the exact commit stands for CI.";
 const ORDER = /^(\d+)\. /, RETIRED = /^\d+\. \[retired /, CHIEF_ONLY = /^\d+\. (?:\[retired [^\]]*\] )?\[chief only\] /;
 const FOR = /^\d+\. (?:\[retired [^\]]*\] )?\[(?:chief only|for: ([a-z, -]+))\] /;
 const ORDER_ROLES = ["chief", ...ROLES];
@@ -3063,6 +3109,7 @@ function status(dir, save) {
     `gates   ${gates.length} open${gates.map((g) => ` · ${g.id} ${gateShort(g, graph)} (default: ${g.default || "none"})`).join("")}${board.length ? ` · ${board.length} answered on the board, not picked up yet${board.map((g) => ` · ${g.id} ${gateShort(g, graph)} (board answer: ${visible(pendingOf(g).answer)})`).join("")}` : ""}`,
     `agents  ${runs.length} runs · ${runs.filter((r) => r.status === "running").length} running${queueOrder(runs).length ? ` · ${queueOrder(runs).length} queued` : ""} · about ${spendText(runs, (n) => `${Math.round(n / 1000)}k`)} · ${usageSummary(runs)}`,
   ];
+  lines.push(...dueRuns(dir).map((run) => `report  ${dueLine(dir, run)}`));
   const waiting = tasks.filter((t) => !ENDED.includes(t.state)).map((t) => [t, shownOpen(t, graph)]).filter(([, open]) => open.length);
   if (waiting.length) lines.push(`waits   ${waiting.length} waiting${waiting.map(([t, open]) => ` · ${t.id} for ${waitList(open)}`).join("")}`);
   const none = tasks.filter((t) => !ENDED.includes(t.state) && !t.priority).map((t) => t.id);
@@ -3138,7 +3185,7 @@ function logbookView(project, env = process.env, { max = Infinity } = {}) {
       const task = one(rows("tasks").filter((t) => t.id === id));
       return !task ? [] : rows("runs").filter((r) => r.task === id && Object.hasOwn(BACKS, r.role)).flatMap((run) => {
         const kept = keptOf(dir, run.id);
-        if (!kept || kept.damaged || kept.task !== id || kept.role !== run.role) return [];
+        if (!kept || kept.damaged || kept.task !== id || kept.role !== run.role || dueRuns(dir).includes(run.id)) return [];
         const report = readReport(kept.text), held = heldOf(rows("findings"), rows("decisions"), task, run.id), missing = report.unreadable ? [] : unheld(held, onRecord(dir, report.findings, rows("findings"), rows("decisions"), task, kept));
         if (report.unreadable) return run.status === "running" ? [{ run: run.id, role: run.role, problem: report.problem }] : [];
         const low = rows("findings").filter((f) => f.task === id && ofRun(f, run.id) && f.severity === "low");
@@ -3147,6 +3194,7 @@ function logbookView(project, env = process.env, { max = Infinity } = {}) {
     },
     shas: (task) => new Set(rows("ledger").filter((r) => r.task === task && r.sha).map((r) => r.sha)),
     verdicts: (task) => rows("ledger").filter((r) => r.task === task),
+    due: (run) => (dueRuns(dir).includes(run) ? dueLine(dir, run) : ""),
     recordedAtStop: (run) => rows("runs").some((r) => r.id === run && r.report === recordedRef(run)),
     fixes: (task, run) => rows("decisions").filter((d) => d.task === task && d.why.startsWith(`${run}'s `)).map((d) => /^(F-T\d+-\d+) (closed|not confirmed)$/.exec(d.decision)).filter(Boolean).map(([, key, outcome]) => ({ key, closed: outcome === "closed" })),
     cleanCycles: (id, sha) => {
@@ -3167,7 +3215,7 @@ function fileOrNone(file) {
   const st = lstatSync(file, { throwIfNoEntry: false });
   if (st && !st.isFile()) refuse(`${file} is ${st.isSymbolicLink() ? "a link" : st.isDirectory() ? "a folder" : st.isFIFO() ? "a named pipe" : st.isSocket() ? "a socket" : "a device"}, not a regular file, so config writes nothing. Replace it with a regular file.`);
 }
-const ownKey = (kv) => /^(name|archived|start|lint_offer|commit_email|commit_name|docs_paths|team_review|stable)(=|$)/.test(kv);
+const ownKey = (kv) => /^(name|archived|start|lint_offer|commit_email|commit_name|docs_paths|team_review|stable|tests)(=|$)/.test(kv);
 
 function jsonObject(file) {
   try {
@@ -3243,13 +3291,14 @@ function logbookConfig(dir, pairs) {
   const set = {};
   for (const kv of pairs) {
     const at = kv.indexOf("="), k = at < 0 ? kv : kv.slice(0, at), v = at < 0 ? undefined : kv.slice(at + 1);
-    if (!ownKey(kv)) refuse(`"${visible(k)}" is a key for all projects, and name=, archived=, start=, lint_offer=, commit_email=, commit_name=, docs_paths=, team_review= and stable= are keys of one logbook: set them in a config command of their own.`);
+    if (!ownKey(kv)) refuse(`"${visible(k)}" is a key for all projects, and name=, archived=, start=, lint_offer=, commit_email=, commit_name=, docs_paths=, team_review=, stable= and tests= are keys of one logbook: set them in a config command of their own.`);
     if (v === undefined) refuse(`${k} needs a value: write ${k}=<value>`);
     if (k === "name") {
       const name = v.normalize("NFC"), why = name && nameProblem(name);
       if (why) refuse(`the name "${visible(name)}" ${why}. Nothing changed.`);
       set.name = name || undefined;
     } else if (k === "lint_offer") set.lint_offer = v === "never" ? v : v === "ask" ? undefined : refuse(`lint_offer is never or ask, not "${visible(v)}". Nothing changed.`);
+    else if (k === "tests") set.tests = v === "mac" ? v : v === "github" ? undefined : refuse(`tests is mac or github, not "${visible(v)}". Nothing changed.`);
     else if (k === "commit_email") set.commit_email = !v ? undefined : COMMIT_EMAIL.test(v) ? v : refuse(`commit_email is one email address with no space, quote or $, such as 12345+name@users.noreply.github.com, not "${visible(v)}". Nothing changed.`);
     else if (k === "commit_name") set.commit_name = !v.trim() ? undefined : COMMIT_NAME.test(v.trim()) ? v.trim() : refuse(`commit_name is 1 to 100 characters with no control character, single quote, < or >, not "${visible(v)}". Nothing changed.`);
     else if (k === "docs_paths") {
@@ -3262,9 +3311,10 @@ function logbookConfig(dir, pairs) {
   const was = logbookJson(dir), next = { ...was, ...set };
   for (const k of Object.keys(set)) if (set[k] === undefined) delete next[k];
   swap(join(dir, "config.json"), JSON.stringify(next, null, 2) + "\n");
-  const line = `name=${visible(typeof next.name === "string" ? next.name : "")} archived=${next.archived === true ? "yes" : "no"} start=${next.start === START_SAGE_MODE ? START_SAGE_MODE : "normal"}${next.lint_offer === "never" ? " lint_offer=never" : ""}${next.commit_email ? ` commit_email=${visible(next.commit_email)}` : ""}${next.commit_name ? ` commit_name=${visible(next.commit_name)}` : ""}${next.docs_paths ? ` docs_paths=${visible(next.docs_paths)}` : ""}${next.team_review === true ? " team_review=yes" : ""}${next.stable === true ? " stable=yes" : ""}`;
-  return Object.hasOwn(set, "archived") ? [line, archiveChange(dir, was.archived === true, set.archived === true)].join("\n") : line;
+  const line = `name=${visible(typeof next.name === "string" ? next.name : "")} archived=${next.archived === true ? "yes" : "no"} start=${next.start === START_SAGE_MODE ? START_SAGE_MODE : "normal"}${next.lint_offer === "never" ? " lint_offer=never" : ""}${next.commit_email ? ` commit_email=${visible(next.commit_email)}` : ""}${next.commit_name ? ` commit_name=${visible(next.commit_name)}` : ""}${next.docs_paths ? ` docs_paths=${visible(next.docs_paths)}` : ""}${next.team_review === true ? " team_review=yes" : ""}${next.stable === true ? " stable=yes" : ""}${next.tests === "mac" ? " tests=mac" : ""}`;
+  return [line, Object.hasOwn(set, "tests") && testsNote(set.tests === "mac"), Object.hasOwn(set, "archived") && archiveChange(dir, was.archived === true, set.archived === true)].filter(Boolean).join("\n");
 }
+const testsNote = (mac) => `From the next push or cycle, this project's full tests run on ${mac ? "the Mac" : "GitHub, or on the Mac when it has no CI"}. A result that a commit has stays valid. This changes nothing on GitHub by itself. Only after the owner said so in this chat, turn the repository's test workflows ${mac ? "off" : "on"} with gh workflow ${mac ? "disable" : "enable"} <workflow>. The money: GitHub runs the tests of a public project for free, and a private project has a free amount each month.`;
 function archiveChange(dir, was, archiving) {
   if (was === archiving) return `The project ${was ? "is archived already" : "is not archived"}, so archived=${was ? "yes" : "no"} changes nothing.`;
   const at = now(), runs = read(dir, "runs"), ended = archiving ? runs.filter((r) => r.status === "queued" || awaiting(dir, r)) : [];
@@ -3499,7 +3549,7 @@ function stoppedSessions(project, env = process.env) {
 function change(cmd, pos, opt, dir, env, skip, project, guarded) {
   const changeLoss = opt["accept-change-loss"] !== undefined;
   return withLock(dir, () => {
-    if (!changeLoss) ready(dir, env, skip);
+    const late = !changeLoss && ready(dir, env, skip)?.[pos[1]];
     const swept = guarded && !changeLoss && !skip.length && opt.lead === undefined ? sweepStopped(dir, opt.chief, env) : "";
     try {
       if (guarded) opt.chief = guard(dir, cmd, pos, opt, project, env);
@@ -3507,7 +3557,7 @@ function change(cmd, pos, opt, dir, env, skip, project, guarded) {
       const out = act(cmd, pos, opt, dir, env, skip, project);
       checkout(dir, project, env);
       if (!changeLoss) status(dir, true);
-      return swept ? `${out}\n${swept}` : out;
+      return [out, swept, late].filter(Boolean).join("\n");
     } catch (error) {
       if (swept && error instanceof Refusal) error.message = `${error.message}\n${swept}`;
       throw error;
@@ -4049,7 +4099,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       }
       if (sub === "retire" || sub === "chief") return markOrder(dir, text, sub, id, more, opt.why);
       if (sub !== undefined) refuse(`standing takes add, retire or chief, not ${visible(sub)}. To read the orders, run sage standing with no word after it.`);
-      return opt.all === undefined ? ordersFor(text, opt.chief !== undefined, opt.role) : text;
+      return [testsOnMac(dir) && TESTS_ON_MAC, opt.all === undefined ? ordersFor(text, opt.chief !== undefined, opt.role) : text].filter(Boolean).join("\n\n");
     }
     case "task": {
       if (sub === "add") {
@@ -4261,10 +4311,9 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         if (whyProblem) refuse(`--why is one line of at most ${FAILURE_MAX} characters, the reason why ${run.id} failed; it ${whyProblem}. Nothing changed.`);
         if (opt.tokens !== undefined && !/^[1-9]\d{0,11}$/.test(opt.tokens)) refuse(`--tokens is a whole number from 1 to 12 digits, for example --tokens 52000; not ${JSON.stringify(opt.tokens)}. Nothing changed.`);
         if (run.report === recordedRef(run.id) && st === run.status) {
-          if (opt.tokens === undefined || run.tokens) return `${run.id} ${st} · the state tool recorded it at its stop, from its report. Nothing changed.`;
-          Object.assign(run, { tokens: opt.tokens, usage_status: "measured" });
-          write(dir, "runs", runs);
-          return `${run.id} ${st} · the state tool recorded it at its stop, from its report · added tokens`;
+          const late = finishRecord(dir, run), counts = opt.tokens !== undefined && !run.tokens;
+          if (counts) write(dir, "runs", (Object.assign(run, { tokens: opt.tokens, usage_status: "measured" }), runs));
+          return `${run.id} ${st} · the state tool recorded it at its stop, from its report${late}${counts ? " · added tokens" : late ? "" : ". Nothing changed."}`;
         }
         const unavailable = opt.usage === "unavailable";
         if (opt.tokens !== undefined && run.usage_interface && (!usageText(opt["usage-source"]) || !usageText(opt["usage-evidence"]))) refuse("A declared interface needs its measured source and evidence. Nothing changed.");
@@ -4785,5 +4834,5 @@ const { bindings, fillCommits, link, locate, movePlans, notePlugin, ownFolder, p
   listed: (root) => known(root, undefined, undefined, true),
   enroll });
 const { chiefs, chiefRow, rowOf } = createChiefs({ now, provider, readRegular, refuse, rowsOf, sheetText, swap });
-return { capacityWrite, capacityPlace, sandboxRows, SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, branchBar, actorOptions, git, projectRoot, roleReadProject, readsOnly, stateForm, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, mergeAnswer, boardLandingCheck, carryOver, logbookView, sage, keepRunActor, keepReport, recordReport, keepRunText, keepSpend, keepUsage, keepRefusal, observePush, compareRetainedReport, ownGates, hasLiveRun, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
+return { capacityWrite, capacityPlace, sandboxRows, SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, branchBar, actorOptions, git, projectRoot, roleReadProject, readsOnly, stateForm, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, mergeAnswer, boardLandingCheck, carryOver, logbookView, sage, keepRunActor, keepReport, recordReport, stopReport, keepRunText, keepSpend, keepUsage, keepRefusal, observePush, compareRetainedReport, ownGates, hasLiveRun, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
 }

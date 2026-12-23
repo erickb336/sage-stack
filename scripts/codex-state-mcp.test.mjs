@@ -518,10 +518,15 @@ console.log("build\\t" + mode + "\\t1m\\thttps://example.invalid/runs/1");
     return { out: r.stdout, log: readFileSync(join(bin, "log"), "utf8").trim().split("\n") };
   };
   const passed = wait("pending pending pass");
-  assert.equal(passed.out, `CI pass · PR 5 · ${sha}\n"build" pass\nCI passed on this head: start the reviews and QA on it.\n`, "it waits while CI runs, and ends at the pass");
+  assert.equal(passed.out, `CI pass · PR 5 · ${sha}\n"build" pass\nCI passed on this head: start the reviews and QA on it. When CI leaves tests out, name their saved result in each brief.\n`, "it waits while CI runs, and ends at the pass");
   assert.deepEqual(passed.log, Array(3).fill(["pr view 5 --json headRefOid", "pr checks 5"]).flat(), "three looks, each with the two reads only");
   assert.match(wait("fail").out, /^CI fail · PR 5 · [0-9a-f]{40}\n"build" fail · not a GitHub Actions job, so the wait reads no log: see its link in gh pr checks 5\nCI failed on this head: start no review\. Read the log lines under each failed job's line/);
   assert.match(wait("none").out, /^CI none · PR 5 · [0-9a-f]{40}\nNo head of this pull request has had CI, so the project has no CI/, "no checks on any head, after the grace for checks that come late");
+  await s.call("config", { settings: { tests: "mac" } });
+  assert.match(await s.call("standing", { role: "qa" }), /^This project's full tests run on the Mac, not on GitHub \(the owner's setting\)\./, "T1586: the MCP tool gives a role the setting");
+  const mac = wait("pass");
+  assert.match(mac.out, /^CI mac · PR 5 · [0-9a-f]{40}\nThis project's full tests run on the Mac/);
+  assert.deepEqual(mac.log, [""], "T1586: with tests=mac the wait makes no gh call");
 });
 
 async function startReview(t) {
@@ -2038,7 +2043,7 @@ test("T1429: the stable tool reads for any caller; only the chief moves stable, 
   assert.match(await w.call("stable", {}), off, "the chief reads it");
   assert.match(await w.call("stable", {}, { agent: "/root/sage_qa_t1_r9" }), off, "a role agent reads it: a read form");
   assert.equal((await w.call("stable", { move: true, sha: "a".repeat(40) }, { agent: "/root/sage_qa_t1_r9" })).denied, "sage: role agents report; only the chief records the logbook. Put this in your report");
-  assert.equal((await w.lead("stable", { move: true, sha: "a".repeat(40) })).denied, OFF_LIST("stable"));
+  assert.equal((await w.lead("stable", { move: true, sha: "a".repeat(40) })).denied, OFF_LIST("stable move"), "a lead: the same words as the shell form (T1559)");
   assert.match((await w.call("stable", { move: true, sha: "a".repeat(40) })).error, /^sage: the stable rule is off for this project[^]*Nothing changed\.$/, "the chief's move runs, and stops at the setting");
   assert.match(await w.call("config", { settings: { stable: "yes" } }), / stable=yes$/);
   assert.match((await w.call("stable", { move: true, sha: "a".repeat(40) })).error, /^sage: origin of .* is not a GitHub repository/, "with the setting on, the move reads origin");

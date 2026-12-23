@@ -14,7 +14,7 @@ When autopilot turns on, sage checks once whether GitHub requires a pull request
 
 The merge check holds a pull request until all of these are true, on its exact head commit:
 
-- **CI passes,** and the chief recorded it. No review or QA starts on a head before CI passes there.
+- **CI passes,** and the chief recorded it. No review or QA starts on a head before CI passes there. When [the full tests run on your Mac](limits.md#the-settings-of-a-project), their saved pass on that commit stands for CI.
 - **The clean cycles:** each review and QA of the task's [route](how-it-works.md#routes) is clean on the head. A new commit starts again from cycle 1. A clean merge of main that keeps the pull request's own changes the same carries the cycles.
 - **No open medium or high finding.** A low finding never blocks a merge.
 - **No note of another session waits for an answer.** When you say something about the task in another chat, that chat writes it on the task, and the session that has the task must read it and answer it ([One list of work](shared-logbooks.md#one-list-of-work)).

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { tname } from "./task-names.mjs";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -730,4 +730,20 @@ test("T969: a later stop whose record ends in a half-written line keeps the coun
   assert.deepEqual(gate(stop({ agent_transcript_path: file, cwd: project, last_assistant_message: FULL })), {});
   ok("run", "done", lead, "--status", "blocked", "--report", "pages/report.md");
   assert.deepEqual(tokensOf(lead), ["25811", "measured"]);
+});
+
+test("T1560: a review child that stops while the logbook is busy says that its report is kept but not recorded yet, and the next write records it", () => {
+  const { ok, head, child, clean, begin, end } = reviewProject("codex/t1-a"), book = ok("logbook"), lock = join(book, ".lock");
+  ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "a", "--size", "small");
+  ok("task", "T1", "set", "branch=codex/t1-a", "state=briefed");
+  for (const state of ["building", "reviewing"]) ok("task", "T1", "set", `state=${state}`);
+  const run = ok("run", "add", "T1", "--role", "code-reviewer").split(" ")[0], file = child(`/root/sage_code_reviewer_t1_${run.toLowerCase()}`);
+  begin(file);
+  mkdirSync(lock);
+  writeFileSync(join(lock, "held"), "another session");
+  assert.match(end(file, `${clean} head ${head}`).systemMessage ?? "", new RegExp(`^sage: ${run}'s report is kept, but not recorded yet \\(the next write of any session records it\\): the logbook is busy: `));
+  rmSync(lock, { recursive: true });
+  ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "b", "--size", "small");
+  assert.match(ok("run", "done", run, "--status", "done", "--tokens", "5000"), /recorded it at its stop, from its report · added tokens$/);
+  assert.deepEqual(readFileSync(join(book, "ledger.tsv"), "utf8").trim().split("\n").slice(1).map((row) => row.split("\t")).map((row) => [row[3], row[5]]), [["review-clean", run]]);
 });
