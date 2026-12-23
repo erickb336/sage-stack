@@ -441,11 +441,12 @@ function renameLogbook(dir, skip) {
 function programColumn(dir) {
   try { return sheetText(readRegular(join(dir, "tasks.tsv")) ?? "").cols.includes("program"); } catch { return false; }
 }
+let batch;
 function fileSheet(dir, table, also = [], max = Infinity) {
   const file = join(dir, `${table}.tsv`);
   let text;
   try {
-    text = readRegular(file, { max });
+    text = batch?.get(file) ?? readRegular(file, { max });
   } catch (e) {
     if (e instanceof Refusal || !e.code) throw e;
     refuse(`${file} cannot be read (${e.code}). ${fixIt(file, e.code)}`);
@@ -510,6 +511,8 @@ function ready(dir, env, skip = []) {
     return;
   }
   for (const [table, { cols }] of Object.entries(check(dir, skip))) knownColumns(dir, table, cols);
+  const due = env && !skip.length ? dueRuns(dir) : undefined;
+  return due && Object.fromEntries([...new Set([...due.filter((run) => dueOf(dir, run).rows), ...due])].map((run) => [run, recordDue(dir, env, run)]));
 }
 function knownColumns(dir, table, cols) {
   const extra = cols.filter((c) => c && !TABLES[table].includes(c));
@@ -713,6 +716,11 @@ function enrichUsage(dir, id, opt) {
 
 const keptFile = (dir, run) => join(dir, "kept", `${run}.json`);
 const recordedRef = (run) => `kept/${run}.json`;
+const dueFile = (dir, run) => join(dir, "due", `${run}.json`);
+const dueRuns = (dir) => (existsSync(join(dir, "due")) ? readdirSync(join(dir, "due")) : []).flatMap((name) => /^(R[1-9]\d*)\.json$/.exec(name)?.[1] ?? []);
+const tableRows = (parts) => Array.isArray(parts) && parts.every((part) => Object.hasOwn(TABLES, part?.[0]) && Array.isArray(part[1]) && part[1].every((row) => row && typeof row === "object"));
+const dueOf = (dir, run, due = jsonObject(dueFile(dir, run)) ?? {}) => (tableRows(due.rows) ? due : { ...due, rows: undefined });
+const dueLine = (dir, run) => `${run}'s report is kept, but not recorded yet: ${dueOf(dir, run).problem ?? "the next write of any session records it"}`;
 const IN_CYCLE = ["reviewing", "repairing", "verifying", "verified", "pr-ready"];
 
 function testedTree(checkout, sha, started) {
@@ -848,7 +856,8 @@ function recordInstruction(dir, project, task, opt, env) {
     (duty.places.length > 1 ? ": one record for the " + duty.places.length + " places of this text" : "");
 }
 
-function keepReport(project, { task, run, role, sha = "", text } = {}, env = process.env) {
+const linkOnce = (from, to) => { try { linkSync(from, to); } catch (e) { if (e.code !== "EEXIST") throw e; } };
+function keepReport(project, { task, run, role, sha = "", text, record } = {}, env = process.env) {
   const dir = storeDir(project, env);
   if (!existsSync(join(dir, "tasks.tsv"))) refuse(`no logbook for the project ${visible(project)}, so no report is kept.`);
   if (lstatSync(join(dir, "moved.json"), { throwIfNoEntry: false })) refuse(`this logbook moved to the shared root (${join(dir, "moved.json")}), so no report is kept.`);
@@ -858,12 +867,11 @@ function keepReport(project, { task, run, role, sha = "", text } = {}, env = pro
   const row = read(dir, "runs").find((r) => r.id === run);
   if (row?.task !== task || row.role !== role) refuse(`${run} is not ${article(role)} run of ${task}, so no report is kept.`);
   if (!["running", "blocked", "failed"].includes(row.status) && row.report !== recordedRef(run)) refuse(`${run} ended as ${row.status} before this stop, so no report is kept.`);
-  const folder = join(dir, "kept"), file = keptFile(dir, run), temporary = join(folder, `.kept-${randomUUID()}`);
-  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const file = keptFile(dir, run), temporary = join(dir, "kept", `.kept-${randomUUID()}`);
+  for (const folder of [file, dueFile(dir, run)].map(dirname)) mkdirSync(folder, { recursive: true, mode: 0o700 });
   writeFileSync(temporary, JSON.stringify({ task, run, role, sha, text, at: now(), decisions: read(dir, "decisions").length }), { flag: "wx", mode: 0o600 });
-  let kept = true;
-  try { linkSync(temporary, file); } catch (e) { if (e.code !== "EEXIST") throw e; kept = false; } finally { unlinkSync(temporary); }
-  if (!kept && keptOf(dir, run)?.text !== text) refuse(`${run} already has a kept report, and a report is kept once: this other report of ${run} is not kept.`);
+  try { for (const to of record && !existsSync(file) ? [dueFile(dir, run), file] : [file]) linkOnce(temporary, to); } finally { unlinkSync(temporary); }
+  if (keptOf(dir, run)?.text !== text) refuse(`${run} already has a kept report, and a report is kept once: this other report of ${run} is not kept.`);
   return file;
 }
 
@@ -963,7 +971,7 @@ function keepSpend(project, { run, spend } = {}, env = process.env) {
   const values = SPEND_FIELDS.map((c) => spend?.[c.slice(6)]);
   if (!/^R[1-9]\d*$/.test(String(run)) || !values.every((v) => Number.isSafeInteger(v) && v >= 0 && v < 1e15)) refuse("kept spend needs its run id and a whole number of 0 or more for each of input, cache_write, cache_read, output and weighted. No spend is kept.");
   return withLock(dir, () => {
-    assertNoPendingWrite(dir);
+    ready(dir, env);
     const runs = read(dir, "runs"), row = runs.find((r) => r.id === run);
     if (!row) refuse(`no run ${run}, so no spend is kept.`);
     SPEND_FIELDS.forEach((c, i) => { row[c] = String(values[i]); });
@@ -1346,9 +1354,17 @@ function settled(dir, id, runIds) {
   }).join("");
 }
 
-function recordStop(dir, project, env, id) {
+const takesRecord = (task) => (builds(task) ? IN_CYCLE.includes(task.state) : !["held", "replan", ...ENDED].includes(task.state));
+function finishRecord(dir, run) {
+  const { task } = taskOf(dir, run.task), kind = BACKS[run.role]?.[0], kept = keptOf(dir, run.id), late = takesRecord(task) ? settled(dir, task.id, [run.id]) : "";
+  if (late || !kind || read(dir, "ledger").some((r) => r.run === run.id && !r.kind.startsWith("checks-"))) return late;
+  const why = takesRecord(task) && backingProblem(dir, task, kind, { run: run.id, sha: kept?.text && reportHead(kept, run.id).sha });
+  return ` · no verdict: ${why || `${run.id}'s report backs none while ${task.id} is ${task.state} in round ${task.round}. If ${task.id} still needs it, run the check again under a new run.`}`;
+}
+
+function recordStop(dir, env, id) {
   const runs = read(dir, "runs"), run = runs.find((r) => r.id === id), tasks = read(dir, "tasks"), task = tasks.find((t) => t.id === run?.task);
-  if (!run || run.status !== "running" || !Object.hasOwn(BACKS, run.role) || !task || !(builds(task) ? IN_CYCLE.includes(task.state) : !["held", "replan", ...ENDED].includes(task.state))) return "";
+  if (!run || run.status !== "running" || !Object.hasOwn(BACKS, run.role) || !task || !takesRecord(task)) return "";
   const kept = keptOf(dir, run.id), text = kept && !kept.damaged && kept.task === task.id && kept.role === run.role ? kept.text : undefined;
   if (text === undefined) return "";
   const report = readReport(text, { requireComplete: true }), proof = proofCheck(dir, run, text);
@@ -1378,15 +1394,47 @@ function recordStop(dir, project, env, id) {
   return [`${run.id} done · recorded from its report: ${added.length ? `findings ${list(added)}` : "no new finding"}${again.length ? ` · reported again: ${list(again)}` : ""}${((v) => (v ? ` · ${v}` : ""))(reportVerdict(dir, tasks, task, run))}`, ...admitted].join("\n");
 }
 
+const ROW_KEYS = { tasks: ["id"], runs: ["id"], findings: ["task", "key"] };
+const sameCells = (was, row, cols = Object.keys(row)) => cols.every((c) => (was?.[c] ?? "") === row[c]);
+const putRow = (all, row, cols, at = all.findIndex((was) => sameCells(was, row, cols))) => (at < 0 ? [...all, row] : all.with(at, row));
+function recordRows(dir, env, run) {
+  const texts = (batch = new Map());
+  let out;
+  try { out = recordStop(dir, env, run); } finally { batch = undefined; }
+  const changed = (table, text, before = read(dir, table)) => [table, rowsIn(table, sheetText(text)).filter((row, i) => !sameCells(before[i], row))];
+  return { out, rows: [...texts].map(([file, text]) => changed(basename(file, ".tsv"), text)).sort(([a], [b]) => (a === "runs") - (b === "runs")) };
+}
+function recordDue(dir, env, run) {
+  const file = dueFile(dir, run);
+  let due = dueOf(dir, run);
+  if (!due.rows) {
+    try {
+      if (typeof due.text === "string") linkOnce(file, keptFile(dir, run));
+      if (typeof due.text !== "string" || keptOf(dir, run)?.text !== due.text) refuse(`${file} does not hold the kept report of ${run}. Ask the user to move this file away, then end ${run} by hand`);
+      due = recordRows(dir, env, run);
+    } catch (error) { due.problem = error.message; }
+    swap(file, JSON.stringify(due));
+  }
+  if (!due.rows) return undefined;
+  for (const [table, rows] of due.rows) write(dir, table, rows.reduce((all, row) => putRow(all, row, ROW_KEYS[table]), read(dir, table)));
+  unlinkSync(file);
+  return due.out;
+}
 function recordReport(project, { run } = {}, env = process.env) {
   const dir = storeDir(project, env);
-  if (!existsSync(join(dir, "tasks.tsv"))) return "";
-  return withLock(dir, () => {
-    ready(dir, env);
-    const out = recordStop(dir, project, env, run);
-    if (out) status(dir, true);
-    return out;
-  });
+  return dueRuns(dir).length ? withLock(dir, () => {
+    const out = ready(dir, env)?.[run];
+    status(dir, true);
+    return dueRuns(dir).includes(run) ? refuse(dueOf(dir, run).problem) : out ?? "";
+  }) : "";
+}
+function stopReport(project, report, env = process.env, release = () => {}) {
+  let line = "";
+  const tried = (how, step) => { try { step(project, report, env); } catch (error) { line = `sage: ${report.run}'s report is ${how}: ${error?.message ?? error}`; } };
+  tried("not kept", keepReport);
+  release(line);
+  if (!line && report.record) tried("kept, but not recorded yet (the next write of any session records it)", recordReport);
+  return line;
 }
 
 function recordedFrom(dir, run, findings) {
@@ -1511,7 +1559,8 @@ function tableText(table, rows, cols = columnsOf(table, rows)) {
   return [cols.join("\t"), ...rows.map((r) => cols.map((c) => cell(r[c])).join("\t"))].join("\n") + "\n";
 }
 function write(dir, table, rows) {
-  put(join(dir, `${table}.tsv`), tableText(table, rows));
+  const file = join(dir, `${table}.tsv`), text = tableText(table, rows);
+  return batch ? batch.set(file, text) : put(file, text);
 }
 
 const now = () => new Date().toISOString().slice(0, 19) + "Z";
@@ -3076,6 +3125,7 @@ function status(dir, save) {
     `gates   ${gates.length} open${gates.map((g) => ` · ${g.id} ${gateShort(g, graph)} (default: ${g.default || "none"})`).join("")}${board.length ? ` · ${board.length} answered on the board, not picked up yet${board.map((g) => ` · ${g.id} ${gateShort(g, graph)} (board answer: ${visible(pendingOf(g).answer)})`).join("")}` : ""}`,
     `agents  ${runs.length} runs · ${runs.filter((r) => r.status === "running").length} running${queueOrder(runs).length ? ` · ${queueOrder(runs).length} queued` : ""} · about ${spendText(runs, (n) => `${Math.round(n / 1000)}k`)} · ${usageSummary(runs)}`,
   ];
+  lines.push(...dueRuns(dir).map((run) => `report  ${dueLine(dir, run)}`));
   const waiting = tasks.filter((t) => !ENDED.includes(t.state)).map((t) => [t, shownOpen(t, graph)]).filter(([, open]) => open.length);
   if (waiting.length) lines.push(`waits   ${waiting.length} waiting${waiting.map(([t, open]) => ` · ${t.id} for ${waitList(open)}`).join("")}`);
   const none = tasks.filter((t) => !ENDED.includes(t.state) && !t.priority).map((t) => t.id);
@@ -3151,7 +3201,7 @@ function logbookView(project, env = process.env, { max = Infinity } = {}) {
       const task = one(rows("tasks").filter((t) => t.id === id));
       return !task ? [] : rows("runs").filter((r) => r.task === id && Object.hasOwn(BACKS, r.role)).flatMap((run) => {
         const kept = keptOf(dir, run.id);
-        if (!kept || kept.damaged || kept.task !== id || kept.role !== run.role) return [];
+        if (!kept || kept.damaged || kept.task !== id || kept.role !== run.role || dueRuns(dir).includes(run.id)) return [];
         const report = readReport(kept.text), held = heldOf(rows("findings"), rows("decisions"), task, run.id), missing = report.unreadable ? [] : unheld(held, onRecord(dir, report.findings, rows("findings"), rows("decisions"), task, kept));
         if (report.unreadable) return run.status === "running" ? [{ run: run.id, role: run.role, problem: report.problem }] : [];
         const low = rows("findings").filter((f) => f.task === id && ofRun(f, run.id) && f.severity === "low");
@@ -3160,6 +3210,7 @@ function logbookView(project, env = process.env, { max = Infinity } = {}) {
     },
     shas: (task) => new Set(rows("ledger").filter((r) => r.task === task && r.sha).map((r) => r.sha)),
     verdicts: (task) => rows("ledger").filter((r) => r.task === task),
+    due: (run) => (dueRuns(dir).includes(run) ? dueLine(dir, run) : ""),
     recordedAtStop: (run) => rows("runs").some((r) => r.id === run && r.report === recordedRef(run)),
     fixes: (task, run) => rows("decisions").filter((d) => d.task === task && d.why.startsWith(`${run}'s `)).map((d) => /^(F-T\d+-\d+) (closed|not confirmed)$/.exec(d.decision)).filter(Boolean).map(([, key, outcome]) => ({ key, closed: outcome === "closed" })),
     cleanCycles: (id, sha) => {
@@ -3482,7 +3533,7 @@ function stoppedSessions(project, env = process.env) {
 function change(cmd, pos, opt, dir, env, skip, project, guarded) {
   const changeLoss = opt["accept-change-loss"] !== undefined;
   return withLock(dir, () => {
-    if (!changeLoss) ready(dir, env, skip);
+    const late = !changeLoss && ready(dir, env, skip)?.[pos[1]];
     const picked = guarded && !changeLoss && !skip.length && opt.lead === undefined && !namesNoChief(writerClass(cmd, pos, opt).kind) ? pickup(dir, opt.chief, env) : "";
     try {
       if (guarded) opt.chief = guard(dir, cmd, pos, opt, project, env);
@@ -3490,7 +3541,7 @@ function change(cmd, pos, opt, dir, env, skip, project, guarded) {
       const out = picked && cmd === "pickup" ? picked : act(cmd, pos, opt, dir, env, skip, project);
       checkout(dir, project, env);
       if (!changeLoss) status(dir, true);
-      return picked && cmd !== "pickup" ? `${out}\n${picked}` : out;
+      return [out, cmd !== "pickup" && picked, late].filter(Boolean).join("\n");
     } catch (error) {
       if (picked && error instanceof Refusal) error.message = `${error.message}\n${picked}`;
       throw error;
@@ -4340,10 +4391,9 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         if (whyProblem) refuse(`--why is one line of at most ${FAILURE_MAX} characters, the reason why ${run.id} failed; it ${whyProblem}. Nothing changed.`);
         if (opt.tokens !== undefined && !/^[1-9]\d{0,11}$/.test(opt.tokens)) refuse(`--tokens is a whole number from 1 to 12 digits, for example --tokens 52000; not ${JSON.stringify(opt.tokens)}. Nothing changed.`);
         if (run.report === recordedRef(run.id) && st === run.status) {
-          if (opt.tokens === undefined || run.tokens) return `${run.id} ${st} · the state tool recorded it at its stop, from its report. Nothing changed.`;
-          Object.assign(run, { tokens: opt.tokens, usage_status: "measured" });
-          write(dir, "runs", runs);
-          return `${run.id} ${st} · the state tool recorded it at its stop, from its report · added tokens`;
+          const late = finishRecord(dir, run), counts = opt.tokens !== undefined && !run.tokens;
+          if (counts) write(dir, "runs", (Object.assign(run, { tokens: opt.tokens, usage_status: "measured" }), runs));
+          return `${run.id} ${st} · the state tool recorded it at its stop, from its report${late}${counts ? " · added tokens" : late ? "" : ". Nothing changed."}`;
         }
         const unavailable = opt.usage === "unavailable";
         if (opt.tokens !== undefined && run.usage_interface && (!usageText(opt["usage-source"]) || !usageText(opt["usage-evidence"]))) refuse("A declared interface needs its measured source and evidence. Nothing changed.");
@@ -4873,5 +4923,5 @@ const { bindings, fillCommits, link, locate, movePlans, notePlugin, ownFolder, p
   listed: (root) => known(root, undefined, undefined, true),
   enroll });
 const { chiefs, chiefRow, rowOf } = createChiefs({ now, provider, readRegular, refuse, rowsOf, sheetText, swap });
-return { capacityWrite, capacityPlace, sandboxRows, SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, sessionBar, branchBar, actorOptions, git, projectRoot, roleReadProject, readsOnly, stateForm, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, mergeAnswer, boardLandingCheck, carryOver, logbookView, sage, keepRunActor, keepReport, recordReport, keepRunText, keepSpend, keepUsage, keepRefusal, observePush, compareRetainedReport, ownGates, hasLiveRun, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
+return { capacityWrite, capacityPlace, sandboxRows, SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, sessionBar, branchBar, actorOptions, git, projectRoot, roleReadProject, readsOnly, stateForm, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, mergeAnswer, boardLandingCheck, carryOver, logbookView, sage, keepRunActor, keepReport, recordReport, stopReport, keepRunText, keepSpend, keepUsage, keepRefusal, observePush, compareRetainedReport, ownGates, hasLiveRun, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
 }

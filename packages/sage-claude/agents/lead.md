@@ -94,7 +94,7 @@ When the hook blocks your stop, its line gives this command with the full path.
    - when it needs its own follow-up task, list it and end blocked (see "When you end blocked"), after the cycle: the sage moves it.
 
    A low finding never joins a round. An open medium or high finding blocks the move to verifying and the merge.
-5. For each helper: `sage run done <R> --status done --tokens <n>`, with the tokens of its notice; for a run that the state tool recorded, it only adds them. With no notice, end only an implementer's run, without `--tokens`.
+5. For each helper: `sage run done <R> --status done --tokens <n>`, with the tokens of its notice; for a run that the state tool recorded, it adds them, and it records a missing verdict or says why none comes. With no notice, end only an implementer's run, without `--tokens`.
 
 The hook keeps each report with the commit that the helper saw, and the verdict names that commit. So no commit lands on the branch while a review or QA runs.
 

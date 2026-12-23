@@ -17,6 +17,7 @@ Find what you see in the first column. For a question that this page does not an
 | No pull request opens | Check that `gh` is installed and logged in (`gh auth status`), and that the project has a GitHub remote. |
 | A task waits and nothing moves | Send `show board`. An open question under "Needs you" holds the task until you answer. A task of a milestone waits for your approval of the breakdown, then for its pilot. |
 | A pull request does not merge | A merge needs its clean cycles on the exact head commit, and a new commit starts again from cycle 1 ([What a merge needs](autopilot.md#what-a-merge-needs)). When another pull request changed the same files on main, merge main into the branch and wait for CI. |
+| A line says that a report "is kept, but not recorded yet" | The report is safe: the logbook was busy when its agent stopped. Do nothing: the next write of any session records it. When the line gives another reason after the colon, send the line to the chief. |
 | A run waits as "queued" | The Mac runs as many sage agents as `max_agents` allows ([The agent limit](limits.md#the-agent-limit)). |
 | The board line says that the server is not running | The line says why, for example a busy port ([Change the board's port](board.md#change-the-boards-port)). |
 | `board --install --login-file` refuses | Put a `node` link to your Node in a folder that you own and that is on PATH (for example `~/.local/bin/node`), then run the install again. |

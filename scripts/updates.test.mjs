@@ -90,7 +90,7 @@ test("the watcher refuses an unknown argument or a --since that is not a number,
 const CWD = "/work/project";
 test("in sage mode, the Claude hook lets the implementer and the designer save an update in the pages folder, and the chief start its watcher in the background", async () => {
   const { handle } = await import(new URL("../plugins/sage/hooks/sage-hook.mjs", import.meta.url));
-  const slots = { bind() {}, release() {}, drop() {}, touch() {}, reconcile() {}, runOf: () => ({ run: "R12" }) };
+  const slots = { bind() {}, release() {}, drop() {}, reconcile() {}, runOf: () => ({ run: "R12" }) };
   const pages = join(process.env.HOME, "sage-worktrees", "sage-abc", "pages", "T1");
   const refusal = (tool_name, tool_input, agent) => handle({ hook_event_name: "PreToolUse", tool_name, tool_input, cwd: CWD, session_id: "s1", ...agent }, { sage: true, autopilot: false, start: false }, slots)?.hookSpecificOutput?.permissionDecisionReason;
   for (const agent_type of ["sage:implementer", "sage:designer"]) {
