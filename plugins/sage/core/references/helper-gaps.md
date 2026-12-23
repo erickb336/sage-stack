@@ -23,8 +23,9 @@ In Codex, the tools of the same names do the same (`finding_add`, `run_done`, `v
 
 ## A helper with no report
 
-- When a helper gave its report, but its stop hook did not finish (for example on a loaded Mac), do nothing special: in Claude Code, the wait and `run done` read the report from the helper's own transcript and record it. They read it only when the helper's brief starts with its run line and its last message is a full report.
+- When a helper gave its report, but its stop hook did not finish (for example on a loaded Mac), do nothing special: in Claude Code, the wait and `run done` read the report from the helper's own transcript and record it. They read it only when its first message is the brief of its own Agent call, and its last message is a full report.
 - A helper that ends with no report (the sage stopped it, or it died) ends as `sage run done <R> --status failed --why "<the reason>"`, for example `--why "its agent stopped with no report"`.
-- When the hook says that the helper's slot still holds its lease, wait, or ask the sage to end the run. Once the logbook shows the run as ended, it holds you no longer. A start that gave no agent (for example, the app stopped it) holds its run for 10 minutes: after that, end the run yourself as failed. Then add a new run.
+- When the hook says that the helper's slot still holds its lease, wait, or ask the sage to end the run. Once the logbook shows the run as ended, it holds you no longer.
+- When a start gave no agent (for example, the app stopped it), start the helper again with the same run, in a new message. In Claude Code, the new start takes the place of the first one at once. Do not end the run, and do not add a new one.
 - Never stop a helper yourself: the hook refuses your TaskStop.
 - Never end or use a run that you did not add: ask the sage.

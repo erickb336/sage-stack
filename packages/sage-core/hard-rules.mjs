@@ -118,7 +118,6 @@ function commonDirOf(root) {
     return realOf(common ? resolve(dir, common) : dir);
   } catch { return undefined; }
 }
-const TASK_BRANCH = /^(?:[A-Za-z0-9_-]+\/)?T[1-9]\d*(?:-[A-Za-z0-9._-]+)?$/i;
 function ownTree(tree, cwd, c) {
   if (!tree || !WRITERS.includes(c.role)) return false;
   const here = workTreeOf(realOf(resolve(cwd))), inside = Boolean(tree.linked && here?.linked && here.root === tree.root);
@@ -128,7 +127,7 @@ function ownTree(tree, cwd, c) {
   }
   if (inside) return true;
   const task = c.task(), branch = branchOf(tree.root);
-  return Boolean(branch && (task ? ofTask(task, branch) : TASK_BRANCH.test(branch) && ofTask(/^(?:[^/]*\/)?(T\d+)/i.exec(branch)[1], branch)));
+  return Boolean(task && branch && ofTask(task, branch));
 }
 function inScratch(path, c) {
   if (c.own.some((folder) => within(path, folder))) return true;
@@ -136,7 +135,7 @@ function inScratch(path, c) {
 }
 function OWN(c) {
   if (SCRATCH_ROLES.has(c.role)) return "the temp folder";
-  const tree = !WRITERS.includes(c.role) ? "" : c.role === "implementer" ? "your task's worktree, or " : c.branch() ? `the worktree of your run's branch ${c.branch()}, or ` : "the linked worktree that you work in, or ";
+  const tree = !WRITERS.includes(c.role) ? "" : c.role === "implementer" && c.task() ? "your task's worktree, or " : c.branch() ? `the worktree of your run's branch ${c.branch()}, or ` : "the linked worktree that you work in, or ";
   return `${tree}your run's scratch folder (<scratch>/${c.run ?? "<run id>"}/)`;
 }
 const taskHome = (root, checkout, c) => within(root, realOf(worktreeRoot(c.env))) || Boolean(checkout && within(root, join(realOf(checkout), ".claude", "worktrees")));

@@ -1,10 +1,10 @@
 import { gitEnv, gitRepo, tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { HARD_RULES, ROLE_LOGBOOK, hardRule, programWord } from "../packages/sage-core/index.mjs";
+import { HARD_RULES, ROLE_LOGBOOK, commandWritePart, hardRule, programWord, readOnlyPlace } from "../packages/sage-core/index.mjs";
 
 const git = (dir, ...args) => execFileSync("git", ["-C", dir, ...args], { env: gitEnv, encoding: "utf8" }).trim();
 const SHA = "a".repeat(40);
@@ -91,6 +91,25 @@ test("T1559 rule 1: the state tool, the plugin's references, the chief's memory,
     assert.equal(rule(w.shell("implementer", command, w.mine))?.split(" ")[0], "1", `a write or a read through the link: ${command}`);
 });
 
+test("T1587, F-T1587-2: rm and unlink of a settings file that is itself a link are refused by hard rule 1 and by the read-only guard; the link of an agent's own goes", (t) => {
+  const w = world(t), dotfiles = join(w.home, "dotfiles"), guard = readOnlyPlace([join(w.home, ".sage")], w.env, {});
+  mkdirSync(dotfiles);
+  for (const file of [".zshrc", ".gitconfig"]) {
+    writeFileSync(join(dotfiles, file), "mine");
+    symlinkSync(join(dotfiles, file), join(w.home, file));
+    symlinkSync(join(dotfiles, file), join(w.mine, file));
+    for (const command of [`rm ~/${file}`, `rm -f ${w.home}/${file}`, `unlink ~/${file}`, `rm ${dotfiles}/${file}`, `echo x > ~/${file}`]) {
+      for (const role of ["chief", "implementer", "qa"]) assert.equal(rule(w.shell(role, command)), "1 deny settings-write", `${role}: ${command}`);
+      assert.equal(commandWritePart(command, w.project, [], guard)?.place, `~/${file}`, `the read-only guard: ${command}`);
+    }
+    for (const command of [`rm ${file}`, `unlink ${w.mine}/${file}`]) assert.equal(w.shell("implementer", command, w.mine), undefined, command);
+  }
+  renameSync(join(w.home, ".config"), join(dotfiles, "config"));
+  symlinkSync(join(dotfiles, "config"), join(w.home, ".config"));
+  assert.equal(rule(w.shell("implementer", "rm ~/.config")), "1 deny settings-write", "a link to a folder that holds a protected place");
+  assert.equal(w.shell("implementer", "touch ~/.config/other"), undefined, "another file in that folder");
+});
+
 test("T1559 rule 2: no push to main, no force-push, no merge by an agent, and the agent gh list stays an allow-list", (t) => {
   const w = world(t);
   git(w.project, "commit", "-q", "--allow-empty", "-m", "a change on main");
@@ -155,6 +174,16 @@ test("T1559 rule 3: removals and git forms that destroy work pass only in the ca
   mkdirSync(join(w.env.TMPDIR, "fakes"));
   writeFileSync(fake, "#!/bin/sh\n", { mode: 0o755 });
   assert.equal(w.shell("implementer", `${fake} node`), undefined, "a fake in the temp folder");
+});
+
+test("T1587, F-T1587-6: an implementer whose task is not known throws work away only in the linked worktree that it works in", (t) => {
+  const w = world(t), unknown = { task: undefined, run: undefined }, passes = [];
+  for (const cwd of [w.mine, w.project])
+    for (const tree of [w.mine, w.other])
+      for (const command of [`git -C ${tree} reset --hard`, `git -C ${tree} clean -fdx`, `git -C ${tree} restore .`, `git -C ${tree} checkout -- .`, `cd ${tree} && git reset --hard`, `rm -rf ${tree}`, `rm -rf ${tree}/src`, `mv ${tree}/a ${tree}/b`, `git worktree remove --force ${tree}`])
+        if (!w.shell("implementer", command, cwd, unknown)) passes.push([cwd, tree]);
+  assert.deepEqual(passes, Array(9).fill([w.mine, w.mine]));
+  assert.match(w.shell("implementer", `rm -rf ${w.other}`, w.mine, unknown).reason, /only in your own place: the linked worktree that you work in, or your run's scratch folder/);
 });
 
 test("F-T1559-32: a git repository in the caller's own scratch folder is its own; another run's and the project's git folder stay kept", (t) => {
