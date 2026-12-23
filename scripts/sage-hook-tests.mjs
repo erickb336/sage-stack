@@ -151,7 +151,9 @@ const FEATURE = checkout("claude/t1");
 const MAIN_CHECKOUT = checkout("main");
 const bash = (command, cwd = FEATURE, extra = {}) => tool("Bash", { command }, { cwd, ...extra });
 const spawnAgent = (subagent_type, prompt, id = "tu1", extra = {}) => tool("Agent", { subagent_type, prompt, description: "d" }, { tool_use_id: id, ...extra });
-const start = (agent_id, extra = {}) => ({ hook_event_name: "SubagentStart", agent_id, agent_type: "sage:qa", ...extra });
+const BRIEF_ONLY = join(tempDir("sage-brief-"), "agent.jsonl");
+writeFileSync(BRIEF_ONLY, `${JSON.stringify({ type: "user", message: { role: "user", content: BRIEF } })}\n`);
+const start = (agent_id, extra = {}) => ({ hook_event_name: "SubagentStart", agent_id, agent_type: "sage:qa", agent_transcript_path: BRIEF_ONLY, ...extra });
 const context = (out) => out?.hookSpecificOutput?.additionalContext ?? "";
 const denied = (out) => (out?.hookSpecificOutput?.permissionDecision === "deny" ? out.hookSpecificOutput.permissionDecisionReason : undefined);
 
@@ -4562,18 +4564,17 @@ test("T181: unbound child reservations keep a one-hour lease and duplicate Pre d
   assert.equal(later.take("p", "expiring", options).refused, "ended", "another session's expiry closes the original call");
 });
 
-test("T181, T1560: with two waiting places, an agent with no run in its brief takes neither and renews neither, until its call's exact result", async () => {
+test("T181, T1560: an agent whose brief is the prompt of no waiting place takes none and renews none, until its call's exact result", async () => {
   const { slotsFor } = await import(HOOK);
   const dir = tempDir("sage-mixed-slots-"), at = Date.now();
   const slots = minute => slotsFor(join(dir, "slots"), "s", at + minute * 60_000);
   const direct = { role: "sage:qa" }, child = { role: "sage:qa", caller: "lead", input: { prompt: BRIEF } };
   assert.deepEqual(slots(0).take("p", "direct", direct), { ok: true });
   assert.deepEqual(slots(0).take("p", "child", child), { ok: true });
-  slots(0).bind("direct-agent", "sage:qa", true);
-  slots(9).bind("direct-agent", "sage:qa");
+  for (const minute of [0, 9]) slots(minute).bind("direct-agent", "sage:qa", () => ({ prompt: "of another call" }));
   assert.equal(keptBy(slots(9), join(dir, "slots"), child), 2);
   slots(9).result("direct", undefined, { status: "async_launched", agentId: "direct-agent" });
-  slots(9).bind("direct-agent", "sage:qa", false, () => assert.fail("the transcript of an agent with a place is not read again"));
+  slots(9).bind("direct-agent", "sage:qa", () => assert.fail("the transcript of an agent with a place is not read again"));
   assert.equal(keptBy(slots(11), join(dir, "slots"), child), 1, "the place with no agent ends after ten minutes, whatever another agent of its role does");
   slots(11).release("direct-agent");
   assert.equal(slots(11).take("p", "direct", direct).refused, "ended", "a result-correlated legacy call cannot reopen after completion");
@@ -4602,7 +4603,7 @@ test("T181, T1560: with two waiting places, an agent with no run in its brief ta
   bound.slots(11).release("old-agent");
   assert.equal(readdirSync(bound.path).length, 1, "old bound ownership still releases only its own slot");
   const half = oldFixture("missing-ok", ["project-p", "session-s", "tool-old", "pending-old"]);
-  half.slots(0).bind("unowned", "sage:qa", true);
+  half.slots(0).bind("unowned", "sage:qa", () => ({}));
   half.slots(0).release("unowned");
   assert.equal(keptBy(half.slots(0), half.path, child), 1, "a half-made place takes no agent");
 });
@@ -4637,7 +4638,7 @@ test("T181: terminal child events cannot consume and release a fresh legacy rese
   const dir = tempDir("sage-observed-slots-"), at = Date.now(), options = { role: "sage:qa", caller: "lead", input: { prompt: BRIEF } };
   const before = slotsFor(join(dir, "slots"), "s", at);
   assert.deepEqual(before.take("p", "old", options), { ok: true });
-  before.bind("observed-child", "sage:qa", true);
+  before.bind("observed-child", "sage:qa", () => ({ prompt: sha256(BRIEF) }));
   utimesSync(join(dir, "slots", "slot-1"), new Date(at - 2 * 3600_000), new Date(at - 2 * 3600_000));
   const later = slotsFor(join(dir, "slots"), "s", at);
   assert.deepEqual(later.take("p", "new", options), { ok: true });
@@ -6397,7 +6398,7 @@ function reviewing() {
   s.sage("run", "done", "R2", "--status", "done", "--tokens", "1");
   for (const state of ["building", "reviewing"]) s.sage("task", "T1", "set", `state=${state}`);
   const spawn = (role = "code-reviewer", first = (run) => `Run ${run} · task T1\n${BRIEF}`) => {
-    const run = leadAdd(s, role), agentId = `child-${run}`, path = join(dirname(main), `s1/subagents/agent-${agentId}.jsonl`), agent = { agent_id: agentId, agent_type: `sage:${role}`, transcript_path: main, cwd: s.dir };
+    const run = leadAdd(s, role, LEAD, ...(role === "implementer" ? ["--branch", "claude/t1"] : [])), agentId = `child-${run}`, path = join(dirname(main), `s1/subagents/agent-${agentId}.jsonl`), agent = { agent_id: agentId, agent_type: `sage:${role}`, transcript_path: main, cwd: s.dir };
     assert.equal(denied(s.send(tool("Agent", { subagent_type: `sage:${role}`, prompt: first(run), name: run }, { tool_use_id: `help-${run}`, transcript_path: main, cwd: s.dir, ...LEAD }))), undefined, `the helper of ${run}`);
     const write = (records, brief = first(run), reminder) => {
       mkdirSync(dirname(path), { recursive: true });
@@ -6463,7 +6464,7 @@ test("F-T1560-3: the stop of an agent whose handback the wait has already read i
 });
 
 const CLEAN_QA = report("PASS");
-const NO_SLOT = (role, run) => `sage: the report of this sage:${role} is not kept: ${run}, the run of its brief, holds no slot for this agent, for example because ${run} ended before the agent started. If ${run} gets no verdict, end ${run} and run the check again under a new run.`;
+const NO_SLOT = (role, run) => `sage: the report of this sage:${role} is not kept: ${run}, the run of its brief, holds no slot for this agent, for example because ${run} or its lead's run ended first, or because this agent stopped before. If ${run} gets no verdict, end ${run} and run the check again under a new run.`;
 for (const when of ["at the start", "only at the first tool call", "only at the stop"]) test(`F-T1560-9: when an agent's brief is readable ${when}, the agent takes no place of another run, also when only that place waits, its stop says once that its report is not kept, and the run's own agent takes the place`, () => {
   const { s, spawn, recorded } = reviewing(), late = spawn("qa"), own = spawn("qa"), runOf = ({ agent }) => slotsOf(s).runOf(agent.agent_id)?.run;
   s.sage("run", "done", late.run, "--status", "failed", "--why", "its start seemed dead");
@@ -6517,6 +6518,57 @@ test("T1560: the stop of an agent with no slot says nothing when its role gives 
     writeFileSync(path, transcriptOf(id, `${line}\n${BRIEF}`, says(LOWS)));
     assert.equal(s.send(ended(id, type, { cwd: s.dir, agent_transcript_path: path, last_assistant_message: LOWS }))?.systemMessage, said, `${type}: ${line}`);
   }
+});
+
+const NO_LINE = [["a heading in place of its run line", (run) => `# ${firstLine(run)}\n${BRIEF}`], ["an empty first line", (run) => `\n${firstLine(run)}\n${BRIEF}`], ["no run line", () => BRIEF]];
+for (const [name, brief] of NO_LINE) test(`F-T1560-22, F-T1560-27: a lead's review and implementer in the foreground, each with ${name} in its brief, hold the run of their own call`, () => {
+  const { s, spawn, recorded, whole } = reviewing(), other = join(tempDir("sage-other-task-"), "t2"), agents = [spawn("implementer", brief), spawn("code-reviewer", brief)], [builder, review] = agents;
+  spawnSync("git", ["-C", s.dir, "branch", "claude/t2", "claude/t1"]);
+  spawnSync("git", ["-C", s.dir, "worktree", "add", "-q", other, "claude/t2"]);
+  s.sage("task", "T2", "set", "state=briefed");
+  s.sage("task", "T2", "set", "state=building", "branch=claude/t2");
+  builder.starts();
+  for (const agent of agents) agent.write(says(LOWS));
+  review.starts();
+  const reset = denied(s.send(bash(`git -C ${other} reset --hard HEAD`, s.dir, builder.agent))) ?? "passes";
+  assert.deepEqual([...agents.map(({ agent }) => slotsOf(s).runOf(agent.agent_id)?.run), HARD(3).test(reset)], [builder.run, review.run, true], `the reset in the worktree of T2: ${reset}`);
+  assert.equal(review.stop(), undefined);
+  assert.deepEqual(recorded(review.run), whole("review-clean"));
+});
+
+for (const [name, brief, own] of [["other text", (run) => `Check ${run}\n${BRIEF}`, true], ["the same text", () => BRIEF, false]]) test(`F-T1560-22: two agents of one role start in the wrong order, and their briefs have no run line and ${name}: each takes its own run ${own ? "at its start" : "from its call's result"}, never the other's, and each report is recorded`, () => {
+  const { s, spawn, recorded, whole } = reviewing(), agents = [spawn("code-reviewer", brief), spawn("code-reviewer", brief)], runs = () => agents.map(({ agent }) => slotsOf(s).runOf(agent.agent_id)?.run);
+  for (const agent of agents.toReversed()) (agent.write(says(LOWS)), agent.starts(), agent.call());
+  assert.deepEqual(runs(), agents.map(({ run }) => own ? run : undefined));
+  for (const { run, agent, stop } of agents.toReversed()) (stop(), s.send(resultOf(`help-${run}`, agent.agent_id, LEAD, "completed")));
+  waitOut(s);
+  for (const { run } of agents) assert.deepEqual(recorded(run), whole("review-clean"), run);
+});
+
+for (const [name, brief, own] of [["another text", (run) => `Check ${run}\n${BRIEF}`, true], ["the same text", () => BRIEF, false]]) test(`F-T1560-9, F-T1560-22: an agent of an ended run, whose brief has no run line, takes no place of another run whose brief has ${name}`, () => {
+  const { s, spawn, recorded } = reviewing(), late = spawn("qa", brief), next = spawn("qa", brief), runOf = ({ agent }) => slotsOf(s).runOf(agent.agent_id)?.run;
+  s.sage("run", "done", late.run, "--status", "failed", "--why", "its start seemed dead");
+  spawn("ux-reviewer");
+  assert.equal(helperSlots(s).length, 2, "the place of the ended run is free, so only one QA place waits");
+  for (const agent of [late, next]) (agent.write(says(CLEAN_QA)), agent.starts(), agent.call());
+  assert.deepEqual([late, next].map(runOf), [undefined, own ? next.run : undefined]);
+  late.stop(undefined, CLEAN_QA);
+  s.send(resultOf(`help-${next.run}`, next.agent.agent_id, LEAD));
+  assert.equal(runOf(next), next.run, "the exact result of its call");
+  next.stop(undefined, CLEAN_QA);
+  assert.deepEqual([late, next].map(({ run }) => recorded(run)), [["failed", [], []], ["done", [], [["qa-pass", s.head()]]]]);
+});
+
+test("F-T1560-23: a full report that comes after the hook noted the end of its agent is named once, and an agent that wakes with nothing new says nothing", () => {
+  const { s, start, recorded, whole } = reviewing(), wait = "I wait for the test run.";
+  const stops = ({ agent, path }, text) => s.send(ended(agent.agent_id, agent.agent_type, { ...agent, agent_transcript_path: path, last_assistant_message: text }))?.systemMessage;
+  const heard = start([]), waits = start([], "security-reviewer"), orphan = start([], "ux-reviewer");
+  assert.deepEqual([LOWS, LOWS, wait].map((text) => stops(heard, text)), [undefined, undefined, undefined], "its report is kept already");
+  assert.deepEqual([wait, LOWS, LOWS, wait].map((text) => stops(waits, text)), [undefined, NO_SLOT("security-reviewer", waits.run), undefined, undefined], "its first text took the place of its report");
+  const args = ["run", "done", "R1", "--status", "failed", "--why", "its session ended"], stdout = s.sage(...args);
+  s.send({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: `node ${TOOL} run done R1 --status failed --why "its session ended"` }, tool_response: { stdout }, cwd: s.dir });
+  assert.deepEqual([wait, LOWS, LOWS].map((text) => stops(orphan, text)), [undefined, NO_SLOT("ux-reviewer", orphan.run), undefined], "its lead's run ended first");
+  assert.deepEqual([heard, waits, orphan].map(({ run }) => recorded(run)), [whole("review-clean"), ["running", [], []], ["running", [], []]]);
 });
 
 test("T1560: two leads in one session: a dead place of lead A takes no report of the three QA agents of lead B, each of them gets its own run's verdict, and the dead place goes after its ten minutes", () => {
@@ -6592,9 +6644,9 @@ test("T1560: only the first user record names an agent's run: not a reminder bef
   own.write([["user", line], ...says(CLEAN_QA)], undefined, `${line}\n${"a long reminder ".repeat(200_000)}`);
   unnamed.write([["user", [{ type: "text", text: line }]], ...says(CLEAN_QA)], undefined, line);
   for (const agent of [unnamed, own]) (agent.starts(), agent.call());
-  assert.deepEqual([own, unnamed].map(runOf), [own.run, undefined]);
+  assert.deepEqual([own, unnamed].map(runOf), [own.run, unnamed.run]);
   for (const agent of [unnamed, own]) agent.stop(undefined, CLEAN_QA);
-  assert.deepEqual([own, other, unnamed].map(({ run }) => recorded(run)[0]), ["done", "running", "running"]);
+  assert.deepEqual([own, other, unnamed].map(({ run }) => recorded(run)[0]), ["done", "running", "done"]);
 });
 
 test("T1560: when the branch moved before the missed report is read, the verdict names only the head that the report gives", () => {
@@ -6617,6 +6669,7 @@ for (const [name, ...given] of [
   ["that ended its turn with no report", says("I wait for the tests.")],
   ["whose brief names another run", says(LOWS), undefined, () => "Run R2 · task T1"],
   ["whose brief names another task", says(LOWS), undefined, (run) => `Run ${run} · task T2`],
+  ["whose brief names no run and is not the prompt of its call", says(LOWS), undefined, () => "Check the head"],
   ["with no transcript", undefined],
 ]) test(`T1560: nothing is recorded from an agent ${name}, and the lead gets a clear answer`, () => {
   const { s, start, recorded, done } = reviewing(), { run } = start(...given);
