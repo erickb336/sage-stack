@@ -478,6 +478,14 @@ function textWords(name, args) {
   const pattern = args.some((arg) => /^-[^-]*[ef]|^--(?:regexp|file)/.test(arg)) ? -1 : args.findIndex((arg) => !arg.startsWith("-"));
   return (i) => i === pattern || /^(?:-[^-]*e|--regexp)$/.test(args[i - 1] ?? "");
 }
+const CURL_FILE = /^(?:-[^-]*?([dFHTw])|--(data(?:-ascii|-binary|-urlencode)?|json|url-query|variable|form|header|proxy-header|write-out)(?:=|$))(.*)$/s;
+function curlFiles(args, i) {
+  const [own, before] = [args[i], args[i - 1] ?? ""].map((arg) => CURL_FILE.exec(arg)), [, short, long, joined] = own?.[3] ? own : before && !before[3] ? before : [], name = short ?? long, value = joined || args[i];
+  if (!name) return [];
+  if (name === "T") return [value];
+  if (/^(?:F|form)$/.test(name)) return /^[^=]*=[@<](.*)$/s.exec(value)?.[1].split(/[,;]/).map((file) => file.replace(/^"|"$/g, "")) ?? [];
+  return (/^(?:data-urlencode|url-query|variable)$/.test(name) ? /^[^=@]*@([^=]+)$/ : /^@(.+)$/s).exec(value)?.slice(1) ?? [];
+}
 export const protectedRead = (text, cwd, open, options) => onePass(() => readHit(text, cwd, open, options));
 function readHit(text, cwd, open, { protect, skip, ...options }) {
   const { redirects, programs, home } = evidenceOf(text, cwd, options);
@@ -497,10 +505,12 @@ function readHit(text, cwd, open, { protect, skip, ...options }) {
     if (entry.wrapper || /^(?:echo|printf|rm|grm|unlink|gunlink|rmdir|test|\[|\[\[|ls|stat)$/.test(name)) continue;
     const whole = WHOLE_READS(name, args), written = new Set(whole ? namedTargets(entry) : []), isText = textWords(name, args);
     for (const [i, arg] of args.entries()) {
-      const value = /^--?[\w-]+=(.+)$/s.exec(arg)?.[1] ?? (arg.startsWith("-") ? undefined : arg);
-      if (value === undefined || value.length > PATH_LIMIT || isText(i) || skip?.(entry.run, i)) continue;
-      const target = marked(value, literals ? literals[i] : !/[*?[{$`~]/.test(value)), place = hit(at(entry, target), whole && !written.has(target));
-      if (place) return { part: [word, ...args].join(" "), place };
+      if (isText(i) || skip?.(entry.run, i)) continue;
+      for (const value of [/^--?[\w-]+=(.+)$/s.exec(arg)?.[1] ?? (arg.startsWith("-") ? undefined : arg), ...(name === "curl" ? curlFiles(args, i) : [])]) {
+        if (value === undefined || value.length > PATH_LIMIT) continue;
+        const target = marked(value, literals ? literals[i] : !/[*?[{$`~]/.test(value)), place = hit(at(entry, target), whole && !written.has(target));
+        if (place) return { part: [word, ...args].join(" "), place };
+      }
     }
   }
   return undefined;

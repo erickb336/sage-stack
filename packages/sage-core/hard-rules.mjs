@@ -130,14 +130,11 @@ function commonDirOf(root) {
 }
 function ownTree(tree, cwd, c) {
   if (!tree || !WRITERS.includes(c.role)) return false;
-  const here = workTreeOf(realOf(resolve(cwd))), inside = Boolean(tree.linked && here?.linked && here.root === tree.root);
-  if (c.role !== "implementer") {
-    const mine = c.branch();
-    return mine ? tree.linked && branchOf(tree.root)?.toLowerCase() === mine.toLowerCase() : inside;
-  }
-  if (inside) return true;
-  const task = c.task(), branch = branchOf(tree.root);
-  return Boolean(task && branch && ofTask(task, branch));
+  const here = workTreeOf(realOf(resolve(c.folder ?? cwd))), inside = Boolean(tree.linked && here?.linked && here.root === tree.root);
+  const mine = c.branch(), branch = branchOf(tree.root), onMine = branch?.toLowerCase() === mine?.toLowerCase();
+  if (c.role !== "implementer") return mine ? tree.linked && onMine : inside;
+  const task = c.task();
+  return Boolean(task && branch && ofTask(task, branch)) || (inside && (!task || !branch || onMine));
 }
 function inScratch(path, c) {
   if (c.own.some((folder) => within(path, folder))) return true;
