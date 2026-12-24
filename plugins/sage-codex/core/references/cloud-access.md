@@ -1,0 +1,131 @@
+# Access to a live cloud service
+
+This page says how the owner lets agents into a live service, what an agent runs, and how the access ends. Read it before you ask the owner for access, and before you read or repair a live service. The rules are in the cloud guide (`skills/cloud-work/SKILL.md` in the plugin folder, parts 1 and 4).
+
+Each fact here was read on the vendor's page on 2026-12-24. **No agent tried a sign-in, a command or a setup on this page on a real account.** The first use is the test. In the names, `sample-shop` is the project.
+
+## The two levels
+
+The owner grants a level once for each project and each service. The agent then runs each query itself, in Claude, in Codex or in another program.
+
+| | Read only: `sample-shop-read` | Full access: `sample-shop-full` |
+| --- | --- | --- |
+| For | Each query, also while a full sign-in exists | A change that repairs the service, and nothing else |
+| Stays | All the time, until its end date | For the time of the repair. Then the owner signs out |
+| Goes at once | Logs, metrics and alarms | A restart, and a rollback to the version that ran just before, when the shape of the data did not change since. The owner gets a message |
+| Waits for the owner's yes | | A new release, spending, a delete of data, and people, permissions and sign-ins |
+
+1. **Look which level you have:** `aws configure list-profiles`, `npx wrangler auth list`, or the list of MCP servers in your program. Never open a credential file.
+2. **No read only yet:** put the setup of the service in your report once, as `steps for you`, with the full path or link and the project's real names. Go on from the code meanwhile. Never read with a full sign-in in its place.
+3. **Read, and find the cause** (the cloud guide, part 4).
+4. **A repair, with full access:** first name the change and its way back. Check the account and the environment. Before a rollback, look in the code for a change of the data (a migration) between the two versions: with one, ask first. Then run it with the full profile, and tell the chief what you did.
+5. **At the end,** ask the owner to end the full access. The chief records each grant and each end: `sage log - "sample-shop, AWS: full access, granted" --why "<the owner's words>"`.
+
+Without full access, a repair goes through the pull request and the project's own deploy, and a restart or a rollback is the owner's decision.
+
+## Tell the owner before a grant
+
+- **Read only shows people's data** when the service writes it to its logs. Log an id and an error code, not a person's data. On some services it also reads what users saved: see the table.
+- **Full access can break all of it:** delete the database, the files and the backups, make data public, and spend money. A mistake can do that, and so can a false line in a log that an agent believes.
+- **A profile is a name and not a wall.** While the full sign-in is on the computer, each program of that user can use it, also an agent that works on something else. So full access ends with a sign-out.
+
+These protections need no code from sage:
+
+| Protection | What it does | Its cost or catch |
+| --- | --- | --- |
+| [AWS spend limit](https://docs.aws.amazon.com/accounts/latest/reference/create-spend-limit.html) | AWS mails at 50%, 75% and 90%, then pauses the project | At least $20, and only on the Paid Plan. The pause stops the service. After 90 days paused, AWS deletes the data |
+| [Cloudflare spending limit](https://developers.cloudflare.com/billing/manage/spend-management/) | Blocks `Workers` or `Durable Objects` at the limit | It stops each app of the account, and it can act late. It does not cover KV and R2 |
+| [AWS Backup Vault Lock](https://docs.aws.amazon.com/aws-backup/latest/devguide/vault-lock.html), compliance mode | Nobody can delete a backup before its end date, also not AWS | It cannot be undone after a waiting time of 3 days or more. You [pay for the storage](https://aws.amazon.com/backup/pricing/) until that date |
+| [Cloudflare R2 bucket lock](https://developers.cloudflare.com/r2/buckets/bucket-locks/) | Files cannot be deleted or replaced for a set time | A full sign-in may also remove the rule: not checked |
+| [Cloudflare D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/) | Brings a database back to a minute of the last 30 days (Free plan: 7) | It is always on. Whether it helps after the database itself is deleted: not checked |
+
+## AWS
+
+**Read only: the owner runs one file, once.** On a project account, users and roles are for programs only and [cannot sign in to the console](https://docs.aws.amazon.com/accounts/latest/reference/sign-up-for-aws.html). So read only is a user with a key.
+
+1. Install the AWS CLI, [version 2.32 or newer](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sign-in.html).
+2. Run the file beside this page in your own terminal, with the project's name and its Region. An agent gives you this line with the full path, and never runs it:
+   `bash <plugin folder>/core/references/cloud-access-aws.sh sample-shop us-east-1`
+3. Your browser opens. Sign in, and choose the project.
+4. The file says what it will make. Type `yes`.
+
+- **What it makes:** the user `sample-shop-read`, one policy, and one key in a profile of the same name. It never shows the key. The key is plain text in your AWS credentials file, as with each AWS key. Your own sign-in stays in a temporary folder, and the file ends it also when a step fails or you stop it.
+- **What it can do:** 14 actions on logs, metrics and alarms, in one Region. AWS lists each one as read or list, for [logs](https://docs.aws.amazon.com/service-authorization/latest/reference/list_logs.html) and for [metrics](https://docs.aws.amazon.com/service-authorization/latest/reference/list_cloudwatch.html). It cannot see [masked data](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/mask-sensitive-log-data.html). A log group with [its own KMS key](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/encrypt-log-data-kms.html) can also need `kms:Decrypt`, which the file does not give.
+- **How long:** 180 days, by an [end date in the policy](https://docs.aws.amazon.com/IAM/latest/UserGuide/access-keys_inline-policy.html). Run the same line again to add 180 days. For a new computer or a lost key, add `--new-key`.
+- **To end it:** in the console, IAM, Users, `sample-shop-read`: [deactivate the key, then delete the user](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_users_remove.html).
+- **The test:** before the file makes the key, it asks AWS's [policy simulator](https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_testing-policies.html), which runs none of the actions. Then the agent runs `aws secretsmanager list-secrets --profile sample-shop-read --region us-east-1`. The answer must be `AccessDenied`.
+
+**An error 502: what the agent runs.** A query costs by the [amount of log data that it reads](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/AnalyzingLogData.html), so keep the time short.
+
+```sh
+aws logs describe-log-groups --profile sample-shop-read
+aws logs start-query --profile sample-shop-read --log-group-names /aws/ecs/sample-shop-api --start-time $(($(date +%s) - 3600)) --end-time $(date +%s) --query-string 'fields @timestamp, @message | filter @message like /(?i)error|502/ | sort @timestamp desc | limit 50'
+aws logs get-query-results --profile sample-shop-read --query-id <the id from start-query>
+aws cloudwatch get-metric-statistics --profile sample-shop-read --namespace AWS/ApplicationELB --metric-name HTTPCode_ELB_502_Count --dimensions Name=LoadBalancer,Value=app/sample-shop/0123456789abcdef --start-time 2026-12-24T09:00:00Z --end-time 2026-12-24T11:00:00Z --period 60 --statistics Sum
+aws cloudwatch describe-alarms --profile sample-shop-read --state-value ALARM
+```
+
+`get-query-results` can say `Running`: ask again. [`HTTPCode_ELB_502_Count`](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-cloudwatch-metrics.html) counts the errors that the load balancer made itself, and `HTTPCode_Target_5XX_Count` those of your service. `aws cloudwatch list-metrics` gives the names. AWS lists [the causes of a 502](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-troubleshooting.html).
+
+**Full access:** the owner runs `aws login --profile sample-shop-full --region us-east-1` and chooses the project. To end it: `aws logout --profile sample-shop-full`. It lasts [12 hours](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sign-in.html); AWS's page for project accounts says that it [renews for 90 days](https://docs.aws.amazon.com/accounts/latest/reference/connect-ai-coding-tool.html). A program that loaded the sign-in keeps it for up to 15 minutes after the sign-out, as `aws logout` says.
+
+| Repair | Command, with `--profile sample-shop-full` |
+| --- | --- |
+| Restart on ECS | `aws ecs update-service --cluster sample-shop --service api --force-new-deployment`. When the image has a tag that moves, such as `latest`, this can start a newer image: that is a new release, and it waits |
+| Rollback on ECS | `aws ecs update-service --cluster sample-shop --service api --task-definition sample-shop-api:41`, with the revision that ran just before. While a deploy still runs, [stop it with a rollback](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/stop-service-deployment.html) |
+| Rollback on Lambda | [`aws lambda update-alias`](https://docs.aws.amazon.com/lambda/latest/dg/configuration-aliases.html)` --function-name sample-shop-api --name live --function-version 41`, when callers use the alias |
+
+**The version that ran just before,** on ECS: `aws ecs list-service-deployments --cluster sample-shop --service api --status SUCCESSFUL` gives the last deploys. Take the one before the newest, and give its `targetServiceRevisionArn` to `aws ecs describe-service-revisions --service-revision-arns`: its `taskDefinition` is the value for the rollback. On Lambda, the project's deploy record names the version. These commands need the full profile, as a part of the repair.
+
+The next deploy of the project can bring the fault back, so the fix still goes through its pull request.
+
+## Cloudflare
+
+**Read only: Cloudflare's own sign-in has this choice, so there is no key and no file.**
+
+1. Add [Cloudflare's MCP server](https://github.com/cloudflare/mcp) to your program, with the project's name. In Claude: `claude mcp add --transport http sample-shop-read https://mcp.cloudflare.com/mcp`, then `/mcp` to sign in. In Codex: `codex mcp add sample-shop-read --url https://mcp.cloudflare.com/mcp`, then `codex mcp login sample-shop-read`.
+2. On the sign-in page, choose the account, then [**Edit Permissions** and **Read only**](https://developers.cloudflare.com/fundamentals/oauth/authorizing-an-application/).
+3. **Read only is wide:** it also reads what is saved in D1, KV and R2 ([the list of rights](https://github.com/cloudflare/mcp/blob/main/src/auth/derived-oauth-scopes.json)). Turn those off on the same page when agents need only logs.
+
+- **How long:** no end date found. **To end it:** [Manage OAuth authorizations](https://dash.cloudflare.com/?to=/profile/access-management/authorization), then **Revoke**.
+- When a call needs more rights, the server can open the sign-in page again. More than read is a new grant: the owner decides.
+
+**An error 502: what the agent runs.** First look at the error page. With [Cloudflare's brand on it](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/error-502-504/), the 502 came from the server behind Cloudflare: read that server's logs. For an app on Cloudflare `Workers`, ask [its saved logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/) (7 days at most) with the MCP server's `execute` tool:
+
+```js
+async () => (await cloudflare.request({
+  method: "POST",
+  path: `/accounts/${accountId}/workers/observability/telemetry/query`,
+  body: {
+    queryId: "errors-last-hour", view: "events", limit: 50,
+    timeframe: { from: Date.now() - 3600000, to: Date.now() },
+    parameters: { filters: [
+      { key: "$workers.scriptName", operation: "eq", type: "string", value: "sample-shop" },
+      { key: "$workers.event.response.status", operation: "gte", type: "number", value: 500 },
+    ] },
+  },
+})).result
+```
+
+**Full access:** the owner runs [`npx wrangler auth create sample-shop-full`](https://developers.cloudflare.com/workers/wrangler/profiles/) (a beta; `npx wrangler login` is the older way, with [all rights](https://developers.cloudflare.com/workers/wrangler/commands/general/)). To end it: `npx wrangler auth delete sample-shop-full`, then **Revoke** on the page above.
+
+**A rollback:** find the version that ran just before with `npx wrangler deployments list --name sample-shop --profile sample-shop-full`. Then run `npx wrangler rollback <version id> --name sample-shop --message "<why>" --profile sample-shop-full`. Always give the id: without it, wrangler takes [the version that was uploaded before the latest](https://developers.cloudflare.com/workers/wrangler/commands/workers/#rollback), which may never have run. A rollback [does not change the data](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/), so an older version can fail on a newer shape. We found no restart command for `Workers`.
+
+## Each service
+
+| Service | Read only: how the owner grants it | Full access | How long, and how to end it | What the agent runs | What read only also reads |
+| --- | --- | --- | --- | --- | --- |
+| **AWS** | The file above | `aws login` | 180 days · 12 hours. See above | `aws logs`, `aws cloudwatch` | Nothing that is saved outside the logs |
+| **Cloudflare** | **Read only** at the sign-in | `npx wrangler auth create` | No end date found. See above | The `execute` tool | D1, KV and R2, when they stay on |
+| **Google Cloud** | A service account with [Logs Viewer](https://docs.cloud.google.com/logging/docs/access-control) and [Monitoring Viewer](https://docs.cloud.google.com/monitoring/access-control), signed in with [its key](https://docs.cloud.google.com/sdk/gcloud/reference/auth/activate-service-account) in a [configuration](https://docs.cloud.google.com/sdk/docs/configurations) of its own. Not the basic role Viewer: it is [far wider](https://docs.cloud.google.com/iam/docs/roles-overview) | [`gcloud auth login`](https://docs.cloud.google.com/sdk/docs/authorizing) in another configuration | Give each role an [end date](https://docs.cloud.google.com/iam/docs/configuring-temporary-access) · `gcloud auth revoke` | [`gcloud logging read`](https://docs.cloud.google.com/sdk/gcloud/reference/logging/read)` 'severity>=ERROR' --freshness=1h --limit=50 --configuration=sample-shop-read` | Not the audit logs of data access |
+| **Azure** | [`az ad sp create-for-rbac`](https://learn.microsoft.com/en-us/cli/azure/ad/sp)` --name sample-shop-read --role "Monitoring Reader" --scopes <resource group>`, signed in with a [folder of its own](https://learn.microsoft.com/en-us/cli/azure/azure-cli-configuration) (`AZURE_CONFIG_DIR`) | `az login` | 1 year by default; delete the service principal · [`az logout`](https://learn.microsoft.com/en-us/cli/azure/reference-index) | [`az monitor log-analytics query`](https://learn.microsoft.com/en-us/cli/azure/monitor/log-analytics) | [All monitoring data](https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/monitor) in its scope |
+| **Fly.io** | [`fly tokens create readonly`](https://docs.fly.io/security/tokens)` --name sample-shop-read --expiry 4320h` | `fly auth login`, or for one app `fly tokens create deploy --expiry 12h` | **20 years** without `--expiry` · `fly tokens revoke <id>`, `fly auth logout` | [`fly logs`](https://docs.fly.io/flyctl/cmd/fly_logs)` -a sample-shop --no-tail` | One whole organization, not one app. If a read-only token can read logs: not checked |
+| **Vercel** | No read-only token found: a token's [scope](https://vercel.com/kb/guide/how-do-i-use-a-vercel-api-access-token) limits the project, not the writes. A second account with a [Viewer role](https://vercel.com/docs/rbac/access-roles) (Pro and Enterprise) is the way | `vercel login` | Until you remove the account · [`vercel logout`](https://vercel.com/docs/cli/logout) | [`vercel logs`](https://vercel.com/docs/cli/logs)` --environment production --since 1h` | If Pro Viewer sees the logs: not checked |
+| **Supabase** | [Supabase's MCP server](https://supabase.com/docs/guides/ai-tools/mcp) with `?project_ref=<id>&read_only=true`. This is a setting of the address, not of the sign-in. A [token](https://supabase.com/docs/guides/platform/personal-access-tokens) with only **Read only** permissions is stricter | The same address without `read_only=true` | Not checked · the token page | `query_logs` | **Each table of the database**, so people's data |
+| **Sentry** | [`sentry auth login --read-only`](https://cli.sentry.dev/commands/auth/) | `sentry auth login` | No end date found · `sentry auth logout` | [`sentry issue list`](https://cli.sentry.dev/commands/issue/)` <org>/<project>` | Events, which can hold people's data. Also the members |
+| **Datadog** | A role with [MCP Read and without MCP Write](https://docs.datadoghq.com/mcp_server/setup/), or a [personal access token](https://docs.datadoghq.com/account_management/personal-access-tokens/) with only read scopes | A role with MCP Write | Token: 1 day to 1 year, then it ends by itself. Revoke it on the access token page | [`search_datadog_logs`](https://docs.datadoghq.com/mcp_server/tools/) | All that the role may read |
+| **Grafana** | Grafana Cloud: [leave only **Read access** on](https://grafana.com/docs/grafana-cloud/ai-tools/mcp-servers/cloud-mcp/) at the sign-in of the MCP server. Your own Grafana: a [service account](https://grafana.com/docs/grafana/latest/administration/service-accounts/) with the role Viewer | Also **Write access** · the role Editor or Admin | Cloud: [**Revoke**](https://grafana.com/docs/grafana-cloud/platform/grafana-assistant/configure/cloud-mcp/) in the Assistant settings. Token: no end date by default, so set one | The Loki and Prometheus tools of the MCP server | Viewer can [query the data sources](https://grafana.com/docs/grafana/latest/administration/roles-and-permissions/), also a database |
+
+**A token or a key is a secret.** The owner puts it in the sign-in of the vendor's own tool, or in the variable that the tool reads. It never goes into the chat, a file of the project or a report, and an agent never prints it.
+
+**A service that is not in the table.** Look on the vendor's page for its own read-only role, token or sign-in choice, with an end date. When it has none, the owner makes a role of the project's own that only reads logs and metrics. When that is not possible either, say so and ask. Never give a full sign-in the name read only.
