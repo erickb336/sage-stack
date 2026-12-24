@@ -240,6 +240,20 @@ test("F-T1065-10, -18: a long word wraps inside its card, and the Milestones car
   assert.equal(await page.locator(".ms > li").count(), 6);
 });
 
+test("T1592: a milestone title breaks between words, and only a word longer than its line breaks inside", async t => {
+  const long = "x".repeat(200);
+  const { page } = await open(t, { edit: project => { const file = join(project, "milestones.tsv"); writeFileSync(file, readFileSync(file, "utf8").replace("Sign-in rework", long)); } });
+  for (const width of [1280, 1200, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const seen = await page.locator(".ms").evaluate(list => ({ wide: list.scrollWidth > list.clientWidth, broken: [...list.querySelectorAll(".name a")].flatMap(({ firstChild: text }) => [...text.data.matchAll(/\S+/g)].filter(word => {
+      const range = document.createRange();
+      range.setStart(text, word.index); range.setEnd(text, word.index + word[0].length);
+      return new Set([...range.getClientRects()].map(rect => rect.top)).size > 1;
+    }).map(([word]) => word)) }));
+    assert.deepEqual(seen, { wide: false, broken: [long] }, `at ${width} px`);
+  }
+});
+
 test("F-T1065-19: at 200% zoom of a 1280 px window, the pages bar goes above the content, which gets the whole width", async t => {
   const { page } = await open(t, { viewport: { width: 640, height: 900 } });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 640);
