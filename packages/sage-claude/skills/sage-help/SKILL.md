@@ -86,13 +86,13 @@ The chief decides the engineering choices, runs the team, and tells the user the
 
 Every answer from this section carries these two facts, in these words:
 
-- "The chief's instructions say that a deploy, deleting data, and closing a pull request that is not sage's always need your yes, also on autopilot. That rule is not yet held in code."
+- "The chief's instructions say that a deploy, deleting data, and closing a pull request that is not sage's always need your yes, also on autopilot. That rule is guidance; no code holds it."
 - "The hook refuses every force-push, also on autopilot."
 
 This section answers a question; it has no prompt to send. Do not give one. Link these two sources and no other:
 
 - [The chief's instructions](https://github.com/erickb336/sage-stack/blob/main/plugins/sage/agents/chief-of-staff.md): what the chief always asks first, also on autopilot.
-- [FAQ](https://github.com/erickb336/sage-stack/blob/main/docs/guide/faq.md), the question "Is it safe to let it work alone?": what the hook holds, and that the rule above is not yet in code.
+- [FAQ](https://github.com/erickb336/sage-stack/blob/main/docs/guide/faq.md), the question "Is it safe to let it work alone?": what the hook refuses, and where its limits are.
 
 ## Pick a skill or a principle
 

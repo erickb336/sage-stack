@@ -4,6 +4,7 @@ The chief reads this playbook at the moment that its line in the chief's text na
 
 1. **How the chief knows:** something that worked fails: an error, or a command or check that fails. Or a setup does not work: an install, a hook, a sign-in or a setting. When the right result is not clear, use **Undecided case** (`undecided-case.md`).
 2. **Agents prepare:** a fix task (`--size fix`: build, code review), or a tiny one when the fix is obvious. When the fix changes a screen, add QA: `--add qa --why "it changes a screen"`. The lead puts each part below in that agent's brief.
+   - **A live cloud service fails:** get its logs and metrics first, by part 4 of the cloud guide (`skills/cloud-work/SKILL.md`). The fixer puts one read command for the owner in its report, and the lead ends blocked with it (`Left: the owner's read command`). The chief sends it to the owner as `steps for you`, then starts a fresh lead with the folder of the results in CONTEXT. No agent uses the owner's sign-in. With no answer, the fixer works from the code and the rehearsal environment.
    - **The fixer** (implementer), in this order:
      1. Make the failure happen, with one command that anyone can run again. Force a flaky failure (a seed, a fake clock, a delay in the test). Never run it again until it passes, and never load the machine.
      2. Find the root cause: where the system first did the wrong thing. After a restart or an update, suspect stale state first: settings, caches, trust and lock files.
