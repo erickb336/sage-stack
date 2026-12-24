@@ -755,3 +755,6 @@ test("T1212: the lead's CI wait sends a CI repair only from reviewing; at repair
   assert.match(wait().at(-1), /^CI failed on this head, and a CI repair starts only from reviewing .*: end blocked, with the failed checks in EVIDENCE and Left: the checks\.$/, "repairing");
 });
 
+test("T1601: a lead stays in the background, also when the chief's start leaves out run_in_background: its agent file says so", () => {
+  assert.match(TEXT.split("\n---\n", 1)[0], /^background: true$/m);
+});
