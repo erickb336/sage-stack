@@ -44,14 +44,15 @@ For the chief, a designer and a builder, when a project first needs one of these
 
 1. **Read the project first:** its platform, framework and size, who reads the docs, and what it uses now. A tool that the project already has wins, with no question.
 2. **Add no tool without a need.** An API that only the project's own app calls needs no docs page. One app on one platform needs no Style Dictionary: an iPhone app keeps its values in one Swift file.
-3. **Else ask the owner one short question,** with your pick first and one line of reason. Your pick is the first row of the need that fits. The chief asks in `request understood` or in the task's one batch of questions. Another agent puts the question and its pick in its report. On autopilot, or with no answer, sage takes the pick and says so.
+3. **Else ask the owner one short question,** with your pick first and one line of reason. Your pick is the first row of the need that fits. Pick for each app, such as an iPhone app and its website, but make one pick for style values that they share. When a pick is a beta, say so in the question.
+   The chief asks in `request understood` or in the task's one batch of questions. Another agent, such as a designer, puts the question and its pick in its report. An implementer does not stop: it goes on with its pick and says so in its report. On autopilot, or with no answer, sage takes the pick and says so.
 
 | Need | Option | Fits when |
 | --- | --- | --- |
 | Component page | Xcode previews | A native iPhone app. Add a plain page in the app to see the parts on a real phone |
 | Component page | A plain page in the app | A small app with a few parts, or a platform that no other row names. It adds no tool |
 | Component page | Histoire | A Vue or Svelte project on Vite, with many parts or several people, that accepts a beta. It reuses the project's Vite setup |
-| Component page | Storybook (on trial) | Any other web or React Native project with many parts or several people |
+| Component page | Storybook (on trial) | Any other web or React Native project with many parts or several people. It sends usage data by default: turn that off with `STORYBOOK_DISABLE_TELEMETRY=1` |
 | API docs | Swagger UI | People try calls on the page, and the framework includes Swagger UI, as FastAPI does |
 | API docs | Scalar (on trial) | People try calls on the page, and the API has an OpenAPI file or can make one |
 | API docs | Redoc | People only read the docs, such as a long reference, or the API uses GraphQL or gRPC. Turn off its telemetry |
