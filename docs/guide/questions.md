@@ -13,6 +13,8 @@ Four cases can bring a question again:
 - a large task's design, after the PE check ([A design question](#a-design-question));
 - an escalation: a held task, an agent that stops at a new product question, a finding that needs a decision, or arena candidates that do not converge.
 
+When a project first needs a component page (each part of the screens, such as a button, alone and in each state), API docs or shared style values (colours, sizes, fonts), the chief recommends one option that fits the project, with its reason. A tool that the project already has wins, with no question. With autopilot on, or with no answer from you, the chief takes its pick and tells you.
+
 At a quiet moment, the chief can also propose one big goal, about 100x better for you, with its cost and a first step that we can measure this week. Approve it, and the chief briefs the first step; reject it, and the chief logs your reason. At most one big goal waits for you at a time.
 
 ## Where to answer
