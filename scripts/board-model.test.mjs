@@ -9,6 +9,7 @@ import { renderBoardStatus, renderTaskText } from "../packages/sage-core/board-r
 import { NOW as MILESTONES_NOW, milestonesSource, milestonesTables } from "./fixtures/board-milestones.mjs";
 import { shownGraph, unmetWaits, waitGraph } from "../packages/sage-core/milestone-rules.mjs";
 import { taskWord } from "../packages/sage-core/state-words.mjs";
+import { SIZES } from "../packages/sage-core/routes.mjs";
 const now = "2026-10-08T20:00:00.000Z";
 const head = "a".repeat(40), old = "b".repeat(40);
 const task = (id, state, extra = {}) => ({ id, title: "Sample", size: "small", risk: "", route: "build,code-review,qa", state, branch: "", pr: "", round: "0", keys: "", ...extra });
@@ -503,6 +504,19 @@ test("T305: a repair is its own step, round n of m, then Review again; the round
   assert.equal(card.loop.steps[2].detail, "The code review found problems on aaaaaaa.");
   assert.equal(card.loop.steps[3].detail, "The implementer (run R3) is at work. It started 2 h 10 min ago.", "R1075-4: whole sentences");
   assert.deepEqual([card.loop.now.text, card.loop.next], ["The implementer is at work on repair round 1 of 4.", "The reviews start again at cycle 1 on the new commit."]);
+});
+
+test("T1417: a fix shows its route and its state: in the build, merged, and concluded with no pull request", () => {
+  const fix = (state, extra, tables) => oneTask(task("T1", state, { size: "fix", route: SIZES.fix.join(","), ...extra }), tables);
+  const ledger = (pr, ...kinds) => ({ ledger: kinds.map(kind => ({ task: "T1", pr, sha: head, kind, cycle: "1", at: now })) });
+  const building = fix("building", {}, { runs: [{ id: "R7", task: "T1", role: "implementer", status: "running", started: now }] });
+  const merged = fix("merged", { pr: "41" }, ledger("41", "checks-pass", "review-clean")), concluded = fix("concluded", {}, ledger("", "evidence-clean"));
+  assert.deepEqual([building, merged, concluded].map(card => [card.column, taskWord(card).word, card.loop.now.text, card.problems]), [
+    ["building", "in progress", "The implementer is at work on the build.", []], ["done", "done", "Merged.", []], ["done", "done", "Closed with no merge.", []]]);
+  assert.deepEqual(line(building), ["Plan: done", "Build: run", "Review 1 of 1: wait", "Merge: wait"]);
+  assert.deepEqual(building.loop.steps[2].parts.map(([name]) => name), ["checks", "code review"], "a fix has no QA");
+  assert.deepEqual(line(merged), ["Plan: done", "Build: done", "Review 1 of 1: done", "Merge: done"]);
+  assert.equal(concluded.loop.steps[1].detail, "No pull request.", "nothing was built");
 });
 
 test("T305, R1071-2, R1076-3: an investigation shows Plan, Investigate, Evidence review and Conclude, and never a PR, a commit or a build", () => {

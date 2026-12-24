@@ -872,7 +872,7 @@ function keepReport(project, { task, run, role, sha = "", text, record } = {}, e
   for (const folder of [file, dueFile(dir, run)].map(dirname)) mkdirSync(folder, { recursive: true, mode: 0o700 });
   writeFileSync(temporary, JSON.stringify({ task, run, role, sha, text, at: now(), decisions: read(dir, "decisions").length }), { flag: "wx", mode: 0o600 });
   try { for (const to of record && !existsSync(file) ? [dueFile(dir, run), file] : [file]) linkOnce(temporary, to); } finally { unlinkSync(temporary); }
-  if (keptOf(dir, run)?.text !== text) refuse(`${run} already has a kept report, and a report is kept once: this other report of ${run} is not kept. Start a new run (sage run add ${task} --role ${role}), which may judge the same evidence on the same commit.`);
+  if (keptOf(dir, run)?.text !== text) refuse(`${run} already has a kept report, and a report is kept once: this other report of ${run} is not kept. Start a new run for it: sage run add ${task} --role ${role}${row.branch ? ` --branch ${row.branch}` : ""}.`);
   return file;
 }
 
@@ -2504,9 +2504,9 @@ function planTaskChanges(before, id, changes, at, facts) {
       task.cause = id ?? (pr ? `PR ${pr}` : v === "none" ? "" : v);
     }
     else if (k === "fault") {
-      const to = v === "none" ? "" : cell(v), same = (text) => looks(text ?? "") === looks(to), changed = !same(task.fault);
+      const to = v === "none" ? "" : cell(v), bare = (text) => looks(text ?? "").replaceAll(" ", ""), same = (text) => bare(text) === bare(to), changed = !same(task.fault);
       task.fault = to;
-      const again = changed && to && decisions.findLast((d) => d.task !== task.id && looks(d.decision) === looks(`fault ${to}`) && Date.parse(at) - Date.parse(d.at) <= FAULT_AGAIN_MS && same(tasks.find((t) => t.id === d.task)?.fault));
+      const again = changed && to && decisions.findLast((d) => d.task !== task.id && bare(d.decision) === bare(`fault ${to}`) && Date.parse(at) - Date.parse(d.at) <= FAULT_AGAIN_MS && same(tasks.find((t) => t.id === d.task)?.fault));
       if (changed) decided.push({ at, task: task.id, decision: `fault ${to || "none"}`, why: again ? `came back: ${again.task}` : "task set" });
       if (again) note += ` · came back: ${again.task} had the same fault on ${again.at.slice(0, 10)}`;
     }
@@ -2667,6 +2667,7 @@ function setPr(task, pr, why, at = now()) {
   const adoption = adoptionOf(task);
   if (adoption?.pr !== undefined && pr !== adoption.pr) refuse(`${task.id}'s adoption keeps PR ${adoption.pr}. Nothing changed.`);
   if (pr && !builds(task)) refuse(`${task.id} is an investigation: it changes no code, so it has no pull request. A build is its own task: sage task add --size ${BUILD_SIZE_LIST}, then give that task the PR.`);
+  if (pr && task.state === "concluded") refuse(`${task.id} ended at concluded, which takes no pull request. A change is its own task: sage task add --size ${BUILD_SIZE_LIST}, then give that task the PR. Nothing changed.`);
   if (pr && !PR.test(pr)) refuse(`${JSON.stringify(pr)} is not a pull request number. Give only its digits, with no leading zero, for example pr=5 or --pr 5.`);
   const was = task.pr;
   task.pr = pr;

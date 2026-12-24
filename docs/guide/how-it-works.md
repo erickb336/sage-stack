@@ -140,6 +140,12 @@ Each task gets the least route for its size. The chief can add steps, and remove
 
 A large task's design goes to you after the PE check. It waits for your approval when it changes what you see or data that you keep. An internal shape goes ahead as recommended when you do not answer.
 
+**An eval publishes its page.** An investigation that measures sage itself is of kind eval: a new eval, a rerun, the score of a replay or the result of a trial. Its result counts only when the [eval pages](../evals/README.md) show it. So the state tool refuses its move to concluded until a pull request that adds or changes its page under `docs/evals/` is open or merged and names the task:
+
+- The chief concludes with the number of that pull request (`sage task <T> set state=concluded page=<n>`), and the state tool reads the pull request on GitHub.
+- When GitHub cannot answer, the move is refused, with the command to run again. It never passes without the check.
+- A task with a build takes no kind eval: the build is its own task.
+
 ### The fix route
 
 sage picks this route when something that worked now fails: you name an error, or a check fails. An obvious fix can be tiny. New behaviour takes the small or the large route.
@@ -155,12 +161,6 @@ What you hear:
 - **No fault in our code:** for example an expired certificate, or a setting on your Mac, with the steps for you. Nothing merges: the task ends concluded, after a second agent checked the evidence.
 - **We could not make it fail:** what we tried. This also ends concluded, after the same check.
 - **It came back:** the chief records each fault as its kind and its place, such as "timing: board browser tests". When another task had the same fault in the last 60 days, sage names it, and the chief proposes one lasting fix. The fix in progress does not wait for your answer.
-
-**An eval publishes its page.** An investigation that measures sage itself is of kind eval: a new eval, a rerun, the score of a replay or the result of a trial. Its result counts only when the [eval pages](../evals/README.md) show it. So the state tool refuses its move to concluded until a pull request that adds or changes its page under `docs/evals/` is open or merged and names the task:
-
-- The chief concludes with the number of that pull request (`sage task <T> set state=concluded page=<n>`), and the state tool reads the pull request on GitHub.
-- When GitHub cannot answer, the move is refused, with the command to run again. It never passes without the check.
-- A task with a build takes no kind eval: the build is its own task.
 
 ## A task's life
 
@@ -211,7 +211,7 @@ Abandoned is not a row of the table: the chief stops a task with `state=abandone
 - verified: the branch is not the branch of an arena candidate, and the arena step has ended;
 - verified, in a project with a GitHub remote: the PR's description has a part under the heading `## What changes for users` ("What changed" and "for you" also count, in any letter case), or the move refuses with the fix (`gh pr edit <n> --body-file <file>`). A PR with no change for users has the heading with one line that says so;
 - verified: when `gh` cannot read the description, the move refuses; a `pr=` on a verified task gets the same check;
-- concluded: the latest verdict is a clean evidence review, and the arena step has ended.
+- concluded: the latest verdict is a clean evidence review, the arena step has ended, and a fix has no pull request.
 
 When a check refuses, nothing changes, and the refusal names the step: "T12 walks briefed → reviewing and stops at briefed → building: …". One decision row keeps the path, for example "walked briefed → building → reviewing".
 

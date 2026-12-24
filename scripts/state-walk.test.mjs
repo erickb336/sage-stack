@@ -289,7 +289,10 @@ test("T1417: a fix with no change ends concluded on its clean evidence review; w
   w.set(id, "pr=9");
   assert.match(w.refused("task", id, "set", "state=concluded"), /T1 has PR 9, so it ends at verified\..* clear it first with sage task T1 set pr=\. Nothing changed\.$/);
   w.set(id, "pr=");
+  assert.match(w.refused("task", id, "set", "pr=44", "state=concluded"), /T1 has PR 44, so it ends at verified/);
+  assert.match(w.refused("task", id, "set", "state=concluded", "pr=44"), /T1 ended at concluded, which takes no pull request/, "in either order");
   assert.match(w.set(id, "state=concluded"), /^T1 concluded · fix /);
+  assert.match(w.refused("task", id, "set", "pr=45"), /T1 ended at concluded, which takes no pull request/, "also later");
   assert.match(w.as("run", "done", lead, "--status", "blocked", "--tokens", "1"), /^R1 blocked/, "the lead's run still ends after it");
   assert.deepEqual(claude.read(w.dir, "ledger").map((r) => [r.kind, r.run, r.sha]), [["evidence-clean", review, SHA]], "the logbook keeps who checked the evidence, and on which commit");
 
@@ -312,7 +315,7 @@ test("T1417: a fault that comes back within 60 days names the earlier task", (t)
   age(61);
   assert.doesNotMatch(w.set(c, "fault=timing: board browser tests"), /came back/, "after 60 days it is a new fault");
   age(59);
-  assert.match(w.set(d, "fault=timing: board browser tests"), new RegExp(`came back: ${c} `), "it names the latest task");
+  assert.match(w.set(d, "fault=timing:board browser tests"), new RegExp(`came back: ${c} `), "it names the latest task, and spaces do not count");
   w.set(d, "fault=none");
   assert.equal(claude.read(w.dir, "tasks").at(-1).fault ?? "", "");
 });

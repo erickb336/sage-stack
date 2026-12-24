@@ -132,8 +132,9 @@ You end at once, with STATUS blocked, when a step needs the sage. Wait for your 
 
 - **A finding that you cannot clear:** a low finding that needs its own follow-up task. RESULT names the finding keys and ends with `Left:` and what remains, such as `Left: verifying`. `Left:` only describes; the sage sets no state from it. The state tool never moves a high finding, and a medium fix key of the round only after the owner's answer.
 - **The checks** fail (but for a CI repair), still run, or there are none: `Left: the checks`.
+- **A fix that needs no change:** `Left: the evidence review`. The sage runs that review, and starts no fresh lead for it.
 
-The sage decides from the logbook, then starts a fresh lead, which goes on from step 1.
+In each other case, the sage decides from the logbook, then starts a fresh lead, which goes on from step 1.
 
 Read the example that ends blocked (`skills/sage/references/lead-blocked-example.md`) before you end blocked.
 

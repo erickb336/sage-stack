@@ -2,6 +2,8 @@
 
 These steps go with step 6 of **Run the route** in the chief's start text: a lead's blocked report. "Above" in them means that step or this page, and "you" means the chief.
 
+**A fix that needs no change** (`Left: the evidence review`, and the task has no pull request): start no fresh lead. Do the steps of **No change is the answer** in part 2 of `core/references/playbooks/broken.md`. The rest of this page is for each other blocked report.
+
 Read the task's row in tasks.tsv (its state, PR, round and the round's fix `keys`) and its rows in findings.tsv and ledger.tsv, and decide from them. The only state moves that you make from the logbook are these two:
 - repairing to reviewing (`sage task <T> set state=reviewing`), when the repair's commit is on the branch after a blocked report. The next cycle confirms each fix key, and the fresh lead's `sage round` gives the next round for a key that it does not confirm, or a replan when the round fixed none of its keys.
 - reviewing to verifying (`sage task <T> set state=verifying`), when the checks passed on the head after the clean cycles. Then record `checks-pass` and move the task to verified, as in step 5.
