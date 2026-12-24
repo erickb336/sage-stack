@@ -121,14 +121,14 @@ In *Naruto*, a sage stays still to gather natural energy, and sees more than in 
 
 The board shows the work of every chief, in the chat and in a browser on your Mac. Send `show board` in a chief's chat: you get a short digest, and a link that opens the board and pairs the browser. A paired browser can answer questions; until you pair, the board only reads.
 
-<img alt="The board, with SAMPLE DATA: one big sentence with the oldest question and its answer buttons, then one row for each project." src="docs/assets/board-light.png#gh-light-mode-only" width="100%">
-<img alt="The board, with SAMPLE DATA: one big sentence with the oldest question and its answer buttons, then one row for each project." src="docs/assets/board-dark.png#gh-dark-mode-only" width="100%">
+<img alt="The board, with SAMPLE DATA: the oldest question with its answer buttons, then one row for each project." src="docs/assets/board-light.png#gh-light-mode-only" width="100%">
+<img alt="The board, with SAMPLE DATA: the oldest question with its answer buttons, then one row for each project." src="docs/assets/board-dark.png#gh-dark-mode-only" width="100%">
 
 **Questions**\
 Each question shows its answers, the cost of each and the chief's pick.
 
-<img alt="The question view, with SAMPLE DATA: two answers with the next step and cost of each, and the chief's pick." src="docs/assets/board-question-light.png#gh-light-mode-only" width="100%">
-<img alt="The question view, with SAMPLE DATA: two answers with the next step and cost of each, and the chief's pick." src="docs/assets/board-question.png#gh-dark-mode-only" width="100%">
+<img alt="The question view, with SAMPLE DATA: two answers, the cost of each and the chief's pick." src="docs/assets/board-question-light.png#gh-light-mode-only" width="100%">
+<img alt="The question view, with SAMPLE DATA: two answers, the cost of each and the chief's pick." src="docs/assets/board-question.png#gh-dark-mode-only" width="100%">
 
 Also on the board: every task by milestone, priority, chief or state; each chief, its leads and their helpers at work; a graph of which pull request waits for which; and the pages that the agents made. Watch the [full tour of the board](docs/assets/board-tour.mp4) (MP4, 53 seconds, sample data), or read the [board guide](docs/guide/board.md).
 
