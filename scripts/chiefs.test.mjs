@@ -4,7 +4,7 @@ import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import fs, { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
@@ -234,7 +234,7 @@ for (const [name, own, other] of pairs) {
     w.owner("run", "done", "R1", "--status", "failed", "--why", "stopped");
     const some = [["standing", "add", "an order"], ["log", "-", "a decision", "--why", "w"], ["log", "T1", "a decision", "--why", "w"], ["milestone", "propose", "--name", "n", "--goal", "g", "--pilot", "T1", "--tasks", "none"], ["gate", "add", "--message", QUESTION, "--question", "q?", "--options", "a|b", "--recommend", "a"], ["config", "max_rounds=4"], ["config", "name=Shown"],
       ["init"], ["pages", "T1", "record", page], ["observe", "T1", "--kind", "completion"], ["run", "usage", "R1", "--tokens", "5", "--usage-source", "s", "--usage-evidence", "e"]];
-    assert.throws(() => w.nobody("standing", "add", "an order"), { message: "this logbook is shared, and a command with no chief only reads: add --chief <your C id> to standing add. Nothing changed. Only a chief's session writes here. In a Claude session, run this write again as one command of its own, and the hook adds your id. A Codex chief writes through the sage tools, which add its id. A terminal with no chief session only reads." }, "F-T604-28: no hook is promised where none runs");
+    assert.throws(() => w.nobody("standing", "add", "an order"), { message: "this logbook is shared, and a command with no chief only reads: add --chief <your C id> to standing add. Nothing changed. Only a chief's session writes here. In a Claude session, run this write again as one command of its own, with the tool's full path and not a variable, and the hook adds your id. A Codex chief writes through the sage tools, which add its id. A terminal with no chief session only reads. If a lead's write in that form is still refused, its run is not linked to it any more: the lead ends with STATUS blocked, and its chief starts a new lead run." }, "F-T604-28: no hook is promised where none runs");
     assert.throws(() => w.intruder("log", "T11", "the owner said: wait", "--why", "w"), /^Error: no task T11\. The latest: T1\.$/, "F-T1581-58: words on a task that does not exist reach nobody");
     for (const args of some) {
       assert.throws(() => w.nobody(...args), NO_CHIEF, args.join(" "));
@@ -967,6 +967,42 @@ test("the Claude hook adds a lead's own lead run to its write in a shared logboo
   assert.throws(() => sage("standing", "add", "order", "--lead", "R1"), /is not on a lead's list/, "the state tool answers it");
   assert.equal(w.bash("task T1 set state=building", "s1", { agent_id: "qa-1", agent_type: "sage:qa" }), undefined);
   assert.throws(() => sage("task", "T1", "set", "state=building"), /--chief/, "a write that names no owner");
+});
+
+test("T1604: a lead that is quiet for over an hour keeps its link when another session starts an agent of another task; a lead with no link reads the cause and its next step", (t) => {
+  const w = hookWorld(t), [chief, other] = ["s1", "s2"].map((session) => (w.send({ hook_event_name: "UserPromptSubmit", prompt: "sage mode" }, session), session));
+  const sage = (...args) => claude.sage([...args, "--project", w.project], w.env);
+  sage("link", "--separate");
+  const ids = Object.fromEntries([chief, other].map((session) => [session, claude.chiefFor(w.project, session, w.env)]));
+  const leadRun = (task, session) => sage("run", "add", task, "--role", "lead", "--chief", ids[session]);
+  for (const [task, session] of [["T1", chief], ["T2", other], ["T3", other]]) {
+    sage("task", "add", "--name", tname(), "--title", "a", ...ADD, "--chief", ids[session]);
+    sage("task", task, "set", "state=briefed", "--chief", ids[session]);
+    leadRun(task, session);
+  }
+  const start = (task, session, agentId) => {
+    const names = { name: `lead-${task}`, description: `lead-${task}` }, call = { tool_name: "Agent", tool_use_id: `call-${agentId}` };
+    const why = w.denied(w.send({ hook_event_name: "PreToolUse", tool_input: { subagent_type: "sage:lead", prompt: "GOAL a", ...names }, ...call }, session));
+    if (!why) w.send({ hook_event_name: "PostToolUse", tool_response: { status: "async_launched", agentId }, ...call }, session);
+    return why;
+  };
+  const quiet = () => {
+    const slots = join(w.env.SAGE_HOOKS_STATE, "slots"), old = new Date(Date.now() - 180 * 60_000);
+    for (const slot of readdirSync(slots)) utimesSync(join(slots, slot), old, old);
+  };
+  const lead = { agent_id: "lead-1", agent_type: "sage:lead" }, write = (agent = lead) => w.bash("task T1 set state=building", chief, agent);
+  assert.equal(start("T1", chief, "lead-1"), undefined);
+  quiet();
+  assert.equal(start("T2", other, "lead-2"), undefined);
+  assert.equal(write(), "added --lead=R1", "its run still runs, so its link stays");
+  quiet();
+  sage("run", "done", "R1", "--status", "failed", "--why", "stopped", "--chief", ids[chief]);
+  assert.equal(start("T3", other, "lead-3"), undefined);
+  assert.equal(write(), undefined, "its run ended, so it has no link");
+  assert.throws(() => sage("task", "T1", "set", "state=building"), /with the tool's full path and not a variable, .*If a lead's write in that form is still refused, its run is not linked to it any more: the lead ends with STATUS blocked, and its chief starts a new lead run\.$/);
+  leadRun("T1", chief);
+  assert.equal(start("T1", chief, "lead-4"), undefined, "a fresh lead starts at once");
+  assert.equal(write({ ...lead, agent_id: "lead-4" }), "added --lead=R4");
 });
 
 test("T928: one lead policy in core: a lead's write to another task, a command off its list and a wrong state move get the same plain reason from the state tool of each provider and the Codex server; the Claude hook leaves it to the state tool", async (t) => {
