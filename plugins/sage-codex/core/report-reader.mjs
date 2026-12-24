@@ -141,6 +141,7 @@ function outcomes(text, form, strict) {
 }
 export const proofResults = (text) => outcomes(text, PROOF_LINE, true);
 export const fixResults = (text) => outcomes(text, FIX_LINE, false);
+export const notRun = (text) => evidenceOf(text).map((line) => PROOF_LINE.exec(line) ?? []).find(([, key, outcome]) => /\d/.test(key) && /^could/i.test(outcome))?.[1];
 export const unreadFix = (text, key) => evidenceOf(text).find((line) => {
   const words = line.split(/[^\w-]+/);
   return words.includes(key) && words.includes("fixed") && !words.includes("not");
@@ -167,5 +168,3 @@ export function validProof(text, results, assignment) {
     keys.every(key => results.has(key)) && heads.length > 0 && heads.every(sha => sha === head) &&
     (ready === true || outcomes.every(value => value === "could not run"));
 }
-export const cleanReport = ({ result, severities, unreadable } = {}) => !unreadable && Array.isArray(severities) && severities.every((v) => v === "low") &&
-  (["CLEAN", "PASS"].includes(result) || (["FINDINGS", "FAIL"].includes(result) && severities.length > 0));

@@ -49,7 +49,7 @@ $ sage run add T1 --role qa
     - F-T1-1 reproduced
     - F-T1-3 not reproduced
 $ wait T1
-→ R5 stopped · qa · PASS · sha <sha7> · recorded: no finding · no verdict yet
+→ R5 stopped · qa · PASS · sha <sha7> · recorded: no finding · no verdict
 $ sage finding triage T1 F-T1-3 dismiss --proof R5
 → F-T1-3 dismissed · dismiss · R4's verdict qa-pass on <sha7>, cycle 1
 $ sage finding triage T1 F-T1-1 fix --proof R5

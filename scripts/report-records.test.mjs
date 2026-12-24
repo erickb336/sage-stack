@@ -681,3 +681,114 @@ for (const [name, spoil, seen] of [
   if (seen) assert.match(s.read("status"), seen);
   else assert.doesNotMatch(s.read("status"), /^report/m);
 });
+
+const K9 = "\n- K9 medium src/list.js:3 the list drops a row\n  proof: `node list.mjs`\n  saw: `not ok 2 row`";
+const triage = (key, ...how) => (s) => s.ok("finding", "triage", "T1", key, ...how);
+const handClose = (how) => (s) => (triage("F-T1-1", how)(s), s.ok("finding", "close", "T1", "F-T1-1"));
+const confirmed = (byHand) => (s) => {
+  triage("F-T1-1", "fix")(s);
+  s.asLead("round", "T1");
+  const h2 = s.commit("the repair");
+  if (byHand) s.asLead("finding", "close", "T1", "F-T1-1");
+  s.asLead("task", "T1", "set", "state=reviewing");
+  assert.match(s.stop("code-reviewer", report({ result: "CLEAN", sha: h2 }), h2).out, byHand ? /verdict review-clean on [0-9a-f]{7}, cycle 1$/ : /verdict review-clean .* fixed: F-T1-1 closed$/);
+};
+const UNREPAIRED = /F-T1-1 \(medium\) is closed, but no later review of a newer commit confirmed a repair: so it backs findings\. Record findings: it opens F-T1-1 again, for a round \(sage round T1\) or a dismissal with a reason/;
+for (const [name, { act, want, why, role = "code-reviewer", findings = "", repaired, paths = ["stop", "hand"], ...given }] of Object.entries({
+  "no finding": { want: "review-clean" },
+  "only low findings": { findings: LOW, want: "review-clean" },
+  "a finding dismissed with a reason": { findings: MEDIUM, act: triage("F-T1-1", "dismiss", "--reason", "out of scope"), want: "review-clean" },
+  "a finding moved to a follow-up task": { findings: MEDIUM, act: (s) => s.ok("finding", "move", "T1", "F-T1-1", "--to", "a follow-up"), want: "review-clean" },
+  "an open finding with no triage": { findings: MEDIUM, want: "findings" },
+  "an open fix": { findings: MEDIUM, act: triage("F-T1-1", "fix"), want: "findings" },
+  "F-T1536-1, F-T1536-10, a fix closed with no commit": { findings: MEDIUM, act: handClose("fix"), want: "findings", why: UNREPAIRED },
+  "a finding marked ask and closed with no commit": { findings: MEDIUM, act: handClose("ask"), want: "findings", why: UNREPAIRED },
+  "a fix that a review of a newer commit confirmed": { findings: MEDIUM, act: confirmed(false), want: "review-clean" },
+  "a fix that the lead closed after its repair, before a clean review of that commit": { findings: MEDIUM, act: confirmed(true), want: "review-clean" },
+  "a round key that the review names again": { findings: AGAIN("F-T1-1"), repaired: true, want: "findings" },
+  "a round key that the review names again under another key": { findings: AGAIN("K1"), repaired: true, want: "findings" },
+  "F-T1536-6, an open finding that the lead added to a clean report": { act: (s, run) => s.ok("finding", "add", "T1", "--source", "code-reviewer", "--severity", "medium", "--summary", "missed", "--run", run, "--class", "other"), paths: ["hand"], want: "findings", why: /F-T1-1 \(medium\) is still open/ },
+  "a report with STATUS blocked": { status: "blocked", want: "none", why: /says STATUS blocked, not done/ },
+  "a QA report with RESULT INCOMPLETE": { role: "qa", result: "INCOMPLETE", evidence: "\n- K7 could not run", want: "none", why: /a check that could not run/ },
+  "F-T1536-2, a QA PASS whose evidence says that a check could not run": { role: "qa", evidence: "\n- K7 could not run", want: "none", why: /K7 could not run/ },
+})) for (const path of paths) test(`T1536: one rule decides a verdict, ${path === "stop" ? "at the stop" : "by hand"}: ${name} gives ${want}`, () => {
+  const { s, sha } = repaired ? repairReview() : ((s) => ({ s, sha: s.h1 }))(setup()), held = findings && act;
+  const text = report({ result: role === "qa" ? "PASS" : findings ? "FINDINGS" : "CLEAN", findings: (findings + (held ? K9 : "")) || "none", sha, ...given });
+  const [clean, problem] = role === "qa" ? ["qa-pass", "qa-fail"] : ["review-clean", "findings"];
+  const run = s.keep(role, text, sha, path === "stop"), kind = () => s.table("ledger").find((r) => r.run === run)?.kind ?? "none";
+  if (path === "stop") recordReport(s.project, { run }, s.env);
+  else {
+    for (const [, key, severity] of text.matchAll(/^- (K\d) (medium|low) /gm)) s.ok("finding", "add", "T1", "--source", role, "--severity", severity, "--summary", key, "--run", run, "--class", "other");
+    s.ok("run", "done", run, "--status", "done", "--tokens", "5000");
+  }
+  act?.(s, run);
+  if (path === "stop") {
+    const waits = s.table("findings").find((f) => f.run === run && f.severity === "medium" && !f.triage);
+    if (waits) assert.equal(kind(), "none", "the verdict waits for each triage");
+    if (waits) triage(waits.key, ...(held ? ["dismiss", "--reason", "out of scope"] : ["fix"]))(s);
+    return assert.equal(kind(), want);
+  }
+  if (held) triage("F-T1-2", "dismiss", "--reason", "out of scope")(s);
+  const verdict = (kind) => ["verdict", "T1", "--sha", sha, "--kind", kind, "--cycle", "1", "--pr", "7", "--run", run];
+  const [other] = want === "none" ? [problem] : [clean, problem].filter((k) => k !== want);
+  const refused = s.no(...verdict(other));
+  if (want === problem && why) assert.match(refused, why);
+  if (want === "none") assert.match(s.no(...verdict(clean)), why);
+  else s.ok(...verdict(want));
+  assert.equal(kind(), want);
+});
+
+test("T1536: a plain key that a kept report names, closed as a fix with no repair, backs no hand-recorded clean verdict", () => {
+  const s = setup();
+  s.ok("finding", "add", "T1", "--key", "F1", "--source", "lead", "--severity", "medium", "--summary", "an-old-note");
+  const run = s.keep("code-reviewer", report({ result: "FINDINGS", findings: AGAIN("F1"), sha: s.h1 }), s.h1), verdict = (kind) => ["verdict", "T1", "--sha", s.h1, "--kind", kind, "--cycle", "1", "--pr", "7", "--run", run];
+  s.ok("run", "done", run, "--status", "done", "--tokens", "5000");
+  assert.match(s.no(...verdict("review-clean")), /F1 \(medium\) is still open: so it backs findings/);
+  triage("F1", "fix")(s);
+  s.ok("finding", "close", "T1", "F1");
+  assert.match(s.no(...verdict("review-clean")), /F1 \(medium\) is closed, but no later review of a newer commit confirmed a repair/);
+  assert.match(s.ok(...verdict("findings")), /not confirmed: F1, for the next round/);
+  assert.equal(s.table("findings")[0].status, "open");
+});
+
+test("T1536: a review whose fix was closed with no repair opens it again, and a round with a real repair ends clean", () => {
+  const s = setup();
+  const review = s.stop("code-reviewer", report({ result: "FINDINGS", findings: MEDIUM + K9, sha: s.h1 }), s.h1);
+  proofFix(s, "F-T1-1", s.h1);
+  s.ok("finding", "close", "T1", "F-T1-1");
+  assert.match(triage("F-T1-2", "dismiss", "--reason", "out of scope")(s), new RegExp(`${review.run}'s verdict findings on ${s.h1.slice(0, 7)}, cycle 1 · not confirmed: F-T1-1, for the next round \\(sage round T1\\)$`));
+  s.stop("qa", report({ result: "PASS", sha: s.h1 }), s.h1);
+  s.ok("verdict", "T1", "--sha", s.h1, "--kind", "checks-pass");
+  assert.match(s.no("merge-check", "--sha", s.h1), /T1 has open findings: F-T1-1.*\n.*cycle 1 found problems on this SHA \(findings\)/);
+  assert.match(s.asLead("round", "T1"), /^T1 repairing · round 1 of 3 · fix F-T1-1 /);
+  const h2 = s.commit("the repair");
+  s.asLead("task", "T1", "set", "state=reviewing");
+  assert.match(s.stop("code-reviewer", report({ result: "CLEAN", sha: h2 }), h2).out, /verdict review-clean .* fixed: F-T1-1 closed$/);
+  s.stop("qa", report({ result: "PASS", sha: h2 }), h2);
+  s.ok("verdict", "T1", "--sha", h2, "--kind", "checks-pass");
+  assert.equal(s.ok("merge-check", "--sha", h2), "T1 may merge: 1 clean cycle on this SHA");
+});
+
+for (const late of [true, false]) test(`F-T1536-11: a clean verdict on a head where another report names a fix key again does not close the key, ${late ? "also when it comes in the next round" : "also in a new round with no new commit"}`, () => {
+  const s = setup();
+  s.stop("code-reviewer", report({ result: "FINDINGS", findings: MEDIUM, sha: s.h1 }), s.h1);
+  s.stop("qa", report({ result: "FAIL", findings: K9, sha: s.h1 }), s.h1);
+  for (const key of ["F-T1-1", "F-T1-2"]) triage(key, "fix")(s);
+  s.asLead("round", "T1");
+  const h2 = s.commit("a repair of one"), row = () => s.table("findings").find((f) => f.key === "F-T1-1").status;
+  s.asLead("task", "T1", "set", "state=reviewing");
+  assert.match(s.stop("qa", report({ result: "FAIL", findings: STILL, evidence: "\n- F-T1-2 fixed", sha: h2 }), h2).out, /reported again: F-T1-1 \(medium\) · verdict qa-fail/);
+  if (late) s.stop("code-reviewer", report({ result: "FINDINGS", findings: K7, sha: h2 }), h2);
+  assert.match(s.asLead("round", "T1"), /^T1 repairing · round 2 of 3 · fix F-T1-1 /);
+  if (late) assert.match(triage("F-T1-3", "dismiss", "--reason", "out of scope")(s), /verdict review-clean on [0-9a-f]{7}, cycle 1$/);
+  else {
+    s.ok("task", "T1", "set", "state=reviewing");
+    assert.match(s.stop("code-reviewer", report({ result: "CLEAN", sha: h2 }), h2).out, /verdict review-clean .* not confirmed: F-T1-1/);
+  }
+  assert.equal(row(), "open", "no repair of F-T1-1 exists");
+  if (!late) return;
+  const h3 = s.commit("the repair");
+  s.asLead("task", "T1", "set", "state=reviewing");
+  assert.match(s.stop("code-reviewer", report({ result: "CLEAN", sha: h3 }), h3).out, /fixed: F-T1-1 closed$/, "the review of the round's repair confirms it");
+  assert.equal(row(), "closed");
+});
