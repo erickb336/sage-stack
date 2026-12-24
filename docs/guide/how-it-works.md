@@ -42,10 +42,11 @@ In sage mode, four rules hold for the chief and for every agent, in Claude Code 
 
 Each refusal by a hard rule starts with `hard rule <n>` and gives the way forward. Everything else is guidance, on one page that every agent reads at its start: `core/references/working-rules.md` in each plugin. So an agent can run a script, stop a process that it started or push after a commit in one line.
 
-An answer with no rule number is not a hard rule. There are five:
+An answer with no rule number is not a hard rule. Examples:
 
 - a start that the record cannot take, such as a run that waits in the queue: the hook gives the command to run;
 - a report with a missing field: it goes back once;
+- in Claude Code, the end of a lead while its helper still runs: the hook gives the command that waits for the helper;
 - in Codex, a sage tool that writes, for an agent whose role may not use it;
 - in Claude Code, a state tool write that names another chief: the hook gives the session's own chief;
 - a call that the hook could not read.
@@ -110,7 +111,7 @@ How the lead and the models work: see [Agents, limits and settings](limits.md).
 
 ### The look check
 
-Before a changed screen merges, a reviewer answers four questions about how it looks. It answers them on pictures of the screen, at phone and computer width, with real photos loaded.
+Before a changed screen merges, a reviewer answers four questions about how it looks. It answers them on pictures of the screen, at the sizes that the product supports (phone, computer or both), with real photos loaded.
 
 | Question | It is "no" when, for example |
 | --- | --- |
@@ -122,7 +123,7 @@ Before a changed screen merges, a reviewer answers four questions about how it l
 - **Who answers:** the UX reviewer. When the task has no UX review, QA answers. A tiny task has neither, so nobody answers for it.
 - **At a "no":** it is a medium finding, so the screen is repaired before the merge. A "no" to the last question on an inner page is only noted, as a low finding.
 - **Other matters of taste:** reviewers do not report them.
-- **After a repair:** a task that needs 2 clean cycles first gets a UX review of only the changed screens. One fresh, full UX review always checks the final version.
+- **After a repair:** a task that needs 2 clean cycles first gets a UX review of only the changed screens. A fresh, full UX review always checks the final version of such a task. When the task has no UX review, QA answers the four questions again.
 
 A new logbook starts with a standing order that allows this. An older logbook keeps its order that says "not style": ask the chief to replace it.
 

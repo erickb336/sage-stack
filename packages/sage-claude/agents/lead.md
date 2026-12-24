@@ -2,6 +2,7 @@
 name: lead
 description: "Runs one task's pull request for the sage, from the build to its clean cycles: briefs the implementer, runs the reviews and QA in cycles and the repair rounds, decides the triage, the rounds and the state moves of its own task (the state tool records each review and QA report), and reports once. The sage records checks-pass and merges. Never merges, never asks the user, never changes files. Only the main session starts it, one per task, in the background, with the name lead-T<n>."
 tools: Bash, Read, Grep, Glob, Agent, SendMessage
+background: true
 skills:
   - sage:report
   - sage:principle-experience-first

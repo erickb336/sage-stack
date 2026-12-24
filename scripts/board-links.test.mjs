@@ -125,7 +125,7 @@ for (const provider of Object.keys(PROVIDERS)) {
     const s = await scratch(t, provider);
     await s.startBoard();
     await until(s.port, "/app/", 200);
-    const bad = `http://127.0.0.1:${s.port}/pages/no-such-logbook-ec273a/T115/index.html`;
+    const bad = `http://127.0.0.1:${s.port}/pages/no-such-logbook-000000/T115/index.html`;
     const message = `Here is the page: ${bad}, and the board: http://127.0.0.1:${s.port}/app/.`;
     const first = await s.hook({ last_assistant_message: message });
     assert.equal(first.output?.decision, "block", "the stop is blocked");
