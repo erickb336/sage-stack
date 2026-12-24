@@ -6111,7 +6111,7 @@ test("T1605: a helper that is quiet for over an hour counts as running and its r
   for (const state of ["building", "reviewing"]) s.sage("task", "T1", "set", `state=${state}`);
   s.send({ ...prompt("sage mode"), session_id: "s2" });
   const qa = liveHelper(s, "qa", { cwd: s.dir }), dead = liveHelper(s, "code-reviewer", { cwd: s.dir });
-  const both = new RegExp(`^${qa}, ${dead} still run after 0 minutes: run this command again\\.\n.*no event of ${qa} for over an hour.*\n.*no event of ${dead} for over an hour, as in one long command\\. Wait again, unless its agent died: then run node \\S+ run done ${dead} --status failed --why "its agent died"\\.$`);
+  const both = new RegExp(`^${qa}, ${dead} still run after 0 minutes: run this command again\\.\n${qa} was quiet for over an hour, .*\n${dead} was quiet for over an hour, as in one long command\\. Wait again, unless its agent died: then run node \\S+ run done ${dead} --status failed --why "its agent died"\\.$`);
   ageSlots(s, 61);
   assert.match(waitOut(s), both, "before the start");
   hourQuiet(s, "other-1");
