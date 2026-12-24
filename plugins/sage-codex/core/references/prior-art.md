@@ -52,14 +52,21 @@ For the chief, a designer and a builder, when a project first needs one of these
 | Component page | Xcode previews | A native iPhone app. Add a plain page in the app to see the parts on a real phone |
 | Component page | A plain page in the app | A small app with a few parts, or a platform that no other row names. It adds no tool |
 | Component page | Histoire | A Vue or Svelte project on Vite, with many parts or several people, that accepts a beta. It reuses the project's Vite setup |
-| Component page | Storybook (on trial) | Any other web or React Native project with many parts or several people. It sends usage data by default: turn that off with `STORYBOOK_DISABLE_TELEMETRY=1` |
+| Component page | Storybook | Any other web or React Native project with many parts or several people. It sends usage data by default: turn that off with `STORYBOOK_DISABLE_TELEMETRY=1`. While you develop, it still asks its site for news, also with `disableWhatsNewNotifications` |
 | API docs | Swagger UI | People try calls on the page, and the framework includes Swagger UI, as FastAPI does |
-| API docs | Scalar (on trial) | People try calls on the page, and the API has an OpenAPI file or can make one |
+| API docs | Scalar | People try calls on the page, and the API has an OpenAPI file or can make one. On localhost, its AI chat is on and uploads the file at the first message: turn it off with `agent: { disabled: true }` |
 | API docs | Redoc | People only read the docs, such as a long reference, or the API uses GraphQL or gRPC. Turn off its telemetry |
 | Style values | Plain CSS variables | Web only: one app, or apps that share one CSS file |
-| Style values | Style Dictionary | The same values on more than one platform, such as web and iPhone |
+| Style values | A small script of your own | The same values on two platforms, such as web and iPhone. It makes each platform's file from one list, with no package. Test it with odd names and values |
+| Style values | Style Dictionary | Three or more platforms, such as web, iPhone and Android. It does not fully support the newest Design Tokens format yet |
 
-"On trial" means that sage has not proved the tool in a project yet. The list was checked on 2026-12-23: before you ask, check that your pick is still maintained. The project pins the version when it adds the tool.
+One private project tried three of these tools. This is its experience, not a rule:
+
+- **Storybook 11.1.0** worked with React 19 and Vite 8. The team would pick it again.
+- **Scalar 1.89.0** opened a file of 124 operations as it was. The team would pick it again. It cut long answer texts to one line until two lines of CSS repaired that, and its sample answers said "string" where the file had no examples.
+- **Style Dictionary 5.8.1** gave the right plain colours, fonts and references for web and iPhone. Colours with alpha, corner sizes, text styles and motion were wrong or incomplete. The team would not pick it again for two platforms: its own script has 277 lines and no package.
+
+The rows of these three tools were checked on 2026-12-24, and the others on 2026-12-23. Before you ask, check that your pick is still maintained. The project pins the version when it adds the tool.
 
 ## The prior-art table
 
