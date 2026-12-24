@@ -28,7 +28,7 @@
    "pr": 759,
    "head": "2324c101bf0d3ccd36f13f49473f52adc0df0b12",
    "base": "29846c4fe1d384a60707122a38826f601ae3bf6a",
-   "goal": "Helpers (QA, UX, re-checks) start test servers with a shell & and the hook refuses their kill, so servers hold ports (8787) and block the next QA until the chief kills them; scratch worktrees also need the chief's git worktree remove (sedalina-web C12: about 8 times on 2026-12-05/06; also seen on T1370). Let a helper stop a pid or remove a worktree that it started under its own scratch folder, or start servers only as stoppable background tasks",
+   "goal": "Helpers (QA, UX, re-checks) start test servers with a shell & and the hook refuses their kill, so servers hold ports (8787) and block the next QA until the chief kills them; scratch worktrees also need the chief's git worktree remove (sample-shop-web C12: about 8 times on 2026-12-05/06; also seen on T1370). Let a helper stop a pid or remove a worktree that it started under its own scratch folder, or start servers only as stoppable background tasks",
    "acceptance": "- A test shows a helper can stop its own server (or that the background-task path stops it) and cannot stop a process or remove a worktree outside its scratch folder.\n- If the hook changes, the tests prove both the allow and the refuse cases, and a test fails on the old code for the new allow case (run old-code proofs with fakes only, order 14 and 43).\n- The role texts tell helpers the one way to start and stop a server and to clean up before the report.\n- `npm run build`, `npm run check` pass; the touched test files pass; CI passes on the PR.",
    "reason": "A code-reviewer named F-T1372-1 (medium) on this head; the logbook closed it as fixed. T1426 class A.",
    "known": {

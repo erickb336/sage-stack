@@ -347,15 +347,15 @@ test("T1217: task, gate, milestone, chief and PR ids show only on the Ref line, 
   const id = /\b(?:[TGMRC][1-9]\d*|PR \d+)\b|c0ffee1/;
   assert.deepEqual(lines.slice(0, -1).filter(line => id.test(line)), [], "no id above the Ref line");
   assert.ok(lines.includes("- Board-only links. The board cannot tell if autopilot is on, so review and merge its PR."), lines.join("\n"));
-  assert.equal(ref, "Ref: sage-stack T1205 PR 645 T1210 claude/sage-stack-aaaaaa/G236 C1 T1204 T1206 PR 640 T1199 PR 641 T1190 PR 630 M7 · sedalina T88 claude/sedalina-bbbbbb/G62 T89");
+  assert.equal(ref, "Ref: sage-stack T1205 PR 645 T1210 claude/sage-stack-aaaaaa/G236 C1 T1204 T1206 PR 640 T1199 PR 641 T1190 PR 630 M7 · sample-shop T88 claude/sample-shop-bbbbbb/G62 T89");
 });
 
 test("T1217: project headings appear only for multiple active projects, with the rest counted as quiet", () => {
   const sources = digestSources(), projects = sources[0].projects;
   const two = digest(sources);
   assert.match(two, /Quiet: 1 other project/);
-  assert.match(partOf(two, "Needs you"), /^sage-stack\n- [\s\S]+\n\nsedalina\n- Checkout layout\./);
-  assert.equal(partOf(two, "Moving now").split("\n").filter(line => !line.startsWith("- ")).join("|"), "sage-stack||sedalina", "Moving now names each project too");
+  assert.match(partOf(two, "Needs you"), /^sage-stack\n- [\s\S]+\n\nsample-shop\n- Checkout layout\./);
+  assert.equal(partOf(two, "Moving now").split("\n").filter(line => !line.startsWith("- ")).join("|"), "sage-stack||sample-shop", "Moving now names each project too");
   projects[1].tables = { tasks: [] };
   const one = digest(sources);
   for (const label of ["Needs you", "Moving now", "Done since yesterday", "Milestones"]) assert.ok(partOf(one, label).split("\n").every(line => /^(- |  )/.test(line)), label);

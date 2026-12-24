@@ -34,8 +34,8 @@ export function digestSources() {
     },
     observations: { records: [pr("O1", "T1206", 640), pr("O2", "T1205", 645)] },
   };
-  const sedalina = {
-    key: "claude/sedalina-bbbbbb", name: "sedalina-bbbbbb", displayName: "sedalina", diagnostics: [],
+  const sampleShop = {
+    key: "claude/sample-shop-bbbbbb", name: "sample-shop-bbbbbb", displayName: "sample-shop", diagnostics: [],
     tables: {
       tasks: [task("T88", "Choose the checkout layout", "awaiting-you", { name: "Checkout layout" }), task("T89", "Fix the cart total", "building", { name: "Cart total" })],
       gates: [{ id: "G62", task: "T88", question: "Checkout layout: A (one page) or B (three steps)?", options: "A|B", recommendation: "A", default: "", answer: "", at: ago(90) }],
@@ -43,6 +43,6 @@ export function digestSources() {
     },
   };
   const quiet = { key: "claude/quiet-app-cccccc", name: "quiet-app-cccccc", displayName: "quiet-app", diagnostics: [], tables: { tasks: [task("T3", "Someday: a dark mode", "framed", { name: "Dark mode" })] } };
-  return [{ id: "claude", label: "claude", provider: "Claude", diagnostics: [], projects: [stack, sedalina, quiet] }];
+  return [{ id: "claude", label: "claude", provider: "Claude", diagnostics: [], projects: [stack, sampleShop, quiet] }];
 }
 export const landing = () => ({ ok: true, scope: "global", reason: "" });
