@@ -80,12 +80,12 @@ A refused command keeps one row in the logbook's `refusals.jsonl`: the rule, the
 | --- | --- |
 | **Chief of staff** | Frames the work, picks routes, writes briefs, records results, asks you the questions |
 | **Lead** | Runs one task's pull request from the build to its clean cycles, with its own implementer, reviewers and QA |
-| **Designer** | One [design page](questions.md#a-design-question) in the standard format: the story, diagrams, links to the products and real apps that it learns from, every state with sample data, and your choices |
+| **Designer** | One [design page](questions.md#a-design-question) in the standard format: the story, diagrams, links to the products and real apps that it learns from, the first visit first with a marked example in it, every state with sample data, and your choices. Before it draws, it looks at pictures of one strong product |
 | **PE** (principal engineer) | Checks a plan or a design before the build: feasibility, data, risks, cost |
 | **Implementer** | Builds one task, runs the checks, opens the pull request, repairs findings. For an interactive part with no design, it first looks for an idea in recordings of real apps |
 | **Code reviewer** | Correctness, data safety, regressions, tests; uses the implementer's test evidence |
 | **Security reviewer** | Input at the boundaries, injection, secrets, access; uses the implementer's test evidence |
-| **UX reviewer** | The flow, the states, the copy and accessibility |
+| **UX reviewer** | The flow, the states, the copy and accessibility, and [how each changed screen looks](#the-look-check) |
 | **QA** | Uses the implementer's test evidence, runs the real app, walks each changed flow as a person on a real project and reports each stuck point, and tries to break it |
 | **Arena judge** | Scores an arena's candidates and grafts the best parts into one |
 | **Investigate** | Gathers the evidence for a question with read commands, and writes its research page |
@@ -107,6 +107,24 @@ Only one agent writes on a branch at a time. Reviewers start fresh, so they don'
 A lead runs up to 9 helpers at once. This Mac runs at most 40 sage agents at once by default (`max_agents`), for all projects, in Claude Code and Codex together, and a lead counts as an agent. When the Mac is full, `run add` queues the next run until a place frees.
 
 How the lead and the models work: see [Agents, limits and settings](limits.md).
+
+### The look check
+
+Before a changed screen merges, a reviewer answers four questions about how it looks. It answers them on pictures of the screen, at phone and computer width, with real photos loaded.
+
+| Question | It is "no" when, for example |
+| --- | --- |
+| **Whole:** is each picture, tile and word whole? | There are bars beside a photo, or a word breaks in the middle. A drawing on an empty page is no fault. |
+| **Result:** does the first visit, and each main tab of an app, show a result or a marked example? | A new user sees only "Add your first recipe". |
+| **One main thing:** does one thing stand out when the screen is 200 pixels wide? | Three boxes are equally loud. |
+| **User's words:** is each line about the user's own things? | A line says "4 jobs in the queue". |
+
+- **Who answers:** the UX reviewer. When the task has no UX review, QA answers. A tiny task has neither, so nobody answers for it.
+- **At a "no":** it is a medium finding, so the screen is repaired before the merge. A "no" to the last question on an inner page is only noted, as a low finding.
+- **Other matters of taste:** reviewers do not report them.
+- **After a repair:** a task that needs 2 clean cycles first gets a UX review of only the changed screens. One fresh, full UX review always checks the final version.
+
+A new logbook starts with a standing order that allows this. An older logbook keeps its order that says "not style": ask the chief to replace it.
 
 ## Routes
 

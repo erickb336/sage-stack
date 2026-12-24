@@ -172,7 +172,7 @@ Every agent reads these orders before it starts; a brief points to them. Add a l
 1. Work only in your own worktree and branch. Never merge, never force-push, never push to main.
 2. Stop at a product question: report it with your recommendation. Do not guess.
 3. Every claim in your report has its evidence: the command and its output, or a screenshot.
-4. Reviewers and QA report only correctness, requirements and security problems, not style.
+4. Reviewers and QA report only correctness, requirements and security problems, and no matter of taste. One exception: the agent that answers the look check (core/references/look-check.md in the sage plugin's folder) also reports each "no" of it.
 `;
 
 class Refusal extends Error {}

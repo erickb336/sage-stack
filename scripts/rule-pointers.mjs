@@ -49,6 +49,15 @@ export const RULE_POINTERS = Object.freeze({
       "packages/sage-core/roles/ux-reviewer.md",
     ],
   },
+  "look-check": {
+    task: "T1599",
+    texts: [
+      "packages/sage-claude/agents/lead.md",
+      "packages/sage-core/roles/qa.md",
+      "packages/sage-core/roles/ux-reviewer.md",
+      "packages/sage-core/references/playbooks/design.md",
+    ],
+  },
   "checks-without-ci": {
     task: "T1586",
     texts: [

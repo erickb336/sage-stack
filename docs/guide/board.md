@@ -49,10 +49,8 @@ Two marks are not states:
 
 ## The board in the browser
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../assets/board-dark.png">
-  <img alt="All projects, the first screen of the board, with SAMPLE DATA: the What is this? line, one big sentence with the oldest question and its choices, the Then line, and a table with one row for each project: Projects, Moves now, Needs you and Done in 7 days." src="../assets/board-light.png" width="100%">
-</picture>
+<img alt="All projects, the first screen of the board, with SAMPLE DATA: the What is this? line, one big sentence with the oldest question and its choices, the Then line, and a table with one row for each project: Projects, Moves now, Needs you and Done in 7 days." src="../assets/board-light.png#gh-light-mode-only" width="100%">
+<img alt="All projects, the first screen of the board, with SAMPLE DATA: the What is this? line, one big sentence with the oldest question and its choices, the Then line, and a table with one row for each project: Projects, Moves now, Needs you and Done in 7 days." src="../assets/board-dark.png#gh-dark-mode-only" width="100%">
 
 The board opens on **All projects**. It answers four questions with no click: which projects there are, what moves, what needs you, and what was done.
 
