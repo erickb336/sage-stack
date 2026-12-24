@@ -56,6 +56,7 @@ for (const provider of Object.keys(PROVIDERS)) {
     assert.ok(html.includes("You said: “Yes, &#60;b&#62;&#34;calm&#34;&#60;/b&#62; &#38; clear”"), html);
     assert.match(html, /<h3>Home .*?<p class="m">[^<]* · not built yet<\/p>/s);
     assert.match(html, /<h3>Join form<\/h3><p class="m">[^<]* · built<\/p>/);
+    assert.match(html, /<summary aria-label="Whole pictures of Join form, before and after">/, "the control has a name for a screen reader");
     assert.doesNotMatch(html, /<script|https?:|src="(?!data:)|href=|url\(/i, "no script, and nothing from outside");
   });
 
@@ -65,6 +66,9 @@ for (const provider of Object.keys(PROVIDERS)) {
     w.run("standing", "add", "Taste: Ask only what the library needs. · forms · the owner's words, 9 Dec", "--for", "designer");
     assert.match(w.run("standing", "--role", "designer"), /Few colours.*\n.*Ask only/);
     for (const role of ["implementer", "code-reviewer", "ux-reviewer", "qa", "pe", "arena-judge", "lead"]) assert.doesNotMatch(w.run("standing", "--role", role), /Taste/, role);
+    w.run("standing", "add", "Taste: For every role.");
+    w.run("standing", "add", "Taste differs from project to project.", "--for", "designer");
+    assert.match(w.show().out, /^0 pairs · 2 taste lines$/m, "only an order for the designer that starts with Taste: is a line");
     assert.ok(w.show().html.includes("<li>Few colours.<small>2 picks: events 4 Dec, tool list 11 Dec</small><small><b>Marked:</b> the sign-in page of 21 Dec is different</small></li>\n<li>Ask only what the library needs.<small>forms · your words, 9 Dec</small></li>"));
     const order = /^(\d+)\. .*Few colours/m.exec(w.run("standing", "--all"))[1];
     w.run("standing", "retire", order, "--why", "two picks are different");
@@ -101,7 +105,7 @@ test("27 records: the newest 12 pairs have pictures, the older ones follow in wo
   const kept = readFileSync(join(w.logbook, "decisions.tsv"), "utf8"), after = /Look: Screen 20 · .*? · after (\S+)/.exec(kept)[1];
   rmSync(join(w.logbook, "looks", after));
   writeFileSync(join(w.logbook, "secret.png"), "secret");
-  w.table("decisions", (text) => text.replace(/(Look: Screen 5 ·.*?before )\S+/, "$1../secret.png").replace(/Look: Screen 19 · [^\t]*/, "Look: Screen 19 looks calm now"));
+  w.table("decisions", (text) => text.replace(/(Look: Screen 5 ·.*?before )\S+/, "$1../secret.png").replace(/Look: Screen 19 · [^\t]*/, "Look: Screen 19 · before gone.png"));
   const { out, html } = w.show();
   assert.deepEqual(screens(html), [27, 26, 25, 24, 23, 22, 21, 18, 17, 16, 15, 14].map((n) => `Screen ${n}`));
   assert.equal(images(html).length, 24);
@@ -109,7 +113,7 @@ test("27 records: the newest 12 pairs have pictures, the older ones follow in wo
   assert.match(html, /The newest 12 pairs have pictures\. The 13 older ones follow in words\./);
   assert.match(html, /<p><b>Screen 13<\/b> · .*? Change 13\. You said: “Words 13”<\/p>/);
   assert.doesNotMatch(html, /You said: “none”/, "no words of the owner: the page claims none");
-  assert.match(html, /<b>2 records that sage could not read:<\/b><p>“Screen 20”, [^<]*\. The after picture is missing\.<\/p><p>“Screen 19 looks calm now”, [^<]*\. The line is not in the form of a pair\.<\/p>/);
+  assert.match(html, /<b>2 records that sage could not read:<\/b><p>“Screen 20”, [^<]*\. The after picture is missing\.<\/p><p>“Screen 19”, [^<]*\. The line is not in the form of a pair\.<\/p>/);
   assert.match(out, /^not read: "Screen 20" of T1, .*The after picture is missing\. To repair it, log the pair again with the same task and screen\.$/m);
   w.pair(id, "Screen 20", "Change 20, again.", "Words 20");
   const next = w.show();
@@ -119,6 +123,18 @@ test("27 records: the newest 12 pairs have pictures, the older ones follow in wo
   const escaped = w.show();
   assert.match(escaped.out, /"Screen 27" .*The before picture is missing/);
   assert.ok(!escaped.html.includes(Buffer.from("secret").toString("base64")), "a path in a record reads no file outside the kept pictures");
+});
+
+test("a decision that starts with Look: and was never a pair is no record, and a space before Look: still keeps the pair", (t) => {
+  const w = world(t), id = w.task();
+  w.pair(id, "Home page", "Less.", "none");
+  w.table("decisions", (text) => `${text}2026-01-02T12:00:00Z\t${id}\tLook: make the pictures softer\tthe owner's words\n`);
+  assert.match(w.show().out, /^1 pair · 0 taste lines$/m);
+  assert.doesNotMatch(w.show().out, /not read/);
+  w.run("log", id, `  Look: Tool page · before ${w.picture(id, "a.png", "a")} · after ${w.picture(id, "b.png", "b")} · One button.`, "--why", "none");
+  const { out, html } = w.show();
+  assert.doesNotMatch(out, /not read/);
+  assert.deepEqual(screens(html), ["Tool page", "Home page"]);
 });
 
 test("a page with 24 pictures at the limit stays under the size that the board serves", (t) => {
@@ -133,7 +149,7 @@ test("a page with 24 pictures at the limit stays under the size that the board s
 test("a project with no pair and no task still gets its page, and the page of an open task asks for no Page block", (t) => {
   const w = world(t), empty = w.show();
   assert.equal(empty.file, join(w.pages, "looks.html"));
-  assert.match(empty.html, /northside-tool-library · 0 pairs.*Nothing yet\..*No pair yet\./s);
+  assert.match(empty.html, /northside-tool-library · 0 pairs.*No changed screen yet.*<h2>What you like<\/h2>.*<h2>Before and after, newest first<\/h2>/s);
   const id = w.task();
   assert.equal(w.show().file, join(w.pages, id, "looks.html"));
   assert.deepEqual(readdirSync(join(w.pages, id)), ["looks.html"]);

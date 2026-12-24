@@ -16,7 +16,7 @@ const TYPES = Object.keys(PICTURES).join("|");
 const LOOK = /^Look: (.+?) · before (.+?) · after (.+?) · (.+)$/;
 const FORM = "Look: <screen> · before <picture> · after <picture> · <what changed>";
 const KEPT = new RegExp(`^[0-9a-f]{16}\\.(?:${TYPES})$`);
-const TASTE = /^\d+\. (?:\[(?!retired )[^\]]*\] )?Taste[: ]+(.+)$/;
+const TASTE = /^\d+\. \[for: [^\]]*\bdesigner\b[^\]]*\] Taste: *(.+)$/;
 
 export function keepLook({ dir, pages, task, decision, save, refuse }) {
   const [, screen, before, after, change] = LOOK.exec(decision.replace(/\s+/g, " ").trim()) ?? refuse(`a line that starts with "Look:" keeps a pair of pictures for the taste page, in this form: ${FORM}. Nothing changed.`);
@@ -39,7 +39,7 @@ function table(file) {
 
 function looksOf(dir) {
   const kept = new Map(), state = new Map(table(join(dir, "tasks.tsv")).map((task) => [task.id, task.state]));
-  for (const { at, task, decision, why } of table(join(dir, "decisions.tsv")).filter((row) => row.decision.startsWith("Look:"))) {
+  for (const { at, task, decision, why } of table(join(dir, "decisions.tsv")).filter((row) => /^Look:.* · before /.test(row.decision))) {
     const [, screen = decision.slice(5).split(" · ")[0].trim(), before, after, change] = LOOK.exec(decision) ?? [], key = `${task} ${screen.toLowerCase()}`;
     kept.delete(key);
     kept.set(key, { at, task, screen, names: { before, after }, change, said: /^none\.?$/i.test(why) ? "" : why, built: state.get(task) === "merged" });
@@ -71,7 +71,9 @@ h1{font-size:1.3rem;margin:0}h2{font-size:1.05rem;margin:26px 0 8px}h3{font-size
 ol{margin:0;padding-left:28px}li{margin:0 0 8px}.box{background:var(--soft);border-radius:10px;padding:12px;margin:8px 0}
 article{border-top:1px solid var(--line);padding:12px 0 8px;margin-top:8px}
 summary{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0;align-items:start;cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}
-figure{margin:0;min-width:0}figcaption{margin-bottom:4px}h2~p{margin:8px 0}img{display:block;width:100%;max-height:min(50vw,330px);object-fit:cover;object-position:top;border:1px solid var(--line);border-radius:8px}details[open] img{max-height:none}`;
+figure{margin:0;min-width:0}figcaption{margin-bottom:4px}h2~p{margin:8px 0}img{display:block;width:100%;max-height:min(50vw,330px);object-fit:cover;object-position:top;border:1px solid var(--line);border-radius:8px}
+details[open] summary{display:flex;flex-wrap:wrap;justify-content:center;margin:8px calc(50% - min(50vw - 16px,560px))}details[open] figure{min-width:min(100%,440px);max-width:100%}details[open] img{max-height:none}
+.lead{font-size:2.2rem;font-weight:750;line-height:1.1;letter-spacing:-.02em;margin:30px 0 34px;text-wrap:balance}.lead~h2{font-size:1rem}.lead~p.box{background:none;padding:0;color:var(--muted)}`;
 const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const day = (at) => { const { day, date } = localTime(at), year = date.slice(0, 4); return year === String(new Date().getFullYear()) ? day : `${day} ${year}`; };
 const about = (look) => `${day(look.at)} · ${look.built ? "built" : "not built yet"}`;
@@ -79,16 +81,18 @@ const said = (look) => (look.said ? `You said: “${html(look.said)}”` : "");
 
 function looksHtml(name, { pairs, older, unread }, taste) {
   const pairHtml = (look) => `<article><h3>${html(look.screen)}</h3><p class="m">${about(look)}</p>
-<details><summary>${look.pictures.map(({ side, name, bytes }) => `<figure><figcaption>${side === "before" ? "Before" : "After"}</figcaption>${imageHtml(`${look.screen}, ${side}`, name, bytes)}</figure>`).join("")}</summary></details>
+<details><summary aria-label="Whole pictures of ${html(look.screen)}, before and after">${look.pictures.map(({ side, name, bytes }) => `<figure><figcaption>${side === "before" ? "Before" : "After"}</figcaption>${imageHtml(`${look.screen}, ${side}`, name, bytes)}</figure>`).join("")}</summary></details>
 <p>${html(look.change)}</p>${look.said ? `<p>${said(look)}</p>` : ""}</article>`;
   const rest = older.length === 1 ? "The older one follows in words." : `The ${older.length} older ones follow in words.`;
   return pageHtml(`Taste page · ${html(name)}`, CSS, [
-    `<h1>Taste page</h1><p class="m">${html(name)} · ${count(pairs.length + older.length, "pair")}</p><h2>What you like</h2>`,
+    `<h1>Taste page</h1><p class="m">${html(name)} · ${count(pairs.length + older.length, "pair")}</p>`,
+    !pairs.length && !taste.length && `<p class="lead">No changed screen yet</p>`,
+    `<h2>What you like</h2>`,
     taste.length ? `<ol>${taste.map(({ line, source, marks }) => `<li>${html(line)}<small>${html(source)}</small>${marks.map((mark) => `<small><b>Marked:</b> ${html(mark)}</small>`).join("")}</li>`).join("\n")}</ol>`
-      : `<p class="box">Nothing yet. A line comes from your own words about taste, or from two picks that agree.</p>`,
+      : `<p class="box">What you say you like will show here in short lines, such as “Few colours.”</p>`,
     taste.length >= MOST_LINES && `<p class="box">${taste.length} of ${MOST_LINES} lines. For a new line, two of these join into one, or sage asks you which one goes out.</p>`,
     `<h2>Before and after, newest first</h2>`,
-    pairs.length ? `<p class="m">Select a pair to see its whole pictures.${older.length ? ` The newest ${NEWEST} pairs have pictures. ${rest}` : ""}</p>` : `<p class="box">No pair yet. The first change of a screen that merges with both pictures makes one.</p>`,
+    pairs.length ? `<p class="m">Select a pair to see its whole pictures.${older.length ? ` The newest ${NEWEST} pairs have pictures. ${rest}` : ""}</p>` : `<p class="box">Each changed screen will show here in two pictures, with your words about it.</p>`,
     ...pairs.map(pairHtml),
     older.length && `<h2>Older pairs, in words</h2>`,
     ...older.map((look) => `<p><b>${html(look.screen)}</b> · ${about(look)}. ${html(look.change)} ${said(look)}</p>`),

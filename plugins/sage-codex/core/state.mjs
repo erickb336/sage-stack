@@ -4576,9 +4576,9 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       }
       const task = opt.chief !== undefined && named, own = task && task.chief === opt.chief && !opt.owner, notes = own && openNotes(task, rows);
       if (opt.owner !== undefined && (opt.owner !== "yes" || !task)) refuse("--owner takes only yes, on a task of a shared logbook: the merge of that task then waits until the session that has it answers. Without --owner, the line is written and holds no merge. Nothing changed.");
-      const look = need(id, "the decision").startsWith("Look:"), why = need(opt.why, "--why");
+      const text = flat(need(id, "the decision")), look = text.startsWith("Look:"), why = need(opt.why, "--why");
       if (look && !named) refuse("a pair of pictures belongs to its screen task: give the task id, not -. Nothing changed.");
-      const decision = look ? keepLook({ dir, pages: pagesRoot(project, env), task: on, decision: id, save: swap, refuse }) : id;
+      const decision = look ? keepLook({ dir, pages: pagesRoot(project, env), task: on, decision: text, save: swap, refuse }) : id;
       write(dir, "decisions", [...rows, { at: now(), task: on, decision, why, ...(task && { by: `${own ? "own " : ""}${opt.chief}` }) }]);
       if (notes) return `logged. It counts as your answer to this: ${notes}. Do what it asks before ${sub} merges.`;
       return !task || own || ENDED.includes(task.state) ? "logged" : `logged. The merge of ${sub} now waits until the session that has it answers this note (${task.chief ? `chief ${chiefLabel(dir, task.chief)}` : "no session has it now"}).`;
