@@ -1316,7 +1316,7 @@ function confirmFixes(dir, task, all, { kind, sha, run, role }, decided) {
   const said = fixResults(readableKept(run)?.text ?? "");
   for (const f of due) {
     const by = namedAgainOnHead.get(f.key), fixed = !by && (!found || said.get(f.key) === "fixed");
-    const unread = fixed || by ? undefined : unreadFix(readableKept(run)?.text ?? "", f.key);
+    const unread = fixed || said.has(f.key) ? undefined : unreadFix(readableKept(run)?.text ?? "", f.key);
     if (fixed) f.status = "closed";
     else f.round = task.round;
     decided.push({ at: now(), task: task.id, decision: `${f.key} ${fixed ? "closed" : "not confirmed"}`, why: `${run}'s ${kind} verdict on ${sha.slice(0, 7) || "its task"}, the first ${role} verdict after round ${task.round}, ${fixed ? "confirmed the fix" : `did not confirm the fix${by && by !== run ? ` (${by}'s report on this head names it again)` : ""}${unread ? ` (the report's line ${visibleJSON(unread)} is not in the form - ${f.key} fixed)` : ""}: it joins the next round`}` });
