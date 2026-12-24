@@ -578,7 +578,8 @@ export async function waitForHelpers(task, cwd, { ms = WAIT_MS, dir = stateDir()
     };
     if (stopped.length) return [...recorded(), ...stopped.map(line), "End each of these runs (run done), with its findings and its verdict, then go on.", ...(stopped.some((r) => r.changed?.length) ? [CHANGED_NOTE] : []), ...once()].join("\n");
     if (!live.length) return [...recorded(), `No helper of ${lead.id} runs.`, ...told(sages, "The sage ends each of these runs, whose reports the hook cannot read: do not end them. Name each one in FINDINGS of your report as a gap, and end blocked.")].join("\n");
-    if (Date.now() - started >= ms) return [`${live.join(", ")} still run${live.length === 1 ? "s" : ""} after ${Math.round(ms / 60_000)} minutes: run this command again.`, ...recorded(), ...once()].join("\n");
+    const quiet = live.filter((run) => !slots.lease(`${key}.${run}`)).map((run) => `The hook saw no event of ${run} for over an hour, as in one long command. Wait again, unless its agent died: then run ${stateCommand(`run done ${run} --status failed --why "its agent died"`)}.`);
+    if (Date.now() - started >= ms) return [`${live.join(", ")} still run${live.length === 1 ? "s" : ""} after ${Math.round(ms / 60_000)} minutes: run this command again.`, ...quiet, ...recorded(), ...once()].join("\n");
     await new Promise((done) => {
       let watcher;
       const end = () => { watcher?.close(); clearTimeout(timer); done(); };
@@ -959,17 +960,22 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, v
       const folder = readFileSync(join(dir, slot, "folder"), "utf8");
       if (!views.has(folder)) views.set(folder, viewOf(folder));
       return views.get(folder).row(mark(slot, "run-"))?.status;
-    } catch { return undefined; }
+    } catch (error) { return error.code === "ENOENT" ? undefined : "running"; }
   };
   const runEnded = (slot) => !["running", "queued", undefined].includes(statusOf(slot));
   const left = (slot) => ((mark(slot, "agent-") ?? mark(slot, "bound-")) === undefined ? STALE.pending : STALE.agent) - (now - statSync(join(dir, slot)).mtimeMs);
+  const working = (slot, lead) => {
+    const bound = mark(slot, "bound-"), parent = mark(slot, "parent-");
+    if (!has(slot, "ok") || stopped(bound ?? "", true) || statusOf(slot) !== "running") return false;
+    if (mark(slot, "role-") === "sage_lead") return inSession(slot) || mark(slot, "task-") !== lead?.task || mark(slot, "logbook-") !== lead?.logbook;
+    return bound !== undefined && (parent === undefined || list().some((other) => mark(other, "bound-") === parent && (left(other) > 0 || working(other, lead))));
+  };
   const reclaimable = (slots, gone, lead) => {
     const goneScopes = new Set(gone.filter(native => native !== rawSession).map(hash));
     const stale = new Set(slots.filter(slot => left(slot) < 0));
     const parents = new Set(slots.filter(slot => !stale.has(slot)).map(slot => mark(slot, "parent-")).filter(Boolean));
-    const running = slot => (inSession(slot) || mark(slot, "task-") !== lead?.task || mark(slot, "logbook-") !== lead?.logbook) && mark(slot, "role-") === "sage_lead" && has(slot, "ok") && !stopped(mark(slot, "bound-") ?? "", true) && statusOf(slot) === "running";
     return slots.filter(slot => (goneScopes.size && goneScopes.has(mark(slot, "scope-")))
-      || (stale.has(slot) && !parents.has(mark(slot, "bound-")) && !running(slot)) || (mark(slot, "pending-") !== undefined && runEnded(slot)));
+      || (stale.has(slot) && !parents.has(mark(slot, "bound-")) && !working(slot, lead)) || (mark(slot, "pending-") !== undefined && runEnded(slot)));
   };
   const matching = (slot, role) => !role || !mark(slot, "role-") || mark(slot, "role-") === safe(String(role).toLowerCase());
   const pendingFor = role => ofSession().filter(slot => has(slot, "ok") && mark(slot, "pending-") !== undefined && matching(slot, role));
@@ -1108,7 +1114,7 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, v
     own: (key) => note(`owned-${key}`, "", helpers),
     lease,
     stopped,
-    running: (prefix) => keysOf("started-", `${prefix}.`).filter((key) => helperNote(`stopped-${key}`) === undefined && lease(key) > 0).map((key) => key.slice(prefix.length + 1)).sort((a, b) => a.slice(1) - b.slice(1)),
+    running: (prefix) => keysOf("started-", `${prefix}.`).filter((key) => helperNote(`stopped-${key}`) === undefined && (lease(key) > 0 || list().some((slot) => mark(slot, "helper-") === key && working(slot)))).map((key) => key.slice(prefix.length + 1)).sort((a, b) => a.slice(1) - b.slice(1)),
     prune: transaction((leads, task) => {
       const ended = (slot) => mark(slot, "role-") === "sage_lead" && mark(slot, "task-") === task && leads.includes(leadKey({ logbook: mark(slot, "logbook-"), run: mark(slot, "run-") }));
       const gone = new Set(list().filter(ended).map((slot) => mark(slot, "bound-")).filter(Boolean));
