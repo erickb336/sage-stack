@@ -1,9 +1,10 @@
 import { gitRepo, tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { ROOT } from "./build.mjs";
 import * as claude from "../plugins/sage/skills/sage/sage.mjs";
 
 function scratch(t) {
@@ -22,6 +23,15 @@ function legacy(t) {
   writeFileSync(join(claude.storeDir(w.project, w.env), "standing.md"), ORDERS);
   return run;
 }
+
+test("a new logbook starts with an order 4 that lets the look check report each no, and both plugins carry the file that it names", (t) => {
+  const w = scratch(t);
+  claude.sage(["init", "--project", w.project], w.env);
+  const order = claude.sage(["standing", "--project", w.project], w.env).match(/^4\. .*$/m)[0];
+  assert.match(order, /only correctness, requirements and security problems, and no matter of taste\..*the look check .*reports each "no"/);
+  const [file] = order.match(/core\/references\/[\w-]+\.md/);
+  for (const plugin of ["sage", "sage-codex"]) assert.ok(existsSync(join(ROOT, "plugins", plugin, file)), `${plugin}: ${file}`);
+});
 
 test("a retired order leaves the agents' read and stays in standing --all with its reason, kept literally, and its date; its text is never deleted", (t) => {
   const run = legacy(t), before = day();

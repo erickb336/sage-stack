@@ -12,7 +12,7 @@ This rule says how an agent finds and reports the prior art of a design, an engi
    3. mature tools in the area;
    4. classic practice, as background only.
 4. **Score the fit** of each candidate: the same problem; the same limits; still maintained; evidence of use. Keep the top 2 or 3.
-5. **Read the top 2 or 3 from fetched sources:** the raw page, the README, the code or the paper. Never from memory, and never from a summary alone. Note the date that you read each one.
+5. **Read the top 2 or 3 from fetched sources:** the raw page, the README, the code or the paper. Never from memory, and never from a summary alone. Note the date that you read each one. For a design with screens, one of them is a strong product: look at its screens as pictures, in place of a text source.
 6. **Include failures and one opposite example:** an issue, a postmortem or a "why we stopped" post, and one tool that solves the same problem in the opposite way.
 
 When you could fetch no source, say so in NOT VERIFIED. Do not fill the table from memory.
