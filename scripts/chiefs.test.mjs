@@ -18,6 +18,7 @@ import * as claude from "../plugins/sage/skills/sage/sage.mjs";
 import { tool as codex } from "../plugins/sage-codex/skills/sage/sage.mjs";
 import { modeDirectory, stateKey } from "../plugins/sage-codex/hooks/hook-state.mjs";
 import { codexAutopilot } from "./fixtures/codex-autopilot-proof.mjs";
+import { AST_GREP } from "./lint-rules.mjs";
 import { backed, reportFor } from "./verdict-backing.mjs";
 import { QUESTION } from "./fixtures/question-message.mjs";
 import { picker, readKey, region } from "./fixtures/preview.mjs";
@@ -481,6 +482,71 @@ for (const [name, own, other] of pairs) {
     own.keepReport(w.project, { task: "T2", run: check, role: "qa", sha: SHA, text: reportFor("qa-pass") }, w.env);
     w.lead(lead, "run", "done", check, "--status", "done", "--tokens", "1");
     assert.match(w.lead(lead, "verdict", "T2", "--sha", SHA, "--kind", "qa-pass", "--cycle", "1", "--pr", "5", "--run", check), / · fixed: F-T2-1 closed$/, "the cycle's clean QA verdict closes the fix key");
+  });
+
+  const lintWorld = (t) => {
+    const w = world(t, own, other), tools = join(dirname(w.dir), "tools", "node_modules", ".bin");
+    const git = (...args) => execFileSync("git", ["-C", w.project, ...args], { env: gitEnv, encoding: "utf8" }).trim();
+    const commit = (files) => {
+      for (const [path, text] of Object.entries(files)) writeFileSync(join(w.project, path), text);
+      git("add", "-A");
+      git("commit", "-q", "-m", "change");
+      return git("rev-parse", "HEAD");
+    };
+    mkdirSync(tools, { recursive: true });
+    symlinkSync(AST_GREP, join(tools, "ast-grep"));
+    mkdirSync(join(w.project, "rules"));
+    git("update-ref", "refs/remotes/origin/main", commit({ "sgconfig.yml": "ruleDirs: [rules]\n", "rules/no-comments.yml": "id: no-comments\nlanguage: JavaScript\nseverity: error\nmessage: no comments\nrule: { kind: comment }\n" }));
+    git("checkout", "-q", "-b", "sage/t1-a");
+    w.owner("task", "add", "--name", tname(), "--title", "a", ...ADD);
+    w.owner("task", "T1", "set", "state=briefed", "branch=sage/t1-a");
+    const run = w.owner("run", "add", "T1", "--role", "lead").split(" ")[0];
+    const lead = (...args) => w.lead(run, ...args);
+    const qaRun = (sha, kind) => {
+      const id = lead("run", "add", "T1", "--role", "qa").split(" ")[0];
+      own.keepReport(w.project, { task: "T1", run: id, role: "qa", sha, text: reportFor(kind) }, w.env);
+      if (kind === "qa-fail") lead("finding", "add", "T1", ...QA.with(QA.indexOf("R1"), id));
+      lead("run", "done", id, "--status", "done", "--tokens", "1");
+      return () => lead("verdict", "T1", "--sha", sha, "--kind", kind, "--cycle", "1", "--pr", "5", "--run", id);
+    };
+    const lint = (sha, kind) => assert.match(lead("lint", "T1", "--sha", sha), new RegExp(`^T1 ${kind} · ${sha.slice(0, 7)} `));
+    const kinds = (sha) => w.cells("ledger").split("\n").map((line) => line.split("\t")).filter((cells) => cells[2] === sha).map((cells) => cells[3]);
+    const first = commit({ "a.js": "f(1);\n" });
+    lead("task", "T1", "set", "state=building");
+    lead("task", "T1", "set", "state=reviewing", "pr=5");
+    lint(first, "lint-pass");
+    assert.match(qaRun(first, "qa-fail")(), /^T1 qa-fail /);
+    w.owner("finding", "triage", "T1", "F-T1-1", "fix");
+    return { ...w, commit, lead, qaRun, lint, kinds, first, toReview: () => lead("task", "T1", "set", "state=reviewing") };
+  };
+
+  for (const [kind, code] of [["lint-pass", "f(2);\n"], ["lint-fail", "f(2); // why\n"]]) {
+    test(`${name}: T1570: a lead moves its task from repairing to reviewing on a repair head whose only ledger row is ${kind}, and not on a head with another verdict, linted or not`, (t) => {
+      const w = lintWorld(t);
+      w.lead("round", "T1");
+      const stays = /has verdicts already, so the repair's commit is not on the branch yet: T1 stays at repairing/;
+      assert.throws(w.toReview, stays, "the head from before the repair, linted before its QA verdict");
+      w.lint(w.first, "lint-pass");
+      assert.deepEqual(w.kinds(w.first), ["lint-pass", "qa-fail", "lint-pass"]);
+      assert.throws(w.toReview, stays, "the same head, linted again after its QA verdict");
+      const checked = w.commit({ "b.js": "f(3);\n" });
+      w.lint(checked, "lint-pass");
+      w.owner("verdict", "T1", "--sha", checked, "--kind", "checks-pass", "--pr", "5");
+      assert.throws(w.toReview, stays, "a checks verdict counts, as before");
+      const repair = w.commit({ "a.js": code });
+      w.lint(repair, kind);
+      assert.deepEqual(w.kinds(repair), [kind]);
+      assert.match(w.toReview(), /^T1 reviewing /);
+      assert.deepEqual(w.kinds(repair), [kind], "the lint row stays in the ledger");
+    });
+  }
+
+  test(`${name}: T1570: a lint row on a new head does not let a lead record a review there while a finding waits for its round`, (t) => {
+    const w = lintWorld(t), repair = w.commit({ "a.js": "f(2);\n" });
+    w.lint(repair, "lint-pass");
+    assert.match(w.qaRun(w.first, "qa-pass")(), /^T1 qa-pass /, "the other reports of the reviewed head still count");
+    assert.throws(w.qaRun(repair, "qa-pass"), /T1 has a medium or high finding triaged fix and is not repairing: run round T1 first, then repair/);
+    assert.deepEqual(w.kinds(repair), ["lint-pass"]);
   });
 
   once(`${name}: T1369: a finding moved in before the build joins the brief, and the lead's first qa verdict closes it with no round`, (t) => {
