@@ -1,9 +1,12 @@
 export const SIZES = {
   tiny: ["build"],
   small: ["build", "code-review", "qa"],
+  fix: ["build", "code-review"],
   large: ["design", "pe", "build", "code-review", "security-review", "ux-review", "qa"],
   investigate: ["investigate", "evidence-review"],
 };
+export const BUILD_SIZES = Object.keys(SIZES).filter((size) => SIZES[size].includes("build"));
+export const BUILD_SIZE_LIST = `${BUILD_SIZES.slice(0, -1).join(", ")} or ${BUILD_SIZES.at(-1)}`;
 export const NEXT = {
   framed: ["designing", "briefed"],
   designing: ["awaiting-you"],

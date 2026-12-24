@@ -51,7 +51,7 @@ import { AST_GREP_VERSION, LINT_CONFIG, LINT_KINDS, toolsAstGrep, lintBase, lint
 import { adoptBrief, languageList, placeToolFiles, projectLanguages } from "./lint-offer.mjs";
 import { DOCS_RULE, docsNote, docsPathsProblem, globsOf } from "./docs-only.mjs";
 import { BRANCH, ofTask, TASK_NAME_MAX, taskNameProblem, taskNameTwin, taskNames } from "./task-name.mjs";
-import { NEXT, SIZES, STOP_STATES } from "./routes.mjs";
+import { BUILD_SIZES, BUILD_SIZE_LIST, NEXT, SIZES, STOP_STATES } from "./routes.mjs";
 import { armOf, armRow, ARM_ROW, covers, coverText, decide, failedBranches, resultLine, trialData } from "./scorecard.mjs";
 import { updateLine } from "./plugin-update.mjs";
 
@@ -109,16 +109,17 @@ const DEFAULTS = { ...Object.fromEntries(Object.entries(COUNT_KEYS).map(([key, c
 const floor = (key) => COUNT_KEYS[key]?.floor ?? 1;
 const limit = (key) => COUNT_KEYS[key]?.top ?? 50;
 const COUNTS = Object.fromEntries(Object.entries(COUNT_KEYS).map(([key, count]) => [key, count.zero]));
-const MODEL = new RegExp(`^model\\.(${MODEL_ROLES.join("|")})(\\.(tiny|small|large|investigate|risk))?$`);
+const MODEL = new RegExp(`^model\\.(${MODEL_ROLES.join("|")})(\\.(${[...Object.keys(SIZES), "risk"].join("|")}))?$`);
 const KEYS = "max_agents, cycles.small, cycles.large, cycles.risk, max_rounds and arena as key=number, model.<role>.<size>=<model>, model.<role>.risk=<model> or model.<role>=<model> for an agent role's model";
 const FILLED = { runs: ["model", ...USAGE_FIELDS], tasks: ["hold", "extra", "priority", "kind", "waits", "milestone", "adoption", "approvals"], findings: ["run", "class"] };
 const CHIEF_COLUMN = "chief";
 const CHECKOUT_COLUMN = "checkout";
 const ADMITTED_COLUMN = "admitted";
 const RELEASE_COLUMN = "release";
-const SPARSE = { tasks: ["name", CHIEF_COLUMN, "offer", RELEASE_COLUMN, "request", "cause"], runs: [CHIEF_COLUMN, CHECKOUT_COLUMN, ADMITTED_COLUMN, "failure", ...SPEND_FIELDS, "result", "result_sha"], gates: ["kind", CHIEF_COLUMN, "answered", "picked", "run"], milestones: [RELEASE_COLUMN], decisions: ["handover", "by"], findings: ["by", "again"] };
+const SPARSE = { tasks: ["name", CHIEF_COLUMN, "offer", RELEASE_COLUMN, "request", "cause", "fault"], runs: [CHIEF_COLUMN, CHECKOUT_COLUMN, ADMITTED_COLUMN, "failure", ...SPEND_FIELDS, "result", "result_sha"], gates: ["kind", CHIEF_COLUMN, "answered", "picked", "run"], milestones: [RELEASE_COLUMN], decisions: ["handover", "by"], findings: ["by", "again"] };
 const TABLES = { ...PLAIN_TABLES, ...Object.fromEntries(Object.entries(SPARSE).map(([t, cols]) => [t, [...PLAIN_TABLES[t], ...cols]])) };
 const ADDED = { ...FILLED, ...Object.fromEntries(Object.entries(SPARSE).map(([t, cols]) => [t, [...(FILLED[t] ?? []), ...cols]])) };
+const FAULT_AGAIN_MS = 60 * 24 * 3600 * 1000;
 const RUN_ENDS = ["done", "blocked", "question", "failed"];
 const GONE = ["claim", "offer", "cancel", "accept", "unclaim", "gate replace", "gate give"];
 const COMMANDS = ["init", "logbook", "standing", "pages", "message", "task", "task-adopt", "milestone", "release", "round", "run", "finding", "verdict", "evidence", "lint", "gate", "log", "status", "stats", "merge-check", "config", "projects", "board", "observe", "link", "pickup", "move", "worktrees", "storage", "chief", "prior-art", "sandbox", "misses", "trial", "scorecard", "stable", "preview"];
@@ -871,7 +872,7 @@ function keepReport(project, { task, run, role, sha = "", text, record } = {}, e
   for (const folder of [file, dueFile(dir, run)].map(dirname)) mkdirSync(folder, { recursive: true, mode: 0o700 });
   writeFileSync(temporary, JSON.stringify({ task, run, role, sha, text, at: now(), decisions: read(dir, "decisions").length }), { flag: "wx", mode: 0o600 });
   try { for (const to of record && !existsSync(file) ? [dueFile(dir, run), file] : [file]) linkOnce(temporary, to); } finally { unlinkSync(temporary); }
-  if (keptOf(dir, run)?.text !== text) refuse(`${run} already has a kept report, and a report is kept once: this other report of ${run} is not kept.`);
+  if (keptOf(dir, run)?.text !== text) refuse(`${run} already has a kept report, and a report is kept once: this other report of ${run} is not kept. Start a new run (sage run add ${task} --role ${role}), which may judge the same evidence on the same commit.`);
   return file;
 }
 
@@ -2443,13 +2444,14 @@ function planTaskChanges(before, id, changes, at, facts) {
       }
     }
     const build = builds(task);
-    if ((v === "verified" && !build) || (v === "concluded" && build)) refuse(`${task.id} ${build ? "has a build block, so it ends at verified" : "has no build block, so it ends at concluded"}`);
+    if (v === "concluded" && task.size === "fix" && task.pr) refuse(`${task.id} has PR ${task.pr}, so it ends at verified. A fix ends at concluded only with no pull request: when no change of the code is the answer and PR ${task.pr} is closed, clear it first with sage task ${task.id} set pr=. Nothing changed.`);
+    if ((v === "verified" && !build) || (v === "concluded" && build && task.size !== "fix")) refuse(`${task.id} ${build ? "has a build block, so it ends at verified" : "has no build block, so it ends at concluded"}`);
     if (v === "verifying" || v === "concluded") {
       const open = blockingOf(facts.findings, task.id);
       if (open.length) refuse(`${task.id} has open findings: ${open.map((f) => `${f.key} (${f.triage || "not triaged"})`).join(", ")}. Close or dismiss each one first.`);
     }
     if (v === "concluded" && facts.ledger.filter((r) => r.task === task.id).at(-1)?.kind !== "evidence-clean") {
-      refuse(`${task.id} needs a clean evidence review as its latest verdict: sage verdict ${task.id} --kind evidence-clean --run <R>`);
+      refuse(`${task.id} needs a clean evidence review as its latest verdict: sage verdict ${task.id} --kind evidence-clean --run <R>${build ? " --sha <the full SHA of the commit that it checked>" : ""}`);
     }
     if (v === "verified") {
       const rows = facts.ledger.filter((r) => r.task === task.id);
@@ -2501,6 +2503,13 @@ function planTaskChanges(before, id, changes, at, facts) {
       const [, id, pr] = /^(?:(T[1-9]\d*)|PR ?([1-9]\d*)|unknown|none)$/.exec(v) ?? refuse(`cause= names the merged task or pull request that let in the bug that ${task.id} fixes: T<n>, PR <n> or unknown; none clears it. Not ${JSON.stringify(v)}. Nothing changed.`);
       task.cause = id ?? (pr ? `PR ${pr}` : v === "none" ? "" : v);
     }
+    else if (k === "fault") {
+      const to = v === "none" ? "" : cell(v), same = (text) => looks(text ?? "") === looks(to), changed = !same(task.fault);
+      task.fault = to;
+      const again = changed && to && decisions.findLast((d) => d.task !== task.id && looks(d.decision) === looks(`fault ${to}`) && Date.parse(at) - Date.parse(d.at) <= FAULT_AGAIN_MS && same(tasks.find((t) => t.id === d.task)?.fault));
+      if (changed) decided.push({ at, task: task.id, decision: `fault ${to || "none"}`, why: again ? `came back: ${again.task}` : "task set" });
+      if (again) note += ` · came back: ${again.task} had the same fault on ${again.at.slice(0, 10)}`;
+    }
     else if (k === "priority") task.priority = priorityOf(v, task);
     else if (k === "kind") {
       task.kind = tag(k, v);
@@ -2550,7 +2559,7 @@ function planTaskChanges(before, id, changes, at, facts) {
         task.offer = to;
         decided.push({ at, task: task.id, decision: `offer ${was || "none"} → ${to || "none"}`, why: "task set" });
       }
-    } else refuse(`task set takes state=, branch=, pr=, title=, name=, request=, cause=, priority=, kind=, waits=, milestone=, release=, offer=, drop=, approval= or page=`);
+    } else refuse(`task set takes state=, branch=, pr=, title=, name=, request=, cause=, fault=, priority=, kind=, waits=, milestone=, release=, offer=, drop=, approval= or page=`);
   }
   for (let i = 1; i < walked.length; i++) {
     const bar = moveBar(walked[i], task, runs);
@@ -2623,7 +2632,7 @@ function trialCommand(dir, [sub, id, ...more], opt) {
   }
   if (had) refuse(`${task.id} had its trial already (started ${had.started}): a trial runs once. Nothing changed.`);
   const sizes = list(opt.sizes ?? "small,tiny"), risk = opt.risk ?? "any";
-  if (!sizes.length || sizes.some((s) => !["tiny", "small", "large"].includes(s))) refuse("--sizes takes tiny, small or large, joined by a comma. Nothing changed.");
+  if (!sizes.length || sizes.some((s) => !BUILD_SIZES.includes(s))) refuse(`--sizes takes ${BUILD_SIZE_LIST}, joined by a comma. Nothing changed.`);
   if (!["any", "none"].includes(risk)) refuse("--risk takes any (tasks with or without a risk flag) or none (only tasks with no risk flag). Nothing changed.");
   const trial = { task: task.id, sizes, risk, started: now() };
   save([...trials, trial]);
@@ -2657,7 +2666,7 @@ function move(task, to) {
 function setPr(task, pr, why, at = now()) {
   const adoption = adoptionOf(task);
   if (adoption?.pr !== undefined && pr !== adoption.pr) refuse(`${task.id}'s adoption keeps PR ${adoption.pr}. Nothing changed.`);
-  if (pr && !builds(task)) refuse(`${task.id} is an investigation: it changes no code, so it has no pull request. A build is its own task: sage task add --size tiny, small or large, then give that task the PR.`);
+  if (pr && !builds(task)) refuse(`${task.id} is an investigation: it changes no code, so it has no pull request. A build is its own task: sage task add --size ${BUILD_SIZE_LIST}, then give that task the PR.`);
   if (pr && !PR.test(pr)) refuse(`${JSON.stringify(pr)} is not a pull request number. Give only its digits, with no leading zero, for example pr=5 or --pr 5.`);
   const was = task.pr;
   task.pr = pr;
@@ -4102,7 +4111,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         const risk = list(opt.risk);
         const odd = [...risk.filter((r) => !RISKS.includes(r)), ...list(opt.add).filter((b) => !BLOCKS.includes(b))];
         if (odd.length) refuse(`unknown: ${odd.join(", ")}. Risks: ${RISKS.join(", ")}. Blocks: ${BLOCKS.join(", ")}`);
-        if (size === "investigate" && list(opt.add).includes("build")) refuse("an investigation changes no code, so it takes no build block. Frame the build as its own task: sage task add --size tiny, small or large");
+        if (size === "investigate" && list(opt.add).includes("build")) refuse(`an investigation changes no code, so it takes no build block. Frame the build as its own task: sage task add --size ${BUILD_SIZE_LIST}`);
         const why = opt.add ? need(opt.why, "--why for the added blocks") : "";
         const graph = graphOf(dir), next = { id: nextId(dir, "T"), state: "framed" };
         const tags = { priority: priorityOf(opt.priority), name: taskNameOf(opt.name, [...graph.byId.values()]), ...(opt.kind !== undefined ? { kind: tag("kind", opt.kind) } : {}), ...chiefTag(opt) };
@@ -4123,7 +4132,8 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         if (decided.length) write(dir, "decisions", [...read(dir, "decisions"), ...decided]);
         const arenaNote = arena ? ` · arena of ${count} by default for a large ${tags.kind} task (one designer instead: frame it with --no-arena "<reason>")` : "";
         const causeNote = task.kind === "bug-fix" ? ` · if the bug came in with a merged task, record it: sage task ${task.id} set cause=<T>, cause="PR <n>" or cause=unknown` : "";
-        return `${framed(dir, task)}${arenaNote}${joined.note}${causeNote}`;
+        const faultNote = size === "fix" ? ` · when the cause is known, record its kind and place: sage task ${task.id} set fault="timing: board browser tests"` : "";
+        return `${framed(dir, task)}${arenaNote}${joined.note}${causeNote}${faultNote}`;
       }
       if (sub === "names") {
         if (id !== undefined || opt.file === undefined) refuse(`task names takes --file <a file with one task id and its name on each line, such as T12 Board names>. Nothing changed.`);
@@ -4416,7 +4426,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         if (into === undefined) {
           const size = opt.size ?? "small";
           const title = need(cell(opt.to), '--to "<the follow-up task\'s title>", or --into <an open task>');
-          if (!SIZES[size] || size === "investigate") refuse("--size is tiny, small or large");
+          if (!BUILD_SIZES.includes(size)) refuse(`--size is ${BUILD_SIZE_LIST}`);
           to = frame(dir, title, size, [], [], { priority: "P2", ...chiefTag(opt) });
         } else {
           ({ task: to, tasks } = taskOf(dir, into));

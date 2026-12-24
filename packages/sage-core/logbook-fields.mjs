@@ -49,7 +49,7 @@ export function countOf(value, { floor = 1, limit = 50, up = false } = {}) {
 export const MAX_AGENTS = 40;
 export const COUNT_KEYS = {
   max_agents: { value: MAX_AGENTS, floor: 1, top: 50, counts: "the sage agents that run at once on this Mac, for all projects: leads and helpers count, chiefs do not", zero: "no sage agent could start" },
-  "cycles.small": { value: 1, floor: 1, top: 10, counts: "the clean cycles before a tiny or small task merges", zero: "a tiny or small task would merge with no review" },
+  "cycles.small": { value: 1, floor: 1, top: 10, counts: "the clean cycles before a tiny, small or fix task merges", zero: "a tiny, small or fix task would merge with no review" },
   "cycles.large": { value: 2, floor: 2, top: 10, counts: "the clean cycles before a large task merges", zero: "a large task would merge with no review" },
   "cycles.risk": { value: 2, floor: 2, top: 10, counts: "the clean cycles before a task with a risk flag merges", zero: "a task with a risk flag would merge with no review" },
   max_rounds: { value: 3, floor: 1, top: 10, counts: "the repair rounds of a task before it is held", zero: "no repair round could start" },

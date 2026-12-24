@@ -230,7 +230,7 @@ test("T585: an arena keeps the reports of its candidates and its judge, and a ca
   const again = candidate(), twice = spawned("implementer", again);
   start(twice);
   assert.deepEqual(finish(twice, report(again)), {});
-  assert.deepEqual(finish(twice, `${report(again)}\nAnother report`), { systemMessage: `sage: ${again}'s report is not kept: ${again} already has a kept report, and a report is kept once: this other report of ${again} is not kept.` });
+  assert.deepEqual(finish(twice, `${report(again)}\nAnother report`), { systemMessage: `sage: ${again}'s report is not kept: ${again} already has a kept report, and a report is kept once: this other report of ${again} is not kept. Start a new run (sage run add T1 --role implementer), which may judge the same evidence on the same commit.` });
   const late = candidate(), after = spawned("implementer", late);
   ok("run", "done", late, "--status", "blocked");
   start(after);

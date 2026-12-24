@@ -253,3 +253,78 @@ test("T1268 test 1: a refused walk writes none of the changes that it planned be
   assert.match(message, new RegExp(`^${id} walks building → merged and stops at verifying → verified: ${id} has no verdicts yet\\. Nothing changed\\.$`));
   assert.equal(claude.read(w.dir, "tasks").find((r) => r.id === id).pr, "", "the pr= before the refused step is not kept");
 });
+
+test("T1417: a fix goes from task add to merged with one build run, one review run and its merge check", (t) => {
+  const w = world(t);
+  const framed = w.as("task", "add", "--name", tname(), "--title", "the checkout test fails", "--size", "fix", "--priority", "P1");
+  assert.match(framed, /^T1 framed · fix · route build,code-review · P1/);
+  assert.match(framed, /sage task T1 set fault="timing: board browser tests"/, "the line says how to record the fault");
+  w.set("T1", "state=building", "branch=sage/t1-checkout");
+  const build = w.as("run", "add", "T1", "--role", "implementer", "--branch", "sage/t1-checkout").split(" ")[0];
+  const tip = w.branch("sage/t1-checkout");
+  w.as("run", "done", build, "--status", "done", "--tokens", "1");
+  w.set("T1", "state=reviewing", "pr=12");
+  w.as("verdict", "T1", "--sha", tip, "--kind", "checks-pass", "--pr", "12");
+  execFileSync("git", ["-C", w.project, "update-ref", "refs/remotes/origin/main", "main"]);
+  const check = () => w.as("merge-check", "--sha", tip, "--pr", "12");
+  assert.throws(check, /review-clean/, "no merge before the review");
+  w.as("verdict", "T1", "--sha", tip, "--kind", "review-clean", "--pr", "12");
+  assert.equal(check(), "T1 may merge: 1 clean cycle on this SHA");
+  assert.match(w.set("T1", "state=merged"), /^T1 merged · fix /);
+  assert.deepEqual(claude.read(w.dir, "runs").map((r) => r.role), ["implementer", "code-reviewer"]);
+  assert.match(w.add("fix", "--risk", "auth"), /^T2$/);
+  assert.equal(claude.read(w.dir, "tasks")[1].route, "build,code-review,security-review", "a risk flag still adds the security review");
+});
+
+test("T1417: a fix with no change ends concluded on its clean evidence review; with a pull request it does not, and no other build does", (t) => {
+  const w = world(t);
+  const id = w.add("fix");
+  w.set(id, "state=building", `branch=sage/${id.toLowerCase()}`);
+  const lead = w.as("run", "add", id, "--role", "lead").split(" ")[0];
+  assert.match(w.refused("task", id, "set", "state=concluded"), /needs a clean evidence review as its latest verdict: sage verdict T1 --kind evidence-clean --run <R> --sha <the full SHA/);
+  w.set(id, "state=reviewing");
+  const review = w.as("run", "add", id, "--role", "evidence-review").split(" ")[0];
+  const report = ["STATUS done", "RESULT CLEAN", "EVIDENCE the certificate ended at 09:00, and the call passes with a valid one", "FINDINGS none", "QUESTIONS none", "NOT VERIFIED none", `BRANCH main, head ${SHA}`].join("\n");
+  claude.stopReport(w.project, { task: id, run: review, role: "evidence-review", text: report, record: true }, w.env);
+  w.set(id, "pr=9");
+  assert.match(w.refused("task", id, "set", "state=concluded"), /T1 has PR 9, so it ends at verified\..* clear it first with sage task T1 set pr=\. Nothing changed\.$/);
+  w.set(id, "pr=");
+  assert.match(w.set(id, "state=concluded"), /^T1 concluded · fix /);
+  assert.match(w.as("run", "done", lead, "--status", "blocked", "--tokens", "1"), /^R1 blocked/, "the lead's run still ends after it");
+  assert.deepEqual(claude.read(w.dir, "ledger").map((r) => [r.kind, r.run, r.sha]), [["evidence-clean", review, SHA]], "the logbook keeps who checked the evidence, and on which commit");
+
+  const small = w.add("small");
+  w.set(small, "state=reviewing");
+  assert.match(w.refused("task", small, "set", "state=concluded"), /T2 has a build block, so it ends at verified/);
+});
+
+test("T1417: a fault that comes back within 60 days names the earlier task", (t) => {
+  const w = world(t);
+  const [a, b, c, d] = Array.from({ length: 4 }, () => w.add("fix"));
+  assert.doesNotMatch(w.set(a, "fault=timing: board browser tests"), /came back/);
+  assert.doesNotMatch(w.set(b, "fault=timing: checkout tests"), /came back/, "another place is another fault");
+  assert.match(w.set(b, "fault=Timing:  board browser tests"), new RegExp(` · came back: ${a} had the same fault on \\d{4}-\\d\\d-\\d\\d`));
+  for (const id of [a, b]) assert.doesNotMatch(w.set(id, "fault=timing: board browser tests"), /came back/, "the same fault again on one task says nothing new");
+  assert.deepEqual(w.trail(b).at(-1), ["fault Timing:  board browser tests", `came back: ${a}`], "the trail keeps it");
+
+  const file = join(w.dir, "decisions.tsv"), days = (n) => new Date(Date.now() - n * 24 * 3600 * 1000).toISOString();
+  const age = (n) => writeFileSync(file, readFileSync(file, "utf8").split("\n").map((line) => (/\tfault /.test(line) ? line.replace(/^[^\t]+/, days(n)) : line)).join("\n"));
+  age(61);
+  assert.doesNotMatch(w.set(c, "fault=timing: board browser tests"), /came back/, "after 60 days it is a new fault");
+  age(59);
+  assert.match(w.set(d, "fault=timing: board browser tests"), new RegExp(`came back: ${c} `), "it names the latest task");
+  w.set(d, "fault=none");
+  assert.equal(claude.read(w.dir, "tasks").at(-1).fault ?? "", "");
+});
+
+test("T1417: a logbook with no fault column opens with no repair, and gets the column only with its first fault", (t) => {
+  const w = world(t);
+  const sizes = ["tiny", "small", "large", "investigate"], ids = sizes.map((size) => w.add(size));
+  const header = () => readFileSync(join(w.dir, "tasks.tsv"), "utf8").split("\n")[0].split("\t");
+  assert.equal(header().includes("fault"), false);
+  assert.deepEqual(claude.read(w.dir, "tasks").map((r) => r.route), ["build", "build,code-review,qa", "design,pe,build,code-review,security-review,ux-review,qa", "investigate,evidence-review"], "the four other sizes keep their routes");
+  w.set(ids[0], "state=briefed");
+  assert.equal(header().includes("fault"), false, "a write keeps the older table");
+  w.set(ids[1], "fault=input: the date field");
+  assert.deepEqual(claude.read(w.dir, "tasks").map((r) => r.fault ?? ""), ["", "input: the date field", "", ""]);
+});

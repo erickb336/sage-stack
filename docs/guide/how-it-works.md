@@ -120,7 +120,7 @@ Before a changed screen merges, a reviewer answers four questions about how it l
 | **One main thing:** does one thing stand out when the screen is 200 pixels wide? | Three boxes are equally loud. |
 | **User's words:** is each line about the user's own things? | A line says "4 jobs in the queue". |
 
-- **Who answers:** the UX reviewer. When the task has no UX review, QA answers. A tiny task has neither, so nobody answers for it.
+- **Who answers:** the UX reviewer. When the task has no UX review, QA answers. A tiny task and a fix have neither, so nobody answers for them; for a fix that changes a screen, the chief adds QA.
 - **At a "no":** it is a medium finding, so the screen is repaired before the merge. A "no" to the last question on an inner page is only noted, as a low finding.
 - **Other matters of taste:** reviewers do not report them.
 - **After a repair:** a task that needs 2 clean cycles first gets a UX review of only the changed screens. A fresh, full UX review always checks the final version of such a task. When the task has no UX review, QA answers the four questions again.
@@ -134,11 +134,27 @@ Each task gets the least route for its size. The chief can add steps, and remove
 <a href="../assets/routes-light.svg">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/routes-dark.svg">
-  <img alt="Routes by size. Tiny: build. Small: build, code review, QA. Large: design, PE check, your approval, build, code review, security review, UX review, QA. Investigate: gather evidence, evidence review, a proposal to you. A risk flag adds the security review to every size except investigate. An arena on a tiny task adds the code review. A docs-only pull request needs only its checks. The chief may drop the UX review of a large task that is not a screen or a design." src="../assets/routes-light.svg" width="100%">
+  <img alt="Routes by size. Tiny: build. Small: build, code review, QA. Fix: build, code review. Large: design, PE check, your approval, build, code review, security review, UX review, QA. Investigate: gather evidence, evidence review, a proposal to you. A risk flag adds the security review to every size except investigate. An arena on a tiny task adds the code review. A docs-only pull request needs only its checks. The chief may drop the UX review of a large task that is not a screen or a design." src="../assets/routes-light.svg" width="100%">
 </picture>
 </a>
 
 A large task's design goes to you after the PE check. It waits for your approval when it changes what you see or data that you keep. An internal shape goes ahead as recommended when you do not answer.
+
+### The fix route
+
+sage picks this route when something that worked now fails: you name an error, or a check fails. An obvious fix can be tiny. New behaviour takes the small or the large route.
+
+1. **One agent fixes.** It makes the failure happen with a command that anyone can run again. It finds the cause, commits a test that fails, and then commits the fix.
+2. **One other agent proves it.** It runs the test on the commit before the fix, where it fails, and on the fix, where it passes. It also looks for other cases of the same fault.
+
+A risk flag adds the security review and a second clean cycle. The chief adds QA when the fix changes a screen. The merge follows the same rules as any task.
+
+What you hear:
+
+- **Fixed:** what was broken, the cause, and the proof: the new test failed before and passes now.
+- **No fault in our code:** for example an expired certificate, or a setting on your Mac, with the steps for you. Nothing merges: the task ends concluded, after a second agent checked the evidence.
+- **We could not make it fail:** what we tried. This also ends concluded, after the same check.
+- **It came back:** the chief records each fault as its kind and its place, such as "timing: board browser tests". When another task had the same fault in the last 60 days, sage names it, and the chief proposes one lasting fix. The fix in progress does not wait for your answer.
 
 **An eval publishes its page.** An investigation that measures sage itself is of kind eval: a new eval, a rerun, the score of a replay or the result of a trial. Its result counts only when the [eval pages](../evals/README.md) show it. So the state tool refuses its move to concluded until a pull request that adds or changes its page under `docs/evals/` is open or merged and names the task:
 
@@ -151,13 +167,13 @@ A large task's design goes to you after the PE check. It waits for your approval
 <a href="../assets/lifecycle-light.svg">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/lifecycle-dark.svg">
-  <img alt="A task's states: framed, briefed, building, reviewing, verifying, verified, merged. A task with a design goes from framed to designing and awaiting you, then to briefed after your answer. A product question moves a building task to held until your answer; replan goes back to briefed. Findings or a QA fail move it to repairing, then back to reviewing: 3 rounds by default, then the task is held. An investigation ends concluded; a verified task can wait in pr-ready for your merge. Verified needs 1 clean cycle; autopilot merges after 1 for a tiny or small task, 2 for a large task or a task with a risk flag. A tiny task or a docs-only pull request needs only its checks. Any task can be abandoned." src="../assets/lifecycle-light.svg" width="100%">
+  <img alt="A task's states: framed, briefed, building, reviewing, verifying, verified, merged. A task with a design goes from framed to designing and awaiting you, then to briefed after your answer. A product question moves a building task to held until your answer; replan goes back to briefed. Findings or a QA fail move it to repairing, then back to reviewing: 3 rounds by default, then the task is held. An investigation, or a fix with no change, ends concluded; a verified task can wait in pr-ready for your merge. Verified needs 1 clean cycle; autopilot merges after 1 for a tiny, small or fix task, 2 for a large task or a task with a risk flag. A tiny task or a docs-only pull request needs only its checks. Any task can be abandoned." src="../assets/lifecycle-light.svg" width="100%">
 </picture>
 </a>
 
 A **cycle** is one full set of fresh reviews and QA on one commit. A new commit starts again from cycle 1.
 
-A task is **verified** after 1 clean cycle. With autopilot on, it **merges** after its clean cycles on the same commit: 1 for a tiny or small task, 2 for a large task or any task with a risk flag.
+A task is **verified** after 1 clean cycle. With autopilot on, it **merges** after its clean cycles on the same commit: 1 for a tiny, small or fix task, 2 for a large task or any task with a risk flag.
 
 A cycle whose findings you moved or dismissed, by your answer to the question that names each one, is **cleared**. A large task without a risk flag can count one cleared cycle as its second, next to one fully clean cycle:
 

@@ -134,7 +134,7 @@ test("a task's size gives its least route, and a risk adds the security review",
   const s = store();
   assert.equal(s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "Fix the crash", "--size", "small"), "T1 framed · small · route build,code-review,qa · P2");
   assert.equal(s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "Export trips", "--size", "small", "--risk", "data"), "T2 framed · small · risk data · route build,code-review,security-review,qa · P2");
-  assert.match(s.no("task", "add", "--name", tname(), "--priority", "P2", "--title", "x", "--size", "huge"), /size is one of tiny, small, large, investigate/);
+  assert.match(s.no("task", "add", "--name", tname(), "--priority", "P2", "--title", "x", "--size", "huge"), /size is one of tiny, small, fix, large, investigate/);
   assert.match(s.no("task", "add", "--name", tname(), "--priority", "P2", "--title", "x", "--size", "small", "--add", "pe"), /missing --why/, "an added block needs its reason");
   assert.match(s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "Migrate", "--size", "small", "--add", "pe", "--why", "touches the schema"), /route pe,build,code-review,qa/);
   assert.match(readFileSync(join(s.dir, "decisions.tsv"), "utf8"), /T3\tadded pe\ttouches the schema/);
@@ -1865,7 +1865,7 @@ test("ids after a gap are new: a lost row never gives its id again, and a new fi
 test("config: every count is 1 or more, config.json is written whole, and a torn or bad file gives the defaults", async () => {
   const s = store();
   const f = join(s.home, "config.json");
-  for (const [key, why] of Object.entries({ max_agents: "no sage agent could start", "cycles.small": "a tiny or small task would merge with no review", "cycles.large": "a large task would merge with no review", "cycles.risk": "a task with a risk flag would merge with no review", max_rounds: "no repair round could start", arena: "an arena would have no candidates" })) {
+  for (const [key, why] of Object.entries({ max_agents: "no sage agent could start", "cycles.small": "a tiny, small or fix task would merge with no review", "cycles.large": "a large task would merge with no review", "cycles.risk": "a task with a risk flag would merge with no review", max_rounds: "no repair round could start", arena: "an arena would have no candidates" })) {
     assert.equal(s.no("config", `${key}=0`), `sage: ${key} must be a whole number of ${key.startsWith("cycles.") && key !== "cycles.small" ? 2 : 1} or more: with 0, ${why}`);
   }
   assert.match(s.no("config", "max_agents=-1"), /max_agents must be a whole number of 1 or more/);
@@ -2036,7 +2036,7 @@ test("S5: verdicts and the merge check take only a full SHA, and each task count
 
 test("S6: an investigation takes no build block; a build that it needs is its own task", () => {
   const s = store();
-  assert.equal(s.no("task", "add", "--name", tname(), "--priority", "P2", "--title", "inv", "--size", "investigate", "--risk", "auth", "--add", "build", "--why", "x"), "sage: an investigation changes no code, so it takes no build block. Frame the build as its own task: sage task add --size tiny, small or large");
+  assert.equal(s.no("task", "add", "--name", tname(), "--priority", "P2", "--title", "inv", "--size", "investigate", "--risk", "auth", "--add", "build", "--why", "x"), "sage: an investigation changes no code, so it takes no build block. Frame the build as its own task: sage task add --size tiny, small, fix or large");
   assert.deepEqual(rows(s.dir, "tasks"), [], "a refused task writes nothing");
   assert.equal(s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "inv", "--size", "investigate", "--add", "pe", "--why", "x"), "T1 framed · investigate · route pe,investigate,evidence-review · P2");
 });
@@ -2178,7 +2178,7 @@ test("QA-1: an investigation takes no PR number, and the merge check names the w
   const s = store();
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "why is the hook slow", "--size", "investigate");
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "make the hook fast", "--size", "tiny");
-  const none = "sage: T1 is an investigation: it changes no code, so it has no pull request. A build is its own task: sage task add --size tiny, small or large, then give that task the PR.";
+  const none = "sage: T1 is an investigation: it changes no code, so it has no pull request. A build is its own task: sage task add --size tiny, small, fix or large, then give that task the PR.";
   assert.equal(s.no("task", "T1", "set", "pr=7"), none);
   assert.equal(s.no("verdict", "T1", "--kind", "evidence-clean", "--pr", "7"), none);
   assert.deepEqual([rows(s.dir, "tasks")[0].pr, rows(s.dir, "ledger")], ["", []], "a refused command writes nothing");
@@ -2953,7 +2953,7 @@ test("T314: task add takes --priority and --kind, and task set takes priority= a
   assert.equal(s.ok("task", "T2", "set", "priority=P0", "kind=docs"), "T2 framed · tiny · round 0 · route build · P0 · kind docs");
   assert.equal(s.ok("task", "T1", "set", "kind=none"), "T1 framed · small · round 0 · route build,code-review,qa · P1");
   assert.deepEqual(rows(s.dir, "tasks").map((t) => [t.id, t.priority, t.kind]), [["T1", "P1", ""], ["T2", "P0", "docs"]]);
-  assert.match(s.no("task", "T2", "set", "colour=red"), /^sage: task set takes state=, branch=, pr=, title=, name=, request=, cause=, priority=, kind=, waits=, milestone=, release=, offer=, drop=, approval= or page=$/);
+  assert.match(s.no("task", "T2", "set", "colour=red"), /^sage: task set takes state=, branch=, pr=, title=, name=, request=, cause=, fault=, priority=, kind=, waits=, milestone=, release=, offer=, drop=, approval= or page=$/);
 });
 
 test("T1083: task set request= keeps the owner's request on one line, in a column that the logbook adds when a task first has one; none clears it", () => {

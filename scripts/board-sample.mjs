@@ -5,6 +5,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSy
 import { userInfo } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { SIZES } from "../packages/sage-core/routes.mjs";
 
 const TABLES = {
   tasks: ["id", "title", "size", "risk", "route", "state", "branch", "pr", "round", "keys", "hold", "extra", "priority", "kind", "waits"],
@@ -14,7 +15,7 @@ const TABLES = {
   gates: ["id", "task", "question", "options", "recommendation", "default", "answer", "at"],
   decisions: ["at", "task", "decision", "why"],
 };
-const ROUTE = { tiny: "build", small: "build,code-review,qa", large: "design,pe,build,code-review,security-review,ux-review,qa", investigate: "investigate,evidence-review" };
+const ROUTE = Object.fromEntries(Object.entries(SIZES).map(([size, steps]) => [size, steps.join(",")]));
 const sha = seed => createHash("sha1").update(String(seed)).digest("hex");
 
 const realRoots = env => {
