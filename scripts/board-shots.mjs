@@ -31,7 +31,7 @@ const PAGES = {
   overview: ["/app/#overview", "dark"],
   phone: ["/app/", "dark", { width: 390, height: 844 }],
 };
-for (const name of ["question", "tasks", "pr-graph", "design", "agents"]) PAGES[`${name}-light`] = [PAGES[name][0], "light", ...PAGES[name].slice(2)];
+for (const name of ["question", "tasks", "pr-graph", "design", "agents"]) PAGES[`${name}-light`] = [PAGES[name][0].replace(/^\/read\/.*/, "$&?theme=light"), "light", ...PAGES[name].slice(2)];
 export const SHOTS = {
   ...Object.fromEntries(Object.keys(PAGES).map(name => [name, `docs/assets/board-${name}.png`])),
   ...Object.fromEntries(Object.keys(STAGES).map(stage => [stage, `docs/assets/learn-${stage}.png`])),

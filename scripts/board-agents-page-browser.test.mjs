@@ -116,6 +116,15 @@ test("T1062: at the limit the counts turn amber, and the chief filter hides othe
   assert.deepEqual(problems, []);
 });
 
+test("T1592: with a limit above 30 seats, the Seats bar paints the share of the seats in use", async t => {
+  for (const theme of ["dark", "light"]) {
+    const { page } = await open(t, {}, { path: "/app/#agents", theme, limits: { max_agents: 40 } });
+    const bar = page.locator(".seat-bar"), painted = await bar.screenshot();
+    await bar.locator("span").evaluate(fill => { fill.style.visibility = "hidden"; });
+    assert.ok(!painted.equals(await bar.screenshot()), `the ${theme} fill shows on the card`);
+  }
+});
+
 test("T1062: the keyboard reaches each row of the Agents page in order", async t => {
   const { page } = await open(t, {}, { path: "/app/#agents", width: 1024 });
   await page.locator("header.top a.limit").first().focus();

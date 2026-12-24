@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { ROOT } from "./build.mjs";
 import { anchors, linkProblems, paragraphProblems, readmeProblems, RELEASES, slug } from "./readme-checks.mjs";
 import { copyRepo } from "./repo-copy.mjs";
+import { SHOTS } from "./board-shots.mjs";
 
 const README = (lines = {}) => [
   "<p>", "  <img alt=\"a graphic\" src=\"x.svg\">", "</p>", "",
@@ -176,6 +177,12 @@ test("F-T1381-3, F-T1381-15: an edit to a file that writes the board sample, suc
   assert.equal(sampleHash(), before, "the port finder writes no sample");
   edit("scripts/fixtures/logbook-edit.mjs");
   assert.notEqual(sampleHash(), before, "the logbook editor writes the sample");
+});
+
+test("T1592: each light board screenshot differs from its dark copy", () => {
+  const bytes = name => readFileSync(join(ROOT, SHOTS[name]));
+  const same = Object.keys(SHOTS).filter(name => name.endsWith("-light") && bytes(name).equals(bytes(name.replace("-light", ""))));
+  assert.deepEqual(same, []);
 });
 
 const realReadme = () => readFileSync(join(ROOT, "README.md"), "utf8");

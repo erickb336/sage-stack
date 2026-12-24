@@ -121,12 +121,14 @@ In *Naruto*, a sage stays still to gather natural energy, and sees more than in 
 
 The board shows the work of every chief, in the chat and in a browser on your Mac. Send `show board` in a chief's chat: you get a short digest, and a link that opens the board and pairs the browser. A paired browser can answer questions; until you pair, the board only reads.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/board-dark.png"><img alt="The board in a paired browser, with SAMPLE DATA: a line that says what sage is, then one big sentence with the oldest question and its answer buttons, then one row for each project: what moves, what needs you and what was done in 7 days." src="docs/assets/board-light.png" width="100%"></picture>
+<img alt="The board, with SAMPLE DATA: one big sentence with the oldest question and its answer buttons, then one row for each project." src="docs/assets/board-light.png#gh-light-mode-only" width="100%">
+<img alt="The board, with SAMPLE DATA: one big sentence with the oldest question and its answer buttons, then one row for each project." src="docs/assets/board-dark.png#gh-dark-mode-only" width="100%">
 
 **Questions**\
 Each question shows its answers, the cost of each and the chief's pick.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/board-question.png"><img alt="The question view, with SAMPLE DATA: the chief's question, two answers with the next step and cost of each, the chief's pick and the Send answer button." src="docs/assets/board-question-light.png" width="100%"></picture>
+<img alt="The question view, with SAMPLE DATA: two answers with the next step and cost of each, and the chief's pick." src="docs/assets/board-question-light.png#gh-light-mode-only" width="100%">
+<img alt="The question view, with SAMPLE DATA: two answers with the next step and cost of each, and the chief's pick." src="docs/assets/board-question.png#gh-dark-mode-only" width="100%">
 
 Also on the board: every task by milestone, priority, chief or state; each chief, its leads and their helpers at work; a graph of which pull request waits for which; and the pages that the agents made. Watch the [full tour of the board](docs/assets/board-tour.mp4) (MP4, 53 seconds, sample data), or read the [board guide](docs/guide/board.md).
 
