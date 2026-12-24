@@ -3621,18 +3621,15 @@ test("T1563: an agent starts any sage role with any brief, name and place; only 
   assert.match(denied(s.send(tool("Agent", { subagent_type: "sage:lead", prompt: BRIEF }, { tool_use_id: "no-task", cwd: LEAD_DIR }))) ?? "", /^sage: T<n> has no running lead run in the logbook of .* Record it first: node .*sage\.mjs run add T<n> --role lead\./);
 });
 
-test("T1563: the hook fills in a lead's start: the task from the name, the description or the brief's first line, the background and the description (T255, T434)", () => {
+test("T1563, T1590: a lead's start takes its task from the name, the description or the brief's first line, and the hook changes no input of a start, because the app stops a call that a hook changed (T255, T434)", () => {
   const s = nestedSession();
-  const filled = (id, names, prompt = BRIEF) => s.send(tool("Agent", { subagent_type: "sage:lead", prompt, ...names }, { tool_use_id: id, cwd: LEAD_DIR }))?.hookSpecificOutput;
-  for (const [n, names, prompt, description] of [
-    [1, { description: "fix the form of T1" }, BRIEF, "lead-T1 fix the form of T1"],
-    [2, { name: "lead-T2", run_in_background: false }, BRIEF, "lead-T2"],
-    [3, { description: "the form" }, `Run R3 · task T3\n${BRIEF}`, "lead-T3 the form"],
-    [4, { description: "lead-T4 fix", name: "worker" }, BRIEF, "lead-T4 fix"],
+  for (const [n, names, prompt] of [
+    [1, { description: "fix the form of T1" }, BRIEF],
+    [2, { name: "lead-T2", run_in_background: false }, BRIEF],
+    [3, { description: "the form" }, `Run R3 · task T3\n${BRIEF}`],
+    [4, { description: "lead-T4 fix", name: "worker" }, BRIEF],
   ]) {
-    const { permissionDecision, updatedInput } = filled(`fill-${n}`, names, prompt) ?? {};
-    assert.equal(permissionDecision, undefined, JSON.stringify(names));
-    assert.deepEqual(updatedInput, { subagent_type: "sage:lead", prompt, ...names, description, run_in_background: true });
+    assert.equal(s.send(tool("Agent", { subagent_type: "sage:lead", prompt, ...names }, { tool_use_id: `start-${n}`, cwd: LEAD_DIR })), undefined, JSON.stringify(names));
     assert.match(denied(s.send(leadSpawn(`twice-${n}`, n))) ?? "", new RegExp(`a lead named lead-T${n} already holds a slot`));
   }
   assert.equal(held(s), 4);
@@ -5765,6 +5762,26 @@ test("T1587: a start that gave no agent frees its run at once: two starts of one
   assert.deepEqual(agents.map(({ run }) => recorded(run)), [whole("review-clean"), whole("security-clean")]);
   ageSlots(s, 11, [oldPlace]);
   assert.equal(again(old), "starts", "a place that the ten-minute rule removed does not hold its run");
+});
+
+test("T1590: a lead's start that the app stopped starts again at once; a lead whose start is open, or whose agent runs, keeps its slot, also against another session", () => {
+  const s = nestedSession(), main = join(tempDir("sage-stopped-lead-"), "s1.jsonl"), call = { type: "tool_use", id: "first", name: "Agent", input: {} };
+  const start = (id, extra) => (denied(s.send(leadSpawn(id, 1, { transcript_path: main, ...extra }))) ?? "starts").replace(/^sage: (a lead (?:named|of)).*/, "$1");
+  const chiefSees = (id, result) => writeFileSync(main, transcriptOf(undefined, "go on", [["assistant", [{ ...call, id }], { stop_reason: "tool_use" }], ...(result ? [["user", [{ type: "tool_result", tool_use_id: id, ...result }]]] : [])]));
+  s.send({ ...prompt("sage mode"), session_id: "s2" });
+  assert.equal(start("first"), "starts");
+  chiefSees("first");
+  assert.equal(start("twin"), "a lead named", "the first call has no answer yet");
+  chiefSees("first", { is_error: true, content: "a hook changed this call's input after auto mode reviewed it" });
+  assert.equal(start("other", { session_id: "s2", transcript_path: join(dirname(main), "s2.jsonl") }), "a lead of", "another session does not take the place");
+  assert.equal(start("again"), "starts", "the same start, with no step by the chief");
+  assert.equal(held(s), 1, "the stopped start keeps no slot");
+  chiefSees("again", { content: "Async agent launched successfully." });
+  assert.equal(start("third"), "a lead named", "an agent that started keeps its slot, also when the hook did not see the answer");
+  s.send(resultOf("again", "lead-1"));
+  chiefSees("again", { is_error: true, content: "Interrupted" });
+  assert.equal(start("fourth"), "a lead named", "an agent that the hook knows keeps its slot");
+  assert.equal(start("fifth", { session_id: "s2" }), "a lead of", "also from another session");
 });
 
 test("T1587, F-T1587-6: an implementer that wakes after its turn ended keeps the task of its brief: its own worktree passes from the project's folder, another task's worktree does not", () => {
