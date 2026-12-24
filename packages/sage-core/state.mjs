@@ -3189,7 +3189,7 @@ function logbookView(project, env = process.env, { max = Infinity } = {}) {
         return missing.length ? [{ run: run.id, role: run.role, missing, held, low }] : [];
       });
     },
-    shas: (task) => new Set(rows("ledger").filter((r) => r.task === task && r.sha).map((r) => r.sha)),
+    shas: (task) => new Set(rows("ledger").filter((r) => r.task === task && r.sha && !LINT_KINDS.includes(r.kind)).map((r) => r.sha)),
     verdicts: (task) => rows("ledger").filter((r) => r.task === task),
     due: (run) => (dueRuns(dir).includes(run) ? dueLine(dir, run) : ""),
     recordedAtStop: (run) => rows("runs").some((r) => r.id === run && r.report === recordedRef(run)),
