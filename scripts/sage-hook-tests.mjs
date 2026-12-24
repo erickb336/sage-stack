@@ -6098,6 +6098,77 @@ test("T504: a slot whose stop never comes is still freed by the stale slot rule,
   assert.deepEqual(helperSlots(s), [], "the next spawn's sweep freed the stale slot");
 });
 
+const hourQuiet = (s, id) => {
+  ageSlots(s, 61);
+  assert.equal(denied(s.send(leadSpawn(id, 1, { session_id: "s2" }))), undefined, "another session starts the lead of a T1 of another logbook");
+};
+const runRow = (s, run) => readFileSync(join(s.sage("logbook").trim(), "runs.tsv"), "utf8").split("\n").find((row) => row.startsWith(`${run}\t`)).split("\t")[6];
+const verdictRuns = (s) => readFileSync(join(s.sage("logbook").trim(), "ledger.tsv"), "utf8").split("\n").slice(1).filter(Boolean).map((row) => row.split("\t")[5]);
+
+test("T1605: a helper that is quiet for over an hour counts as running and its report is recorded at its stop, also after another session started an agent; the end of a dead helper's run frees its lead", () => {
+  const s = leadRuns(leadSession());
+  s.sage("run", "done", "R2", "--status", "done", "--tokens", "1");
+  for (const state of ["building", "reviewing"]) s.sage("task", "T1", "set", `state=${state}`);
+  s.send({ ...prompt("sage mode"), session_id: "s2" });
+  const qa = liveHelper(s, "qa", { cwd: s.dir }), dead = liveHelper(s, "code-reviewer", { cwd: s.dir });
+  const both = new RegExp(`^${qa}, ${dead} still run after 0 minutes: run this command again\\.\n${qa} was quiet for over an hour, .*\n${dead} was quiet for over an hour, as in one long command\\. Wait again, unless its agent died: then run node \\S+ run done ${dead} --status failed --why "its agent died"\\.$`);
+  ageSlots(s, 61);
+  assert.match(waitOut(s), both, "before the start");
+  hourQuiet(s, "other-1");
+  assert.match(waitOut(s), both, "after the start");
+  s.send(ended(`child-${qa}`, "sage:qa", { cwd: s.dir, last_assistant_message: cleanOf("qa") }));
+  assert.deepEqual([runRow(s, qa), verdictRuns(s)], ["done", [qa]], "the run ended with its verdict");
+  assert.match(waitOut(s), new RegExp(`^${dead} still runs after .*\n.*\n${qa} stopped · qa · PASS · .* · recorded: no finding · verdict qa-pass, cycle 1$`, "m"));
+  assert.equal(leadStop(s)?.decision, "block", "the other helper still holds the lead");
+  assert.equal(denied(stateRun(s, `run done ${dead} --status failed --why died`)), undefined, "the lead may end the run");
+  s.sage("run", "done", dead, "--status", "failed", "--why", "its agent died");
+  assert.equal(waitOut(s), "No helper of R1 runs.");
+  assert.equal(leadStop(s), undefined, "the lead ends at once");
+  ageSlots(s, 61);
+  s.send(spawnAgent("sage:pe", BRIEF, "next", { cwd: s.dir, session_id: "s2" }));
+  assert.deepEqual(helperSlots(s), [], "the dead helper's slot goes at the next start");
+});
+
+test("T1605: a fresh lead of the same run after a restart does not wait for the quiet helpers of the ended session", () => {
+  const s = leadSession();
+  s.sage("run", "done", "R2", "--status", "done", "--tokens", "1");
+  const run = liveHelper(s, "qa", { cwd: s.dir });
+  s.send({ ...prompt("sage mode"), session_id: "s2" });
+  ageSlots(s, 61);
+  assert.match(waitOut(s), new RegExp(`^${run} still runs`));
+  assert.equal(denied(s.send(leadSpawn("restart", 1, { cwd: s.dir, session_id: "s2" }))), undefined);
+  assert.equal(waitOut(s), "No helper of R1 runs.");
+});
+
+test("T1605: the report of an agent that the chief started is kept and recorded after a quiet hour as at a prompt stop", () => {
+  for (const quiet of [false, true]) {
+    const s = leadRuns(leadSession());
+    for (const state of ["building", "reviewing"]) s.sage("task", "T1", "set", `state=${state}`);
+    s.sage("run", "done", "R1", "--status", "blocked", "--tokens", "1");
+    s.send({ ...prompt("sage mode"), session_id: "s2" });
+    const [review, pe] = ["code-reviewer", "pe"].map((role) => {
+      const run = s.sage("run", "add", "T1", "--role", role).split(" ")[0];
+      assert.equal(denied(s.send(spawnAgent(`sage:${role}`, `Run ${run} · task T1\n${BRIEF}`, `own-${role}`, { cwd: s.dir }))), undefined);
+      s.send(resultOf(`own-${role}`, `own-${role}`, { cwd: s.dir }));
+      return run;
+    });
+    if (quiet) hourQuiet(s, "other");
+    for (const role of ["code-reviewer", "pe"]) assert.equal(s.send(ended(`own-${role}`, `sage:${role}`, { cwd: s.dir, last_assistant_message: cleanOf(role) })), undefined);
+    const book = s.sage("logbook").trim();
+    assert.deepEqual([runRow(s, review), existsSync(join(book, "kept", `${review}.json`)), readFileSync(join(book, "reports", `${pe}.md`), "utf8").trim()], ["done", true, cleanOf("pe")], `quiet: ${quiet}`);
+  }
+});
+
+test("F-T1604-2: a logbook that cannot be read for a moment ends no quiet agent's slot; a folder that is gone does", () => {
+  for (const [code, kept] of [["EBUSY", 1], ["ENOENT", 0]]) {
+    const dir = join(tempDir("sage-quiet-"), "slots"), at = Date.now(), unread = () => { throw Object.assign(Error("Retry the read"), { code }); };
+    const mine = slotsFor(dir, "a", at), lead = { task: "T1", logbook: sha256("a"), run: "R1", folder: dir };
+    mine.take("p", "lead", { role: "sage:lead", input: {}, lead });
+    mine.result("lead", undefined, { status: "async_launched", agentId: "quiet" });
+    assert.equal(keptBy(slotsFor(dir, "b", at + 2 * 3600_000, "b", unread), dir), kept, code);
+  }
+});
+
 test("T482 cap: a lead runs up to 9 helpers at once; the tenth waits", () => {
   const s = nestedSession();
   for (let k = 1; k <= 9; k++) assert.equal(s.send(nested("sage:qa", `nine-${k}`)), undefined, `helper ${k}`);

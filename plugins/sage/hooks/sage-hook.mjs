@@ -578,7 +578,8 @@ export async function waitForHelpers(task, cwd, { ms = WAIT_MS, dir = stateDir()
     };
     if (stopped.length) return [...recorded(), ...stopped.map(line), "End each of these runs (run done), with its findings and its verdict, then go on.", ...(stopped.some((r) => r.changed?.length) ? [CHANGED_NOTE] : []), ...once()].join("\n");
     if (!live.length) return [...recorded(), `No helper of ${lead.id} runs.`, ...told(sages, "The sage ends each of these runs, whose reports the hook cannot read: do not end them. Name each one in FINDINGS of your report as a gap, and end blocked.")].join("\n");
-    if (Date.now() - started >= ms) return [`${live.join(", ")} still run${live.length === 1 ? "s" : ""} after ${Math.round(ms / 60_000)} minutes: run this command again.`, ...recorded(), ...once()].join("\n");
+    const quiet = live.filter((run) => !slots.lease(`${key}.${run}`)).map((run) => `${run} was quiet for over an hour, as in one long command. Wait again, unless its agent died: then run ${stateCommand(`run done ${run} --status failed --why "its agent died"`)}.`);
+    if (Date.now() - started >= ms) return [`${live.join(", ")} still run${live.length === 1 ? "s" : ""} after ${Math.round(ms / 60_000)} minutes: run this command again.`, ...quiet, ...recorded(), ...once()].join("\n");
     await new Promise((done) => {
       let watcher;
       const end = () => { watcher?.close(); clearTimeout(timer); done(); };
@@ -954,13 +955,13 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, v
     }
   };
   const views = new Map();
-  const statusOf = (slot) => {
+  const statusIn = (folder, run) => {
     try {
-      const folder = readFileSync(join(dir, slot, "folder"), "utf8");
-      if (!views.has(folder)) views.set(folder, viewOf(folder));
-      return views.get(folder).row(mark(slot, "run-"))?.status;
-    } catch { return undefined; }
+      if (folder && !views.has(folder)) views.set(folder, viewOf(folder));
+      return views.get(folder)?.row(run)?.status;
+    } catch (error) { return error.code === "ENOENT" ? undefined : "running"; }
   };
+  const statusOf = (slot) => statusIn(textIn(slot, "folder"), mark(slot, "run-"));
   const runEnded = (slot) => !["running", "queued", undefined].includes(statusOf(slot));
   const left = (slot) => ((mark(slot, "agent-") ?? mark(slot, "bound-")) === undefined ? STALE.pending : STALE.agent) - (now - statSync(join(dir, slot)).mtimeMs);
   const reclaimable = (slots, gone, lead) => {
@@ -974,7 +975,14 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, v
   const matching = (slot, role) => !role || !mark(slot, "role-") || mark(slot, "role-") === safe(String(role).toLowerCase());
   const pendingFor = role => ofSession().filter(slot => has(slot, "ok") && mark(slot, "pending-") !== undefined && matching(slot, role));
   const ownsAgent = (slot, agent) => has(slot, "exact") || mark(slot, "bound-") !== undefined ? mark(slot, "bound-") === hash(agent) : mark(slot, "agent-") === id(agent);
-  const release = (agent, report, helper) => {
+  const placeIn = (slot) => ({ key: mark(slot, "helper-"), run: mark(slot, "run-"), task: mark(slot, "task-"), folder: textIn(slot, "folder"), tip: textIn(slot, "tip") });
+  const placeOf = (agent) => {
+    if (!valid(agent) || stopped(agent)) return undefined;
+    const slot = ofSession().find((slot) => has(slot, "ok") && ownsAgent(slot, agent));
+    if (slot) return { ...placeIn(slot), slot };
+    try { return JSON.parse(readFileSync(join(events, `place-${hash(agent)}`), "utf8")); } catch { return undefined; }
+  };
+  const release = (agent, report, helper = placeOf(agent)?.key) => {
     if (!valid(agent)) return;
     note(`ended-${hash(agent)}`);
     const own = ofSession().filter((slot) => ownsAgent(slot, agent));
@@ -987,6 +995,7 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, v
     const pending = mark(slot, "pending-");
     if (!pending) return false;
     note(`binding-${hash(agent)}`, mark(slot, "call-"));
+    note(`place-${hash(agent)}`, JSON.stringify(placeIn(slot)));
     renameSync(join(dir, slot, `pending-${pending}`), join(dir, slot, `bound-${hash(agent)}`));
     if (!has(slot, "exact")) add(slot, `agent-${id(agent)}`);
     const key = mark(slot, "helper-");
@@ -994,6 +1003,7 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, v
     return true;
   };
   const lease = (key) => Math.max(0, ...list().filter((slot) => mark(slot, "helper-") === key && !runEnded(slot)).map(left));
+  const quietHelper = ({ agent, parent, folder, run }) => agent && parent && list().some((slot) => mark(slot, "bound-") === parent) && statusIn(folder, run) === "running";
   return {
     take: transaction((project, toolUseId, { role: raw, caller, transcript, input, lead, helper, brief, gone = [] } = {}) => {
       const role = raw === undefined ? undefined : String(raw).toLowerCase();
@@ -1038,7 +1048,7 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, v
         if (folder) writeFileSync(join(dir, mine, "folder"), folder);
         if (brief?.tip) writeFileSync(join(dir, mine, "tip"), brief.tip);
         add(mine, "ok");
-        if (helper) note(`started-${helper.key}`, JSON.stringify({ ...helper, key: undefined, prompt }), helpers);
+        if (helper) note(`started-${helper.key}`, JSON.stringify({ ...helper, key: undefined, prompt, parent: hash(caller) }), helpers);
         utimesSync(join(dir, mine), new Date(now), new Date(now));
         return { ok: true };
       } catch (error) {
@@ -1108,7 +1118,7 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, v
     own: (key) => note(`owned-${key}`, "", helpers),
     lease,
     stopped,
-    running: (prefix) => keysOf("started-", `${prefix}.`).filter((key) => helperNote(`stopped-${key}`) === undefined && lease(key) > 0).map((key) => key.slice(prefix.length + 1)).sort((a, b) => a.slice(1) - b.slice(1)),
+    running: (prefix) => keysOf("started-", `${prefix}.`).filter((key) => helperNote(`stopped-${key}`) === undefined && (lease(key) > 0 || quietHelper(startOf(key)))).map((key) => key.slice(prefix.length + 1)).sort((a, b) => a.slice(1) - b.slice(1)),
     prune: transaction((leads, task) => {
       const ended = (slot) => mark(slot, "role-") === "sage_lead" && mark(slot, "task-") === task && leads.includes(leadKey({ logbook: mark(slot, "logbook-"), run: mark(slot, "run-") }));
       const gone = new Set(list().filter(ended).map((slot) => mark(slot, "bound-")).filter(Boolean));
@@ -1122,14 +1132,12 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, v
     }),
     stops: (prefix) => keysOf("stopped-", prefix).map((key) => parsed(helperNote(`stopped-${key}`))),
     helperFor(agent) {
-      const slot = valid(agent) && ofSession().find((slot) => ownsAgent(slot, agent) && mark(slot, "helper-"));
-      return slot ? { key: mark(slot, "helper-"), ...parsed(helperNote(`started-${mark(slot, "helper-")}`)) } : undefined;
+      const key = placeOf(agent)?.key, start = key && startOf(key);
+      return start?.run ? start : undefined;
     },
     runOf(agent) {
-      const slots = ofSession().filter((slot) => has(slot, "ok"));
-      const slot = valid(agent) && !stopped(agent) && slots.find((slot) => ownsAgent(slot, agent));
-      const run = slot && mark(slot, "run-"), task = slot && mark(slot, "task-"), tip = slot && textIn(slot, "tip");
-      return /^R[1-9]\d*$/.test(run ?? "") ? { run, task, folder: textIn(slot, "folder"), tip: /^[0-9a-f]{40}$/.test(tip ?? "") ? tip : "", shared: slots.some((other) => other !== slot && ofRun(other, { run, task }) && mark(other, "pending-") === undefined) } : undefined;
+      const { slot, run, task, folder, tip } = placeOf(agent) ?? {}, slots = ofSession().filter((slot) => has(slot, "ok"));
+      return /^R[1-9]\d*$/.test(run ?? "") ? { run, task, folder, tip: /^[0-9a-f]{40}$/.test(tip ?? "") ? tip : "", shared: slots.some((other) => other !== slot && ofRun(other, { run, task }) && mark(other, "pending-") === undefined) } : undefined;
     },
     unnamedLead: (task) => ofSession().some(slot => mark(slot, "role-") === "sage_lead" && mark(slot, "task-") === task && !has(slot, "named")),
     stopLead: transaction((task) => {
