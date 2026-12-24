@@ -72,3 +72,13 @@ When a repository has no lint rules (`sgconfig.yml` at its root), the first lint
 - **A progress note** or a catch-up always gives an **Estimate**: the time left for each running or next task, as a range with its basis.
 - **A page:** a message with a picture, or a long message, names its page with a `Page ·` line: a link on the board, and the file path on your Mac.
 - **Pictures while a screen takes shape:** on a ui or design task, the agent saves a screenshot and a one-line note at each step. The chief shows each one to you, on the task's progress page (`updates/index.html` in its pages folder). To steer, answer the note.
+
+## Your taste page
+
+Each project has one page with the before and after pictures of the screens that sage changed, your words about them, and a short list of what you like. Say **"show my taste page"** to open it. You do nothing to fill it.
+
+- **A pair** comes from each merged screen task that saved both pictures. The page shows the newest 12 pairs with pictures, and the older ones in words. Select a pair to see its whole pictures.
+- **A taste line** comes from your own words about taste, or from two picks that agree. The chief tells you when it adds one. The designer reads the lines before each design, and your request always wins over them.
+- **To change a line, say so,** for example "staff screens must be calm too" or "drop the line about colours". One different pick marks a line, and two take it out. A project has at most 10 lines.
+- **A record that sage could not read** has its name at the end of the page.
+- **Private:** the pictures and your words stay on your Mac, in the logbook and the pages folder. A pair stays when you delete the pages folder.

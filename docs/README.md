@@ -15,7 +15,7 @@ This is the index of sage's documentation, by reader. Start with the [README](..
 - [Concepts](guide/concepts.md) and [Principles](guide/principles.md): sage's words, and the rules that each role agent starts with.
 - [Install, update and remove sage](guide/install.md), in Claude Code; and [sage in Codex](guide/codex.md).
 - [Sage mode and the phrases](guide/sage-mode.md): every phrase, start every session in sage mode, and stop work.
-- [Answer the chief](guide/questions.md): when the chief asks you, the design and hold questions, and its messages.
+- [Answer the chief](guide/questions.md): when the chief asks you, the design and hold questions, its messages, and your taste page.
 - [Autopilot, reviews and merges](guide/autopilot.md): what a merge needs, findings and repair rounds, and the push rules.
 - [Tasks, milestones and releases](guide/tasks.md): waits, milestones, releases and a local sample.
 - [Agents, limits and settings](guide/limits.md): the agent limit, the models and each setting of a project.

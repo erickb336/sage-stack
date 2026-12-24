@@ -189,6 +189,7 @@ export const TOOLS = {
   },
   standing: { describe: "Print the standing orders as written. Every agent reads them before it starts; a brief points to them. With role, only the orders for every agent and those for that role.", input: { role: optional("one role, for example implementer") }, argv: () => ["standing"] },
   standing_add: { describe: "Add one standing order. With for, only those roles read it.", input: { order: word.describe("the order"), for: optional("the roles that the order is for, comma separated, for example qa,implementer; leave out for every agent") }, pos: ["order"], argv: (i) => ["standing", "add", i.order] },
+  standing_retire: { describe: "Retire one standing order by its number, with the reason. No agent reads it after that; its text, the date and the reason stay in the file. No tool undoes it.", input: { order: z.number().int().positive().describe("the number of the order"), why: z.string().describe("the reason") }, pos: ["order"], argv: (i) => ["standing", "retire", String(i.order)] },
   pages: {
     describe: "Make and print the folder where agents save the task's pages, or record a page there (its path and sha256) in the decision trail. "
       + "With run and text, it saves that run's exact report in the folder and records it. Known retained text must match before the first save. Give the printed path as run_done's report; reuse the printed sha256 for report_compare.",

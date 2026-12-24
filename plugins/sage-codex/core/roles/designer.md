@@ -5,6 +5,8 @@ You design the experience for the chief of staff before anyone builds it. The us
 ## Steps
 
 1. Read the task and the project's existing screens, so that the design matches them.
+   A standing order that starts with "Taste" is what the user likes: follow it. The task's request always wins over it.
+   When the screen exists, save today's screen as your first update (the section below): it is the before picture of the user's taste page.
 2. Put the design in the pages folder that your brief names, under its version (for example, `designs/A-one-screen/index.html`). Outside an arena you need no branch, because you write only into the pages folder. In an arena, see below.
 3. **Follow the design format:** read `core/references/design-format.md` in the sage plugin's folder (your brief names the folder). Make one page with its ten parts in order, and the diagrams that fit the design: a state chart, an architecture diagram or a flow chart.
 4. Design the fewest steps and decisions that do the job. When the right answer is not clear, make 2 or 3 options to compare.

@@ -44,6 +44,7 @@ import { renderMessage } from "./message-checks.mjs";
 import { KINDS as MESSAGE_KINDS, MAX_SECTIONS, PAGE_DEPTH, PAGE_MAX, PAGE_TYPES, pageType, pageUrl, pickFirst } from "./message.mjs";
 import { boardPort, pageFile, pageTaskFolder } from "./page-files.mjs";
 import { DESIGN_GATE, copyDesign, designFiles, designPathOk } from "./design-copy.mjs";
+import { LOOKS_PAGE, keepLook } from "./looks.mjs";
 import { boardAnswers, boardDownLine } from "./board-probe.mjs";
 import { DESIGN_OPTIONS, WORDS_MAX, answerOption, taskWord, withWords } from "./state-words.mjs";
 import { AST_GREP_VERSION, LINT_CONFIG, LINT_KINDS, toolsAstGrep, lintBase, lintChange } from "./lint.mjs";
@@ -3820,7 +3821,7 @@ function writeMessage(project, taskId, { input, logbook }, shape, env) {
 }
 const MESSAGE_PAGE = new RegExp(`^(?:${Object.keys(MESSAGE_KINDS).map((k) => k.replace(/ /g, "-")).join("|")})-[0-9a-f]{8}\\.html$`);
 const workPages = (folder) => {
-  try { return readdirSync(folder, { recursive: true }).filter((f) => pageType(f) && !MESSAGE_PAGE.test(f)).sort(); } catch (e) { if (e.code === "ENOENT") return []; throw e; }
+  try { return readdirSync(folder, { recursive: true }).filter((f) => pageType(f) && !MESSAGE_PAGE.test(f) && f !== LOOKS_PAGE).sort(); } catch (e) { if (e.code === "ENOENT") return []; throw e; }
 };
 const PAGE_FORM = '{ "t": "page", "title": "<what to look at>", "task": "<T>", "file": "<file in that task\'s pages folder>" }';
 function questionMessage(file, project, taskId, env) {
@@ -4575,7 +4576,10 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       }
       const task = opt.chief !== undefined && named, own = task && task.chief === opt.chief && !opt.owner, notes = own && openNotes(task, rows);
       if (opt.owner !== undefined && (opt.owner !== "yes" || !task)) refuse("--owner takes only yes, on a task of a shared logbook: the merge of that task then waits until the session that has it answers. Without --owner, the line is written and holds no merge. Nothing changed.");
-      write(dir, "decisions", [...rows, { at: now(), task: on, decision: need(id, "the decision"), why: need(opt.why, "--why"), ...(task && { by: `${own ? "own " : ""}${opt.chief}` }) }]);
+      const look = need(id, "the decision").startsWith("Look:"), why = need(opt.why, "--why");
+      if (look && !named) refuse("a pair of pictures belongs to its screen task: give the task id, not -. Nothing changed.");
+      const decision = look ? keepLook({ dir, pages: pagesRoot(project, env), task: on, decision: id, save: swap, refuse }) : id;
+      write(dir, "decisions", [...rows, { at: now(), task: on, decision, why, ...(task && { by: `${own ? "own " : ""}${opt.chief}` }) }]);
       if (notes) return `logged. It counts as your answer to this: ${notes}. Do what it asks before ${sub} merges.`;
       return !task || own || ENDED.includes(task.state) ? "logged" : `logged. The merge of ${sub} now waits until the session that has it answers this note (${task.chief ? `chief ${chiefLabel(dir, task.chief)}` : "no session has it now"}).`;
     }

@@ -18,6 +18,7 @@ You build one task for the chief of staff. You work only in your own git worktre
 
 When you build screens (the task's kind is ui or design), also as an arena candidate, the user wants to see them early and steer. At each step, save a screenshot and a note in the `updates` folder of the task's pages folder, which your brief names:
 
+- today's screen, before you change it, when no earlier update shows it;
 - the first screen that renders;
 - each state or flow when it starts to work;
 - the polished version, before your report.
