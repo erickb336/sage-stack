@@ -963,11 +963,11 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, v
   };
   const runEnded = (slot) => !["running", "queued", undefined].includes(statusOf(slot));
   const left = (slot) => ((mark(slot, "agent-") ?? mark(slot, "bound-")) === undefined ? STALE.pending : STALE.agent) - (now - statSync(join(dir, slot)).mtimeMs);
-  const reclaimable = (slots, gone) => {
+  const reclaimable = (slots, gone, lead) => {
     const goneScopes = new Set(gone.filter(native => native !== rawSession).map(hash));
     const stale = new Set(slots.filter(slot => left(slot) < 0));
     const parents = new Set(slots.filter(slot => !stale.has(slot)).map(slot => mark(slot, "parent-")).filter(Boolean));
-    const running = slot => inSession(slot) && mark(slot, "role-") === "sage_lead" && has(slot, "ok") && !stopped(mark(slot, "bound-") ?? "", true) && statusOf(slot) === "running";
+    const running = slot => (inSession(slot) || mark(slot, "task-") !== lead?.task || mark(slot, "logbook-") !== lead?.logbook) && mark(slot, "role-") === "sage_lead" && has(slot, "ok") && !stopped(mark(slot, "bound-") ?? "", true) && statusOf(slot) === "running";
     return slots.filter(slot => (goneScopes.size && goneScopes.has(mark(slot, "scope-")))
       || (stale.has(slot) && !parents.has(mark(slot, "bound-")) && !running(slot)) || (mark(slot, "pending-") !== undefined && runEnded(slot)));
   };
@@ -998,7 +998,7 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, v
     take: transaction((project, toolUseId, { role: raw, caller, transcript, input, lead, helper, brief, gone = [] } = {}) => {
       const role = raw === undefined ? undefined : String(raw).toLowerCase();
       mkdirSync(dir, { recursive: true });
-      for (const slot of reclaimable(list(), gone)) free(slot);
+      for (const slot of reclaimable(list(), gone, lead)) free(slot);
       const exact = caller !== undefined || role === "sage:lead";
       if (exact && (!valid(rawSession) || !valid(toolUseId) || (caller !== undefined && !valid(caller)))) return { refused: "identity" };
       const tu = valid(toolUseId) ? toolUseId : String(now);
