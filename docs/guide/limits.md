@@ -72,4 +72,4 @@ GitHub runs the tests of a public project for free, and a private project has a 
 
 The standing orders are short rules for a project that every agent reads before it starts. Each order has a number that never changes.
 
-To add, retire or change an order, ask the chief in your own words, for example "retire order 12, order 40 replaces it". The chief can add an order for some roles only, or for the chief only, so that each agent reads less.
+To add, retire or change an order, ask the chief in your own words, for example "retire order 12, order 40 replaces it". The chief can add an order for some roles only, or for the chief only, so that each agent reads less. What you like in a design is an order for the designer ([Your taste page](questions.md#your-taste-page)).

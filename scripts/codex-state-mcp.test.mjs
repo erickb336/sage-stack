@@ -364,7 +364,7 @@ test("T552: a lead's own task keeps the rules of the flow: its team, a kept repo
   await refused("run_done", { run: "R1", status: "done" }, /^sage: R1 is a lead run: only the chief ends it/);
   await refused("finding_add", { task: "T1", source: "qa", severity: "low", summary: "x", key: "F-T1-1" }, /^sage: only the chief opens a known finding again/);
   for (const [name, args] of Object.entries({ task_add: { title: "x", size: "small", priority: "P2" }, gate_add: { message: QUESTION, task: "T1", question: "q", options: "a|b", recommend: "a" }, gate_answer: { gate: "G1", option: 1 },
-    log: { task: "T1", decision: "d", why: "w" }, standing_add: { order: "o" }, finding_move: { task: "T1", key: "F-T1-1", to: "later" } })) {
+    log: { task: "T1", decision: "d", why: "w" }, standing_add: { order: "o" }, standing_retire: { order: 1, why: "w" }, finding_move: { task: "T1", key: "F-T1-1", to: "later" } })) {
     assert.equal(bare((await lead(name, args)).denied), OFF_LIST(name), name);
   }
   await refused("task_set", { task: "T1", fields: { title: "x" } }, /^sage: a lead sets only state, branch, pr of its task, not title/);
@@ -813,7 +813,7 @@ test("the state server lists one tool for each state-tool command, and marks onl
   const s = await connect(t);
   const tools = await s.tools();
   assert.deepEqual(tools.map((tool) => tool.name).sort(), ["brief", "chief_name", "config", "evidence", "finding_add", "finding_close", "finding_move", "finding_triage", "gate_add", "gate_answer", "gate_undo",
-    "init", "link", "lint", "log", "merge_check", "message", "milestone_propose", "milestone_set", "move", "pages", "pickup", "preview", "prior_art", "release_add", "report_compare", "round", "run_add", "run_done", "stable", "standing", "standing_add", "status", "task_add", "task_adopt", "task_names", "task_set", "trial", "verdict", "worktrees"]);
+    "init", "link", "lint", "log", "merge_check", "message", "milestone_propose", "milestone_set", "move", "pages", "pickup", "preview", "prior_art", "release_add", "report_compare", "round", "run_add", "run_done", "stable", "standing", "standing_add", "standing_retire", "status", "task_add", "task_adopt", "task_names", "task_set", "trial", "verdict", "worktrees"]);
   assert.deepEqual(tools.filter((tool) => tool.annotations.readOnlyHint).map((tool) => tool.name).sort(), ["merge_check", "report_compare", "standing", "status"]);
   assert.ok(tools.every((tool) => tool.inputSchema.required.includes("project") && tool.inputSchema.additionalProperties === false));
   const add = tools.find((tool) => tool.name === "task_add").inputSchema;
@@ -1320,6 +1320,13 @@ test("each tool writes the Codex logbook in CODEX_HOME/sage, and returns each re
   assert.equal(await call("standing_add", { order: "Only QA reads this.", for: "qa" }), "standing order 6 added for qa");
   assert.match(await call("standing", { role: "qa" }), /\n6\. \[for: qa\] Only QA reads this\./, "F-T1488-23: the role's own order");
   assert.doesNotMatch(await call("standing", { role: "code-reviewer" }), /Only QA reads this/, "F-T1488-23: no order of another role");
+  assert.match((await call("standing_retire", { order: 6 })).error, /^Input validation error: .*why/s);
+  assert.match((await call("standing_retire", { order: 6, why: "" })).error, /^sage: missing --why/);
+  assert.match((await call("standing_retire", { order: 9, why: "gone" })).error, /^sage: the standing orders have no order 9\. Nothing changed\.$/);
+  assert.match(await call("standing", { role: "qa" }), /Only QA reads this/, "a refused retire changes nothing");
+  assert.match(await call("standing_retire", { order: 6, why: "order 5 has it" }), /^standing order 6 retired/);
+  assert.doesNotMatch(await call("standing", { role: "qa" }), /Only QA reads this/);
+  assert.match(readFileSync(join(logbook, "standing.md"), "utf8"), /\n6\. \[retired \d{4}-\d\d-\d\d: order 5 has it\] \[for: qa\] Only QA reads this\.\n$/);
 
   const pages = await call("pages", { task: "T1" });
   assert.match(pages, new RegExp(`^${s.env.SAGE_WORKTREES}/project-[0-9a-f]{6}/pages/T1$`));

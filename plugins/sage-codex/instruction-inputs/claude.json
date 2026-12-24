@@ -15,7 +15,7 @@
   "pluginSkills": "plugins/sage/skills",
   "requires": {
     "agents/arena-judge.md": ["core/references/design-format.md", "core/references/prior-art.md", "core/references/working-rules.md"],
-    "agents/chief-of-staff.md": ["core/references/big-goal.md", "core/references/checks-without-ci.md", "core/references/design-format.md", "core/references/fragile-patterns.md", "core/references/playbooks/", "core/references/prior-art.md", "core/references/proof-check.md", "core/references/working-rules.md", "skills/sage/references/arena.md", "skills/sage/references/blocked-report.md", "skills/sage/references/branch-lock.md", "skills/sage/references/commands.md", "skills/sage/references/lead-note.md", "skills/sage/references/moved-head.md"],
+    "agents/chief-of-staff.md": ["core/references/big-goal.md", "core/references/checks-without-ci.md", "core/references/design-format.md", "core/references/fragile-patterns.md", "core/references/playbooks/", "core/references/prior-art.md", "core/references/proof-check.md", "core/references/taste-page.md", "core/references/working-rules.md", "skills/sage/references/arena.md", "skills/sage/references/blocked-report.md", "skills/sage/references/branch-lock.md", "skills/sage/references/commands.md", "skills/sage/references/lead-note.md", "skills/sage/references/moved-head.md"],
     "agents/code-reviewer.md": ["core/references/fragile-patterns.md", "core/references/working-rules.md"],
     "agents/designer.md": ["core/references/design-format.md", "core/references/fragile-patterns.md", "core/references/prior-art.md", "core/references/working-rules.md"],
     "agents/evidence-review.md": ["core/references/working-rules.md"],

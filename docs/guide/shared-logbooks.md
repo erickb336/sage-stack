@@ -46,7 +46,7 @@ The move takes the open work of a project's Claude and Codex logbooks into one s
 4. The chief moves the project and shows the end check. The board in either provider then shows one project.
 
 - Each open task moves with a new number and with no chief, so any session can take it. Its PR, branch and round stay, and a task that was verified goes back to reviewing.
-- Finished tasks, the runs and the verdicts stay in the old logbooks, read-only. The new logbook has a map page of old and new numbers, `move-map.html`.
+- Finished tasks, the runs, the verdicts and the pairs of your taste page stay in the old logbooks, read-only; your taste lines move. The new logbook has a map page of old and new numbers, `move-map.html`.
 - The preview refuses while a run runs, and while a plugin is not updated. It names each cause.
 - When the Mac sleeps during the move, every command of the project refuses and names the one command that finishes it. The chief runs it at once.
 
