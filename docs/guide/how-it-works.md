@@ -42,7 +42,13 @@ In sage mode, four rules hold for the chief and for every agent, in Claude Code 
 
 Each refusal by a hard rule starts with `hard rule <n>` and gives the way forward. Everything else is guidance, on one page that every agent reads at its start: `core/references/working-rules.md` in each plugin. So an agent can run a script, stop a process that it started or push after a commit in one line.
 
-Three answers have no rule number. The hook answers a start that the record cannot take, such as a run that waits in the queue, and gives the command to run. In Codex, a sage tool that writes answers an agent whose role may not use it; in Claude Code, a state tool write that names another chief gets the session's own chief.
+An answer with no rule number is not a hard rule. There are five:
+
+- a start that the record cannot take, such as a run that waits in the queue: the hook gives the command to run;
+- a report with a missing field: it goes back once;
+- in Codex, a sage tool that writes, for an agent whose role may not use it;
+- in Claude Code, a state tool write that names another chief: the hook gives the session's own chief;
+- a call that the hook could not read.
 
 | Rule | What the hooks refuse | Who it binds |
 | --- | --- | --- |
@@ -56,7 +62,7 @@ Each role has its own place. Rule 3 refuses no work there when the hook can read
 | Role | Own place |
 | --- | --- |
 | Chief and lead | the temp folder (`/tmp` and `TMPDIR`), the chief's memory folder, and the chief's plan files of Claude Code (`~/.claude/plans/*.md`) |
-| Implementer | its task's worktrees (a branch of its task, by the state tool's branch rule), the worktree that it works in, and its run's scratch folder. When the hook does not know its task, no other worktree is its own |
+| Implementer | its task's worktrees (a branch of its task, by the state tool's branch rule) and its run's scratch folder. The linked worktree where the session is open counts only on its run's branch, with a detached HEAD, or when the hook does not know its task. On another branch, it is yours |
 | Designer and arena judge | the worktree of its run's branch, or, when the hook does not know that branch, the linked worktree that it works in; and its run's scratch folder. Another candidate's worktree is not its own |
 | Other agents | the run's scratch folder in the temp folder (`<scratch>/<run id>/`), with its worktrees, and a detached review copy |
 

@@ -302,7 +302,7 @@ function hardCaller(thread, cwd, env) {
   return { role: (!thread.codex && taskRole(leaf)) || "agent", task: task && `T${task}`, run: run && `R${run}`, branch: () => run && tool.logbookView(cwd, env).row(`R${run}`)?.branch };
 }
 function hardCheck(act, f, thread, env, sage) {
-  const found = hardRule(act, { ...hardCaller(thread, f.cwd, env), env, pluginHomes: PLUGIN_HOMES, roots: logbookRoots(env), folders: { claude: env.CLAUDE_CONFIG_DIR, codex: env.CODEX_HOME }, plugin: ROOT, off: !sage && !(thread.child && underSage(thread) !== false), ask: false,
+  const found = hardRule(act, { ...hardCaller(thread, f.cwd, env), folder: f.cwd, env, pluginHomes: PLUGIN_HOMES, roots: logbookRoots(env), folders: { claude: env.CLAUDE_CONFIG_DIR, codex: env.CODEX_HOME }, plugin: ROOT, off: !sage && !(thread.child && underSage(thread) !== false), ask: false,
     pushHooks: { owner: (dir, branch) => tool.branchBar(real(dir) ?? dir, branch, f.session, env), identity: (dir) => commitIdentity(tool.storeDir(dir, env)), stable: (dir) => stableOn(tool.storeDir(dir, env)) } });
   return found && refuse(thread, found.rule, `sage: ${found.reason}`, found.hard);
 }

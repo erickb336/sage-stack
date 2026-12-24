@@ -28,7 +28,7 @@ For Claude Code. For Codex, see [In Codex](#in-codex) below. Before you start:
 
 - Install Claude Code v2.1.295 or later and sign in, with a Claude plan or API credits ([install Claude Code](https://code.claude.com/docs/en/setup)). With an older version, a sage hook that fails or times out does not block a shell command ([Install](docs/guide/install.md#install)).
 - Install Node.js 20.19 or later (or 22.12 or later on Node 22; CI runs the tests on Node 24), git and `gh`, and log in to `gh` (`gh auth login`). sage uses `gh` and your project's GitHub remote for pull requests; without a remote, work stops at a verified branch.
-- Know the cost: every agent is a separate run. In a dry run of October 2026, one small fix took 15 runs, about $2.60 at API prices ([FAQ](docs/guide/faq.md#faq)).
+- Know the cost: each agent is its own run. In a dry run of October 2026, one small fix with a security risk took 15 runs, about $2.60 at API prices ([FAQ](docs/guide/faq.md#faq)).
 
 1. Install sage, in a terminal:
    ```sh
@@ -114,7 +114,7 @@ In *Naruto*, a sage stays still to gather natural energy, and sees more than in 
 - **Each task** has a priority, P0 to P3, and the least route for its size: a tiny task needs only its build and its checks, and a risk flag (such as money or secrets) adds the security review. The chief merges only when the merge check finds the tests and the cycles clean on the last commit.
 - **Findings.** A medium or high finding goes to a repair round, and the next full cycle confirms each fix. A low finding goes to a polish list: it never starts a repair round and never blocks a merge.
 - **One core.** Claude Code and Codex share the routes, the rules, the logbook and the board, so a Claude chief and a Codex chief can work on one project ([One core for Claude and Codex](docs/guide/how-it-works.md#one-core-for-claude-and-codex)).
-- **Four hard rules.** In sage mode, the hooks refuse four things: a change of your settings or a read of the credential files in your home folder; a push to main or a merge by an agent; a command that destroys other work of the project; and an agent's act that needs your yes, such as a first upload ([The four hard rules](docs/guide/how-it-works.md#the-four-hard-rules)). The rest is guidance that each agent reads at its start.
+- **Four hard rules.** In sage mode, the hooks refuse four things: a change of your settings or a read of common credential files in your home folder; a push to main or a merge by an agent; a command that destroys other work of the project; and an agent's act that needs your yes, such as a first upload ([The four hard rules](docs/guide/how-it-works.md#the-four-hard-rules)). The rest is guidance that each agent reads at its start.
 - **What the hooks do not stop.** They read the plain form of a command, to catch mistakes, and are not a sandbox: a script, or an agent that acts against its brief on purpose, can pass them. They also do not stop a read of a project's `.env` file ([known limits](SECURITY.md#known-limits)).
 
 ## The board
