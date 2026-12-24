@@ -83,9 +83,9 @@ export function writeSampleLogbooks(folder, { now = new Date().toISOString(), en
         task("T305", "Sample: the project picker for the board", "awaiting-you", { size: "large", priority: "P0", kind: "design" }),
         task("T301", "Sample: one password per tunnel", "reviewing", { size: "large", risk: "auth", route: `${ROUTE.large}`, pr: "117", branch: "sage/t301-sample", priority: "P1", kind: "security" }),
         task("T298", "Sample: the hook reads only the owner", "held", { priority: "P0", kind: "orchestration", branch: "sage/t298-sample" }),
-        task("T302", "Sample: council minutes search drops accents", "repairing", { pr: "52", branch: "sage/t302-sample", round: "1", priority: "P0", kind: "bug-fix" }),
+        task("T302", "Sample: library catalog search drops accents", "repairing", { pr: "52", branch: "sage/t302-sample", round: "1", priority: "P0", kind: "bug-fix" }),
         task("T303", "Sample: retry the carrier poll", "verified", { pr: "41", branch: "sage/t303-sample", priority: "P1", kind: "bug-fix" }),
-        task("T304", "Sample: build the agenda import", "building", { pr: "", branch: "sage/t304-sample", priority: "P2", kind: "ui" }),
+        task("T304", "Sample: build the loan import", "building", { pr: "", branch: "sage/t304-sample", priority: "P2", kind: "ui" }),
         task("T205", "Sample: the task board", "merged", { pr: "90", branch: "sage/t205-sample", kind: "ui" }),
         task("T206", "Sample: a merged PR whose clean cycle carried over a clean merge of main", "merged", { pr: "95", branch: "sage/t206-sample", kind: "ui" }),
         task("T207", "Sample: a merged task with a failed run", "merged", { pr: "97", branch: "sage/t207-sample", kind: "ui" }),
@@ -159,8 +159,8 @@ export function writeSampleLogbooks(folder, { now = new Date().toISOString(), en
   };
   repo({ folder: "sage", origin: "sample-owner/sage", books: { claude: claudeSage, codex: codexSage } });
 
-  repo({ folder: "product-demos", origin: "sample-owner/council-record", upstream: "sample-org/council-record", display: "Council Record (sample)", books: {
-    claude: { tasks: [task("T41", "Sample: council minutes search", "reviewing", { pr: "12", priority: "P0", kind: "ui" })], gates: [{ id: "G1", task: "T41", question: "Sample: ship the search behind a flag?", options: "yes|no", recommendation: "yes", at: ago(1) }], decisions: [{ at: ago(1), task: "T41", decision: "state reviewing", why: "sample" }] },
+  repo({ folder: "page-demos", origin: "sample-owner/city-library", upstream: "sample-org/city-library", display: "City Library (sample)", books: {
+    claude: { tasks: [task("T41", "Sample: library catalog search", "reviewing", { pr: "12", priority: "P0", kind: "ui" })], gates: [{ id: "G1", task: "T41", question: "Sample: ship the search behind a flag?", options: "yes|no", recommendation: "yes", at: ago(1) }], decisions: [{ at: ago(1), task: "T41", decision: "state reviewing", why: "sample" }] },
     codex: { tasks: [task("T3", "Sample: the contributor guide", "framed", { priority: "P3", kind: "docs" })], decisions: [{ at: ago(4), task: "T3", decision: "task framed", why: "sample" }] },
   } });
   repo({ folder: "order-chaser", origin: "sample-owner/order-chaser", books: { claude: { tasks: [task("T12", "Sample: retry the carrier poll", "verified", { pr: "41", priority: "P1", kind: "bug-fix" }), task("T13", "Sample: an email digest", "framed", { kind: "ui" })], decisions: [{ at: ago(26), task: "T12", decision: "state verified", why: "sample" }] } } });
@@ -230,12 +230,12 @@ function hookNotes(root, at) {
   slot(["project-sage", "role-sage_implementer", "run-R213", `bound-${sha256("R213")}`], 2);
   slot(["project-sage", "role-sage_implementer", "run-R230", `bound-${sha256("R230")}`], 5);
   slot(["project-sage", "role-sage_implementer", "run-R253", `bound-${sha256("R253")}`], 3);
-  addRuns("product-demos", [
+  addRuns("page-demos", [
     { id: "R50", task: "T41", role: "code-reviewer", round: "0", status: "running", started: iso(18), model: "opus" },
     { id: "R51", task: "T41", role: "qa", round: "0", status: "running", started: iso(17), model: "sonnet" },
   ]);
-  slot(["project-product-demos", "role-sage_code-reviewer", "run-R50", `bound-${sha256("R50")}`], 0);
-  slot(["project-product-demos", "role-sage_qa", "run-R51", `bound-${sha256("R51")}`], 1);
+  slot(["project-page-demos", "role-sage_code-reviewer", "run-R50", `bound-${sha256("R50")}`], 0);
+  slot(["project-page-demos", "role-sage_qa", "run-R51", `bound-${sha256("R51")}`], 1);
   addRuns("order-chaser", [
     { id: "R31", task: "T13", role: "pe", round: "0", status: "running", started: iso(58), model: "opus" },
     { id: "R29", task: "T13", role: "implementer", round: "0", status: "running", started: iso(204), model: "sonnet" },

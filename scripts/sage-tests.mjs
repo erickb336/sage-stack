@@ -4120,18 +4120,18 @@ test("T305: the first status line names the project as the board does, not by it
   assert.ok(!before.includes(folder), before);
   const checkout = basename(readFileSync(join(s.dir, "checkout.txt"), "utf8").trim());
   assert.match(before, new RegExp(`^sage · ${checkout} · \\d\\d:\\d\\d UTC$`), "no remote, no name: the checkout's folder");
-  s.ok("config", "name=seacc (Council Record)");
-  assert.match(s.ok("status").split("\n")[0], /^sage · seacc \(Council Record\) · \d\d:\d\d UTC$/);
+  s.ok("config", "name=sample-library (Sample Library)");
+  assert.match(s.ok("status").split("\n")[0], /^sage · sample-library \(Sample Library\) · \d\d:\d\d UTC$/);
   assert.match(readFileSync(join(s.dir, "status.md"), "utf8").split("\n")[0], /^# sage · /);
 });
 
 test("T314: config name= and archived= set one logbook's own config.json, never the config for all projects", () => {
   const s = store();
   const own = join(s.dir, "config.json"), all = join(s.home, "config.json");
-  assert.equal(s.ok("config", "name=seacc (Council Record)"), "name=seacc (Council Record) archived=no start=normal");
-  assert.deepEqual(JSON.parse(readFileSync(own, "utf8")), { name: "seacc (Council Record)" });
+  assert.equal(s.ok("config", "name=sample-library (Sample Library)"), "name=sample-library (Sample Library) archived=no start=normal");
+  assert.deepEqual(JSON.parse(readFileSync(own, "utf8")), { name: "sample-library (Sample Library)" });
   assert.equal(existsSync(all), false, "the config for all projects is not written");
-  assert.equal(s.ok("config", "archived=yes"), "name=seacc (Council Record) archived=yes start=normal\nArchived: the project starts no agent and merges nothing; agents that run now finish, and their reports, findings and verdicts still record. To restore it: sage config archived=no.");
+  assert.equal(s.ok("config", "archived=yes"), "name=sample-library (Sample Library) archived=yes start=normal\nArchived: the project starts no agent and merges nothing; agents that run now finish, and their reports, findings and verdicts still record. To restore it: sage config archived=no.");
   writeFileSync(own, JSON.stringify({ ...JSON.parse(readFileSync(own, "utf8")), later: 1 }));
   assert.equal(s.ok("config", "name=", "archived=no"), "name= archived=no start=normal\nRestored: the project takes new tasks and runs, and the merge check judges its commits again.", "name= alone removes the name");
   assert.deepEqual(JSON.parse(readFileSync(own, "utf8")), { later: 1 });
@@ -4198,13 +4198,13 @@ test("T314: config refuses a name that is too long, empty of text, spaced at an 
   const own = join(s.dir, "config.json");
   const hidden = "has a control, format or hidden character (such as a tab, a line break, a zero-width space or a right-to-left mark). Nothing changed.";
   assert.equal(s.no("config", `name=${"n".repeat(61)}`), `sage: the name "${"n".repeat(61)}" has 61 characters: give 1 to 60. Nothing changed.`);
-  assert.equal(s.no("config", "name=sea​cc"), `sage: the name "sea\\u{200b}cc" ${hidden}`, "a zero-width space");
-  assert.equal(s.no("config", "name=‮ccaes"), `sage: the name "\\u{202e}ccaes" ${hidden}`, "a right-to-left override");
-  assert.equal(s.no("config", "name=sea\tcc"), `sage: the name "sea\\x09cc" ${hidden}`, "a tab");
+  assert.equal(s.no("config", "name=sample​-library"), `sage: the name "sample\\u{200b}-library" ${hidden}`, "a zero-width space");
+  assert.equal(s.no("config", "name=‮yrarbil-elpmas"), `sage: the name "\\u{202e}yrarbil-elpmas" ${hidden}`, "a right-to-left override");
+  assert.equal(s.no("config", "name=sample\tlibrary"), `sage: the name "sample\\x09library" ${hidden}`, "a tab");
   assert.equal(s.no("config", "name=a­b"), `sage: the name "a­b" ${hidden}`, "a soft hyphen is a format character");
   assert.equal(s.no("config", "name="), `sage: the name "" ${hidden}`, "a private-use character");
-  assert.equal(s.no("config", "name= seacc"), 'sage: the name " seacc" has a space at its start or end, or two spaces together. Nothing changed.');
-  assert.equal(s.no("config", "name=sea  cc"), 'sage: the name "sea  cc" has a space at its start or end, or two spaces together. Nothing changed.');
+  assert.equal(s.no("config", "name= sample-library"), 'sage: the name " sample-library" has a space at its start or end, or two spaces together. Nothing changed.');
+  assert.equal(s.no("config", "name=sample  library"), 'sage: the name "sample  library" has a space at its start or end, or two spaces together. Nothing changed.');
   assert.equal(s.no("config", "archived=true"), 'sage: archived is yes or no, not "true". Nothing changed.');
   assert.equal(s.no("config", "name=x", "arena=2"), 'sage: "arena" is a key for all projects, and name=, archived=, start=, lint_offer=, commit_email=, commit_name=, docs_paths=, team_review=, stable= and tests= are keys of one logbook: set them in a config command of their own.');
   assert.equal(s.no("config", "name"), "sage: name needs a value: write name=<value>");
@@ -4218,7 +4218,7 @@ test("T314 R1044-2 R1041-1: config refuses a name with a line or paragraph separ
   const c = String.fromCodePoint;
   const hidden = "has a control, format or hidden character (such as a tab, a line break, a zero-width space or a right-to-left mark). Nothing changed.";
   for (const [cp, why] of [[0x2028, "line separator"], [0x2029, "paragraph separator"], [0x34f, "combining grapheme joiner"], [0x115f, "Hangul choseong filler"], [0x1160, "Hangul jungseong filler"], [0x3164, "Hangul filler"], [0xffa0, "halfwidth Hangul filler"], [0x2800, "braille blank"]])
-    assert.equal(s.no("config", `name=sea${c(cp)}cc`), `sage: the name "sea${[0x2028, 0x2029].includes(cp) ? `\\u{${cp.toString(16)}}` : c(cp)}cc" ${hidden}`, why);
+    assert.equal(s.no("config", `name=sample${c(cp)}library`), `sage: the name "sample${[0x2028, 0x2029].includes(cp) ? `\\u{${cp.toString(16)}}` : c(cp)}library" ${hidden}`, why);
   assert.equal(s.no("config", `name=${c(0x3164)}`), `sage: the name "${c(0x3164)}" ${hidden}`, "a name of a filler alone");
   assert.equal(s.no("config", `name=${c(0x301, 0x301)}`), `sage: the name "${c(0x301, 0x301)}" has no visible character. Nothing changed.`);
   const flood = `x${c(0x300, 0x301, 0x302, 0x303)}`;

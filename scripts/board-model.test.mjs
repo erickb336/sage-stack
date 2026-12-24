@@ -277,7 +277,7 @@ function logbooks(t, books) {
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const root = join(home, "sage");
   const header = `${HEADERS.tasks} hold extra priority kind`;
-  for (const [i, { folder = "product-demos", tasks = [], config, git }] of books.entries()) {
+  for (const [i, { folder = "sample-demos", tasks = [], config, git }] of books.entries()) {
     const book = join(root, `${folder}-${String(i).padStart(6, "0")}`), checkout = join(home, `work${i}`, folder);
     mkdirSync(book, { recursive: true }); mkdirSync(join(checkout, ".git"), { recursive: true });
     for (const [name, head] of Object.entries({ ...HEADERS, tasks: header })) writeFileSync(join(book, `${name}.tsv`), [head.replaceAll(" ", "\t"), ...(name === "tasks" ? tasks : []).map(row => head.split(" ").map(field => row[field] ?? "").join("\t"))].join("\n") + "\n");
@@ -291,32 +291,32 @@ const remotes = (list) => list.map(([name, url]) => `[remote "${name}"]\n\turl =
 const named = model => model.tasks.map(card => card.projectName);
 
 test("T314: a project's name is its display name, else its upstream repository, then its origin repository, then its main checkout's folder", t => {
-  const both = remotes([["origin", "git@github.com:erickb336/seacc-fork.git"], ["upstream", "https://github.com/seattle-digital-commons/seacc.git"]]);
+  const both = remotes([["origin", "git@github.com:sample-owner/sample-library-fork.git"], ["upstream", "https://github.com/sample-org/sample-library.git"]]);
   const one = task("T1", "framed", { pr: "4" });
   const model = logbooks(t, [
-    { tasks: [one], config: { name: "seacc (Council Record)" }, git: both },
+    { tasks: [one], config: { name: "sample-library (Sample Library)" }, git: both },
     { tasks: [one], git: both },
-    { tasks: [one], git: remotes([["origin", "https://github.com/erickb336/council"]]) },
+    { tasks: [one], git: remotes([["origin", "https://github.com/sample-owner/sample-catalog"]]) },
     { tasks: [one], git: remotes([["upstream", "https://gitlab.example/x/y.git"]]) },
     { tasks: [one] },
   ]);
-  assert.deepEqual(named(model), ["seacc (Council Record)", "seacc", "council", "product-demos", "product-demos"]);
-  assert.equal(model.tasks[1].repository, "https://github.com/erickb336/seacc-fork", "the PR link keeps origin, where the PRs are");
+  assert.deepEqual(named(model), ["sample-library (Sample Library)", "sample-library", "sample-catalog", "sample-demos", "sample-demos"]);
+  assert.equal(model.tasks[1].repository, "https://github.com/sample-owner/sample-library-fork", "the PR link keeps origin, where the PRs are");
   assert.deepEqual(model.diagnostics, []);
 });
 
 test("T314 R1042-2: the board checks a display name again: a bad one is not shown, the next name is, with a warning and no diagnostic", t => {
-  const git = remotes([["upstream", "https://github.com/seattle-digital-commons/seacc"]]);
+  const git = remotes([["upstream", "https://github.com/sample-org/sample-library"]]);
   const one = task("T1", "framed");
   const model = logbooks(t, [
-    { tasks: [one], config: { name: "sea​cc" }, git },
+    { tasks: [one], config: { name: "sample​-library" }, git },
     { tasks: [one], config: { name: "n".repeat(61) }, git },
-    { tasks: [one], config: { name: " seacc" }, git },
+    { tasks: [one], config: { name: " sample-library" }, git },
     { tasks: [one], config: { name: 7 }, git },
     { tasks: [one], config: "{not json", git },
     { tasks: [one], config: { name: "n".repeat(60), archived: "yes" }, git },
   ]);
-  assert.deepEqual(named(model), ["seacc", "seacc", "seacc", "seacc", "seacc", "n".repeat(60)]);
+  assert.deepEqual(named(model), ["sample-library", "sample-library", "sample-library", "sample-library", "sample-library", "n".repeat(60)]);
   assert.deepEqual(model.diagnostics, [], "a bad setting leaves every table whole: no diagnostic, so the board server stays live");
   assert.deepEqual(model.warnings.map(d => d.message), [
     "config: the name has a control, format or hidden character (such as a tab, a line break, a zero-width space or a right-to-left mark)",
@@ -362,10 +362,10 @@ test("T314 R1040-4: Done stays newest first whatever the priority; the other col
 });
 
 test("T314 R1043-4: the board refuses a display name that is not in the composed form (NFC), and shows the next name", t => {
-  const git = remotes([["upstream", "https://github.com/seattle-digital-commons/seacc"]]);
+  const git = remotes([["upstream", "https://github.com/sample-org/sample-library"]]);
   const decomposed = `Cafe${String.fromCodePoint(0x301)}`;
   const model = logbooks(t, [{ tasks: [task("T1", "framed")], config: { name: decomposed }, git }, { tasks: [task("T1", "framed")], config: { name: decomposed.normalize("NFC") }, git }]);
-  assert.deepEqual(named(model), ["seacc", "Café"]);
+  assert.deepEqual(named(model), ["sample-library", "Café"]);
   assert.deepEqual(model.warnings.map(d => d.message), ["config: the name is not in the composed Unicode form (NFC)"]);
 });
 
@@ -582,18 +582,18 @@ test("T305: one repository is one project: the logbooks of one key and one check
 test("T305, T1135: the picker's list puts needs you first, then active in the last 14 days, quiet and archived, with every name a person may know", () => {
   const decision = (id, at) => [{ task: id, at, decision: "sample", why: "sample" }];
   const withActivity = buildBoardModel([{ id: "claude", label: "claude", provider: "Claude", diagnostics: [], projects: [
-    { key: "claude/product-demos-1c0254", name: "product-demos-1c0254", checkout: "/sample/work/sdc/product-demos", repository: "https://github.com/sample-owner/seacc", upstream: "https://github.com/sample-org/seacc", displayName: "seacc (Council Record)", diagnostics: [], tables: { tasks: [task("T41", "awaiting-you")] } },
+    { key: "claude/sample-demos-a1b2c3", name: "sample-demos-a1b2c3", checkout: "/sample/work/library/sample-demos", repository: "https://github.com/sample-owner/sample-library", upstream: "https://github.com/sample-org/sample-library", displayName: "sample-library (Sample Library)", diagnostics: [], tables: { tasks: [task("T41", "awaiting-you")] } },
     { key: "claude/fresh-aaaaaa", name: "fresh-aaaaaa", checkout: "/sample/work/fresh", diagnostics: [], tables: { tasks: [task("T1", "framed")], decisions: decision("T1", "2026-10-06T20:00:00Z") } },
     { key: "claude/old-bbbbbb", name: "old-bbbbbb", checkout: "/sample/work/old", repository: "https://github.com/sample-owner/old", diagnostics: [], tables: { tasks: [task("T1", "framed")], decisions: decision("T1", "2026-09-18T20:00:00Z") } },
     { key: "claude/gone-cccccc", name: "gone-cccccc", checkout: "/sample/work/gone", archived: true, diagnostics: [], tables: { tasks: [task("T1", "framed")] } },
     { key: "claude/broken-dddddd", name: "broken-dddddd", checkout: "/sample/work/broken", diagnostics: ["tasks: damaged table header"], tables: {} },
   ] }], { now });
-  assert.deepEqual(withActivity.projects.map(project => [project.list, project.name, project.needsOwner]), [["needs", "broken", 1], ["needs", "seacc (Council Record)", 1], ["active", "fresh", 0], ["quiet", "old", 0], ["archived", "gone", 0]]);
-  const sdc = withActivity.projects[1];
-  assert.equal(sdc.sub, "sample-org/seacc · folder product-demos");
-  assert.deepEqual(sdc.terms, ["seacc (Council Record)", "sample-org/seacc", "sample-owner/seacc", "product-demos", "product-demos-1c0254", "claude/product-demos-1c0254"]);
-  assert.deepEqual(sdc.paths, ["/sample/work/sdc/product-demos"], "R1069-2: the paths are apart from the terms");
-  assert.deepEqual(withActivity.projects.map(project => project.sub), ["no GitHub remote · folder broken", "sample-org/seacc · folder product-demos", "no GitHub remote · folder fresh", "sample-owner/old · folder old", "no GitHub remote · folder gone"], "F-T305-11: no GitHub remote comes first, so the line never cuts it off; R1071-6: owner/repo, not the owner alone");
+  assert.deepEqual(withActivity.projects.map(project => [project.list, project.name, project.needsOwner]), [["needs", "broken", 1], ["needs", "sample-library (Sample Library)", 1], ["active", "fresh", 0], ["quiet", "old", 0], ["archived", "gone", 0]]);
+  const library = withActivity.projects[1];
+  assert.equal(library.sub, "sample-org/sample-library · folder sample-demos");
+  assert.deepEqual(library.terms, ["sample-library (Sample Library)", "sample-org/sample-library", "sample-owner/sample-library", "sample-demos", "sample-demos-a1b2c3", "claude/sample-demos-a1b2c3"]);
+  assert.deepEqual(library.paths, ["/sample/work/library/sample-demos"], "R1069-2: the paths are apart from the terms");
+  assert.deepEqual(withActivity.projects.map(project => project.sub), ["no GitHub remote · folder broken", "sample-org/sample-library · folder sample-demos", "no GitHub remote · folder fresh", "sample-owner/old · folder old", "no GitHub remote · folder gone"], "F-T305-11: no GitHub remote comes first, so the line never cuts it off; R1071-6: owner/repo, not the owner alone");
   assert.equal(withActivity.projects[0].problem, "tasks: damaged table header", "an unreadable logbook is named by its folder, with the reason");
 });
 

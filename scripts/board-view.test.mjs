@@ -64,24 +64,24 @@ test("T314 R1043-1: a board scope takes the name that the board shows, the displ
   const env = { ...process.env, SAGE_HOME: root };
   const project = (folder, title, ...config) => {
     const dir = join(home, folder); mkdirSync(dir);
-    if (folder === "fork") { execFileSync("git", ["init", "-q", dir]); execFileSync("git", ["-C", dir, "remote", "add", "upstream", "https://github.com/sample-org/seacc.git"]); }
+    if (folder === "fork") { execFileSync("git", ["init", "-q", dir]); execFileSync("git", ["-C", dir, "remote", "add", "upstream", "https://github.com/sample-org/sample-catalog.git"]); }
     for (const args of [["init"], ["task", "add", "--name", title, "--priority", "P2", "--title", title, "--size", "small"], ["task", "T1", "set", "state=briefed"], ...config.map(pair => ["config", pair])]) tool.sage([...args, "--project", dir], env);
     return dir;
   };
-  const here = project("demos", "Sample council task", "name=Council Record");
+  const here = project("demos", "Sample library task", "name=Sample Library");
   project("fork", "Sample fork task");
   project("twin-a", "Sample twin A", "name=Twin"); project("twin-b", "Sample twin B", "name=Twin");
   const board = scope => tool.sage(["board", scope, "--view", "chat", "--project", here], env);
-  const council = board("council record");
-  assert.ok(council.includes("Sample council task") && !council.includes("Sample fork task"), council);
-  const fork = board("SEACC");
-  assert.ok(fork.includes("Sample fork task") && !fork.includes("Sample council task"), fork);
+  const library = board("sample library");
+  assert.ok(library.includes("Sample library task") && !library.includes("Sample fork task"), library);
+  const fork = board("SAMPLE-CATALOG");
+  assert.ok(fork.includes("Sample fork task") && !fork.includes("Sample library task"), fork);
   const ambiguous = /The project is ambiguous\. Choose: current\/twin-a-[0-9a-f]{6}, current\/twin-b-[0-9a-f]{6}$/;
   assert.throws(() => board("twin"), ambiguous);
   const twinA = join(root, readdirSync(root).find(name => name.startsWith("twin-a-")));
   for (const file of readdirSync(twinA, { withFileTypes: true }).filter(entry => entry.isFile())) writeFileSync(join(twinA, file.name), readFileSync(join(twinA, file.name), "utf8").replace(/\d{4}-\d\d-\d\dT/g, "2020-01-01T"));
   assert.throws(() => board("twin"), ambiguous, "the choices keep their order when twin B has the newer activity, so the board lists it first");
-  assert.throws(() => board("Council"), /No recorded project matches this board scope/, "a part of a name is not a match");
+  assert.throws(() => board("Sample"), /No recorded project matches this board scope/, "a part of a name is not a match");
 });
 
 test("task transitions record their actual time for board detail without a board write", t => {

@@ -1659,8 +1659,8 @@ test("T1255: task_add takes the name, and task_set name= and task_names give the
 
 test("T930: config sets the board name, the archive and the cycle counts through the Codex server, with the Claude state tool's lines", async (t) => {
   const s = await milestoneWorld(t), { both } = s;
-  assert.equal(await both("config", { settings: { name: "Council Record" } }, ["config", "name=Council Record"]), "name=Council Record archived=no start=normal");
-  assert.equal(await both("config", { settings: { archived: "yes" } }, ["config", "archived=yes"]), "name=Council Record archived=yes start=normal\nArchived: the project starts no agent and merges nothing; agents that run now finish, and their reports, findings and verdicts still record. To restore it: sage config archived=no.");
+  assert.equal(await both("config", { settings: { name: "Sample Library" } }, ["config", "name=Sample Library"]), "name=Sample Library archived=no start=normal");
+  assert.equal(await both("config", { settings: { archived: "yes" } }, ["config", "archived=yes"]), "name=Sample Library archived=yes start=normal\nArchived: the project starts no agent and merges nothing; agents that run now finish, and their reports, findings and verdicts still record. To restore it: sage config archived=no.");
   const restore = /^sage: this project is archived, so it takes no new (task|run): an archived project starts no agent and merges nothing\. If this is new work that the owner asked for in this chat after the archive, restore the project first with sage config archived=no, tell the owner in one line that you restored it, then (give the same command|add the run) again\. A lead does not restore a project: report blocked to your chief\. Nothing changed\.$/;
   assert.match((await both("task_add", { name: tname(), title: "later", size: "small", priority: "P2" }, ["task", "add", "--name", tname(), "--title", "later", "--size", "small", "--priority", "P2"])).error, restore, "T1136 G201: Codex and Claude refuse new work in an archived project, and name the restore");
   assert.match((await both("run_add", { task: "T1", role: "qa" }, ["run", "add", "T1", "--role", "qa"])).error, restore);

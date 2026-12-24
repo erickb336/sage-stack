@@ -65,7 +65,7 @@ test("T1099 (F-T1099-59, F-T1099-60): the chat task lookup says unknown for a se
 test("T314, T1217: the chat board leaves out the priority and the kind; archived projects are folded into one line", () => {
   const book = (key, name, tasks, extra = {}) => ({ key: `sample/${key}`, name: key, diagnostics: [], tables: { tasks }, displayName: name, ...extra });
   const data = buildBoardModel([{ id: "sample", label: "sample", diagnostics: [], projects: [
-    book("demos-abcdef", "seacc (Council Record)", [row("T1", "framed", { priority: "P1", kind: "bug-fix" }), row("T2", "framed")]),
+    book("demos-abcdef", "sample-library (Sample Library)", [row("T1", "framed", { priority: "P1", kind: "bug-fix" }), row("T2", "framed")]),
     book("old-abcdef", "Old <app>", [row("T1", "awaiting-you"), row("T2", "framed")], { archived: true }),
   ] }], { now: at });
   const text = renderBoardText(data);
