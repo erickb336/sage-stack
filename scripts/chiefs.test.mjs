@@ -234,7 +234,7 @@ for (const [name, own, other] of pairs) {
     w.owner("run", "done", "R1", "--status", "failed", "--why", "stopped");
     const some = [["standing", "add", "an order"], ["log", "-", "a decision", "--why", "w"], ["log", "T1", "a decision", "--why", "w"], ["milestone", "propose", "--name", "n", "--goal", "g", "--pilot", "T1", "--tasks", "none"], ["gate", "add", "--message", QUESTION, "--question", "q?", "--options", "a|b", "--recommend", "a"], ["config", "max_rounds=4"], ["config", "name=Shown"],
       ["init"], ["pages", "T1", "record", page], ["observe", "T1", "--kind", "completion"], ["run", "usage", "R1", "--tokens", "5", "--usage-source", "s", "--usage-evidence", "e"]];
-    assert.throws(() => w.nobody("standing", "add", "an order"), { message: "this logbook is shared, and a command with no chief only reads: add --chief <your C id> to standing add. Nothing changed. Only a chief's session writes here. In a Claude session, run this write again as one command of its own, and the hook adds your id. A Codex chief writes through the sage tools, which add its id. A terminal with no chief session only reads. When the write of a lead in a Claude session refuses here also as one command of its own, its run is not linked to it any more: the lead ends with STATUS blocked, and its chief starts a new lead run." }, "F-T604-28: no hook is promised where none runs");
+    assert.throws(() => w.nobody("standing", "add", "an order"), { message: "this logbook is shared, and a command with no chief only reads: add --chief <your C id> to standing add. Nothing changed. Only a chief's session writes here. In a Claude session, run this write again as one command of its own, with the tool's full path and not a variable, and the hook adds your id. A Codex chief writes through the sage tools, which add its id. A terminal with no chief session only reads. If a lead's write in that form is still refused, its run is not linked to it any more: the lead ends with STATUS blocked, and its chief starts a new lead run." }, "F-T604-28: no hook is promised where none runs");
     assert.throws(() => w.intruder("log", "T11", "the owner said: wait", "--why", "w"), /^Error: no task T11\. The latest: T1\.$/, "F-T1581-58: words on a task that does not exist reach nobody");
     for (const args of some) {
       assert.throws(() => w.nobody(...args), NO_CHIEF, args.join(" "));
@@ -999,7 +999,7 @@ test("T1604: a lead that is quiet for over an hour keeps its link when another s
   sage("run", "done", "R1", "--status", "failed", "--why", "stopped", "--chief", ids[chief]);
   assert.equal(start("T3", other, "lead-3"), undefined);
   assert.equal(write(), undefined, "its run ended, so it has no link");
-  assert.throws(() => sage("task", "T1", "set", "state=building"), /When the write of a lead in a Claude session refuses here also as one command of its own, its run is not linked to it any more: the lead ends with STATUS blocked, and its chief starts a new lead run\.$/);
+  assert.throws(() => sage("task", "T1", "set", "state=building"), /with the tool's full path and not a variable, .*If a lead's write in that form is still refused, its run is not linked to it any more: the lead ends with STATUS blocked, and its chief starts a new lead run\.$/);
   leadRun("T1", chief);
   assert.equal(start("T1", chief, "lead-4"), undefined, "a fresh lead starts at once");
   assert.equal(write({ ...lead, agent_id: "lead-4" }), "added --lead=R4");
