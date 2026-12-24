@@ -271,7 +271,7 @@ test("F-T1335-43 and F-T1335-94: Codex role loader code that only the PR's own m
   h.base({ [rolePath]:bundled(rolePath), [loader]:bundled(loader), [mapPath]:JSON.stringify(map),
     "plugins/sage-codex/role-bindings.json":JSON.stringify({common:{},qa:{}}), [sessions]:"Wait for the lock.\n",
     "plugins/sage-codex/core/roles/qa.md":"Review it.\n", "plugins/sage-codex/core/roles/report.md":"Return the result.\n",
-    "plugins/sage-codex/core/references/working-rules.md":"Keep to your own place.\n", "plugins/sage-codex/skills/sage/references/sandbox-refusal.md":"Read the refusal.\n" });
+    "plugins/sage-codex/core/references/look-check.md":"Answer the questions.\n", "plugins/sage-codex/core/references/working-rules.md":"Keep to your own place.\n", "plugins/sage-codex/skills/sage/references/sandbox-refusal.md":"Read the refusal.\n" });
   const exposure = () => instructionExposure(h.project,h.git("rev-parse","HEAD"));
   const held = path => exposure().unresolved.filter(message => message.startsWith(path));
   const loaderDuties = () => placesOf(exposure()).filter(d => d.role === "*").map(d => [d.provider,d.path,d.text.split(" (")[0]]);
