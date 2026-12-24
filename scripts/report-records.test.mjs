@@ -879,3 +879,76 @@ test("F-T1536-16: a review that reports only another finding of the same report 
   triage("F-T1-3", "dismiss", "--reason", "a duplicate of F-T1-2")(s);
   assert.deepEqual(s.table("findings").map((f) => [f.key, f.status]), [["F-T1-1", "closed"], ["F-T1-2", "open"], ["F-T1-3", "dismissed"]]);
 });
+
+function movedIn(into, hops = []) {
+  const s = setup(), frame = () => s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "b", "--size", "small").split(" ")[0];
+  const build = (id) => {
+    s.ok("task", id, "set", "state=briefed");
+    const lead = s.ok("run", "add", id, "--role", "lead").split(" ")[0], as = (...args) => s.other(...args, "--lead", lead);
+    as("task", id, "set", "state=building", `branch=sage/${id.toLowerCase()}`);
+    as("task", id, "set", "state=reviewing", `pr=${id.slice(1)}0`);
+    return (text) => {
+      const role = "code-reviewer", run = as("run", "add", id, "--role", role).split(" ")[0];
+      keepReport(s.project, { task: id, run, role, sha: s.h1, text, record: true }, s.env);
+      recordReport(s.project, { run }, s.env);
+    };
+  };
+  frame();
+  build("T2")(report({ result: "FINDINGS", findings: MEDIUM + K9, sha: s.h1 }));
+  for (const id of [...hops, into]) if (id !== "T1") assert.equal(frame(), id);
+  [...hops, into].reduce((from, to) => (s.ok("finding", "move", from, `F-${from}-1`, "--into", to), to), "T2");
+  return { ...s, build, status: (key) => s.table("findings").find((f) => f.key === key).status };
+}
+const repairOf = (s, message) => {
+  s.asLead("round", "T1");
+  const head = s.commit(message);
+  s.asLead("task", "T1", "set", "state=reviewing");
+  return head;
+};
+const DUPLICATE = ["dismiss", "--reason", "a duplicate of F-T1-1"];
+
+for (const [name, hops] of [["once", []], ["twice", ["T3"]]]) test(`F-T1536-16: a fix that moved in ${name} stays open when a review reports its problem again under a new key`, () => {
+  const s = movedIn("T1", hops), h2 = repairOf(s, "a repair that misses");
+  s.stop("code-reviewer", report({ result: "FINDINGS", findings: MEDIUM, sha: h2 }), h2);
+  assert.match(triage("F-T1-2", ...DUPLICATE)(s), /verdict findings .* not confirmed: F-T1-1, for the next round/);
+  s.ok("verdict", "T1", "--sha", h2, "--kind", "checks-pass");
+  cycle(s, h2);
+  assert.match(mergeCheck(s, h2, "no"), /T1 has open findings: F-T1-1/);
+});
+
+test("F-T1536-16: a real repair of a moved-in fix ends clean with no extra step", () => {
+  const s = movedIn("T1"), h2 = repairOf(s, "the repair");
+  assert.match(cycle(s, h2).out, /verdict review-clean .* fixed: F-T1-1 closed$/);
+  s.ok("verdict", "T1", "--sha", h2, "--kind", "checks-pass");
+  assert.equal(mergeCheck(s, h2, "ok"), "T1 may merge: 1 clean cycle on this SHA");
+});
+
+test("F-T1536-16: a clean verdict by hand is refused while a review reports the problem of a moved-in fix again under a new key", () => {
+  const s = movedIn("T1"), h2 = repairOf(s, "a repair that misses");
+  const run = s.keep("code-reviewer", report({ result: "FINDINGS", findings: MEDIUM, sha: h2 }), h2);
+  s.ok("finding", "add", "T1", "--source", "code-reviewer", "--run", run, "--key", `${run}-K1`, "--class", "other", "--severity", "medium", "--summary", "an empty name saves a blank row");
+  s.asLead("run", "done", run, "--status", "done", "--tokens", "100");
+  triage(`${run}-K1`, ...DUPLICATE)(s);
+  assert.match(s.no("verdict", "T1", "--sha", h2, "--kind", "review-clean", "--run", run), /F-T1-1 \(medium\) is still open/);
+  assert.equal(s.status("F-T1-1"), "open");
+});
+
+test("F-T1536-16: a review that reports only another finding of the source report still closes the repaired moved-in fix", () => {
+  const s = movedIn("T1"), h2 = repairOf(s, "the repair");
+  s.stop("code-reviewer", report({ result: "FINDINGS", findings: K9, sha: h2 }), h2);
+  triage("F-T1-2", ...DROP)(s);
+  assert.equal(s.status("F-T1-1"), "closed");
+});
+
+for (const [name, findings, evidence, status, fix] of [
+  ["and is reported again under a new key is not confirmed: it becomes a fix", MEDIUM, undefined, "open", "fix"],
+  ["closes when the same report calls it fixed", MEDIUM, "\n- F-T3-1 fixed", "closed", "brief"],
+  ["closes when the first review does not report it", K9, undefined, "closed", "brief"],
+]) test(`F-T1536-16: a finding that moved in before the build ${name}`, () => {
+  const s = movedIn("T3"), reviewT3 = s.build("T3");
+  assert.equal(s.table("findings").find((f) => f.key === "F-T3-1").triage, "brief");
+  reviewT3(report({ result: "FINDINGS", findings, evidence, sha: s.h1 }));
+  s.ok("finding", "triage", "T3", "F-T3-2", "dismiss", "--reason", "a duplicate");
+  const f = s.table("findings").find((row) => row.key === "F-T3-1");
+  assert.deepEqual([f.status, f.triage], [status, fix]);
+});

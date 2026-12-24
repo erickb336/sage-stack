@@ -1222,7 +1222,7 @@ const confirmedBy = (dir, task, f, run, sha) => read(dir, "ledger").some((r) => 
 });
 const unrepairedOf = (dir, task, rows, run, sha) => rows.filter((f) => f.status === "closed" && f.severity !== "low" && !confirmedBy(dir, task, f, run, sha));
 function decideVerdict(dir, task, run, kept, report, sha) {
-  const all = read(dir, "findings"), decisions = read(dir, "decisions"), held = heldOf(all, decisions, task, run.id), repeat = namedAgain(dir, task, all, kept, report);
+  const all = read(dir, "findings"), decisions = read(dir, "decisions"), held = heldOf(all, decisions, task, run.id), repeat = namedAgain(dir, task, all, kept, report, decisions);
   const rows = all.filter((f) => held.includes(f) || report.findings.some((said) => holds(dir, f, said, decisions, task, kept)));
   const open = all.filter((f) => f === repeat || (f.status === "open" && rows.includes(f))), unrepaired = unrepairedOf(dir, task, rows, run, sha);
   const kind = BACKS[run.role][open.length || unrepaired.length ? 1 : 0], skipped = run.role === "qa" && CLEAN.includes(kind) && notRun(kept.text);
@@ -1273,20 +1273,24 @@ function unfinishedReport(text, report) {
 }
 const afterReport = (d, i, kept) => (Number.isSafeInteger(kept.decisions) ? i >= kept.decisions : d.at > kept.at);
 const owesRecheck = (g, task, kept) => g.source === kept.role && (roundKeys(task).includes(g.key) || g.triage === "brief") && fixResults(kept.text).get(g.key) !== "fixed";
-function refersTo(dir, g, f, task, kept) {
+function refersTo(dir, g, f, task, kept, decisions) {
   if (g.task !== task.id || g.key !== f.key || g.severity === "low" || ofRun(g, kept.run)) return false;
   if (f.severity !== "low" && (!g.key.startsWith(`F-${task.id}-`) || owesRecheck(g, task, kept))) return true;
-  return sameProblem(dir, g, f);
+  return sameProblem(dir, g, f, decisions);
 }
-function sameProblem(dir, g, f) {
-  const source = f.proof && g.run && keptOf(dir, g.run);
+function sourceRun(decisions, key) {
+  const i = decisions.findLastIndex((d) => findingMoveOf(d)?.key === key), move = i < 0 ? undefined : findingMoveOf(decisions[i]);
+  return move && (sourceRun(decisions.slice(0, i), move.was) || list(move.from)[0]);
+}
+function sameProblem(dir, g, f, decisions) {
+  const from = f.proof && (g.run || sourceRun(decisions, g.key)), source = from && keptOf(dir, from);
   if (!source || source.damaged) return false;
   const all = readReport(source.text).findings.filter((old) => old.severity !== "low"), own = all.filter((old) => (cell(old.summary) || old.key) === g.summary);
   return (own.length ? own : all).some((old) => old.proof === f.proof && old.saw === f.saw && old.steps === f.steps);
 }
-const namedAgain = (dir, task, findings, kept, report) => findings.find((g) => g.task === task.id && g.status === "open" && g.severity !== "low"
-  && report.findings.some((f) => (f.key === g.key ? owesRecheck(g, task, kept) || ofRun(g, kept.run) || refersTo(dir, g, f, task, kept) : g.triage === "fix" && fixResults(kept.text).get(g.key) !== "fixed" && sameProblem(dir, g, f))));
-const holds = (dir, g, f, decisions, task, kept) => LEVEL[g.severity] >= LEVEL[f.severity] && refersTo(dir, g, f, task, kept)
+const namedAgain = (dir, task, findings, kept, report, decisions) => findings.find((g) => g.task === task.id && g.status === "open" && g.severity !== "low"
+  && report.findings.some((f) => (f.key === g.key ? owesRecheck(g, task, kept) || ofRun(g, kept.run) || refersTo(dir, g, f, task, kept, decisions) : ["fix", "brief"].includes(g.triage) && fixResults(kept.text).get(g.key) !== "fixed" && sameProblem(dir, g, f, decisions))));
+const holds = (dir, g, f, decisions, task, kept) => LEVEL[g.severity] >= LEVEL[f.severity] && refersTo(dir, g, f, task, kept, decisions)
   && (g.status === "open" || decisions.some((d, i) => d.task === task.id && afterReport(d, i, kept) && [`${g.key} closed`, `${g.key} dismiss`].includes(d.decision.split(" --proof ")[0])));
 const onRecord = (dir, reported, findings, decisions, task, kept) => reported.filter((f) => !findings.some((g) => holds(dir, g, f, decisions, task, kept)));
 function linkReported(dir, task, run, all) {
@@ -1307,11 +1311,11 @@ function confirmFixes(dir, task, all, { kind, sha, run, role }, decided) {
   const runs = run ? read(dir, "runs") : [], ownRound = runs.some((r) => r.id === run && String(r.round) === String(task.round));
   const due = !ownRound ? [] : all.filter((f) => f.task === task.id && f.status === "open" && f.triage === "fix" && f.source === role && keys.includes(f.key)
     && Number(f.round) < Number(task.round) && BACKS[role]?.includes(kind) && !(sha && headOf(f.run) === sha));
-  const namedAgainOnHead = new Map();
+  const namedAgainOnHead = new Map(), decisions = due.length ? read(dir, "decisions") : [];
   for (const r of due.length ? runs : []) {
     if (r.task !== task.id || (r.id !== run && (!sha || headOf(r.id) !== sha))) continue;
     const kept = readableKept(r.id), report = kept && readReport(kept.text);
-    for (const g of kept ? due : []) if (!namedAgainOnHead.has(g.key) && (fixResults(kept.text).get(g.key) === "not fixed" || namedAgain(dir, task, [g], kept, report))) namedAgainOnHead.set(g.key, r.id);
+    for (const g of kept ? due : []) if (!namedAgainOnHead.has(g.key) && (fixResults(kept.text).get(g.key) === "not fixed" || namedAgain(dir, task, [g], kept, report, decisions))) namedAgainOnHead.set(g.key, r.id);
   }
   const said = fixResults(readableKept(run)?.text ?? "");
   for (const f of due) {
@@ -1400,11 +1404,11 @@ function recordStop(dir, env, id) {
   const admitted = admit(dir, env, runs);
   write(dir, "runs", runs);
   if (proof.size) return [`${run.id} done · a proof check: ${[...proof].map(([k, v]) => `${k} ${v}`).join(", ")}`, ...admitted].join("\n");
-  const findings = read(dir, "findings"), prefix = `F-${task.id}-`, added = [], again = [], reopened = [];
+  const findings = read(dir, "findings"), decisions = read(dir, "decisions"), prefix = `F-${task.id}-`, added = [], again = [], reopened = [];
   const notFixed = (g) => g.status === "closed" && g.triage === "fix" && roundKeys(task).includes(g.key) && String(run.round) === String(task.round);
   let n = BigInt(nextId(dir, prefix).slice(prefix.length));
   for (const f of report.findings) {
-    const known = findings.find((g) => refersTo(dir, g, f, task, kept) && (g.status === "open" || notFixed(g)));
+    const known = findings.find((g) => refersTo(dir, g, f, task, kept, decisions) && (g.status === "open" || notFixed(g)));
     if (known?.status === "closed") {
       Object.assign(known, { status: "open", round: task.round });
       reopened.push({ at: now(), task: task.id, decision: `${known.key} not confirmed`, why: `${run.id}'s report in round ${task.round} names it again after a verdict closed it: it joins the next round` });
