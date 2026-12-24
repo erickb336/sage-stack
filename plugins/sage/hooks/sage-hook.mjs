@@ -591,10 +591,9 @@ const READ_TOOLS = /^(?:Read|Grep)$/;
 function hardCaller(input, main, slots) {
   if (main || CHIEF.test(input.agent_type ?? "")) return { role: "chief", subagent: !main };
   const helper = slots.helperFor(input.agent_id);
-  if (helper) return { role: helper.role, task: helper.task, run: helper.run };
-  if (input.agent_type === "sage:lead") return { role: "lead", ...(slots.leadOf(input.agent_id) ?? {}) };
-  const { run, task, folder = input.cwd } = slots.runOf(input.agent_id) ?? briefOfTranscript(agentFile(input.transcript_path, input.agent_id)) ?? {};
-  return { role: OURS.test(input.agent_type ?? "") ? String(input.agent_type).slice(5).toLowerCase() : "agent", run, task, branch: () => run && logbookOf(folder).row(run)?.branch };
+  if (!helper && input.agent_type === "sage:lead") return { role: "lead", ...(slots.leadOf(input.agent_id) ?? {}) };
+  const { role = OURS.test(input.agent_type ?? "") ? String(input.agent_type).slice(5).toLowerCase() : "agent", run, task, folder = input.cwd } = helper ?? slots.runOf(input.agent_id) ?? briefOfTranscript(agentFile(input.transcript_path, input.agent_id)) ?? {};
+  return { role, run, task, branch: () => run && logbookOf(folder).row(run)?.branch };
 }
 function hardActs(input) {
   const tool = input.tool_name ?? "", ti = input.tool_input ?? {}, cwd = input.cwd ?? process.cwd();
@@ -615,7 +614,7 @@ function hardCheck(input, state, main, slots) {
   let caller;
   try { caller = hardCaller(input, main, slots); } catch { caller = { role: main ? "chief" : "agent" }; }
   const ctx = {
-    ...caller, env: process.env, roots: rootsOf(), folders: { claude: process.env.CLAUDE_CONFIG_DIR, codex: process.env.CODEX_HOME }, plugin: ROOT, pluginHomes: PLUGIN_HOMES, own: memory, off, ask: true,
+    ...caller, folder: input.cwd, env: process.env, roots: rootsOf(), folders: { claude: process.env.CLAUDE_CONFIG_DIR, codex: process.env.CODEX_HOME }, plugin: ROOT, pluginHomes: PLUGIN_HOMES, own: memory, off, ask: true,
     pushHooks: { owner: session === undefined ? undefined : (dir, branch) => stateTool.branchBar(realpathSync.native(dir), branch, session), identity: (dir) => core.commitIdentity(stateTool.storeDir(dir)), stable: (dir) => core.stableOn(stateTool.storeDir(dir)) },
   };
   const acts = hardActs(input);

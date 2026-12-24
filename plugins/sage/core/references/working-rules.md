@@ -4,7 +4,7 @@ Each agent in sage mode reads this page before it starts, in Claude Code and in 
 
 ## The four hard rules
 
-A refusal by a hard rule starts with `hard rule <n>` and gives the way forward. Three answers have no number: a start that the logbook cannot take, a sage tool of Codex that is not for your role, and a state tool write that names another chief. Use the form that it names, or stop and put the command in your report. Never work around it. "Your" in a rule's name is the owner's.
+A refusal by a hard rule starts with `hard rule <n>` and gives the way forward. An answer with no number is not a hard rule: a start that the logbook cannot take, a report with a missing field, a sage tool of Codex that is not for your role, a state tool write that names another chief, or a call that the hook could not read. Use the form that it names, or stop and put the command in your report. Never work around it. "Your" in a rule's name is the owner's.
 
 | Rule | What it refuses | The way forward |
 | --- | --- | --- |
@@ -32,6 +32,8 @@ Your own place is your run's scratch folder, `<scratch>/<run id>/`. An implement
 ## Known limits
 
 - The hook reads the plain forms of a command. It does not read a path in a variable, a path that `xargs` gets from a pipe (or puts in place of `%`), code in a script, or text piped into a shell. It cannot read a folder in a variable, a pattern or a `$(…)`, or a folder after `cd -`: there, rule 3 refuses a git command that throws work away, and `git worktree remove --force`. For a push, and for a literal path (not `.` or `*`) that you remove, your current folder and the last folder that the hook could read both count. For a push whose branch is in one, your current checkout counts. A plain value that the same command sets is read, but not a value with a space, a value made from another value of the same `export`, or a value in a line with a `case` word in parentheses, a backtick in quotes or `$'…'`. A value that `source` changes is not seen.
+- No rule reads these forms: `find -exec` with `sh -c` or `mv`; `GIT_DIR=`, `GIT_WORK_TREE=` and `git -c core.worktree=…`, where the folder in which git starts counts; `trap`; a path that a shell function gets as its argument; `chdir`; `rm` and `mv` after a `cd` with a pattern; `git submodule foreach`, `git read-tree`, `git checkout-index` and `git mv -f`; and, in curl, `;headers=@<file>` or a file joined to `-K` or `-E`.
+- The worktree where the owner's session is open counts as the implementer's own when it has a detached HEAD, because no branch then tells whose it is, or when the hook does not know the task. For a designer and an arena judge, it counts when the hook does not know the run's branch.
 - In Claude Code, no hook sees an MCP tool, except a terminal tool.
 - The email check does not see a commit that the same line makes before its push.
 - On a logbook that is not shared, only the hard rules check a lead's writes.

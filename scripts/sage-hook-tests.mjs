@@ -5798,6 +5798,18 @@ test("T1587, F-T1587-6: an implementer that wakes after its turn ended keeps the
   assert.deepEqual([own, other].map(answers), [Array(3).fill("passes"), Array(3).fill("rule 3")]);
 });
 
+test("F-T1563-114: a lead's implementer on a shared branch throws work away in the worktree of its run's branch, and not in the worktree where the owner's session is open", () => {
+  const { s } = reviewing(), folder = tempDir("sage-shared-"), run = leadAdd(s, "implementer", LEAD, "--branch", "feature/shared"), child = { agent_id: `child-${run}`, agent_type: "sage:implementer" };
+  assert.equal(denied(s.send(tool("Agent", { subagent_type: "sage:implementer", prompt: `${firstLine(run)}\n${BRIEF}`, name: run }, { tool_use_id: "shared", cwd: s.dir, ...LEAD }))), undefined);
+  s.send(resultOf("shared", child.agent_id, LEAD));
+  const answers = ["feature/shared", "claude/happy-toad"].map((branch, k) => {
+    const tree = join(folder, String(k));
+    assert.equal(spawnSync("git", ["-C", s.dir, "worktree", "add", "-q", "-b", branch, tree]).status, 0);
+    return (denied(s.send(bash("git reset --hard", tree, child))) ?? "passes").replace(HARD(3), "rule 3: ").slice(0, 6);
+  });
+  assert.deepEqual(answers, ["passes", "rule 3"]);
+});
+
 for (const [name, form] of [["alone", (done) => done], ["with a second command in one call", (done, status) => `${done} && ${status}`], ["and the chief runs another command first", (done, status) => status]]) test(`T1587, F-T1587-4: when the stop hook of the chief's review never ran, the chief's run done ${name} records the report first`, () => {
   const { s, recorded, whole } = reviewing(), [run, busy] = ["code-reviewer", "qa"].map((role) => s.sage("run", "add", "T1", "--role", role).split(" ")[0]), main = join(tempDir("sage-background-"), "s1.jsonl"), where = { cwd: s.dir, transcript_path: main };
   for (const [id, of, role, records] of [["rev-1", run, "code-reviewer", says(LOWS)], ["qa-1", busy, "qa", says("I wait for the test run.")]]) {
