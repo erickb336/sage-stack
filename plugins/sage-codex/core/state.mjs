@@ -1131,14 +1131,16 @@ const briefItem = (task, f) => `${f.key} (${f.severity}, ${f.source}${list(task.
 const briefText = (findings, task, head = " · in the brief:") => ((items) => (items.length ? `${head} ${items.map((f) => briefItem(task, f)).join(", ")}` : ""))(findings.filter((f) => f.task === task.id && f.status === "open" && f.triage === "brief"));
 const ofRun = (f, run) => f.run === run || f.key.startsWith(`${run}-`) || list(f.again).includes(run);
 const reportersOf = (f) => [...new Set([f.run || /^(R[1-9]\d*)-/.exec(f.key)?.[1], ...list(f.again)].filter(Boolean))];
-function movedOf(decisions, task, run) {
-  const moved = new Map();
+function movedOf(decisions, task, run, dismissalOf = () => undefined) {
+  const last = new Map();
   for (const d of decisions) {
-    const move = d.task === task.id && findingMoveOf(d);
-    if (move && list(move.from).includes(run)) moved.set(move.was, { severity: move.severity, by: d.by ?? "" });
+    const out = d.task === task.id && (findingMoveOf(d) ?? dismissalOf(d));
+    if (!out || !list(out.from).includes(run) || (out.severity === "low" && last.has(out.was))) continue;
+    last.set(out.was, { key: out.was, severity: out.severity, by: out.proof ?? d.by ?? "", moved: !!out.to });
   }
-  return [...moved].map(([key, { severity, by }]) => ({ key, severity, by, moved: true }));
+  return [...last.values()];
 }
+const DISMISSAL = /^(\S+) dismiss(?: --proof (R[1-9]\d*))?$/, DISMISSED_FROM = / \(from (R[1-9]\d*(?:,R[1-9]\d*)*), (low|medium|high)\)$/;
 const heldOf = (findings, decisions, task, run) => [...findings.filter((f) => f.task === task.id && ofRun(f, run) && f.severity !== "low"), ...movedOf(decisions, task, run).filter((m) => m.severity !== "low")];
 
 function unheld(held, reported) {
@@ -1162,13 +1164,20 @@ function ownerGate(dir, id, key, action, by) {
   if (wrong) refuse(`${wrong}: --gate names an answered gate of ${id} whose question names ${key} and whose chosen option is ${action}, for example sage gate add ${id} --question "${action === "move" ? "Move" : "Dismiss"} ${key}? <why>" --options "${action}|${action === "move" ? "keep" : "fix"}" --recommend <option> --message <the question message file>. Nothing changed.`);
 }
 
-function clearedBy(verdict, task, findings, decisions, gates = []) {
+function clearedBy(verdict, task, findings, decisions, gates = [], runs = []) {
   const found = FOUND.includes(verdict.kind);
   if (!verdict.run || !(found || CLEAN.includes(verdict.kind))) return "";
-  const moved = movedOf(decisions, task, verdict.run), keys = moved.map((m) => m.key);
+  const since = runs.find((r) => r.id === verdict.run)?.started ?? "";
+  const past = movedOf(decisions, task, verdict.run, (d) => {
+    const [, was, proof] = DISMISSAL.exec(d.decision) ?? [], f = was && findings.find((x) => x.task === task.id && x.key === was);
+    const [, from, severity = f?.severity] = DISMISSED_FROM.exec(d.why ?? "") ?? [];
+    return was && { was, proof, severity, from: f && ofRun(f, verdict.run) && d.at >= since ? verdict.run : from };
+  });
+  const keys = past.map((p) => p.key);
   const stayed = findings.filter((f) => f.task === task.id && (ofRun(f, verdict.run) || keys.includes(f.key)) && !(f.status === "open" && f.severity === "low"));
-  if (found && (!stayed.every((f) => f.status === "dismissed" && f.triage === "dismiss" && f.severity !== "high") || !(stayed.length + moved.length))) return "";
-  const decided = [...stayed.filter((f) => f.status === "dismissed" && !PROOF_RUN.test(f.by ?? "")), ...moved].filter((f) => f.severity !== "low");
+  if (found && (!stayed.every((f) => f.status === "dismissed" && f.triage === "dismiss" && f.severity !== "high") || !(stayed.length || past.some((p) => p.moved)))) return "";
+  const dismissed = stayed.filter((f) => f.status === "dismissed" && f.severity !== "low");
+  const decided = [...dismissed, ...past.filter((p) => !dismissed.some((f) => f.key === p.key))].filter((f) => f.severity !== "low" && !PROOF_RUN.test(f.by ?? ""));
   if (!found && !decided.length) return "";
   return decided.every((f) => f.severity !== "high" && !ownerAnswer(gates, task.id, f.key, f.moved ? "move" : "dismiss", f.by)) ? "owner" : "chief";
 }
@@ -1267,11 +1276,16 @@ const owesRecheck = (g, task, kept) => g.source === kept.role && (roundKeys(task
 function refersTo(dir, g, f, task, kept) {
   if (g.task !== task.id || g.key !== f.key || g.severity === "low" || ofRun(g, kept.run)) return false;
   if (f.severity !== "low" && (!g.key.startsWith(`F-${task.id}-`) || owesRecheck(g, task, kept))) return true;
+  return sameProblem(dir, g, f);
+}
+function sameProblem(dir, g, f) {
   const source = f.proof && g.run && keptOf(dir, g.run);
-  return source && !source.damaged && readReport(source.text).findings.some((old) => old.severity !== "low" && old.proof === f.proof && old.saw === f.saw && old.steps === f.steps);
+  if (!source || source.damaged) return false;
+  const all = readReport(source.text).findings.filter((old) => old.severity !== "low"), own = all.filter((old) => (cell(old.summary) || old.key) === g.summary);
+  return (own.length ? own : all).some((old) => old.proof === f.proof && old.saw === f.saw && old.steps === f.steps);
 }
 const namedAgain = (dir, task, findings, kept, report) => findings.find((g) => g.task === task.id && g.status === "open" && g.severity !== "low"
-  && report.findings.some((f) => f.key === g.key && (owesRecheck(g, task, kept) || ofRun(g, kept.run) || refersTo(dir, g, f, task, kept))));
+  && report.findings.some((f) => (f.key === g.key ? owesRecheck(g, task, kept) || ofRun(g, kept.run) || refersTo(dir, g, f, task, kept) : g.triage === "fix" && fixResults(kept.text).get(g.key) !== "fixed" && sameProblem(dir, g, f))));
 const holds = (dir, g, f, decisions, task, kept) => LEVEL[g.severity] >= LEVEL[f.severity] && refersTo(dir, g, f, task, kept)
   && (g.status === "open" || decisions.some((d, i) => d.task === task.id && afterReport(d, i, kept) && [`${g.key} closed`, `${g.key} dismiss`].includes(d.decision.split(" --proof ")[0])));
 const onRecord = (dir, reported, findings, decisions, task, kept) => reported.filter((f) => !findings.some((g) => holds(dir, g, f, decisions, task, kept)));
@@ -2726,7 +2740,7 @@ function judge(dir, task, findings, decisions, id, rows, cycles, { repaired, cfg
   const gaps = [];
   const open = blockingOf(findings, task.id);
   if (open.length) gaps.push({ text: `${who} has open findings: ${open.map((f) => f.key).join(", ")}. Triage and close them first.${briefText(open, task, " In the brief, each closed by the first verdict of its role:")}` });
-  const by = rows.map((r) => clearedBy(r, task, findings, decisions, gates));
+  const by = rows.map((r) => clearedBy(r, task, findings, decisions, gates, runs));
   const bad = rows.find((r, i) => NOT_CLEAN.includes(r.kind) && !by[i]);
   if (bad) gaps.push({ text: `${who}: cycle ${bad.cycle} found problems on this SHA (${bad.kind}). Repair, then review the new SHA.` });
   if (!rows.some((r) => r.kind === "checks-pass")) gaps.push({ chief: true, text: `${who}: ${CHIEF_STEP}: checks-pass (no checks-pass on this SHA). The chief runs the checks on it and records checks-pass.` });
@@ -4413,8 +4427,9 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         if (opt.gate !== undefined) ownerGate(dir, id, f.key, t === "dismiss" && opt.proof === undefined ? "dismiss" : "", opt.gate);
         const proof = proofOf(dir, f, t, opt.proof, () => { const branch = taskOf(dir, id).task.branch; return branch ? branchTip(project, branch, env) : ""; });
         const reason = proof && proof.outcome === "not reproduced" ? `not reproduced in ${opt.proof}${opt.reason ? `: ${opt.reason}` : ""}` : opt.reason;
+        const from = reportersOf(f);
         if (t === "dismiss") Object.assign(f, { reason: need(reason, "--reason for a dismissal"), status: "dismissed" });
-        if (proof || t === "dismiss") write(dir, "decisions", [...read(dir, "decisions"), { at: now(), task: id, decision: `${f.key} ${t}${opt.proof ? ` --proof ${opt.proof}` : ""}`, why: proof ? `${opt.proof ? `${opt.proof} ` : ""}${proof.outcome} on ${proof.sha}` : f.reason }]);
+        if (proof || t === "dismiss") write(dir, "decisions", [...read(dir, "decisions"), { at: now(), task: id, decision: `${f.key} ${t}${opt.proof ? ` --proof ${opt.proof}` : ""}`, why: `${proof ? `${opt.proof ? `${opt.proof} ` : ""}${proof.outcome} on ${proof.sha}` : f.reason}${t === "dismiss" && from.length ? ` (from ${from.join(",")}, ${f.severity})` : ""}`, ...(t === "dismiss" && opt.gate !== undefined && { by: opt.gate }) }]);
         const by = t === "dismiss" ? opt.gate ?? (proof ? opt.proof : "") : "";
         if (by) Object.assign(f, { triage: t, by });
         else delete Object.assign(f, { triage: t }).by;

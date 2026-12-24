@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { after, afterEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chiefFor, keepReport, recordReport, stopReport, storeDir } from "../plugins/sage/skills/sage/sage.mjs";
+import { QUESTION } from "./fixtures/question-message.mjs";
 import { fixClock } from "./fixed-clock.mjs";
 
 const TOOL = fileURLToPath(new URL("../plugins/sage/skills/sage/sage.mjs", import.meta.url));
@@ -791,4 +792,90 @@ for (const late of [true, false]) test(`F-T1536-11: a clean verdict on a head wh
   s.asLead("task", "T1", "set", "state=reviewing");
   assert.match(s.stop("code-reviewer", report({ result: "CLEAN", sha: h3 }), h3).out, /fixed: F-T1-1 closed$/, "the review of the round's repair confirms it");
   assert.equal(row(), "closed");
+});
+
+const mergeCheck = (s, sha, answer) => s[answer]("merge-check", "--sha", sha);
+const cycle = (s, sha, findings) => {
+  const review = s.stop("code-reviewer", report({ result: findings ? "FINDINGS" : "CLEAN", findings, sha }), sha);
+  s.stop("qa", report({ result: "PASS", sha }), sha);
+  return review;
+};
+const DROP = ["dismiss", "--reason", "out of scope"], NOT_COUNTED = /0 of 1 clean cycles on this SHA; cycle 1 does not count: a move or dismissal above low/;
+const addAgain = (s, severity) => s.ok("finding", "add", "T1", "--key", "F-T1-1", "--severity", severity);
+for (const [name, takeBack] of Object.entries({
+  "triaged fix and closed": handClose("fix"),
+  "triaged fix and closed, in an older logbook": (s) => {
+    const file = join(s.dir, "decisions.tsv"), text = readFileSync(file, "utf8");
+    assert.match(text, /\tF-T1-1 dismiss\tout of scope \(from R\d+, medium\)/);
+    writeFileSync(file, text.replace(/ \(from R\d+, medium\)/, ""));
+    handClose("fix")(s);
+  },
+  "opened again, triaged fix and closed": (s) => (addAgain(s, "medium"), handClose("fix")(s)),
+  "made low": (s) => addAgain(s, "low"),
+  "made low and dismissed as low": (s) => (addAgain(s, "low"), triage("F-T1-1", ...DROP)(s)),
+})) test(`F-T1536-15: a cycle that rested on the chief's dismissal does not count after the finding is ${name}, and a new clean cycle on the same head merges`, () => {
+  const s = setup();
+  cycle(s, s.h1, MEDIUM);
+  assert.match(triage("F-T1-1", ...DROP)(s), /verdict review-clean on [0-9a-f]{7}, cycle 1$/);
+  s.ok("verdict", "T1", "--sha", s.h1, "--kind", "checks-pass");
+  assert.match(mergeCheck(s, s.h1, "no"), NOT_COUNTED);
+  takeBack(s);
+  assert.match(mergeCheck(s, s.h1, "no"), NOT_COUNTED);
+  if (s.table("findings")[0].severity === "low") {
+    assert.match(s.leadNo("run", "add", "T1", "--role", "code-reviewer"), /Record each one first with finding add.*A low row holds none: F-T1-1 \(low\)/);
+    addAgain(s, "medium");
+    triage("F-T1-1", ...DROP)(s);
+  }
+  cycle(s, s.h1);
+  assert.equal(mergeCheck(s, s.h1, "ok"), "T1 may merge: 1 clean cycle on this SHA");
+});
+
+test("F-T1536-15: the latest dismissal of a finding counts: the owner's answer clears the cycle, and a proof check makes it fully clean", () => {
+  const s = setup();
+  cycle(s, s.h1, MEDIUM);
+  triage("F-T1-1", ...DROP)(s);
+  s.ok("verdict", "T1", "--sha", s.h1, "--kind", "checks-pass");
+  addAgain(s, "medium");
+  const gate = s.ok("gate", "add", "T1", "--question", "Dismiss F-T1-1?", "--options", "dismiss|fix", "--recommend", "dismiss", "--message", QUESTION).match(/G\d+/)[0];
+  s.ok("gate", "answer", gate, "--option", "1");
+  triage("F-T1-1", ...DROP, "--gate", gate)(s);
+  assert.match(mergeCheck(s, s.h1, "no"), /0 of 1 clean cycles on this SHA, and 1 cleared cycle: /);
+  addAgain(s, "medium");
+  const proof = s.stop("qa", report({ result: "PASS", evidence: "\n- F-T1-1 not reproduced", sha: s.h1 }), s.h1);
+  triage("F-T1-1", "dismiss", "--proof", proof.run)(s);
+  assert.equal(mergeCheck(s, s.h1, "ok"), "T1 may merge: 1 clean cycle on this SHA");
+});
+
+test("F-T1536-16: a review that reports an open fix again under its own key keeps the fix open after the new key is dismissed, and a real repair ends clean", () => {
+  const s = setup(), row = (key) => s.table("findings").find((f) => f.key === key).status;
+  cycle(s, s.h1, MEDIUM + K9 + K7);
+  for (const key of ["F-T1-1", "F-T1-2"]) triage(key, "fix")(s);
+  triage("F-T1-3", ...DROP)(s);
+  s.asLead("round", "T1");
+  const h2 = s.commit("a repair that misses F-T1-1");
+  s.asLead("task", "T1", "set", "state=reviewing");
+  s.stop("code-reviewer", report({ result: "FINDINGS", findings: MEDIUM, evidence: "\n- F-T1-2 fixed", sha: h2 }), h2);
+  assert.match(triage("F-T1-4", "dismiss", "--reason", "a duplicate of F-T1-1")(s), /not confirmed: F-T1-1, for the next round/);
+  s.ok("verdict", "T1", "--sha", h2, "--kind", "checks-pass");
+  cycle(s, h2);
+  assert.equal(row("F-T1-1"), "open");
+  assert.match(mergeCheck(s, h2, "no"), /T1 has open findings: F-T1-1/);
+  assert.match(s.asLead("round", "T1"), /^T1 repairing · round 2 of 3 · fix F-T1-1 /);
+  const h3 = s.commit("the repair");
+  s.asLead("task", "T1", "set", "state=reviewing");
+  assert.match(cycle(s, h3).out, /verdict review-clean .* fixed: F-T1-1 closed$/);
+  s.ok("verdict", "T1", "--sha", h3, "--kind", "checks-pass");
+  assert.equal(mergeCheck(s, h3, "ok"), "T1 may merge: 1 clean cycle on this SHA");
+});
+
+test("F-T1536-16: a review that reports only another finding of the same report again still closes the repaired fix", () => {
+  const s = setup();
+  cycle(s, s.h1, MEDIUM + K9);
+  for (const key of ["F-T1-1", "F-T1-2"]) triage(key, "fix")(s);
+  s.asLead("round", "T1");
+  const h2 = s.commit("a repair of one");
+  s.asLead("task", "T1", "set", "state=reviewing");
+  s.stop("code-reviewer", report({ result: "FINDINGS", findings: K9, evidence: "\n- F-T1-1 fixed", sha: h2 }), h2);
+  triage("F-T1-3", "dismiss", "--reason", "a duplicate of F-T1-2")(s);
+  assert.deepEqual(s.table("findings").map((f) => [f.key, f.status]), [["F-T1-1", "closed"], ["F-T1-2", "open"], ["F-T1-3", "dismissed"]]);
 });
