@@ -7,6 +7,7 @@ The chief reads this playbook at the moment that its line in the chief's text na
    - The request in the chief's own words, the entry point (where a user starts it and what they install), and what done looks like.
    - A quick check that the request is needed: is it there already, or is the cause elsewhere?
    - The frame: size, risk flags, priority and kind, which give the least route.
+   - For a project's first screens, first API or first shared style values: the pick from "Component pages, API docs and style values" in `core/references/prior-art.md`, when the project needs one. It is one of the defaults that `request understood` names.
    - For a large task, its **Design** (`design.md`) or **Architecture** (`architecture.md`) and the PE check. The cases that the task does not decide go to **Undecided case** (`undecided-case.md`), and two or more tasks with a wait go to **Milestone** (`milestone.md`).
 3. **The owner's moment:** message kind `request understood` at the start, and message kind `report` at the end.
    - Answers: at the start, nothing (go) or a correction in the owner's words. At the end, with autopilot off, the owner merges.
