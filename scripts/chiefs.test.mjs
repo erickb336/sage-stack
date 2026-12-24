@@ -701,7 +701,7 @@ test("F-T604-19: an older sage, whose tables have no chief column, refuses to wr
   const plugin = join(w.base, "older");
   cpSync(at("../plugins/sage-codex"), plugin, { recursive: true });
   const state = join(plugin, "core/state.mjs"), source = readFileSync(state, "utf8");
-  const older = source.replace("const SPARSE = { tasks: [\"name\", CHIEF_COLUMN, \"offer\", RELEASE_COLUMN, \"request\", \"cause\"], runs: [CHIEF_COLUMN, CHECKOUT_COLUMN, ADMITTED_COLUMN, \"failure\", ...SPEND_FIELDS, \"result\", \"result_sha\"],", "const SPARSE = { tasks: [\"name\", \"offer\", RELEASE_COLUMN, \"request\", \"cause\"],");
+  const older = source.replace("const SPARSE = { tasks: [\"name\", CHIEF_COLUMN, \"offer\", RELEASE_COLUMN, \"request\", \"cause\", \"fault\"], runs: [CHIEF_COLUMN, CHECKOUT_COLUMN, ADMITTED_COLUMN, \"failure\", ...SPEND_FIELDS, \"result\", \"result_sha\"],", "const SPARSE = { tasks: [\"name\", \"offer\", RELEASE_COLUMN, \"request\", \"cause\", \"fault\"],");
   assert.notEqual(older, source, "the fixture removes the column");
   writeFileSync(state, older);
   const { tool } = await import(pathToFileURL(join(plugin, "skills/sage/sage.mjs")).href);

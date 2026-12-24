@@ -30,7 +30,7 @@ Read `skills/sage/references/commands.md` for the full row of a command before y
 | --- | --- |
 | `init` | Makes the project's logbook and its standing orders. |
 | `standing [--chief C<n>] [--all]` · `standing add\|retire\|chief` | Reads or changes the orders. |
-| `task add --title "<t>" --name "<name>" --size tiny\|small\|large\|investigate [--risk auth,data,schema,money,secrets,input] [--add <blocks> --why "<reason>"] --priority P0\|P1\|P2\|P3 [--kind <kind>] [--waits <T,T>] [--milestone <M>]` | Frames a task and its route. |
+| `task add --title "<t>" --name "<name>" --size tiny\|small\|fix\|large\|investigate [--risk auth,data,schema,money,secrets,input] [--add <blocks> --why "<reason>"] --priority P0\|P1\|P2\|P3 [--kind <kind>] [--waits <T,T>] [--milestone <M>]` | Frames a task and its route. |
 | `task <T> set priority=P0\|P1\|P2\|P3` · `kind=<kind>\|none` · `name="<name>"` · `task names --file <file>` | Sets the priority, the kind (`none` clears it) or the name, by the rules of `task add`. |
 | `task <T> set waits=<T,T>` · `waits=` (or `waits=none`) | Sets or clears the tasks that this task waits for. |
 | `task <T> set state=<state> [branch=<b>] [pr=<n>]` | Moves the task. |
@@ -39,7 +39,7 @@ Read `skills/sage/references/commands.md` for the full row of a command before y
 | `run add <T> --role <role> [--branch <b>] [--candidate <k>]` · `run done <R> --status done\|blocked\|question\|failed [--tokens <n>] [--report <path>] [--why "<reason>"]` | Records an agent run. `--why "<reason>"` is needed with `--status failed`: one line of at most 200 characters that the board shows. |
 | `finding add <T> --source <role> --severity high\|medium\|low --summary "<s>" [--key <K>] [--run <R>] [--class <class>]` | Records a finding. A known key with `--severity medium` raises a low finding. |
 | `finding triage <T> <K> fix\|dismiss\|ask [--reason "<r>"] [--proof <R>] [--gate <G>]` · `finding close <T> <K>` | Triage every finding; `--proof` names the proof check that reran it, and `--gate` the owner's gate answered dismiss. A low finding is never triaged fix. |
-| `finding move <T> <K> --to "<title>" [--size tiny\|small\|large] [--why "<reason>"] [--gate <G>]` · `finding move <T> <K> --into <T> [--why "<reason>"] [--gate <G>]` | Moves an open medium or low finding to a new follow-up task, or into an open task of this logbook. A medium fix key of the current round needs `--gate <G>`, the owner's gate answered move. |
+| `finding move <T> <K> --to "<title>" [--size tiny\|small\|fix\|large] [--why "<reason>"] [--gate <G>]` · `finding move <T> <K> --into <T> [--why "<reason>"] [--gate <G>]` | Moves an open medium or low finding to a new follow-up task, or into an open task of this logbook. A medium fix key of the current round needs `--gate <G>`, the owner's gate answered move. |
 | `verdict <T> --sha <sha> --kind <kind> [--cycle <n>] [--pr <n>] [--run <R>]` | Records a verdict on a head SHA. The state tool records each review and QA run at its stop (its verdict after the triage of each medium or high finding). |
 | `gate add <T> --question "<q>" --options "<a\|b>" --recommend <a> [--default <a>] [--run R<n>]` · `gate answer <G> --option <n> --project <folder>` · `gate answer <G> --other-hex <hex> --project <folder>` | Parks a question for the user, with your recommendation and the default. `--run` names the run of the task that asked it. |
 | `log <T\|-> "<decision>" --why "<reason>"` | Adds a line to the decision trail. |

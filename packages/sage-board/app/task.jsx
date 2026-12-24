@@ -62,6 +62,7 @@ const TRAIL = status => ["done", "fail"].includes(status) ? "done" : ["wait", "i
 const BLOCKS = { pe: "PE check", qa: "QA", "code-review": "reviews", "security-review": "reviews", "ux-review": "reviews" };
 const PHASE = { design: "plan", arena: "plan", "PE check": "plan", build: "build", investigate: "build" };
 function trailOf(task) {
+  if (task.state === "concluded" && task.route.includes("build")) return [];
   const merged = task.steps.find(step => step.key === "merge")?.status === "done";
   return [...new Set(task.route.map(block => BLOCKS[block] ?? block.replace("-", " ")))].map(label => {
     const phase = PHASE[label] ?? "review", names = label === "reviews" ? ["code review", "security review", "UX review"] : [label];
@@ -193,7 +194,7 @@ function About({ task }) {
       <p className="links">
         {["kept", "unread"].includes(brief.state) ? <a className="btn" href={readLink(task.key, "brief", brief.run)}>Brief <span className="mono faint">{brief.run}</span></a> : <span className="btn off">Brief · none</span>}
         <a className="btn" href={taskLink(task.key, "artifacts")} onClick={event => { event.preventDefault(); document.getElementById("tab-Artifacts")?.click(); document.getElementById("tab-Artifacts")?.focus(); }}>Reports · {reports}</a>
-        {task.pr ? task.prUrl ? <a className="btn" href={task.prUrl} target="_blank" rel="noopener noreferrer">Pull request <span className="mono faint">{prName(task.pr)}</span></a> : <span className="btn off">{prName(task.pr)}</span> : <span className="btn off">Pull request · none yet</span>}
+        {task.pr ? task.prUrl ? <a className="btn" href={task.prUrl} target="_blank" rel="noopener noreferrer">Pull request <span className="mono faint">{prName(task.pr)}</span></a> : <span className="btn off">{prName(task.pr)}</span> : <span className="btn off">Pull request · none{!task.ended && " yet"}</span>}
         {task.milestone && <a className="btn" href={milestoneLink(task.milestone.key)}>Milestone</a>}
       </p>
     </div>

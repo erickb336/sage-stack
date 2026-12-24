@@ -99,6 +99,7 @@ sage keeps the facts that a measurement of its own work needs. The hooks and the
 | Why a reviewed head was replaced | `heads.jsonl` in the logbook folder |
 | The weighted tokens of each run | The `spend_*` columns of `runs.tsv` |
 | The cause of a bug: the task or pull request that made it | The `cause` column of `tasks.tsv`, which the chief sets |
+| The kind and the place of a fault, and "came back" | The `fault` column of `tasks.tsv`, and a decision row with its date |
 | The trials of speed changes, and each task's arm | `trials.json`, and a decision row for each task |
 
 ## Speed trials

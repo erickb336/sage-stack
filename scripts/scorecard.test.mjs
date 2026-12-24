@@ -172,8 +172,8 @@ test("T1428 flow: refused trial commands change nothing; no trials, and a trial 
   assert.equal(cli("scorecard"), "no trials");
   assert.equal(cli("trial", "list"), "no trials");
   add("Speed change");
-  assert.match(refused("trial", "start", "T1", "--sizes", "medium"), /--sizes takes tiny, small or large/);
-  assert.match(refused("trial", "start", "T1", "--sizes", ""), /--sizes takes tiny, small or large/);
+  assert.match(refused("trial", "start", "T1", "--sizes", "medium"), /--sizes takes tiny, small, fix or large/);
+  assert.match(refused("trial", "start", "T1", "--sizes", ""), /--sizes takes tiny, small, fix or large/);
   assert.match(refused("trial", "start", "T1", "--risk", "some"), /--risk takes any .* or none/);
   assert.match(refused("trial", "stop", "T1", "--why", "done"), /T1 has no running trial/);
   assert.match(refused("trial", "stop", "T99", "--why", "done"), /T99/);

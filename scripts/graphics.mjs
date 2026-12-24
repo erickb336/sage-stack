@@ -492,7 +492,7 @@ const panel = (t, id, W, H, body, label) => worldSvg(W, H, id, [worldDefs(id), m
 
 const STEP = { design: "Design", pe: "PE check", build: "Build", "code-review": "Code review", "security-review": "Security review", "ux-review": "UX review", qa: "QA", investigate: "Gather evidence", "evidence-review": "Evidence review" };
 const YOU_AFTER = { pe: "You approve", "evidence-review": "A proposal to you" };
-const SIZE_NOTE = { tiny: ["one obvious edit"], small: ["one bounded change"], large: ["new screens,", "flows or data"], investigate: ["the cause", "is unknown"] };
+const SIZE_NOTE = { tiny: ["one obvious edit"], small: ["one bounded change"], fix: ["it worked, and", "now it fails"], large: ["new screens,", "flows or data"], investigate: ["an open question"] };
 const drawn = (table, key, what) => table[key] ?? (() => { throw new Error(`scripts/graphics.mjs draws no ${what} "${key}" of packages/sage-core/routes.mjs: add it to the graphic`); })();
 
 function routes(t, id) {
@@ -580,7 +580,7 @@ function lifecycle(t, id) {
     text(f1(S.held.x + S.held.w / 2), ly + ph + 30, "a product question", { size, fill: t.muted, anchor: "middle" }),
     text(f1(cx("reviewing") - 14), ly + ph + 30, "findings · QA fail", { size, fill: t.bad, anchor: "start" }),
     text(f1(cx("reviewing") - 14), ly + ph + 58, "3 rounds, then held", { size, fill: t.muted, anchor: "start" }),
-    text(W - 36, ly + ph + 30, "an investigation", { size, fill: t.muted, anchor: "end" }),
+    text(W - 36, ly + ph + 30, ["an investigation,", "or a fix with no change"], { size, fill: t.muted, anchor: "end", lh: 28 / size }),
   ];
   const states = Object.keys(S).concat("abandoned").sort(), table = Object.entries(NEXT).flatMap(([from, tos]) => tos.map((to) => `${from}>${to}`));
   if (states.join() !== Object.keys(NEXT).sort().join()) throw new Error(`scripts/graphics.mjs draws the states ${states.join(", ")}, but packages/sage-core/routes.mjs has ${Object.keys(NEXT).sort().join(", ")}: draw each state`);
@@ -590,10 +590,10 @@ function lifecycle(t, id) {
   body.unshift(backdrop(t, id, W, H, { moon: [110, 420, 60], seeds: [17, 52, 4], far: [H - 60, 60, 180, 70, 140], near: [H + 60, 90, 220, 80, 170], mist: [140, 280, H - 130], mistK: 0.6 }));
   body.push(
     rect(36, fy, W - 72, fh, { rx: 8, fill: t.tile, stroke: t.edge, sw: 1.5 }),
-    text(60, fy + 40, ["Verified: 1 clean cycle on the head.", "Autopilot merges after 1 (tiny, small) or 2 (large, risk flag)."], { size, weight: 700, fill: t.ink, lh: 1.4 }),
+    text(60, fy + 40, ["Verified: 1 clean cycle on the head.", "Autopilot merges after 1 (tiny, small, fix) or 2 (large, risk flag)."], { size, weight: 700, fill: t.ink, lh: 1.4 }),
     text(60, f1(fy + 40 + 2 * size * 1.4), ["Checks only: a tiny task or a docs-only pull request.", "A new commit voids the verdicts. Not drawn: moves back, abandoned."], { size, fill: t.muted, lh: 1.4 }),
   );
-  return panel(t, id, W, H, body.join("\n"), "A task's states: framed, briefed, building, reviewing, verifying, verified, merged. A task with a design goes from framed to designing, then awaiting you, until your design answer, then briefed. A product question moves a building task to held until your answer; replan goes back to briefed. Findings or a QA fail move it to repairing, then back to reviewing: 3 rounds, then the task is held. An investigation ends concluded. A verified task can wait in pr-ready for your merge. Verified needs 1 clean cycle; autopilot merges after 1 for a tiny or small task, 2 for a large task or a task with a risk flag. A tiny task or a docs-only pull request needs only its checks. Any task can be abandoned.");
+  return panel(t, id, W, H, body.join("\n"), "A task's states: framed, briefed, building, reviewing, verifying, verified, merged. A task with a design goes from framed to designing, then awaiting you, until your design answer, then briefed. A product question moves a building task to held until your answer; replan goes back to briefed. Findings or a QA fail move it to repairing, then back to reviewing: 3 rounds, then the task is held. An investigation, or a fix with no change, ends concluded. A verified task can wait in pr-ready for your merge. Verified needs 1 clean cycle; autopilot merges after 1 for a tiny, small or fix task, 2 for a large task or a task with a risk flag. A tiny task or a docs-only pull request needs only its checks. Any task can be abandoned.");
 }
 
 function arena(t, id) {

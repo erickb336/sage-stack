@@ -15,7 +15,7 @@ Settings: ask the chief, which runs `sage config <key>=<n>`. A value outside the
 | Setting | Default | Range | What it counts |
 | --- | --- | --- | --- |
 | `max_agents` | 40 | 1 to 50 | The sage agents that run at once on this Mac, for all projects: leads and helpers count, chiefs do not. |
-| `cycles.small` | 1 | 1 to 10 | The clean cycles before a tiny or small task merges. |
+| `cycles.small` | 1 | 1 to 10 | The clean cycles before a tiny, small or fix task merges. |
 | `cycles.large` | 2 | 2 to 10 | The clean cycles before a large task merges. |
 | `cycles.risk` | 2 | 2 to 10 | The clean cycles before a task with a risk flag merges. |
 | `max_rounds` | 3 | 1 to 10 | The repair rounds of a task before it is held. |
