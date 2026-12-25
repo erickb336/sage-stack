@@ -408,7 +408,8 @@ for (const [name, own, other] of pairs) {
     const check = () => { try { return w.owner("merge-check", "--sha", SHA, "--pr", "41", "--head", "sage/t1-a"); } catch (e) { return e.message; } };
     const barred = check();
     assert.ok(barred.includes(" It is the branch of another task, but T1 does not take pr=41 now: T1 belongs to chief C2 ("), barred);
-    assert.doesNotMatch(barred, /Run in this order|Nothing changed/);
+    assert.doesNotMatch(barred, /Run in this order|Nothing changed|rename/i);
+    assert.match(barred, /\. Clear that and check again, or the user lands this pull request\.$/);
     w.owner("pickup", "T1", "--why", "take it");
     const open = check();
     for (const command of ["task T1 set pr=41", "task T1 set branch=sage/t1-a", "task T2 set branch=sage/t1-a"]) {
@@ -416,6 +417,24 @@ for (const [name, own, other] of pairs) {
       w.owner(...command.split(" "));
     }
     assert.match(check(), /T1 .*has no verdicts on this SHA|T1.*0 of 1 clean cycles on this SHA/);
+  });
+
+  once(`F-T1624-1 ${name}: when the head branch belongs to another chief's task by its name, a run or its branch=, the refusal never says to rename the branch`, (t) => {
+    const w = world(t, own, other);
+    for (const size of ["small", "small", "investigate"]) w.intruder("task", "add", "--name", tname(), "--title", size, "--size", size, "--priority", "P2");
+    w.owner("task", "add", "--name", tname(), "--title", "b", ...ADD);
+    w.intruder("task", "T1", "set", "branch=sage/t1-a");
+    w.intruder("task", "T2", "set", "branch=sage/t1-a");
+    w.owner("task", "T4", "set", "branch=sage/t1-a", "pr=41");
+    w.intruder("run", "add", "T1", "--role", "implementer", "--branch", "sage/t4-run");
+    for (const kind of ["checks-pass", "review-clean", "qa-pass"]) w.owner(...backed(["verdict", "T4", "--sha", SHA, "--kind", kind, "--pr", "41"], { cli: w.owner, keep: (fields) => own.keepReport(w.project, fields, w.env) }));
+    const check = (head) => { try { return w.owner("merge-check", "--sha", SHA, "--pr", "41", "--head", head); } catch (e) { return e.message; } };
+    for (const [head, how] of [["sage/t1-a", /T1 \(by its name\), \S+ T2 \(by its branch=\)/], ["sage/t4-run", /T1 \(by run R\d+ on it\)/], ["sage/t3-a", /but T3 does not take pr=41 now/]]) {
+      const text = check(head);
+      assert.match(text, how);
+      assert.match(text, /T\d does not take pr=41 now: T\d belongs to chief C2 \(.*\. Clear that and check again, or the user lands this pull request\.$/);
+      assert.doesNotMatch(text, /rename|to another branch/i);
+    }
   });
 
   const listOf = (w, count) => {

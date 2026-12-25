@@ -4725,7 +4725,7 @@ test("F-T273-10: merge-check refuses an empty --head", () => {
 test("F-T273-11: the branch-rule refusal says to rename the branch to a task name, or that the user lands it", () => {
   const s = autopilotSession({ FAKE_PR_HEAD: "feature/x" });
   const why = denied(s.send(bash(MERGE))) ?? "";
-  assert.match(why, /Rename the branch to a task name \(for example sage\/t1-<words>\), or the user lands this pull request\.$/);
+  assert.match(why, /Rename the branch to a task name \(for example sage\/t1-<words>; GitHub then closes PR 41, so open a new pull request and set its number as the pr= of T1\), or the user lands this pull request\.$/);
   assert.doesNotMatch(why, /branch=/);
 });
 
