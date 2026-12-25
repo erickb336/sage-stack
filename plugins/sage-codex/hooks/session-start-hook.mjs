@@ -109,7 +109,7 @@ export function capacityEstimate(cwd, codexHome, need, warnOnly = false) {
   };
   try {
     const files = configFiles(codexHome, cwd);
-    if (!separateConfigs(files)) return `sage: Codex capacity unknown. The agent cap is ${need}. A settings path may be linked or shared. Check the settings in a new session here.`;
+    if (!separateConfigs(files)) return warnOnly ? undefined : `sage: Codex capacity unknown. The agent cap is ${need}. A settings path may be linked or shared. Check the settings in a new session here.`;
     const [user, ...project] = files;
     const own = layer(user), alone = agentLimit(new Map(own), need);
     const { allowed, from, fixes } = agentLimit(new Map([...own, ...project.flatMap(layer)]), need);
@@ -119,7 +119,7 @@ export function capacityEstimate(cwd, codexHome, need, warnOnly = false) {
     const action = allowed < need && scope ? ` If you reach the thread limit in this trusted checkout, ${fixes.map(fix => `${fix} in ${scope}`).join(" or ")}, then start a new session.`
       : alone.allowed < need ? " Check which settings Codex loads in a new session here." : "";
     return `sage: Codex config estimate: ${allowed} agents (${from})${trust}. The agent cap is ${need}. Overrides, profiles and managed settings can change capacity.${action}`;
-  } catch { return `sage: Codex capacity unknown. The agent cap is ${need}. Check the settings in a new session here.`; }
+  } catch { return warnOnly ? undefined : `sage: Codex capacity unknown. The agent cap is ${need}. Check the settings in a new session here.`; }
 }
 
 function threadWarning(input, codexHome, env) {

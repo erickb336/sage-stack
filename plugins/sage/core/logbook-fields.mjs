@@ -58,7 +58,22 @@ export const COUNT_KEYS = {
 export const ROUND_CEILING = 5;
 export const maxAgents = config => countOf(config?.max_agents) ?? MAX_AGENTS;
 export const CAPACITY_PHRASE = "Raise this project's Sage agent limit to";
-export const capacityTarget = text => new RegExp(`^${CAPACITY_PHRASE} ([1-9]|[1-4]\\d|50)$`).exec(text)?.[1];
+export const capacityTarget = text => new RegExp(`^${CAPACITY_PHRASE.replace("'", "['’]")} ([1-9]|[1-4]\\d|50)$`).exec(text)?.[1];
+export function capacityFault(text) {
+  if (capacityTarget(text)) return undefined;
+  const [, before, words, gap, value, after] = /^(.*?)(raise\s+this\s+project\S?s\s+sage\s+agent\s+limit\s+to)(\s*)(\d*)(.*)$/is.exec(text) ?? [];
+  if (!words) return "the owner's latest message is not this request";
+  const plain = words.replace(/\s+/g, " ").replace(/(project)\S?(s)/i, "$1'$2"), top = COUNT_KEYS.max_agents.top;
+  return `the owner's message has a wrong form: ${[
+    before && "something comes before the first word",
+    plain !== CAPACITY_PHRASE && "its capital and small letters differ",
+    (words.replace("’", "'").toLowerCase() !== plain.toLowerCase() || (value && gap !== " ")) && "its spaces or its apostrophe differ",
+    !value && "no number in digits comes after “to”",
+    /^0\d/.test(value) && "the number starts with 0",
+    value && (Number(value) < 1 || Number(value) > top) && `the number is not from 1 to ${top}`,
+    value && after && "something comes after the number, such as a full stop or a new line",
+  ].filter(Boolean).join(", and ")}`;
+}
 export const slug = name => String(name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "project";
 export const logbookFolder = checkout => `${slug(basename(checkout))}-${createHash("sha1").update(checkout).digest("hex").slice(0, 6)}`;
 export const ADMIT_LEASE_MS = 10 * 60_000;
