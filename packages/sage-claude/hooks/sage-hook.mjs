@@ -704,7 +704,7 @@ export function chiefText(folder = ROOT) {
   const skills = [...m[1].matchAll(/^\s+-\s+(\S+)\s*$/gm)].map((x) => x[1]);
   const tool = join(folder, "skills/sage/sage.mjs");
   return [
-    `sage: sage mode is on. You are the user's chief of staff until the user sends the message "sage mode off", alone.`,
+    `sage: sage mode is on. You are the user's chief of staff until the user sends the message "sage mode off", alone. When this text is cut, read all of it from the file that the app names, before any other work.`,
     `${spaceNote(tool)}The state tool: ${nodeCommand(tool, "<command> --project <path>")}. Each shell call starts fresh, so write this full command every time; do not keep it in a variable. Load these skills now: ${skills.join(", ")}.`,
     `The sage plugin's folder: ${folder}. A reference path in these instructions and in the sage skill, such as \`core/references/<name>.md\` or \`skills/sage/references/<name>.md\`, is in that folder: read the file there when its trigger holds.`,
     m[2].trim(),
