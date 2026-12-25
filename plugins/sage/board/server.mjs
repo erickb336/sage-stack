@@ -135,12 +135,13 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
   const dirty = { hooks: new Set(), books: new Set(), folders: false };
   let modelEvent = null, modelSize = 0, modelAt = null, stats = null, facts = null, shownSeq = 0, notice = null, noticeTimer;
   let epoch = newEpoch(), modelSeq = 0, ring = [], ringBytes = 0, lastPublish = null;
-  const boards = [null, null], threadOptions = { configured, providerRoots, reader, holds, booted, walks: new Int32Array(new SharedArrayBuffer(4)) };
+  const boards = [null, null], threadOptions = { configured, providerRoots, reader, holds, booted, walks: new Int32Array(new SharedArrayBuffer(4)), closing: new Int32Array(new SharedArrayBuffer(4)) };
   let light = null, answering = null, answeringGood = false, building = null, again = false, changingShown = false;
   let planShown = 0, publishes = 0, asks = 0, hooks = {}, lastSeed = null, stops = [];
   let readyAccept, readyReject, savedAt = 0;
   const saveKey = [configured, providerRoots, app && [...app.files.keys()]];
-  const idlers = [];
+  const idlers = [], writing = new Set();
+  let portFreed = null;
   const outside = { known: new Map(), wanted: new Map(), slow: new Set(), child: null, stop: null, timer: null };
   const readyPromise = new Promise((accept, reject) => { readyAccept = accept; readyReject = reject; });
   readyPromise.catch(() => {});
@@ -524,6 +525,7 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
   }
 
   const server = createServer({ maxHeaderSize: HEADERS_MAX }, (request, response) => {
+    if (closed) return;
     securityHeaders(response);
     if (pagesRequest(request.url)) return servePages(request, response, { onMac, facts, reader });
     const fail = (status, text) => { response.writeHead(status, { "Content-Type": "text/plain; charset=utf-8" }); response.end(request.method === "HEAD" ? undefined : `${text}\n`); };
@@ -542,7 +544,6 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     fail(404, "This board page does not exist.");
   });
   async function serveApi(request, response, fail) {
-    const reply = (status, body, headers) => json(response, status, body, headers);
     if (request.method !== "POST") { response.setHeader("Allow", "POST"); return fail(405, "This method is not permitted."); }
     const host = oneHeader(request, "host").toLowerCase();
     if (oneHeader(request, "origin") !== origins.get(host) || oneHeader(request, "sec-fetch-site") !== "same-origin") return fail(403, "This write is not permitted: only the board's own page, in a browser on this Mac, writes.");
@@ -550,6 +551,14 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     if (!access) return fail(503, "This board writes nothing: it started without its config folder.");
     let body;
     try { body = await jsonBody(request); } catch { return response.destroyed ? undefined : fail(400, "A write is one JSON object of strings and numbers, of at most 16 KiB."); }
+    if (closed) return;
+    const replied = response.destroyed ? null : new Promise(end => response.once("close", end)), done = ownerRequest(request, response, body), ended = Promise.allSettled([done, replied]).then(() => writing.delete(ended));
+    writing.add(ended);
+    return done;
+  }
+
+  async function ownerRequest(request, response, body) {
+    const reply = (status, answer, headers) => json(response, status, answer, headers);
     const name = request.url.slice("/api/".length);
     const browser = access.browserOf(oneHeader(request, "cookie")), fits = browser && access.tokenFits(browser, oneHeader(request, "x-sage-token"));
     const cookie = paired => ({ "Set-Cookie": `${COOKIE}=${paired.cookie}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000` });
@@ -651,6 +660,10 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
   server.requestTimeout = 15_000;
   server.keepAliveTimeout = 5_000;
 
+  function freePort() {
+    if (server.listening) portFreed = new Promise(accept => server.close(accept));
+  }
+
   const board = Object.freeze({
     start() {
       if (closed) return Promise.reject(new Error("the board server is closed"));
@@ -663,7 +676,7 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
         server.once("error", failed);
         server.listen(port, "127.0.0.1", () => {
           server.off("error", failed);
-          if (closed) return failed({});
+          if (closed) { freePort(); return failed({}); }
           const bound = server.address().port;
           for (const host of [`127.0.0.1:${bound}`, `localhost:${bound}`, `[::1]:${bound}`]) { local.add(host); origins.set(host, `http://${host}`); }
           if (id) boardHeader = `id=${id}; pid=${process.pid}; started=${Date.now()}`;
@@ -682,10 +695,11 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     close() {
       if (closePromise) return closePromise;
       closed = true;
-      readyReject(new Error("the board server is closed"));
-      for (const { watcher } of watchers.values()) watcher.close(); watchers.clear();
-      clearTimeout(refreshTimer); clearTimeout(timeTimer); clearTimeout(settleTimer); clearTimeout(lightTimer); clearTimeout(noticeTimer);
+      if (local.size) freePort();
+      Atomics.store(threadOptions.closing, 0, 1);
       for (const client of clients) { client.response.destroy(); removeClient(client); }
+      readyReject(new Error("the board server is closed"));
+      clearTimeout(refreshTimer); clearTimeout(timeTimer); clearTimeout(settleTimer); clearTimeout(lightTimer); clearTimeout(noticeTimer);
       for (const asked of pending.values()) asked.done(null);
       pending.clear();
       outside.stop?.();
@@ -693,9 +707,10 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
       const threads = [...boards, light].filter(Boolean).map(thread => thread.stop());
       closePromise = (async () => {
         if (startPromise) await startPromise.catch(() => {});
-        await Promise.all(threads);
-        await writesEnded();
-        if (server.listening) { server.closeAllConnections(); await new Promise((accept, reject) => server.close(error => error ? reject(error) : accept())); }
+        await Promise.all(writing);
+        server.closeAllConnections();
+        for (const { watcher } of watchers.values()) watcher.close(); watchers.clear();
+        await Promise.all([portFreed, writesEnded(), ...threads]);
       })();
       return closePromise;
     },

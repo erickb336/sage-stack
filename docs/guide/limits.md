@@ -44,7 +44,7 @@ Fixed limits: only a change of the code changes them.
 
 - When the Mac runs as many sage agents as the limit, the next run waits in a queue, for example `R12 is queued, place 2`. A run that ends admits the oldest queued run.
 - **To change the limit in Claude Code,** ask the chief of any project, for example "set max_agents to 30". It can raise or lower the limit. A lower value stops no running agent: it only holds the next one.
-- **To raise the limit in Codex,** send the raise phrase alone, in a project with a [shared logbook](shared-logbooks.md) ([Every phrase](sage-mode.md#every-phrase)).
+- **To raise the limit in Codex,** send the raise phrase alone, in a project with a [shared logbook](shared-logbooks.md) ([Every phrase](sage-mode.md#every-phrase)). The curly apostrophe of a phone keyboard counts too. When sage refuses the message, the answer says what was wrong and what to do.
 - **To lower the limit from Codex,** there is no way today: a chief in Codex can only raise it. Ask a chief in Claude Code. The new value then counts in Codex too.
 - A run that shows "running" holds a place until it ends. When its session closed and nothing ended the run, a chief of that project ends it.
 - Two kinds of runs hold no place: a run from before this Mac's last start, and a run of an archived project. An agent that still works when you archive its project finishes its run, and it does not count.

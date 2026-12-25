@@ -1,5 +1,5 @@
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
-import { capacityTarget, exactPhrase, PHRASES, switchModes } from "../core/index.mjs";
+import { CAPACITY_PHRASE, capacityFault, capacityTarget, exactPhrase, PHRASES, switchModes } from "../core/index.mjs";
 
 export const RECORD_BUDGET = Object.freeze({ chunk: 64 * 1024, entry: 64 * 1024 * 1024, values: 16 * 1024 * 1024, facts: 200_000, milliseconds: 6000 });
 export const RECORD_VERSION = /^(?:0\.(?:16[4-9]|1[7-9]\d|[2-9]\d\d|[1-9]\d{3,})|[1-9]\d*\.(?:0|[1-9]\d*))\.(?:0|[1-9]\d*)(?:-[a-z]+(?:\.(?:0|[1-9]\d*))+)?$/;
@@ -172,7 +172,7 @@ export function readRecord(path, { pause = sleep, read = readSync, now = () => p
         record.session = detached(p.id);
         record.root = !(isObject(p.source) && (Object.hasOwn(p.source, "subagent") || Object.hasOwn(p.source, "internal")));
         record.start = i + 1;
-        record.capacity = undefined;
+        record.capacity = record.capacityFault = undefined;
         record.main = (p.agent_path == null || p.agent_path === "/root") && (p.session_id == null || p.session_id === p.id);
         record.turns.clear();
         record.active.clear();
@@ -214,6 +214,7 @@ export function readRecord(path, { pause = sleep, read = readSync, now = () => p
         const target = message?.owner && message.textOnly && p.content.length === 1
           && Array.isArray(kinds) && kinds.length === 1 && kinds[0] === "user.text" && capacityTarget(message.text);
         record.capacity = target ? { i, target } : undefined;
+        record.capacityFault = message?.owner ? capacityFault(message.text) : undefined;
       }
       if (message?.delivery && record.capacity && capacityTarget(message.text) !== record.capacity.target) record.capacity = undefined;
       if (entry.type === "event_msg" && p.type === "user_message" && record.capacity
@@ -302,6 +303,18 @@ export function capacityOwner(record, mark, request) {
   return !binding.refused && binding.turnStart >= mark.lines && i > binding.turnStart
     && turnCounts(record, turn) === "person" && record.opener.get(turn) === i
     && (!record.calls.has(callId) || callInRecord(record, callId, i + 1));
+}
+
+export const CAPACITY_FORM = `${CAPACITY_PHRASE} 12`;
+export function capacityRefusal(record, mark, request) {
+  const { turn, pid, target } = request;
+  const code = () => dispatchBinding(record, mark, request).refused ?? (mark.pid !== pid ? "mark-process-mismatch" : undefined)
+    ?? (record.agentOpened.has(turn) ? "turn-agent-started" : record.trigger.get(turn)?.code);
+  const unbound = record.refused ? record : markRefusal(record, mark) ?? (code() && bindingRefusal(code()));
+  if (unbound) return `${unbound.cause}. The owner can ${onAgain(unbound.onStep, CAPACITY_FORM)}`;
+  if (record.direct && record.capacityFault) return `${record.capacityFault}. The owner sends one message with only this form: “${CAPACITY_FORM}”`;
+  if (record.capacity && record.capacity.target !== target) return `the owner's message asks for ${record.capacity.target}, and the call has another number. Call config again with ${record.capacity.target}`;
+  return `sage does not see the request as one direct message that started this turn: a queued message, a message during a turn, and one with a picture or a file do not count. When no turn runs, the owner sends only “${CAPACITY_FORM}”`;
 }
 
 export const validKey = (key) => isObject(key) && dispatchId(key.turn) && Number.isInteger(key.from) && key.from >= 0;

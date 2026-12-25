@@ -3357,9 +3357,13 @@ const capacityWrite = ([cmd, ...args]) => cmd === "config" && args.some(word => 
 
 function capacityPlace(cwd, project, env) {
   const { dir, checkout, shared, row } = locate(cwd, env);
-  const [common, gitDir, top] = gitPaths(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir", "--absolute-git-dir", "--show-toplevel"]);
-  if (!shared || !isAbsolute(project) || realpathSync(project) !== realpathSync(top) || dirname(realpathSync(common)) !== checkout
-    || !existsSync(join(dir, "tasks.tsv"))) refuse("The agent limit needs the current checkout and its shared logbook.");
+  if (!shared || !existsSync(join(dir, "tasks.tsv"))) refuse("This project has no shared logbook, and a raise from Codex needs one. Ask the chief to give this project a shared logbook, then send the request again.");
+  let common, gitDir, top;
+  try {
+    [common, gitDir, top] = gitPaths(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir", "--absolute-git-dir", "--show-toplevel"]);
+  } catch { refuse("sage cannot read the Git data of this folder. Open the session in the project's checkout, then send the request again."); }
+  if (dirname(realpathSync(common)) !== checkout) refuse("This folder is not a normal checkout or worktree of its repository. Open the session in one, then send the request again.");
+  if (typeof project !== "string" || !isAbsolute(project) || realPath(project) !== realpathSync(top)) refuse(`The call names another folder than the checkout of this session. Call config again with the project ${visible(top)}.`);
   const stamp = [top, common, gitDir, dir].map(path => {
     const real = realpathSync(path), st = lstatSync(real, { bigint: true });
     return [real, String(st.dev), String(st.ino)];
@@ -3394,7 +3398,7 @@ function raiseCapacity(argv, { project, native, capacity, verifyCapacity, leadTa
       const previous = receipts.find(r => r.id === id);
       if (previous && previous.after !== Number(target)) refuse("The owner already used this turn for another limit.");
       if (previous) return { ...previous, saved: before, again: true };
-      if (Number(target) <= before) refuse(`The requested limit ${target} must exceed the saved limit ${before}. Nothing changed.`);
+      if (Number(target) <= before) refuse(`The requested limit ${target} is not higher than the saved limit ${before}, and Codex can only raise it. Nothing changed. To lower the limit, the owner asks a chief in Claude Code.`);
       const fresh = { id, at: now(), before, after: Number(target) };
       const next = JSON.stringify({ ...held, max_agents: fresh.after, capacity_requests: [...receipts, fresh] }, null, 2) + "\n";
       if (Buffer.byteLength(next) > 64 * 1024) refuse("This change would exceed the logbook settings size limit.");

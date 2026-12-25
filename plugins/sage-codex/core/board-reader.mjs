@@ -28,6 +28,7 @@ const TABLES = {
 };
 
 let round = null;
+const goOn = () => { if (round?.ended?.()) throw new Error("the board stopped during the read"); };
 export const readCache = () => ({ kept: new Map(), changed: new Set(), reads: 0 });
 const OUTSIDE = {
   gone: path => gone({ root: path }),
@@ -63,6 +64,7 @@ function touch(path, entry, old) {
 const note = (path, kind, value) => { const old = round?.cache.kept.get(path); return touch(path, old?.value === value ? old : { kind, value }, old); };
 
 function regularBytes(file, budget) {
+  goOn();
   const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const before = fstatSync(fd);
@@ -400,6 +402,7 @@ function approvedDesigns(directory, budget, project) {
 
 function consistentRead(directory, base, options) {
   for (let attempt = 1; ; attempt++) {
+    goOn();
     const budget = { remaining: MAX_LOGBOOK_READ, over: false }, before = fingerprint(directory);
     const project = readLogbook(directory, { ...base, tables: {}, diagnostics: [], warnings: [] }, budget, { ...options, attempt });
     if (budget.over) {
@@ -448,7 +451,7 @@ function oldSources(directory, roots, project) {
   });
 }
 
-export function readBoardSources(sources, { now = Date.now(), logbookKey = null, providerRoots = [], duringRead = null, cache = null } = {}) {
+export function readBoardSources(sources, { now = Date.now(), logbookKey = null, providerRoots = [], duringRead = null, cache = null, ended = null } = {}) {
   if (!Array.isArray(sources) || sources.length > 32) throw new TypeError("board sources must be an array of at most 32 roots");
   if (logbookKey !== null && !/^[a-zA-Z0-9_-]{1,80}\/[a-z0-9-]+-[0-9a-f]{6}$/.test(logbookKey)) throw new TypeError("invalid logbook key");
   const ids = new Set(), identities = new Set(), moved = new Set();
@@ -520,7 +523,7 @@ export function readBoardSources(sources, { now = Date.now(), logbookKey = null,
     } catch (error) { result.diagnostics.push(error.code ?? error.message); result.projects = []; }
     return result;
   };
-  round = cache && { cache: Object.assign(cache, { changed: new Set(), reads: 0 }), touched: new Map() };
+  round = cache && { ended, cache: Object.assign(cache, { changed: new Set(), reads: 0 }), touched: new Map() };
   try {
     const sharedFirst = sources.map(source => source.id === SHARED ? readSource(source) : null);
     return sources.map((source, i) => sharedFirst[i] ?? readSource(source));

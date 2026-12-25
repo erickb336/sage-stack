@@ -288,6 +288,19 @@ test("board server fails on an occupied fixed port and closes without changing a
   await assert.rejects(f.server.start(), /closed/);
 });
 
+test("T1537: a board that is closed while it starts ends its start with an error and leaves its port free", async t => {
+  const f = await fixture(t), port = await boardCommandPort(), early = createBoardServer({ sources: f.sources, port });
+  const started = assert.rejects(early.start(), /could not start/);
+  await Promise.all([started, early.close()]);
+  assert.equal(early.address(), null);
+  const bound = createBoardServer({ sources: f.sources, port }), start = bound.start();
+  await Promise.allSettled([start, new Promise((done, fail) => process.nextTick(() => bound.close().then(done, fail)))]);
+  assert.equal(bound.address(), null, "F-T1537-3: also between the bind and the listening event");
+  const next = createBoardServer({ sources: f.sources, port });
+  t.after(() => next.close());
+  assert.equal((await next.start()).port, port);
+});
+
 test("board event streams deliver initial and atomic file updates and recover from incomplete writes", async t => {
   const f = await fixture(t), board = events(t, f);
   const first = await board.next();
