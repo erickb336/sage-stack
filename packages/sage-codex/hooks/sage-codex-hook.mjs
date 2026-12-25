@@ -51,7 +51,7 @@ export function chiefText() {
   const bindings = JSON.parse(readFileSync(join(ROOT, "chief-bindings.json"), "utf8"));
   const principles = ROLE_PRINCIPLES["chief-of-staff"].map((name) => `\`${join(ROOT, "skills", `principle-${name}`, "SKILL.md")}\``);
   return [
-    'sage: sage mode is on. You are the user\'s chief of staff until the user sends the message "sage mode off", alone.',
+    'sage: sage mode is on. You are the user\'s chief of staff until the user sends the message "sage mode off", alone. When this text is cut, read all of it from the file that the app names, before any other work.',
     `The state tool, for reads only: node "${TOOL}" <command> --project <path>. Write the logbook only with the sage MCP tools.`,
     `The principles of your role: read ${principles.join(" and ")} before you start.`,
     `For examples see \`${join(ROOT, "skills/presentation/SKILL.md")}\`. The sage MCP tool \`message\` can render a reply.`,
