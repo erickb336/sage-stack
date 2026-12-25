@@ -159,8 +159,7 @@ const ownPlace = (tree, checkout, cwd, c) => ownTree(tree, cwd, c) || scratchRep
 function builderFile(path, c) {
   const tree = workTreeOf(path);
   if (builderTree(tree, c)) return true;
-  if (!inRunFolder(dirname(path), c)) return false;
-  return !tree || (tree.linked ? !branchOf(tree.root) : commonDirOf(tree.root) !== commonDirOf(workTreeOf(realOf(c.project))?.root ?? ""));
+  return inRunFolder(dirname(path), c) && !(tree?.linked && branchOf(tree.root));
 }
 export function leadFiles({ paths, cwd }, ctx) {
   const c = setup(ctx), builder = c.builder();
