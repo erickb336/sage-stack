@@ -2031,7 +2031,7 @@ const SHELL_READS = ["npm test", "node --test scripts/sage-hook-1.test.mjs", `np
   `git show HEAD:README.md | sed 's/a/b/' > ${SCRATCH}/copy.md`, "npm test > /dev/null 2>&1", "cat README.md", "grep -n sage README.md",
   "git diff main...HEAD", "git log --oneline -5", "mkdir -p /tmp/sage-t933-probe", `git worktree add --detach ${SCRATCH}/old HEAD`];
 
-test("T1563: under sage the chief and every role change files with each shell form and each file tool: who edits is guidance; no folder tree of the checkout goes, and no work in it", () => {
+test("T1563: under sage the chief and every role change files with each shell form, and every role but a lead with each file tool: who edits is guidance; no folder tree of the checkout goes, and no work in it", () => {
   const s = session();
   s.send(prompt("sage mode"));
   const actors = [{}, { agent_type: "sage:chief-of-staff" }, { agent_id: "c1", agent_type: "sage:chief-of-staff" }, { agent_id: "g1", agent_type: "general-purpose" },
@@ -2041,7 +2041,10 @@ test("T1563: under sage the chief and every role change files with each shell fo
   for (const who of actors) {
     const name = `${who.agent_type ?? "the chief"}${who.agent_id ? " (an agent)" : ""}`;
     assert.equal(denied(s.send(bash(lines.join("\n"), FEATURE, who))), undefined, `${name}: every line`);
-    for (const event of fileWrites(join(FEATURE, "README.md"), who)) assert.equal(denied(s.send(event)), undefined, `${name}: ${event.tool_name}`);
+    for (const event of fileWrites(join(FEATURE, "README.md"), who)) {
+      if (who.agent_type === "sage:lead") assert.match(denied(s.send(event)) ?? "", /^sage: the hook cannot read .* so you change no file\./, `T1618: ${name}: ${event.tool_name}: only a builder changes files`);
+      else assert.equal(denied(s.send(event)), undefined, `${name}: ${event.tool_name}`);
+    }
     if (who.agent_type !== "sage:implementer") assert.match(denied(s.send(bash("git reset --hard", FEATURE, who))) ?? "", HARD(3), `${name}: this checkout is on an implementer's task branch`);
   }
   for (const name of ["Bash", "Monitor", "PowerShell", "mcp__terminal__run_in_terminal"]) {
