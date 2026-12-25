@@ -158,7 +158,7 @@ test("T1468: MCP rechecks owner and logbook before saving only the requested lim
   writeFileSync(projectFile, "[agents]\nmax_threads = 6\n");
   writeFileSync(userFile, "[agents]\nmax_concurrent_threads_per_session = 20\n");
   chmodSync(file, 0o600);
-  const pending = await admitRaise(s, "12");
+  const pending = await admitRaise(s, "12", { text: "Raise this project’s Sage agent limit to 12" });
   const reply = await pending.apply();
   assert.match(reply, /Requested 12.*Saved max_agents=12.*0 running, 0 queued/);
   assert.match(reply, /estimate: 6 agents .*if trusted.*20 agents.*under \[agents\] in .*\.codex\/config.toml/);

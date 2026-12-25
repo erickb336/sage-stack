@@ -2,7 +2,7 @@ import { homeEnv, tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, watch, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, watch, writeFileSync } from "node:fs";
 import { uptime } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -74,7 +74,11 @@ test("T1468: linked worktrees share the result but cannot substitute a different
   execFileSync("git", ["init", "-q", other], { env });
   tool.sage(["link", "--separate", "--project", other], env);
   const event = capacityRequest({ project: linked, env }, CODEX, "12");
-  for (const path of [project, other]) assert.ok(denied(await gate({ ...event, tool_input: { ...event.tool_input, project: path } }, { env })));
+  for (const path of [project, other, join(base, "none"), "linked"]) {
+    const why = denied(await gate({ ...event, tool_input: { ...event.tool_input, project: path } }, { env }));
+    assert.match(why, /names another folder than the checkout of this session/, path);
+    assert.ok(why.endsWith(`with the project ${realpathSync(linked)}`), why);
+  }
   assert.equal(await gate(event, { env }), undefined);
   const { capacity } = takeProof({ sessionId: CODEX, callId: event.tool_use_id }, "config", env, event.tool_input);
   const reply = tool.command(["config", "max_agents=12", "--project", linked], env,
@@ -107,7 +111,11 @@ test("T1468: a raise preserves other limits and admits queued runs in order on t
   assert.match((await raise("4", "t1")).text, /Already applied/);
   assert.match(readFileSync(decisions, "utf8"), /raised max_agents from 3 to 4/);
   assert.equal((await raise("5", "t1", "another-chief")).code, 0);
-  assert.equal((await raise("4", "t2")).code, 1, "a competing chief already raised the cap");
+  for (const target of ["4", "5"]) {
+    const refused = await raise(target, "t2");
+    assert.equal(refused.code, 1, "a competing chief already raised the cap");
+    assert.match(refused.text, new RegExp(`limit ${target} is not higher than the saved limit 5, .*Nothing changed\\. To lower the limit, the owner asks a chief in Claude Code\\.`));
+  }
   w.claude("config", "max_agents=2");
   assert.match((await raise("4", "t1")).text, /Already applied.*Saved max_agents=2/);
   assert.equal(queueOf(project, env).limit, 2);

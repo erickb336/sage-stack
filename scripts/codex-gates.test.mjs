@@ -58,26 +58,41 @@ test("T1468: only one direct current owner message authorizes an exact cap chang
   assert.equal(spawnSync("git", ["init", "-q", project], { env }).status, 0);
   const request = options => capacityRequest({ project, env }, base.session_id, "12", options);
   const run = input => gate(input, { env });
-  assert.match(denied(await run(request())), /direct message/, "no shared logbook");
+  assert.match(denied(await run(request())), /no shared logbook.*Ask the chief to give this project a shared logbook, then send the request again/, "no shared logbook");
   codexTool.sage(["link", "--separate", "--project", project], env);
   const { takeProof } = await import(HOOK), meta = { callId: "call_raise", sessionId: base.session_id };
   const file = join(env.SAGE_SHARED_HOME, "config.json"), old = readFileSync(file, "utf8");
   const extra = (type, turn_id = "t1") => [{ type: "event_msg", payload: { type, turn_id } }];
-  for (const bad of [
-    { text: "Raise this project's Sage agent limit to 13" }, { text: "Raise the limit" }, { text: "Quote: Raise this project's Sage agent limit to 12" },
-    { origin: "agent" }, { origin: "harness" }, { trigger: "queue" }, { trigger: "automation_cron_scheduled" },
-    { attribution: { parent_turn_id: "parent" } }, { attribution: { initiating_agent_path: "/root" } },
-    { more: [{ type: "input_text", text: "" }] }, { extra: extra("turn_aborted") }, { extra: extra("task_started", "t2") },
-    { extra: [{ type: "event_msg", payload: { type: "user_message", message: "cancel" } }] },
-    { extra: [{ type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "cancel" }] } }] },
-    { settings: { max_agents: "12", "cycles.large": "3" } }, { settings: { max_agents: "51" }, text: "Raise this project's Sage agent limit to 51" },
+  const said = text => ({ text, settings: { max_agents: /\d+/.exec(text)?.[0] ?? "12" } }), right = "Raise this project's Sage agent limit to 12";
+  const LETTERS = /capital and small letters differ/, SPACES = /its spaces or its apostrophe differ/, TOP = /the number is not from 1 to 50/, AFTER = /after the number, such as a full stop/;
+  const BEFORE = /something comes before/, DIGITS = /no number in digits/, INDIRECT = /does not see the request as one direct message/, BY_AGENT = /an agent started this turn/;
+  for (const [bad, ...causes] of [
+    [{ text: "Raise this project's Sage agent limit to 13" }, /asks for 13, and the call has another number/],
+    [said("Raise the limit"), /latest message is not this request/], [said(`Quote: ${right}`), BEFORE], [said(`${right}.`), AFTER], [said(`${right}\n`), AFTER],
+    [said(right.toLowerCase()), LETTERS], [said(right.replace("12", "51")), TOP], [said(right.replace("12", "0")), TOP], [said(right.replace("12", "07")), /the number starts with 0/],
+    [said(right.replace("12", "twelve")), DIGITS], [said(right.replace("12", "-5")), DIGITS], [said(right.replace(" 12", "  12")), SPACES],
+    ...["‘", "ʼ", "´", "`", "′", "＇", "", "’’"].map(mark => [said(right.replace("'", mark)), mark === "’’" ? /not this request/ : SPACES]),
+    [said("raise this project’s sage agent limit to 051."), LETTERS, /starts with 0/, TOP, AFTER],
+    [{ origin: "agent" }, INDIRECT], [{ origin: "harness" }, INDIRECT], [{ trigger: "queue" }, INDIRECT], [{ trigger: "automation_cron_scheduled" }, /does not show that the owner started this turn/],
+    [{ attribution: { parent_turn_id: "parent" } }, BY_AGENT], [{ attribution: { initiating_agent_path: "/root" } }, BY_AGENT],
+    [{ more: [{ type: "input_text", text: "" }] }, INDIRECT], [{ extra: extra("turn_aborted") }, /this turn ended already/], [{ extra: extra("task_started", "t2") }, /a later turn after this one/],
+    [{ extra: [{ type: "event_msg", payload: { type: "user_message", message: "cancel" } }] }, INDIRECT],
+    [{ extra: [{ type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "cancel" }] } }] }, INDIRECT],
+    [{ settings: { max_agents: "12", "cycles.large": "3" } }, /max_agents goes alone/],
   ]) {
-    const input = request(bad);
-    assert.match(denied(await run(input)), /direct message/, JSON.stringify(bad));
-    assert.equal(takeProof(meta, "config", env, input.tool_input), null);
+    for (const text of [bad.text, ...(bad.text ? [] : ["Raise this project’s Sage agent limit to 12"])]) {
+      const input = request({ ...bad, ...(text ? { text } : {}) }), why = denied(await run(input));
+      for (const cause of causes) assert.match(why, cause, JSON.stringify(bad));
+      if (causes.length === 1) for (const other of [LETTERS, SPACES, TOP, AFTER, BEFORE, DIGITS]) assert.equal(other.test(why), other === causes[0], `${JSON.stringify(bad)}: ${why}`);
+      if (!bad.settings || bad.text) assert.match(why, /asks for 13|Raise this project's Sage agent limit to 12/, "the right form");
+      assert.equal(takeProof(meta, "config", env, input.tool_input), null);
+    }
   }
+  const phone = request({ text: "Raise this project’s Sage agent limit to 12" });
+  assert.equal(await run(phone), undefined, "the curly apostrophe of a phone keyboard");
+  assert.equal(takeProof(meta, "config", env, phone.tool_input).capacity.target, "12");
   assert.equal(denied(await run({ ...request(), ...CHILD })), LOGBOOK);
-  assert.match(denied(await run(pre("Bash", `node ${TOOL} config max_agents=12 --project ${project}`, { cwd: project }))), /direct message/);
+  assert.match(denied(await run(pre("Bash", `node ${TOOL} config max_agents=12 --project ${project}`, { cwd: project }))), /a shell command does not raise the agent limit/);
   const input = request({ trigger: "composer" });
   for (const change of [{ project: SCRATCH_HOME }, { settings: { max_agents: "13" } }, { settings: { "cycles.large": "4" } }]) {
     assert.equal(await run(input), undefined);
