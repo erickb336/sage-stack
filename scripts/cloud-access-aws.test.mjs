@@ -22,7 +22,7 @@ function world(t, cloud = {}, local = {}) {
   const json = (name) => JSON.parse(readFileSync(join(dir, name), "utf8"));
   const start = (extra, options = {}) => spawn("/bin/bash", [SETUP, ...(options.args ?? RUN)], {
     cwd: dir, detached: true, stdio: ["pipe", "pipe", "pipe"],
-    env: { HOME: home, PATH: `${bin}:/usr/bin:/bin`, TMPDIR: dir, FAKE_AWS: dir, AWS_PROFILE: "another-project", AWS_ACCESS_KEY_ID: "AKIAOTHER", ...extra },
+    env: { HOME: home, PATH: `${bin}:/usr/bin:/bin`, TMPDIR: dir, FAKE_AWS: dir, AWS_PROFILE: "another-project", AWS_ACCESS_KEY_ID: "AKIAOTHER", AWS_REGION: "eu-west-1", AWS_DEFAULT_REGION: "eu-west-1", ...extra },
   });
   async function run({ answer = "yes\n", env = {}, args, stopAt, signal = "SIGINT" } = {}) {
     for (const f of ["calls.jsonl", "hangs"]) rmSync(join(dir, f), { force: true });
@@ -51,6 +51,8 @@ function assertClean(r, what) {
   assert.ok(r.calls.every((c) => !c.secretInEnv), `${what}: no environment holds the secret`);
   assert.ok(r.calls.every((c) => !/^(iam|sts|login|logout)/.test(c.step) || c.temp === temp), `${what}: the owner's sign-in stays in the temporary folder`);
 }
+const changes = (r) => r.steps.filter((s) => CHANGES.test(s) || /^configure (save|set)/.test(s));
+const MADE = { user: NAME, policy: { Statement: [{ Action: READS }] } };
 const works = (r) => assert.deepEqual([r.cloud.user, r.cloud.keys.length, r.local[NAME].id, r.local[NAME].region], [NAME, 1, r.cloud.keys[0], "us-east-1"]);
 const endOf = (r) => r.cloud.policy.Statement[0].Condition.DateLessThan["aws:CurrentTime"];
 
@@ -59,6 +61,7 @@ test("the first run makes the user, the rights and one key; the second run only 
   assert.equal(first.code, 0, first.out);
   works(first);
   assertClean(first, "first run");
+  assert.ok(first.calls.every((c) => c.region === null), "the owner's shell chooses no Region");
   assert.equal(first.local[NAME].secret, `SECRET-${first.cloud.keys[0]}/+x`);
   assert.ok([early, inDays()].map((day) => `${day}T00:00:00Z`).includes(endOf(first)), `180 days from today, not ${endOf(first)}`);
 
@@ -80,10 +83,10 @@ test("without a yes nothing changes, and the text says first what the file makes
     const r = await world(t).run({ answer });
     assert.equal(r.code, 1);
     assert.deepEqual([r.cloud.user, r.cloud.keys, r.local], [null, [], {}]);
-    assert.deepEqual(r.steps.filter((s) => CHANGES.test(s) || /^configure (save|set)/.test(s)), []);
+    assert.deepEqual(changes(r), []);
     assertClean(r, `answer ${JSON.stringify(answer)}`);
     const before = r.out.slice(0, r.out.indexOf("Type yes"));
-    for (const part of [/A new user, sample-shop-read/, /account 111122223333, Region us-east-1/, /One new key/, /data of people/, /To end the access/, /until \d{4}-\d\d-\d\d/]) assert.match(before, part);
+    for (const part of [/A new user, sample-shop-read/, /all logs, metrics and alarms of this AWS account in us-east-1, also those of other apps/, /account 111122223333, Region us-east-1/, /One new key/, /data of people/, /To end the access/, /until \d{4}-\d\d-\d\d/]) assert.match(before, part);
   }
 });
 
@@ -134,7 +137,7 @@ test("a key that could not be saved and not be deleted gives the next step", asy
 });
 
 test("on a new computer the file stops with the next step, and --new-key replaces the key", async (t) => {
-  const w = world(t, { user: NAME, keys: ["AKIAOLD"] }), r = await w.run();
+  const w = world(t, { ...MADE, keys: ["AKIAOLD"] }), r = await w.run();
   assert.equal(r.code, 1);
   assert.match(r.out, /AWS has a key for sample-shop-read, but this computer does not[^]*--new-key/);
   assert.deepEqual(r.cloud.keys, ["AKIAOLD"]);
@@ -146,14 +149,77 @@ test("on a new computer the file stops with the next step, and --new-key replace
   assert.notEqual(next.cloud.keys[0], "AKIAOLD");
 });
 
-test("a profile of the same name with another key or another sign-in stops the file before a change", async (t) => {
-  for (const [cloud, mine] of [[{}, { id: "AKIAELSE" }], [{ user: NAME, keys: ["AKIAOLD"] }, { id: "AKIAELSE" }], [{}, { login: "owner" }]]) {
-    const r = await world(t, cloud, { [NAME]: mine }).run();
-    assert.equal(r.code, 1);
-    assert.match(r.out, /its key is not in the AWS project that you chose/);
-    assert.deepEqual([r.steps.filter((s) => CHANGES.test(s)), r.local[NAME]], [[], mine]);
-    assertClean(r, "another project");
+const FULL = [...RUN, "--new-key"], both = (check) => Promise.all([RUN, FULL].map(check));
+
+test("a user of that name that this file did not make stays as it is, also with --new-key", async (t) => {
+  const others = { "an attached policy": { attached: ["AmazonSESFullAccess"] }, "a second inline policy": { inline: ["send-mail"] }, "a group": { groups: ["admins"] },
+    "only its own inline policy": { policy: null, inline: ["send-mail"], keys: [] }, "a key and no policy": { policy: null }, "a group and nothing else": { policy: null, groups: ["admins"], keys: [] } };
+  for (const [what, other] of Object.entries(others)) await both(async (args) => {
+    const r = await world(t, { ...MADE, keys: ["AKIALIVE"], ...other }).run({ args });
+    assert.equal(r.code, 1, what);
+    assert.match(r.out, /not as this file makes it[^]*Nothing was changed\.[^]*another project name/, what);
+    assert.deepEqual([changes(r), r.cloud.keys, r.local], [[], other.keys ?? ["AKIALIVE"], {}], what);
+    assertClean(r, what);
+  });
+});
+
+test("a user of this file that a first run left half made goes on", async (t) => {
+  for (const half of [{ user: NAME }, MADE]) await both(async (args) => {
+    const r = await world(t, half).run({ args });
+    assert.equal(r.code, 0, r.out);
+    assert.ok(!r.steps.includes("iam create-user"));
+    works(r);
+  });
+});
+
+test("a failure and a stop at each look at the user or at the local key change nothing", async (t) => {
+  const mine = { [NAME]: { id: "AKIAELSE" } };
+  for (const step of ["iam list-user-policies", "iam list-attached-user-policies", "iam list-groups-for-user", "sts get-access-key-info"]) {
+    await Promise.all([{ env: { FAKE_AWS_FAIL: step } }, { stopAt: step }].map(async (how) => {
+      const r = await world(t, { ...MADE, keys: ["AKIAOLD"] }, mine).run(how);
+      assert.notEqual(r.code, 0, step);
+      assert.ok(r.steps.includes(step));
+      assert.deepEqual([changes(r), r.cloud.keys, r.local], [[], ["AKIAOLD"], mine], step);
+      assertClean(r, step);
+    }));
   }
+});
+
+test("a key of another AWS account, or another sign-in, under the same name is never replaced", async (t) => {
+  const cases = [[{ elsewhere: { AKIAELSE: "999988887777" } }, { id: "AKIAELSE", secret: "SECRET-mine" }, /from another AWS account, 999988887777\. You chose account 111122223333[^]*wrong AWS project in the browser/],
+    [{}, { login: "owner" }, /no key in it, so it can be another sign-in/]];
+  for (const [cloud, mine, says] of cases) for (const user of [{}, { ...MADE, keys: ["AKIAOLD"] }]) await both(async (args) => {
+    const r = await world(t, { ...user, ...cloud }, { [NAME]: mine }).run({ args });
+    assert.equal(r.code, 1);
+    assert.match(r.out, says);
+    assert.deepEqual([changes(r), r.cloud.keys, r.local[NAME]], [[], user.keys ?? [], mine]);
+    assertClean(r, "another account");
+  });
+});
+
+test("a local key that AWS does not have for this user is replaced only with --new-key, and the text says so before the yes", async (t) => {
+  for (const [cloud, says] of [[{}, /now for sample-shop-read is replaced here, and this computer cannot get it back\.[^]*from this account/], [{ unknown: ["AKIAELSE"] }, /now for sample-shop-read is replaced here[^]*AWS did not say which account it is from/]]) {
+    const w = world(t, { ...MADE, keys: ["AKIAOLD"], ...cloud }, { [NAME]: { id: "AKIAELSE" } }), r = await w.run();
+    assert.equal(r.code, 1);
+    assert.match(r.out, /does not have it\. Nothing was changed\.[^]*--new-key/);
+    assert.deepEqual(changes(r), []);
+    const next = await w.run({ args: FULL });
+    assert.equal(next.code, 0, next.out);
+    assert.match(next.out.slice(0, next.out.indexOf("Type yes")), says);
+    works(next);
+  }
+  const w = world(t);
+  await w.run();
+  const again = await w.run({ args: FULL });
+  assert.match(again.out.slice(0, again.out.indexOf("Type yes")), /is that old key: it is replaced here/);
+  works(again);
+});
+
+test("the settings of the owner's shell do not show the new key", async (t) => {
+  const r = await world(t).run({ env: { SHELLOPTS: "allexport:xtrace", PAIR: "x", KEY_ID: "x" } });
+  assert.equal(r.code, 0, r.out);
+  works(r);
+  assertClean(r, "xtrace and allexport");
 });
 
 test("a user that can do more than read gets no key", async (t) => {

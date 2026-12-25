@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, appendFileSync } from "node:fs";
+import { existsSync, fstatSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, appendFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 const args = process.argv.slice(2), env = process.env, world = env.FAKE_AWS;
@@ -10,7 +10,7 @@ const save = () => { writeFileSync(stateFile, JSON.stringify(cloud)); writeFileS
 const fail = (message, code = 254) => { console.error(message); process.exit(code); };
 const say = (text) => process.stdout.write(`${text}\n`);
 
-appendFileSync(join(world, "calls.jsonl"), `${JSON.stringify({ step, args, temp: env.AWS_CONFIG_FILE ? dirname(env.AWS_CONFIG_FILE) : null, secretInEnv: Object.values(env).some((v) => v.includes("SECRET-")) })}\n`);
+appendFileSync(join(world, "calls.jsonl"), `${JSON.stringify({ step, args, temp: env.AWS_CONFIG_FILE ? dirname(env.AWS_CONFIG_FILE) : null, secretInEnv: Object.values(env).some((v) => v.includes("SECRET-")), region: env.AWS_REGION ?? env.AWS_DEFAULT_REGION ?? null })}\n`);
 
 const signedIn = () => existsSync(env.AWS_LOGIN_CACHE_DIRECTORY ?? "/nowhere") && readdirSync(env.AWS_LOGIN_CACHE_DIRECTORY).length > 0;
 const noUser = (what) => fail(`An error occurred (NoSuchEntity) when calling the ${what} operation: The user with name ${at("--user-name")} cannot be found.`);
@@ -18,13 +18,17 @@ const actions = () => { const from = args.indexOf("--action-names") + 1, rest = 
 
 const STEPS = {
   "--version": () => say("aws-cli/stand-in"),
-  login: () => { mkdirSync(env.AWS_LOGIN_CACHE_DIRECTORY, { recursive: true }); writeFileSync(join(env.AWS_LOGIN_CACHE_DIRECTORY, "session.json"), "owner"); writeFileSync(env.AWS_CONFIG_FILE, "[profile setup]\n"); },
+  login: () => { if (!fstatSync(0).isCharacterDevice()) fail("aws login asks its own questions when it has a terminal"); mkdirSync(env.AWS_LOGIN_CACHE_DIRECTORY, { recursive: true }); writeFileSync(join(env.AWS_LOGIN_CACHE_DIRECTORY, "session.json"), "owner"); writeFileSync(env.AWS_CONFIG_FILE, "[profile setup]\n"); },
   logout: () => rmSync(join(env.AWS_LOGIN_CACHE_DIRECTORY, "session.json"), { force: true }),
   "sts get-caller-identity": () => say(cloud.account),
+  "sts get-access-key-info": () => { const id = at("--access-key-id"); if (cloud.unknown?.includes(id)) fail("An error occurred (ValidationError) when calling the GetAccessKeyInfo operation"); say(cloud.elsewhere?.[id] ?? cloud.account); },
+  "iam list-user-policies": () => cloud.user ? say([...(cloud.policy ? [cloud.policyName ?? "read-logs-and-metrics"] : []), ...(cloud.inline ?? [])].join("\t")) : noUser("ListUserPolicies"),
+  "iam list-attached-user-policies": () => cloud.user ? say((cloud.attached ?? []).join("\t")) : noUser("ListAttachedUserPolicies"),
+  "iam list-groups-for-user": () => cloud.user ? say((cloud.groups ?? []).join("\t")) : noUser("ListGroupsForUser"),
   "iam list-access-keys": () => cloud.user ? say(cloud.keys.join("\t")) : noUser("ListAccessKeys"),
   "iam create-user": () => { cloud.user = at("--user-name"); },
   "iam wait": () => cloud.user || fail("Waiter UserExists failed", 255),
-  "iam put-user-policy": () => { if (!cloud.user) noUser("PutUserPolicy"); cloud.policy = JSON.parse(at("--policy-document")); },
+  "iam put-user-policy": () => { if (!cloud.user) noUser("PutUserPolicy"); cloud.policy = JSON.parse(at("--policy-document")); cloud.policyName = at("--policy-name"); },
   "iam simulate-principal-policy": () => say(actions().map((a) => cloud.wide || cloud.policy.Statement[0].Action.includes(a) ? "allowed" : "implicitDeny").join("\t")),
   "iam delete-access-key": () => { cloud.keys = cloud.keys.filter((k) => k !== at("--access-key-id")); },
   "iam create-access-key": () => { const id = `AKIA${++cloud.made}`; cloud.keys.push(id); return () => say(`${id}\tSECRET-${id}/+x`); },
