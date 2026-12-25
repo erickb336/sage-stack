@@ -115,8 +115,10 @@ How the lead and the models work: see [Agents, limits and settings](limits.md).
 A builder is a lead that builds its task itself, with no implementer. A fresh code reviewer and a fresh QA still check each version. Every other task keeps the way above: its lead changes no files.
 
 - **To mark a task:** the chief that has it writes one line in its decision trail before the lead starts: `sage log T12 "trial T10 arm trial" --why "the builder trial"`. T10 is the task of the trial.
+- **What the lead's brief says:** that this is the builder trial. Without these words, the lead starts an implementer, also on a marked task. The brief also gives the text for the code reviewer and for QA, which the builder copies word for word.
 - **To take the mark off:** the same line with `arm base`.
 - **What the mark allows:** the lead changes files only in a linked worktree on its task's branch, and in its run's scratch folder.
+- **When an instruction text changed** (for example `AGENTS.md` or a skill): the chief records its evidence with `sage evidence`, after the builder's run is done (`sage run done`). The builder's report names each changed duty and the review run for it.
 - **Where it works:** in Claude Code, on a [shared logbook](shared-logbooks.md).
 
 ### The look check
