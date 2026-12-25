@@ -23,16 +23,10 @@ export function validUsageSnapshot(row) {
   return id(row.usage_provider) && id(row.usage_interface) && ["measured", "unavailable"].includes(row.usage_capability)
     && row.usage_binding === "chief-declared-unauthenticated" && usageText(row.usage_reason) && usageText(row.usage_basis);
 }
-export function usageCounts(runs) {
-  const ended = runs.filter(r => r.status === "done");
-  const measured = ended.filter(r => tokenCount(r.tokens)).length;
-  const unavailable = ended.filter(r => !tokenCount(r.tokens) && r.usage_status === "unavailable").length;
-  const legacy = ended.length - measured - unavailable;
-  return { measured, unavailable, legacy, partial: unavailable + legacy > 0 };
-}
 export function usageSummary(runs) {
-  const c = usageCounts(runs);
-  return `${c.partial ? "partial measured total; " : ""}${c.measured} measured, ${c.unavailable} unavailable, ${c.legacy} legacy-unrecorded`;
+  const done = runs.filter(r => r.status === "done").map(runMeasure), measured = done.filter(m => m.weighted !== null || m.own !== null).length;
+  const typed = done.filter(m => m.weighted === null && m.peak !== null).length, not = done.length - measured - typed;
+  return `${not + typed ? "partial measured total; " : ""}${measured} measured, ${not} not measured${typed ? `, ${typed} typed` : ""}`;
 }
 export const SPEND_FIELDS = ["spend_input", "spend_cache_write", "spend_cache_read", "spend_output", "spend_weighted"];
 const spendCount = value => /^(0|[1-9]\d{0,14})$/.test(value ?? "") ? Number(value) : null;
@@ -55,12 +49,11 @@ export function measureTotals(runs) {
   }
   return total;
 }
-export function spendText(runs, n = String) {
-  const t = measureTotals(runs.filter(r => r.status === "done"));
-  return [`${n(t.weighted)} weighted tokens${t.uncounted ? ` (${t.uncounted} done without a weighted count)` : ""}`,
-    ...Object.entries(t.providers).filter(([, o]) => o.counted).map(([p, o]) => `${p} own count ${n(o.tokens)}`)].join(" · ");
+export function spendText(runs, n = String, unit = "") {
+  const t = measureTotals(runs.filter(r => r.status === "done")), providers = Object.entries(t.providers);
+  return [...(t.counted || !t.uncounted && !providers.length ? [n(t.weighted) + unit] : []), ...providers.filter(([, o]) => o.counted).map(([p, o]) => `${p} own count ${n(o.tokens)}`)].join(" · ") || "not measured";
 }
 export function measureLabel(run) {
   const m = runMeasure(run);
-  return m.weighted !== null ? `${m.weighted} weighted tokens` : m.own !== null ? `${m.own} tokens, ${m.provider} own count` : m.peak !== null ? `peak context ${m.peak}` : "tokens unknown";
+  return m.weighted !== null ? `${m.weighted} weighted tokens` : m.own !== null ? `${m.own} tokens, ${m.provider} own count` : m.peak !== null ? `peak context ${m.peak}` : "not measured";
 }

@@ -109,7 +109,7 @@ test("T483: each review or QA verdict that no kept report backs is refused, with
   const lead = s.reviewed("T1", "lead");
   assert.equal(verdict("review-clean", lead), `sage: ${lead} is a lead run, so it backs no review-clean verdict: only a code-reviewer run does. Nothing changed.`);
   const running = s.ok("run", "add", "T1", "--role", "code-reviewer").split(" ")[0];
-  assert.equal(verdict("review-clean", running), `sage: ${running} still runs: end it after its helper's report (sage run done ${running} --status done --tokens <n>), then record its verdict. Nothing changed.`);
+  assert.equal(verdict("review-clean", running), `sage: ${running} still runs: end it after its helper's report (sage run done ${running} --status done), then record its verdict. Nothing changed.`);
   const other = s.reviewed("T2", "code-reviewer", reportFor("review-clean"));
   assert.equal(verdict("review-clean", other), `sage: ${other} is a run of T2, not of T1: name the code-reviewer run of T1 whose report backs this verdict. Nothing changed.`);
   const bare = s.reviewed("T1", "code-reviewer");

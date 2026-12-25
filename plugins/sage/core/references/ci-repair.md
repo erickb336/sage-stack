@@ -33,7 +33,7 @@ $ sage run add T1 --role implementer --branch sage/t1-example
 → R2 running · implementer on T1
 > R2 sage:implementer
 < R2 done: none
-$ sage run done R2 --status done --tokens 41000
+$ sage run done R2 --status done
 $ sage task T1 set state=reviewing pr=12
 $ wait T1 --ci
 → CI fail · PR 12 · <sha>
@@ -49,7 +49,7 @@ $ sage run add T1 --role implementer --branch sage/t1-example
 → R3 running · implementer on T1
 > R3 sage:implementer
 < R3 done: none
-$ sage run done R3 --status done --tokens 30000
+$ sage run done R3 --status done
 $ wait T1 --ci
 → CI pass · PR 12 · <sha>
 $ sage finding close T1 F-T1-1

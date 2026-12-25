@@ -177,6 +177,8 @@ test("T1193: Stats count the weighted tokens of the transcripts, keep an old row
   assert.equal(stats.total.tokens, 800000, "only the weighted count is added; the old count and the provider's own count are not");
   assert.deepEqual(stats.total.measure, { weighted: 800000, counted: 1, uncounted: 1, peak: 310727, providers: { codex: { tokens: 52000, counted: 1, uncounted: 1 } } });
   assert.deepEqual(stats.perWeek.tokens.at(-1), 800000);
+  const none = boardStats(model(source("claude", [book("claude", "gamma-cccccc", "gamma", table({ tasks: [task("T1", "building")], runs: runs.slice(1) }))])));
+  assert.deepEqual([none.total.tokens, none.projects[0].tokens], [null, null], "T1291: runs with no weighted count give no 0");
   const panel = taskPanel(built, built.tasks[0].key);
   assert.deepEqual(panel.runs.map(r => [r.weighted, r.peak, r.provider, r.own]), [[800000, 190000, null, null], [null, 310727, null, null], [null, null, "codex", 52000], [null, null, "codex", null]]);
   assert.deepEqual([panel.cost.weighted, panel.cost.counted, panel.cost.peak, panel.cost.providers.codex.tokens], [800000, 1, 310727, 52000]);

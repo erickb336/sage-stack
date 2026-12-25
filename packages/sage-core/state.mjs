@@ -1240,7 +1240,7 @@ function backingProblem(dir, task, kind, opt) {
   if (!run) return `${opt.run} is not a run in this logbook: name the ${who} run of ${task.id} whose report backs this verdict.`;
   if (run.task !== task.id) return `${run.id} is a run of ${run.task}, not of ${task.id}: name the ${who} run of ${task.id} whose report backs this verdict.`;
   if (!roles.includes(run.role)) return `${run.id} is ${article(run.role)} run, so it backs no ${kind} verdict: only ${article(who)} run does.`;
-  if (run.status === "running") return `${run.id} still runs: end it after its helper's report (sage run done ${run.id} --status done --tokens <n>), then record its verdict.`;
+  if (run.status === "running") return `${run.id} still runs: end it after its helper's report (sage run done ${run.id} --status done), then record its verdict.`;
   if (run.status !== "done") return `${run.id} ended as ${run.status}, so it backs no verdict. ${again}`;
   const kept = keptOf(dir, run.id);
   if (!kept) return `${run.id} has no kept report: sage keeps a helper's report at its stop only when it knows the helper's run, by the first line of its brief, "Run ${run.id} · task ${task.id}", or by its task name with the run (sage_<role>_t<n>_r<n>). ${again}`;
@@ -3145,7 +3145,7 @@ function status(dir, save) {
     `sage · ${shownName({ name: basename(dir), ...logbookIdentity(dir) })} · ${now().slice(11, 16)} UTC`,
     `tasks   ${tasks.length}${Object.entries(count).map(([s, n]) => ` · ${s} ${n}`).join("")}`,
     `gates   ${gates.length} open${gates.map((g) => ` · ${g.id} ${gateShort(g, graph)} (default: ${g.default || "none"})`).join("")}${board.length ? ` · ${board.length} answered on the board, not picked up yet${board.map((g) => ` · ${g.id} ${gateShort(g, graph)} (board answer: ${visible(pendingOf(g).answer)})`).join("")}` : ""}`,
-    `agents  ${runs.length} runs · ${runs.filter((r) => r.status === "running").length} running${queueOrder(runs).length ? ` · ${queueOrder(runs).length} queued` : ""} · about ${spendText(runs, (n) => `${Math.round(n / 1000)}k`)} · ${usageSummary(runs)}`,
+    `agents  ${runs.length} runs · ${runs.filter((r) => r.status === "running").length} running${queueOrder(runs).length ? ` · ${queueOrder(runs).length} queued` : ""} · ${spendText(runs, (n) => `about ${Math.round(n / 1000)}k`, " weighted tokens")} · ${usageSummary(runs)}`,
   ];
   lines.push(...dueRuns(dir).map((run) => `report  ${dueLine(dir, run)}`));
   const waiting = tasks.filter((t) => !ENDED.includes(t.state)).map((t) => [t, shownOpen(t, graph)]).filter(([, open]) => open.length);
@@ -3160,7 +3160,7 @@ function status(dir, save) {
   for (const r of runs) (runsOf.get(r.task) ?? runsOf.set(r.task, []).get(r.task)).push(r);
   lines.push(...tasks.map(t => {
     const own = runsOf.get(t.id) ?? [];
-    return `usage ${t.id} · ${spendText(own)} · ${usageSummary(own)}`;
+    return `usage ${t.id} · ${spendText(own, String, " weighted tokens")} · ${usageSummary(own)}`;
   }));
   const nameCell = ({ name, given }) => { const text = name.replace(/[\\|*_<>`]/g, "\\$&"); return given ? text : `*${text}*`; };
   const table = ["", "| Task | Name | State | Size | Round | PR | Title |", "| --- | --- | --- | --- | --- | --- | --- |", ...tasks.map((t) => `| ${t.id} | ${nameCell(names.get(t.id))} | ${t.state} | ${t.size} | ${t.round} | ${t.pr} | ${t.title} |`)];
@@ -3181,23 +3181,23 @@ function stats(dir, only) {
   const measured = (rs) => measureTotals(rs.filter((r) => r.status === "done"));
   const k = (n) => `${Math.round(n / 1000)}k`;
   const esc = (v) => String(v).replace(/\|/g, "\\|");
-  const others = (m) => Object.entries(m.providers).map(([p, o]) => ` · ${esc(p)} own count ${k(o.tokens)}`).join("");
+  const later = (rs) => spendText(rs.filter((r) => whole(r.round) >= 1), k);
   const counts = (values) => [...values.reduce((m, v) => m.set(v, (m.get(v) ?? 0) + 1), new Map())].sort(([a], [b]) => (a < b ? -1 : 1)).map(([v, n]) => `${esc(v)}: ${n}`).join(" · ") || "none";
   const rows = tasks.map((t) => {
     const own = runs.get(t.id) ?? [], found = findings.get(t.id) ?? [];
     const cycle = (f) => { const c = f.run && cycles.get(`${t.id}\t${f.run}`); return c ? `cycle ${c}` : "none"; };
-    return { t, own, found, m: measured(own), later: measured(own.filter((r) => whole(r.round) >= 1)), round: whole(t.round || "0"), cycle };
+    return { t, own, found, m: measured(own), round: whole(t.round || "0"), cycle };
   }).sort((a, b) => b.m.weighted - a.m.weighted);
   const sum = (f) => rows.reduce((n, r) => n + f(r), 0);
-  if (!sum((r) => r.own.length + r.found.length)) return "No review runs yet.\nData starts when a review or QA run ends with run done <R> --status done --tokens <n>, and its findings name it with finding add --run <R>.";
-  const more = rows.length - TOP, all = measured(rows.flatMap((r) => r.own)), peak = (m) => (m.peak === null ? "none" : k(m.peak));
+  if (!sum((r) => r.own.length + r.found.length)) return "No review runs yet.\nData starts when a review or QA run ends, and its findings name it with finding add --run <R>.";
+  const more = rows.length - TOP, each = rows.flatMap((r) => r.own), all = measured(each), peak = (m) => (m.peak === null ? "none" : k(m.peak));
   return [
-    "Tokens in thousands (k), of done runs only. Weighted is the run's summed usage over all its API calls, weighted by price, from its transcript; a run without one has no weighted count. Peak context is the largest context of one API call, the count that run done --tokens records. A provider's own count is its own measure, never added to weighted. A round is one repair of findings; after round 0 counts the runs of round 1 and later. A cycle is one set of reviews and QA on one head commit.",
-    `total · ${rows.length} tasks · ${sum((r) => r.own.length)} review runs (${all.uncounted} done without a weighted count) · ${k(all.weighted)} weighted · ${k(sum((r) => r.later.weighted))} after round 0 · peak context ${peak(all)}${others(all)} · ${sum((r) => r.round ?? 0)} rounds · ${sum((r) => r.found.length)} findings`,
+    "Tokens in thousands (k), of done runs only. Weighted is the run's summed usage over all its API calls, weighted by price, from its transcript; a run without one is not measured. Peak context is the count that an agent typed for an older run (the largest context of one API call), never a measure. A provider's own count is its own measure, never added to weighted. A round is one repair of findings; after round 0 counts the runs of round 1 and later. A cycle is one set of reviews and QA on one head commit.",
+    `total · ${rows.length} tasks · ${each.length} review runs (${all.uncounted} done without a weighted count) · ${spendText(each, k, " weighted")} · after round 0: ${later(each)} · peak context ${peak(all)} · ${sum((r) => r.round ?? 0)} rounds · ${sum((r) => r.found.length)} findings`,
     "",
     "| Task | Review runs | Weighted | After round 0 | Peak context | Rounds | Findings by role | Findings by cycle | Usage |", "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
-    ...rows.slice(0, TOP).map((r) => `| ${esc(r.t.id)} | ${r.own.length} | ${k(r.m.weighted)}${others(r.m)} | ${k(r.later.weighted)} | ${peak(r.m)} | ${r.round ?? "invalid"} | ${counts(r.found.map((f) => f.source))} | ${counts(r.found.map(r.cycle))} | ${usageSummary(r.own)} |`),
-    "", `usage total · ${usageSummary(rows.flatMap(r => r.own))}`,
+    ...rows.slice(0, TOP).map((r) => `| ${esc(r.t.id)} | ${r.own.length} | ${spendText(r.own, k)} | ${later(r.own)} | ${peak(r.m)} | ${r.round ?? "invalid"} | ${counts(r.found.map((f) => f.source))} | ${counts(r.found.map(r.cycle))} | ${usageSummary(r.own)} |`),
+    "", `usage total · ${usageSummary(each)}`,
     ...(rows.some(r => usageSummary(r.own).startsWith("partial")) ? ["Partial totals do not establish which task cost less."] : []),
     ...(more > 0 ? ["", `${more} more tasks not shown; use --task <T>`] : []),
   ].join("\n");
@@ -4374,14 +4374,11 @@ function act(cmd, pos, opt, dir, env, skip, project) {
           return `${run.id} ${st} · added ${adds.map((c) => LATER[c][1]).join(" and ")}`;
         }
         if (st === "failed" && opt.why === undefined) refuse(`run done --status failed needs --why "<the reason>": one line of at most ${FAILURE_MAX} characters that says why ${run.id} failed, for example --why "its agent stopped with no report". The board shows it to the owner. Nothing changed.`);
-        const kept = opt.tokens === undefined ? keptUsage(dir, run) : undefined;
-        const counted = opt.tokens !== undefined || unavailable || kept;
-        if (st === "done" && CHECKERS.includes(run.role) && !counted) refuse(`${run.id} is ${article(run.role)} run, so run done --status done needs --tokens with its tokens as a whole number, for example --tokens 52000. Nothing changed.`);
-        if (run.role === "lead" && st !== "failed" && !run.usage_interface && !counted) refuse(`${run.id} is a lead run, so run done --status ${st} needs --tokens with the lead's own tokens from its usage, as a whole number, for example --tokens 120000. When its usage gave no count, add --usage unavailable with --usage-source, --usage-evidence (the reason) and --report. Only --status failed, for a lead that gave no report, leaves them out. Nothing changed.`);
-        if (kept) Object.assign(run, kept);
+        const kept = keptUsage(dir, run);
+        if (kept?.tokens || kept && opt.tokens === undefined) Object.assign(run, kept);
         else if (unavailable) Object.assign(run, { usage_status: "unavailable", usage_source: opt["usage-source"], usage_evidence: opt["usage-evidence"] });
-        else if (opt.tokens !== undefined) Object.assign(run, { usage_status: "measured", usage_source: opt["usage-source"] ?? "", usage_evidence: opt["usage-evidence"] ?? "" });
-        Object.assign(run, { status: st, tokens: opt.tokens ?? run.tokens, report: opt.report ?? run.report, ended: now(), ...(opt.why !== undefined && { failure: opt.why }) });
+        else if (opt.tokens !== undefined) Object.assign(run, { tokens: opt.tokens, usage_status: "measured", usage_source: opt["usage-source"] ?? "", usage_evidence: opt["usage-evidence"] ?? "" });
+        Object.assign(run, { status: st, report: opt.report ?? run.report, ended: now(), ...(opt.why !== undefined && { failure: opt.why }) });
         if (CHECKERS.includes(run.role)) Object.assign(run, keptResult(dir, run.id));
         const admitted = admit(dir, env, runs);
         write(dir, "runs", runs);

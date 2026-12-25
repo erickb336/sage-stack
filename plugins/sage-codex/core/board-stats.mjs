@@ -87,6 +87,7 @@ function repairs(counts) {
   return merged ? { share: Math.round(repaired / merged * 100), mean: Math.round(rounds / merged * 10) / 10 } : null;
 }
 
+const tokensOf = ({ tokens, runs, measure }) => measure.counted || !runs ? tokens : null;
 export function boardStats(model, project = null, disk = new Map()) {
   const at = time(model.at), first = mondayOf(at) - (STATS_WEEKS - 1) * WEEK;
   const shown = (model.projects ?? []).filter(item => project === null || item.key === project);
@@ -95,7 +96,7 @@ export function boardStats(model, project = null, disk = new Map()) {
   const open = Object.fromEntries(WORDS.filter(word => !["done", "stopped"].includes(word)).map(word => [word, 0])), rounds = [0, 0, 0, 0];
   let needs = 0, bytes = 0;
   const projects = shown.map(item => {
-    const part = byProject.get(item.key) ?? zero(), row = { key: item.key, name: names.get(item.key), archived: !!item.archived, merged: part.merged, open: part.open, needs: (item.needsOwner ?? 0) - (item.problems ?? 0), tokens: part.tokens, disk: (item.books ?? []).reduce((n, book) => n + (disk.get(book) ?? 0), 0) };
+    const part = byProject.get(item.key) ?? zero(), row = { key: item.key, name: names.get(item.key), archived: !!item.archived, merged: part.merged, open: part.open, needs: (item.needsOwner ?? 0) - (item.problems ?? 0), tokens: tokensOf(part), disk: (item.books ?? []).reduce((n, book) => n + (disk.get(book) ?? 0), 0) };
     fold(total, part); needs += row.needs; bytes += row.disk;
     return { ...row, hours: hours(part.ms) };
   });
@@ -107,7 +108,7 @@ export function boardStats(model, project = null, disk = new Map()) {
     at: model.at, project, weeks: Array.from({ length: STATS_WEEKS }, (_, i) => new Date(first + i * WEEK).toISOString().slice(0, 10)),
     logbooks: shown.reduce((n, item) => n + (item.books?.length ?? 0), 0), gaps,
     empty: !shown.some(item => item.tasks > 0) && !gaps.length,
-    total: { merged: total.merged, undated: total.undated, open: total.open, needs, hours: hours(total.ms), tokens: total.tokens, runs: total.runs, measure: total.measure, noTime: total.noTime, rounds: repairs(total.rounds), disk: bytes },
+    total: { merged: total.merged, undated: total.undated, open: total.open, needs, hours: hours(total.ms), tokens: tokensOf(total), runs: total.runs, measure: total.measure, noTime: total.noTime, rounds: repairs(total.rounds), disk: bytes },
     perWeek: { merged: total.perWeek.merged, hours: total.perWeek.ms.map(hours), tokens: total.perWeek.tokens },
     open: Object.entries(open).filter(([word, count]) => count || word !== "unknown").map(([word, count]) => ({ word, count })),
     rounds: ["0", "1", "2", "3 or more"].map((label, i) => ({ label, count: rounds[i] })),

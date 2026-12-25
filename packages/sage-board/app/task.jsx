@@ -129,7 +129,7 @@ function Cost({ task, brief }) {
   return (
     <Section label="Cost" extra={cost.runs === 1 ? "1 run" : `${cost.runs} runs`}>
       <p>Agent time: {cost.timed ? <><strong>{hours(cost.ms)}</strong>{of(cost.ms, budget?.ms, hours, "time")}</> : <><strong>{UNKNOWN}</strong> <span className="faint">· no run of this task has a start time</span></>}</p>
-      <p>Weighted tokens: {cost.counted ? <><strong>{tokens(cost.weighted)}</strong>{of(cost.weighted, budget?.tokens, tokens, "tokens")}</> : <><strong>{UNKNOWN}</strong> <span className="faint">· no run of this task has a weighted count</span></>}</p>
+      <p>Weighted tokens: {cost.counted ? <><strong>{tokens(cost.weighted)}</strong>{of(cost.weighted, budget?.tokens, tokens, "tokens")}</> : <strong>not measured</strong>}</p>
       {otherCounts(cost) && <p className="faint">{otherCounts(cost)}</p>}
     </Section>
   );

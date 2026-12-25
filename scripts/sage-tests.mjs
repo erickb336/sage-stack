@@ -822,7 +822,7 @@ test("T266-LEAD-SHOWN: status counts a lead run like any run, and the chat board
   s.ok("task", "add", "--name", "t", "--priority", "P2", "--title", "t", "--size", "small");
   s.ok("run", "add", "T1", "--role", "lead");
   s.ok("run", "add", "T1", "--role", "implementer", "--branch", "claude/t1");
-  assert.match(s.ok("status"), /^agents {2}2 runs · 2 running · about 0k weighted tokens · 0 measured, 0 unavailable, 0 legacy-unrecorded$/m);
+  assert.match(s.ok("status"), /^agents {2}2 runs · 2 running · about 0k weighted tokens · 0 measured, 0 not measured$/m);
   const board = s.ok("board", "this");
   assert.match(board, /\n### Moving now\n- ▶ t: in the plan, 2 agents at work, \d+ min\.\n/u, board);
 });
@@ -3073,27 +3073,16 @@ test("T346: finding move clears the finding's run, as that run is a run of the o
   assert.deepEqual(rows(s.dir, "findings").map((f) => [f.task, f.key, f.run, f.class]), [["T2", "F-T2-1", "", "copy"]]);
 });
 
-test("T346: a done review, QA or evidence-review run needs --tokens as a whole number; other roles and other statuses do not", () => {
+test("T346: --tokens of any run and status is a whole number of 1 to 12 digits, and a wrong one ends no run", () => {
   const s = store();
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "a", "--size", "small");
-  for (const role of ["code-reviewer", "security-reviewer", "ux-reviewer", "qa", "evidence-review", "implementer --branch claude/t1", "pe"]) s.ok("run", "add", "T1", "--role", ...role.split(" "));
-  for (const id of ["R1", "R2", "R3", "R4", "R5"]) {
-    assert.match(s.no("run", "done", id, "--status", "done"), new RegExp(`^sage: ${id} is an? \\S+ run, so run done --status done needs --tokens with its tokens as a whole number, for example --tokens 52000\\. Nothing changed\\.$`), id);
-    for (const bad of ["abc", "0", "1.5", "-3"]) s.no("run", "done", id, "--status", "done", `--tokens=${bad}`);
+  s.ok("run", "add", "T1", "--role", "qa");
+  for (const [status, bad] of [["done", "0"], ["done", "1.5"], ["done", "1e5"], ["done", "1234567890123"], ["failed", "abc"]]) {
+    assert.equal(s.no("run", "done", "R1", "--status", status, ...(status === "failed" ? ["--why", "stopped"] : []), "--tokens", bad), `sage: --tokens is a whole number from 1 to 12 digits, for example --tokens 52000; not "${bad}". Nothing changed.`);
   }
-  assert.ok(rows(s.dir, "runs").slice(0, 5).every((r) => r.status === "running"), "no refused run ended");
-  const big = 'sage: --tokens is a whole number from 1 to 12 digits, for example --tokens 52000; not "1234567890123". Nothing changed.';
-  assert.equal(s.no("run", "done", "R1", "--status", "done", "--tokens", "1234567890123"), big, "13 digits is a typo, not a run's tokens");
-  assert.equal(s.no("run", "done", "R2", "--status", "failed", "--why", "stopped", "--tokens", "abc"), 'sage: --tokens is a whole number from 1 to 12 digits, for example --tokens 52000; not "abc". Nothing changed.', "every status checks its --tokens");
-  assert.equal(s.no("run", "done", "R6", "--status", "done", "--tokens", "1e5"), 'sage: --tokens is a whole number from 1 to 12 digits, for example --tokens 52000; not "1e5". Nothing changed.');
+  assert.equal(rows(s.dir, "runs")[0].status, "running");
   assert.equal(s.ok("run", "done", "R1", "--status", "done", "--tokens", "123456789012"), "R1 done");
-  assert.equal(s.ok("run", "done", "R2", "--status", "failed", "--why", "stopped"), "R2 failed", "a failed run has no report to count");
-  assert.equal(s.ok("run", "done", "R3", "--status", "blocked", "--tokens", "900"), "R3 blocked");
-  assert.equal(s.ok("run", "done", "R6", "--status", "done"), "R6 done", "an implementer gives tokens when it has them");
-  assert.equal(s.ok("run", "done", "R7", "--status", "done"), "R7 done");
-  assert.equal(s.no("run", "done", "R1", "--status", "done", "--tokens", "99"), "sage: R1 already ended as done with its tokens, and --tokens never replaces it. Nothing changed.");
-  assert.equal(s.no("run", "done", "R2", "--status", "done", "--tokens", "99"), "sage: R2 already ended as failed: a run ends once. A later run done --status failed may only add --tokens or --report, which it lacks. Nothing changed.", "a status change is refused, also with tokens to add");
-  assert.deepEqual(rows(s.dir, "runs").map((r) => r.tokens), ["123456789012", "", "900", "", "", "", ""]);
+  assert.equal(rows(s.dir, "runs")[0].tokens, "123456789012");
 });
 
 test("T346: a later run done of an ended run only adds the tokens or the report path that it lacks, and keeps its status and end time", () => {
@@ -3149,17 +3138,17 @@ test("T346: sage stats gives each task's review runs, tokens, tokens after round
   const files = () => readdirSync(s.dir).filter((f) => f.endsWith(".tsv") || f.endsWith(".md")).map((f) => [f, readFileSync(join(s.dir, f), "utf8")]);
   const before = files();
   assert.equal(s.ok("stats"), [
-    "Tokens in thousands (k), of done runs only. Weighted is the run's summed usage over all its API calls, weighted by price, from its transcript; a run without one has no weighted count. Peak context is the largest context of one API call, the count that run done --tokens records. A provider's own count is its own measure, never added to weighted. A round is one repair of findings; after round 0 counts the runs of round 1 and later. A cycle is one set of reviews and QA on one head commit.",
-    "total · 3 tasks · 6 review runs (2 done without a weighted count) · 1502k weighted · 1500k after round 0 · peak context 1500k · 1 rounds · 6 findings",
+    "Tokens in thousands (k), of done runs only. Weighted is the run's summed usage over all its API calls, weighted by price, from its transcript; a run without one is not measured. Peak context is the count that an agent typed for an older run (the largest context of one API call), never a measure. A provider's own count is its own measure, never added to weighted. A round is one repair of findings; after round 0 counts the runs of round 1 and later. A cycle is one set of reviews and QA on one head commit.",
+    "total · 3 tasks · 6 review runs (2 done without a weighted count) · 1502k weighted · after round 0: 1500k · peak context 1500k · 1 rounds · 6 findings",
     "",
     "| Task | Review runs | Weighted | After round 0 | Peak context | Rounds | Findings by role | Findings by cycle | Usage |",
     "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
-    "| T1 | 3 | 1502k | 1500k | 1500k | 1 | code-reviewer: 1 · qa: 2 | cycle 1: 1 · cycle 2: 1 · none: 1 | 3 measured, 0 unavailable, 0 legacy-unrecorded |",
-    "| T2 | 3 | 0k | 0k | 0k | 0 | __proto__: 1 · a\\|b: 1 · constructor: 1 | none: 3 | partial measured total; 1 measured, 0 unavailable, 1 legacy-unrecorded |",
-    "| T3 | 0 | 0k | 0k | none | invalid | none | none | 0 measured, 0 unavailable, 0 legacy-unrecorded |",
-    "", "usage total · partial measured total; 4 measured, 0 unavailable, 1 legacy-unrecorded", "Partial totals do not establish which task cost less.",
+    "| T1 | 3 | 1502k | 1500k | 1500k | 1 | code-reviewer: 1 · qa: 2 | cycle 1: 1 · cycle 2: 1 · none: 1 | 3 measured, 0 not measured |",
+    "| T2 | 3 | not measured | 0k | 0k | 0 | __proto__: 1 · a\\|b: 1 · constructor: 1 | none: 3 | partial measured total; 0 measured, 1 not measured, 1 typed |",
+    "| T3 | 0 | 0k | 0k | none | invalid | none | none | 0 measured, 0 not measured |",
+    "", "usage total · partial measured total; 3 measured, 1 not measured, 1 typed", "Partial totals do not establish which task cost less.",
   ].join("\n"));
-  assert.equal(s.ok("stats", "--task", "T1").split("\n").slice(1).join("\n"), "total · 1 tasks · 3 review runs (0 done without a weighted count) · 1502k weighted · 1500k after round 0 · peak context 1500k · 1 rounds · 3 findings\n\n| Task | Review runs | Weighted | After round 0 | Peak context | Rounds | Findings by role | Findings by cycle | Usage |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n| T1 | 3 | 1502k | 1500k | 1500k | 1 | code-reviewer: 1 · qa: 2 | cycle 1: 1 · cycle 2: 1 · none: 1 | 3 measured, 0 unavailable, 0 legacy-unrecorded |\n\nusage total · 3 measured, 0 unavailable, 0 legacy-unrecorded");
+  assert.equal(s.ok("stats", "--task", "T1").split("\n").slice(1).join("\n"), "total · 1 tasks · 3 review runs (0 done without a weighted count) · 1502k weighted · after round 0: 1500k · peak context 1500k · 1 rounds · 3 findings\n\n| Task | Review runs | Weighted | After round 0 | Peak context | Rounds | Findings by role | Findings by cycle | Usage |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n| T1 | 3 | 1502k | 1500k | 1500k | 1 | code-reviewer: 1 · qa: 2 | cycle 1: 1 · cycle 2: 1 · none: 1 | 3 measured, 0 not measured |\n\nusage total · 3 measured, 0 not measured");
   assert.deepEqual(files(), before, "stats writes no table and no status.md");
   assert.equal(s.no("stats", "--task", "T9"), "sage: no task T9. The latest: T1, T2, T3.");
   assert.match(s.no("stats", "--since", "2026-10-01"), /^sage: stats takes no --since\./);
@@ -3169,7 +3158,7 @@ test("T346: sage stats on a logbook with no review runs says so, and how its dat
   const s = store();
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "a", "--size", "small");
   s.ok("run", "add", "T1", "--role", "implementer", "--branch", "claude/t1");
-  assert.equal(s.ok("stats"), "No review runs yet.\nData starts when a review or QA run ends with run done <R> --status done --tokens <n>, and its findings name it with finding add --run <R>.");
+  assert.equal(s.ok("stats"), "No review runs yet.\nData starts when a review or QA run ends, and its findings name it with finding add --run <R>.");
 });
 
 test("T1193: status sums each run's weighted spend, never its peak context, and counts the runs without one", () => {
@@ -3181,8 +3170,8 @@ test("T1193: status sums each run's weighted spend, never its peak context, and 
     if (weighted) s.spend(run, weighted);
   }
   const out = s.ok("status");
-  assert.match(out, /^agents {2}3 runs · 0 running · about 8k weighted tokens \(1 done without a weighted count\) · 3 measured/m);
-  assert.match(out, /^usage T1 · 7500 weighted tokens \(1 done without a weighted count\) · 3 measured/m);
+  assert.match(out, /^agents {2}3 runs · 0 running · about 8k weighted tokens · partial measured total; 2 measured, 0 not measured, 1 typed$/m);
+  assert.match(out, /^usage T1 · 7500 weighted tokens · partial measured total; 2 measured, 0 not measured, 1 typed$/m);
 });
 
 test("T346: sage stats sorts by weighted review tokens, counts a tokens cell of 1 to 12 digits only as peak context, and shows the top 50 tasks with a line for the rest", () => {
@@ -3197,13 +3186,13 @@ test("T346: sage stats sorts by weighted review tokens, counts a tokens cell of 
   byHand(s.dir, "runs", 0, "R4", (c) => Object.assign(c, { 6: "done", 7: "9".repeat(400) }));
   const table = (out) => out.split("\n").filter((l) => /^\| T\d/.test(l)).map((l) => l.split(" | ").slice(0, 3).join(" | "));
   assert.deepEqual(table(s.ok("stats")), ["| T2 | 1 | 9k", "| T3 | 1 | 5k", "| T1 | 2 | 2k"], "largest review tokens first, not the logbook's order");
-  assert.equal(s.ok("stats").split("\n")[1], "total · 3 tasks · 4 review runs (1 done without a weighted count) · 16k weighted · 0k after round 0 · peak context 0k · 0 rounds · 0 findings");
+  assert.equal(s.ok("stats").split("\n")[1], "total · 3 tasks · 4 review runs (1 done without a weighted count) · 16k weighted · after round 0: 0k · peak context 0k · 0 rounds · 0 findings");
   const add = (table, from, rowsOf) => appendFileSync(join(s.dir, `${table}.tsv`), "\n" + rowsOf(readFileSync(join(s.dir, `${table}.tsv`), "utf8").split("\n").find((l) => l.startsWith(`${from}\t`))).join("\n"));
   const ids = Array.from({ length: 49 }, (_, i) => i + 4);
   add("tasks", "T3", (line) => ids.map((n) => line.replace(/^T3\t/, `T${n}\t`)));
   add("runs", "R3", (line) => ids.map((n) => line.replace(/^R3\tT3\t/, `R${n + 1}\tT${n}\t`).replace(/\t5000$/, `\t${n * 1000}`)));
   const out = s.ok("stats").split("\n");
-  assert.equal(out[1], `total · 52 tasks · 53 review runs (1 done without a weighted count) · ${16 + (4 + 52) * 49 / 2}k weighted · 0k after round 0 · peak context 0k · 0 rounds · 0 findings`, "the total counts every task, also those not shown");
+  assert.equal(out[1], `total · 52 tasks · 53 review runs (1 done without a weighted count) · ${16 + (4 + 52) * 49 / 2}k weighted · after round 0: 0k · peak context 0k · 0 rounds · 0 findings`, "the total counts every task, also those not shown");
   assert.deepEqual(table(out.join("\n")).slice(0, 2), ["| T52 | 1 | 52k", "| T51 | 1 | 51k"]);
   assert.equal(table(out.join("\n")).length, 50);
   assert.deepEqual(out.slice(-3), [out.at(-3), "", "2 more tasks not shown; use --task <T>"], "a blank line ends the table before the line after it");
@@ -4405,7 +4394,7 @@ test("T40: each agent role gets its model by task size; run add prints it and re
   o.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "t", "--size", "small");
   const file = join(o.dir, "runs.tsv");
   writeFileSync(file, "id\ttask\trole\tround\tcandidate\tbranch\tstatus\ttokens\treport\tstarted\tended\nR1\tT1\timplementer\t0\t\tb/1\tdone\t900\t\t2026-10-01T00:00:00Z\t2026-10-01T01:00:00Z\n");
-  assert.match(o.ok("status"), /agents  1 runs · 0 running · about 0k weighted tokens \(1 done without a weighted count\)/);
+  assert.match(o.ok("status"), /agents  1 runs · 0 running · not measured · partial measured total; 0 measured, 0 not measured, 1 typed/);
   assert.equal(o.ok("run", "add", "T1", "--role", "qa"), "R2 running · qa on T1 · model sonnet");
   const [head, ...lines] = readFileSync(file, "utf8").trim().split("\n");
   assert.equal(head, "id\ttask\trole\tround\tcandidate\tbranch\tstatus\ttokens\treport\tstarted\tended\tmodel\tusage_provider\tusage_interface\tusage_capability\tusage_binding\tusage_reason\tusage_basis\tusage_status\tusage_source\tusage_evidence");

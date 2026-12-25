@@ -4816,7 +4816,7 @@ test("F-T284-6: a lead's verdict names a finished run of its task whose role giv
   for (const [kind, run] of [["qa-pass", "R4"], ["review-clean", "R5"]]) assert.equal(v(kind, run), undefined, `${kind} ${run}`);
   for (const [kind, run] of [["checks-pass"], ["checks-pass", "R4"]]) assert.match(v(kind, run) ?? "", /the checks-pass verdict is the chief's/, `${kind} ${run ?? ""} (T482, T1212)`);
   const tool = (kind, run) => leadWrite(s, `verdict T1 --kind ${kind} --sha ${s.head()} --pr 5 --run ${run}`);
-  assert.match(tool("qa-pass", "R2") ?? "", /^sage: R2 still runs: end it after its helper's report \(sage run done R2 --status done --tokens <n>\), then record its verdict\./, "a running run (F-T289-36)");
+  assert.match(tool("qa-pass", "R2") ?? "", /^sage: R2 still runs: end it after its helper's report \(sage run done R2 --status done\), then record its verdict\./, "a running run (F-T289-36)");
   for (const [kind, run] of [["qa-pass"], ["evidence-clean", "R5"]]) assert.match(v(kind, run) ?? "", LEAD_RULE, `${kind} ${run ?? "(no run)"}`);
   for (const [kind, run, role, wants] of [["qa-pass", "R5", "code-reviewer", "qa"], ["review-clean", "R4", "qa", "code-reviewer"], ["security-clean", "R5", "code-reviewer", "security-reviewer"],
     ["ux-clean", "R5", "code-reviewer", "ux-reviewer"], ["findings", "R4", "qa", "code-reviewer, security-reviewer, ux-reviewer or evidence-review"]]) {
@@ -5326,10 +5326,10 @@ test("F-T289-40: the stop gate reads the FINDINGS of a review or QA only, and qu
 test("F-T289-36: a lead's refused verdict or move says the way out", () => {
   const s = leadSession();
   const running = leadAdd(s, "qa");
-  assert.match(leadVerdict(s, "qa-pass", running) ?? "", /^sage: R5 still runs: end it after its helper's report \(sage run done R5 --status done --tokens <n>\), then record its verdict\./, "a run with no helper (F-T289-55)");
+  assert.match(leadVerdict(s, "qa-pass", running) ?? "", /^sage: R5 still runs: end it after its helper's report \(sage run done R5 --status done\), then record its verdict\./, "a run with no helper (F-T289-55)");
   const stopped = leadAdd(s, "qa");
   helpRun(s, stopped, "qa");
-  assert.match(leadVerdict(s, "qa-pass", stopped) ?? "", /^sage: R6 still runs: end it after its helper's report \(sage run done R6 --status done --tokens <n>\), then record its verdict\./, "after its helper stopped");
+  assert.match(leadVerdict(s, "qa-pass", stopped) ?? "", /^sage: R6 still runs: end it after its helper's report \(sage run done R6 --status done\), then record its verdict\./, "after its helper stopped");
   s.sage("run", "done", running, "--status", "done", "--tokens", "1");
   assert.match(leadVerdict(s, "qa-pass", running) ?? "", /^sage: R5 has no kept report/);
   assert.match(denied(stateRun(s, "task T1 set state=verified")) ?? "", /T1 is briefed: a lead moves it only to building\./);
@@ -5387,7 +5387,7 @@ test("F-T289-55: a verdict refused on a run that still runs gives its way out", 
   const run = leadAdd(s, "qa");
   assert.equal(s.send(tool("Agent", { subagent_type: "sage:qa", prompt: BRIEF, name: run }, { tool_use_id: "slow", ...LEAD })), undefined);
   s.send(resultOf("slow", "kid-slow", LEAD));
-  assert.match(leadVerdict(s, "qa-pass", run) ?? "", /^sage: R5 still runs: end it after its helper's report \(sage run done R5 --status done --tokens <n>\), then record its verdict\./);
+  assert.match(leadVerdict(s, "qa-pass", run) ?? "", /^sage: R5 still runs: end it after its helper's report \(sage run done R5 --status done\), then record its verdict\./);
   const odd = leadAdd(s, "qa");
   helpRun(s, odd, "qa", LEAD, report("looks good"));
   assert.match(leadVerdict(s, "qa-pass", odd) ?? "", /^sage: R6 still runs: end it after its helper's report/);
@@ -6215,7 +6215,7 @@ test("T482 R1764-1: while a lead run runs, the sage's verdict needs a finished r
   refused("security-clean", "R4", "R4 is a qa run, so it backs no security-clean verdict: only a security-reviewer run does.");
   refused("security-clean", cr, `${cr} is a code-reviewer run, so it backs no security-clean verdict: only a security-reviewer run does.`);
   refused("review-clean", "R4", "R4 is a qa run, so it backs no review-clean verdict: only a code-reviewer run does.");
-  refused("qa-pass", "R2", "R2 still runs: end it after its helper's report (sage run done R2 --status done --tokens <n>), then record its verdict.");
+  refused("qa-pass", "R2", "R2 still runs: end it after its helper's report (sage run done R2 --status done), then record its verdict.");
   refused("qa-pass", "R3", "R3 is a run of T2, not of T1: name the qa run of T1 whose report backs this verdict.");
   assert.equal(chiefVerdict(s, "qa-pass", "R4"), undefined, "the right role passes: R4's qa PASS backs qa-pass");
   assert.equal(chiefVerdict(s, "review-clean", cr), undefined, `the right role passes: ${cr}'s CLEAN backs review-clean`);

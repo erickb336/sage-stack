@@ -3,7 +3,7 @@ import { AlertIcon } from "./icons.jsx";
 import { plural } from "./overview.jsx";
 import { otherCounts } from "./agent.jsx";
 
-const big = n => n >= 1e6 ? `${(n / 1e6).toFixed(1)} M` : n >= 1e3 ? `${Math.round(n / 1e3)} k` : String(n);
+const big = n => n === null ? "not measured" : n >= 1e6 ? `${(n / 1e6).toFixed(1)} M` : n >= 1e3 ? `${Math.round(n / 1e3)} k` : String(n);
 const week = day => new Date(`${day}T00:00:00Z`).toLocaleDateString([], { day: "numeric", month: "short", timeZone: "UTC" });
 const tenths = n => Math.round(n * 10) / 10;
 const UNITS = ["B", "kB", "MB", "GB", "TB"];
@@ -50,7 +50,7 @@ function byProject(projects, field) {
   const rows = projects.filter(row => row[field] > 0).sort((a, b) => b[field] - a[field]).map(row => ({ ...row, label: `${row.name}${row.archived ? " (archived)" : ""}`, value: row[field] }));
   if (rows.length <= TOP + 1) return rows;
   const rest = rows.slice(TOP);
-  return [...rows.slice(0, TOP), { label: `${rest.length} others`, value: tenths(rest.reduce((n, row) => n + row.value, 0)), tokens: rest.reduce((n, row) => n + row.tokens, 0) }];
+  return [...rows.slice(0, TOP), { label: `${rest.length} others`, value: tenths(rest.reduce((n, row) => n + row.value, 0)), tokens: rest.reduce((n, row) => row.tokens === null ? n : n + row.tokens, null) }];
 }
 
 function Numbers({ stats }) {
@@ -71,7 +71,7 @@ function Numbers({ stats }) {
   const all = stats.project === null;
   return <>
     <section className="kpis stat-tiles" aria-label="Totals">{tiles.map(([n, label, hint]) => (
-      <div className={`kpi${n === NONE ? " none" : ""}`} key={label}><div className="n">{n}</div><div className="l">{label}</div><div className="h">{hint}</div></div>
+      <div className={`kpi${[NONE, "not measured"].includes(n) ? " none" : ""}`} key={label}><div className="n">{n}</div><div className="l">{label}</div><div className="h">{hint}</div></div>
     ))}</section>
     <div className="charts">
       <Chart title="Merged pull requests per week" y="Pull requests" x={WEEK_AXIS} axis="Pull requests, by the week they merged." rows={perWeek(stats.perWeek.merged)} />

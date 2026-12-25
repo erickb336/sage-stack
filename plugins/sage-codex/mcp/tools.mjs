@@ -97,14 +97,13 @@ export const TOOLS = {
     pos: ["task"], argv: (i) => ["run", "add", i.task],
   },
   run_done: {
-    describe: "Record the end of a run. A done review, QA or evidence-review run needs tokens. For a run added with usage-interface collaboration-tools, the report gate keeps the token count at its agent's stop, "
-      + "and run_done records it; usage unavailable stands only when the gate kept none. Save its report with pages (task, run and text), then end it as done with usage unavailable, usage-source, usage-evidence, the path that pages printed as report, and no tokens, for example "
-      + '{"project": "/absolute/project", "run": "R40", "status": "done", "usage": "unavailable", "usage-source": "codex collaboration-tools", "usage-evidence": "wait_agent gives no token count", "report": "<the path that pages printed>"}.',
-    input: { run: id("R", "the run id"), status: z.enum(["done", "blocked", "question", "failed"]), tokens: count("the run's tokens, a whole number"),
+    describe: "Record the end of a run, with the token count that the report gate kept at its agent's stop. Save its report with pages (task, run and text), then end it with the path that pages printed as report, for example "
+      + '{"project": "/absolute/project", "run": "R40", "status": "done", "report": "<the path that pages printed>"}.',
+    input: { run: id("R", "the run id"), status: z.enum(["done", "blocked", "question", "failed"]), tokens: count("optional: a whole number, which never replaces a measured count"),
       report: optional("the absolute path of the saved report, as pages printed it; needed with usage unavailable"),
-      usage: optional("unavailable, only for a run added with usage-interface collaboration-tools; it needs status done, usage-source, usage-evidence and report, and no tokens"),
-      "usage-source": optional("where the usage comes from, for example codex collaboration-tools; needed with usage unavailable"),
-      "usage-evidence": optional("the evidence of the usage, for example wait_agent gives no token count; needed with usage unavailable"),
+      usage: optional("optional: unavailable, with usage-source, usage-evidence and report, and no tokens"),
+      "usage-source": optional("where the usage comes from; needed with usage unavailable"),
+      "usage-evidence": optional("the evidence of the usage; needed with usage unavailable"),
       why: optional("why the run failed, one line of at most 200 characters that the board shows the owner; needed with status failed, and a failed run that lacks it may add it later, once") },
     pos: ["run"], argv: (i) => ["run", "done", i.run],
   },

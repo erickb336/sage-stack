@@ -4,7 +4,7 @@ This page goes with the lead's file (`agents/lead.md`): its words `sage` and `wa
 
 ## A worked example
 
-Task T1 (small: build, code review, QA), framed, its lead run R1, branch `sage/t1-example`, PR 12, 1 clean cycle. The state tool records each review and QA run at its stop, so the lead types no `finding add` or `verdict` for it, and its `run done` only adds the tokens (left out here). R7's brief names the fix key F-T1-1 of its role, and R7's clean verdict on the repair's commit closes it; the low finding F-T1-2 stays on the polish list. A line that starts with `$` is a command that you run; `→` is what that command prints. `>` starts a helper; `<` is a report at its agent's stop, with its indented lines. `!` is what the sage does: `! sage …` is its state tool command, and `! stop R<n>` stops a helper with no report. `<sha>` is the full head SHA of the branch at that point.
+Task T1 (small: build, code review, QA), framed, its lead run R1, branch `sage/t1-example`, PR 12, 1 clean cycle. The state tool records each review and QA run at its stop, so the lead types no `finding add`, `verdict` or `run done` for it. R7's brief names the fix key F-T1-1 of its role, and R7's clean verdict on the repair's commit closes it; the low finding F-T1-2 stays on the polish list. A line that starts with `$` is a command that you run; `→` is what that command prints. `>` starts a helper; `<` is a report at its agent's stop, with its indented lines. `!` is what the sage does: `! sage …` is its state tool command, and `! stop R<n>` stops a helper with no report. `<sha>` is the full head SHA of the branch at that point.
 
 ```text
 $ sage status
@@ -18,7 +18,7 @@ $ sage run add T1 --role implementer --branch sage/t1-example
 < R2 done: none
 $ wait T1
 → R2 stopped · implementer · DONE · sha
-$ sage run done R2 --status done --tokens 41000
+$ sage run done R2 --status done
 $ sage task T1 set state=reviewing pr=12
 $ wait T1 --ci
 → CI pass · PR 12 · <sha>
@@ -60,7 +60,7 @@ $ sage run add T1 --role implementer --branch sage/t1-example
 → R6 running · implementer on T1
 > R6 sage:implementer
 < R6 done: none
-$ sage run done R6 --status done --tokens 30000
+$ sage run done R6 --status done
 $ sage task T1 set state=reviewing
 $ wait T1 --ci
 → CI pass · PR 12 · <sha>

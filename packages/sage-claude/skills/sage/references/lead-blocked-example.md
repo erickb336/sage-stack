@@ -22,7 +22,7 @@ $ sage run add T1 --role implementer --branch sage/t1-example
 → R2 running · implementer on T1
 > R2 sage:implementer
 < R2 done: none
-$ sage run done R2 --status done --tokens 41000
+$ sage run done R2 --status done
 $ sage task T1 set state=reviewing pr=12
 $ wait T1 --ci
 $ sage run add T1 --role code-reviewer
@@ -41,7 +41,7 @@ $ wait T1
 → The state tool recorded each of these runs from its report: its end, its findings and its verdict. Do not record them again.
 → No helper of R1 runs.
 < lead-T1 blocked: - F-T1-1 low src/form.js:8 the name field has no label for screen readers
-! sage run done R1 --status blocked --tokens 90000
+! sage run done R1 --status blocked
 ! sage finding move T1 F-T1-1 --to label-the-name-field
 → F-T1-1 moved to T2 as F-T2-1
 ! sage run add T1 --role lead
