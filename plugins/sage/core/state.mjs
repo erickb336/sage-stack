@@ -273,7 +273,7 @@ const adoptionOf = task => {
   return { ...a, pr: a.pr ?? a.from?.pr, branch: a.branch ?? a.from?.branch, cycles: a.cycles ?? a.from?.cycles };
 };
 const branchOfTask = (task, name) => ofTask(task.id, name) || adoptionOf(task)?.branch === name;
-const mayName = (tasks, task, name) => branchOfTask(task, name) || tasks.some((other) => other.id !== task.id && other.branch === name);
+const mayName = (tasks, task, name) => branchOfTask(task, name) || tasks.some((other) => other.id !== task.id && sameBranch(other.branch, name));
 const branchOf = (name) => (BRANCH.test(name) ? name : refuse(`${JSON.stringify(name)} is not a task branch: use letters, digits and . _ / - (for example sage/t12 or tool/t12-short-name), not main, master or HEAD in any case, not under refs/, heads/, remotes/ or origin/, and not a name that starts with - or holds .., @{ or a space.`));
 
 function projectName(path) {
@@ -2945,6 +2945,16 @@ function assessMerge(sha, env, options, logbook = null) {
   return skipped.length ? { ...verdict, reason: `${verdict.reason} Skipped ${skipped.map(visible).join(", ")}: a saved change is incomplete there, and it has no row for this commit. Any write there finishes it or says what to do.` } : verdict;
 }
 
+const taskBranch = (id) => `the branch to a task name (for example sage/${id.toLowerCase()}-<words>)`;
+const ownersOf = (tasks) => tasks.map((t) => `${t.name} (${t.how})`).join(", ");
+const commandsOf = (steps) => {
+  for (const [{ id, trySet }, change] of steps) {
+    const why = trySet(id, change);
+    if (why) return { bar: `${id} does not take ${change} now: ${why.replaceAll(" Nothing changed.", "")}` };
+  }
+  return { commands: steps.map(([{ id }, change]) => `sage task ${id} set ${change}`).join(", then ") };
+};
+
 function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, locked, session, chief: merger, checkout, mergedInto }, logbook, skipped, seen) {
   let root = sageRoot(env);
   try {
@@ -2991,13 +3001,23 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
       const candidates = runs.filter(isCandidate);
       const ranOn = new Map();
       for (const r of runs) if (sameBranch(r.branch, head) && !ranOn.has(r.task)) ranOn.set(r.task, r.id);
-      const adopter = head === undefined ? undefined : tasks.find((t) => adoptionOf(t)?.branch === head);
+      const adopter = head === undefined ? undefined : tasks.find((t) => sameBranch(adoptionOf(t)?.branch, head));
       const named = (id) => ofTask(id, String(head)) && (!adopter || adopter.id === id);
-      const how = (id) => (named(id) ? "by its name" : ranOn.has(id) ? `by run ${ranOn.get(id)} on it` : byId.get(id)?.branch === head ? "by its branch=" : "");
+      const how = (id) => (named(id) ? "by its name" : ranOn.has(id) ? `by run ${ranOn.get(id)} on it` : sameBranch(byId.get(id)?.branch, head) ? "by its branch=" : "");
       const owns = (id) => how(id) !== "";
-      const sharer = head !== undefined && (tasks.find((t) => t.branch === head) ?? tasks.find((t) => ofTask(t.id, String(head))));
-      const back = (id) => sharer && [...(sharer.branch === head ? [] : [sharer.id]), id];
-      if (head !== undefined && ofPr.size) absent.push(...tasks.filter((t) => !ofPr.has(t.id) && owns(t.id)).map((t) => ({ name: `${visible(dir)} ${t.id}`, how: how(t.id) })));
+      const sharer = head !== undefined && (tasks.find((t) => sameBranch(t.branch, head)) ?? tasks.find((t) => ofTask(t.id, String(head))));
+      const back = (id) => sharer && [...(sameBranch(sharer.branch, head) ? [] : [sharer.id]), id];
+      let planned = { tasks, runs, decisions };
+      const trySet = (id, change, keep = true) => {
+        const bar = chief !== undefined && ownerBar(dir, byId.get(id), chief, env);
+        if (bar) return bar;
+        try {
+          const next = planTaskChanges(planned, id, [change], now(), { findings, ledger, gates, milestones: rowsOf(book.milestones), releases: [] });
+          if (keep) planned = next;
+          return "";
+        } catch (e) { if (e instanceof Refusal) return e.message; throw e; }
+      };
+      if (head !== undefined && ofPr.size) absent.push(...tasks.filter((t) => !ofPr.has(t.id) && owns(t.id)).map((t) => ({ id: t.id, trySet, name: `${visible(dir)} ${t.id}`, how: how(t.id) })));
       const graph = waitGraph(tasks, book ? rowsOf(book.milestones) : [], gates, decisions);
       const chief = basename(dir) !== mine ? undefined : merger ?? (session !== undefined ? chiefFor(project, session, env) : undefined);
       const checkoutRoot = gitOf(dir);
@@ -3033,7 +3053,7 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
           ? `${id} is in the logbook ${visible(basename(dir))}, and that project is archived, so ${id} does not merge: an archived project merges nothing. A chat restores only its own project, so do not restore that one from here. To merge the change, push a new commit, and record its verdicts only under this project's tasks. If the owner wants that project back, the owner restores it on the board or in that project's own chat.`
           : `${id} is in an archived project, so it does not merge: an archived project merges nothing. ${RESTORE}, then check again.` };
         const gaps = [...judged.gaps.map((g, i) => (i ? g : { ...g, text: g.text + tail })), ...[fresh, busy, arena, held, owner, noted, archived].filter(Boolean).map((g) => ({ chief: g.chief, text: g.reason }))];
-        return { dir, id, ofPr: ofPr.has(id), owns: owns(id), back: !owns(id) && back(id), own: own.length, done, gaps };
+        return { dir, id, ofPr: ofPr.has(id), owns: owns(id), back: !owns(id) && back(id), trySet, own: own.length, done, gaps };
       });
       if (instructionReason) {
         const at = Math.max(0, checked.findIndex(r => r.gaps.length)), row = checked[at];
@@ -3080,14 +3100,20 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
     if (pr && !each.some((r) => r.ofPr)) return { ok: false, reason: `no task of PR ${pr}${mine === undefined ? "" : ` in this project's logbook (${visible(mine)})`} has verdicts on ${sha.slice(0, 7)}: only ${each.map((r) => `${visible(r.dir)} ${r.id}`).join(", ")} ${each.length === 1 ? "has" : "have"}. Record PR ${pr}'s verdicts under its own task (sage verdict <T> --sha <sha> --pr ${pr}), or set its PR: sage task <T> set pr=${pr}.` };
     const strays = head === undefined ? [] : each.filter((r) => r.ofPr && !r.owns);
     if (strays.length && each.every((r) => r.ok)) {
-      const back = strays.every((r) => r.back) && [...new Set(strays.flatMap((r) => r.back))].map((id) => `sage task ${id} set branch=${head}`).join(", then ");
-      const fix = back ? `It is the branch of another task, so set the branch= back to it: ${back}` : `Rename the branch to a task name (for example sage/${strays[0].id.toLowerCase()}-<words>)`;
+      const back = strays.every((r) => r.back) && new Map(strays.flatMap((r) => r.back.map((id) => [`${r.dir} ${id}`, { id, trySet: r.trySet }])));
+      const plan = back && commandsOf([...absent.map((a) => [a, `pr=${pr}`]), ...[...back.values()].map((b) => [b, `branch=${head}`])]);
+      const fix = !back ? `Rename ${taskBranch(strays[0].id)}` : plan.bar ? `It is the branch of another task, but ${plan.bar} Clear that and check again, or rename ${taskBranch(strays[0].id)}`
+        : absent.length ? `It is the branch of another task, and ${ownersOf(absent)} ${absent.length === 1 ? "is" : "are"} not on PR ${pr}. Run in this order: ${plan.commands}. Then record the verdicts of ${absent.map((a) => a.id).join(" and ")} on this SHA with --pr ${pr}, because each task of a shared branch must pass on its own verdicts`
+        : `It is the branch of another task, so set the branch= back to it: ${plan.commands}`;
       return { ok: false, reason: `PR ${pr}'s head branch ${JSON.stringify(head)} is not a branch of ${strays.map((r) => `${visible(r.dir)} ${r.id}`).join(", ")}, so the merge check refuses: each task that is or was on a pull request must own its head branch, a branch named for the task. ${fix}, or the user lands this pull request.` };
     }
     if (absent.length && each.every((r) => r.ok)) {
-      const movable = absent.filter((a) => a.how === "by its branch=").map((a) => a.name);
-      const move = !movable.length ? "" : movable.length === absent.length ? `, or move ${absent.length === 1 ? "it" : "them"} to another branch` : `, or move ${movable.join(", ")} to another branch`;
-      return { ok: false, reason: `PR ${pr}'s head branch ${JSON.stringify(head)} also belongs to ${absent.map((a) => `${a.name} (${a.how})`).join(", ")}, which ${absent.length === 1 ? "is" : "are"} not on PR ${pr}, so the merge check refuses: each task of a shared branch must be on its pull request and pass on its own verdicts. Set ${absent.length === 1 ? "its" : "the"} pr=${pr}${absent.length === 1 ? "" : " of each"} and record its verdicts with --pr ${pr}${move}.` };
+      const one = absent.length === 1, { bar } = commandsOf(absent.map((a) => [a, `pr=${pr}`]));
+      const movable = absent.filter((a) => a.how === "by its branch=" && !a.trySet(a.id, "branch=", false)).map((a) => a.name);
+      const move = !movable.length ? "" : `, or move ${movable.length < absent.length ? movable.join(", ") : one ? "it" : "them"} to another branch`;
+      const fix = bar ? `But ${bar} Clear that and check again${move}, or rename ${taskBranch(each.find((r) => r.ofPr).id)}, or the user lands this pull request`
+        : `Set ${one ? "its" : "the"} pr=${pr}${one ? "" : " of each"} and record its verdicts with --pr ${pr}${move}`;
+      return { ok: false, reason: `PR ${pr}'s head branch ${JSON.stringify(head)} also belongs to ${ownersOf(absent)}, which ${one ? "is" : "are"} not on PR ${pr}, so the merge check refuses: each task of a shared branch must be on its pull request and pass on its own verdicts. ${fix}.` };
     }
     if (each.length === 1) return { ok: each[0].ok, onlyChiefStep: each[0].onlyChiefStep, reason: each[0].reason };
     const all = `${each.length} tasks have verdicts on ${sha.slice(0, 7)}${pr ? ` or belong to PR ${pr}` : ""}, and each must pass`;
