@@ -74,8 +74,7 @@ export function updateLine(places, countRunning) {
   if (!source) return undefined;
   const stable = onStable(source), what = stable ? COMPARE[places.compare](places, source) : offStable(places.marketplace);
   if (!what) return undefined;
-  let running;
-  try { running = countRunning(); } catch {}
-  if (running) return `update  ${what}. ${running} sage agent${running === 1 ? "" : "s"} still run${running === 1 ? "s" : ""} on this Mac, counted in all projects. Recommend no update now: wait for a quiet moment, when no lead or agent runs in any project.`;
-  return `update  ${what}. Only the owner approves an update: ask the owner, and take no merge, restart or request to continue as approval. With the owner's yes, the owner runs in a terminal: ${stable ? places.step : places.toStable ?? places.step}.${running === undefined ? " First check that no agent runs in another project, because sage could not count them." : ""} Then the owner starts a new session.`;
+  const { running, unread } = countRunning();
+  if (running) return `update  ${what}. ${running} sage agent${running === 1 ? "" : "s"} still run${running === 1 ? "s" : ""} on this Mac, ${unread ? "and sage could not count the agents of every project" : "counted in all projects"}. Recommend no update now: wait for a quiet moment, when no lead or agent runs in any project.`;
+  return `update  ${what}. Only the owner approves an update: ask the owner, and take no merge, restart or request to continue as approval.${unread ? " First check that no agent runs in any project, because sage could not count the agents of every project." : ""} With the owner's yes, the owner runs in a terminal: ${stable ? places.step : places.toStable ?? places.step}. Then the owner starts a new session.`;
 }

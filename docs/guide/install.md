@@ -25,13 +25,14 @@ sage never updates on its own. Update only at a quiet moment, when no lead or ag
 To see whether an update changes anything:
 
 1. Refresh the marketplace copy first: run `claude plugin marketplace update sage` in a terminal. This does not change the installed sage. With an old copy, `status` often cannot tell whether sage's files changed.
-2. Ask the chief for the status. The `status` command compares the installed sage with the newest sage on the `stable` branch, and writes nothing:
+2. Send `sage status` or `show status`, or ask the chief for the status in your own words. sage compares the installed sage with the newest sage on the `stable` branch, and writes nothing:
 
-| What `status` shows | What it means |
+| What the status shows | What it means |
 | --- | --- |
 | No `update` line | An update changes nothing. sage also shows no line when it cannot read `stable`, for example offline, or in Codex when the marketplace copy is old. |
-| An `update` line that says to wait for a quiet moment | A newer sage is ready, and a sage agent still runs. The line counts the agents of all projects on this Mac. Do not update now. |
-| An `update` line that says that only the owner approves an update | A newer sage is ready, and no sage agent runs. The line gives the update commands. |
+| An `update` line that says to wait for a quiet moment | A newer sage is ready, and a sage agent still runs. The line counts the agents of all projects on this Mac, or says that sage could not count the agents of every project. Do not update now. |
+| An `update` line that says that only the owner approves an update | A newer sage is ready, and sage counts no agent that runs. The line gives the update commands. |
+| An `update` line that says to check first that no agent runs in any project | A newer sage is ready, but sage could not read the logbook of every project. Check each project yourself before you update. |
 | An `update` line that says that the newer version may have no change for this app | The `stable` branch moved, but sage cannot tell whether the files of your app's plugin changed. You can wait: an update may change nothing. |
 
 In Codex, an old copy hides a newer sage, so do [the Codex steps](codex.md#update-and-remove).

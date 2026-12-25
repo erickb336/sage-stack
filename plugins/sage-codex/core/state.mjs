@@ -568,15 +568,28 @@ const LIVE = ["running", "queued"];
 const runningOf = (runs) => runs.filter((r) => mayRun(r));
 const agentCap = (dir, env) => (archivedIn(dir) ? 0 : config(env, dir).max_agents);
 const placesOf = (book, runs, live) => ({ name: basename(book), live, idle: runs.filter((r) => r.status === "running").length - live });
+const logbookRoots = (env) => [...new Set([sharedRoot(env), sageRoot(env), ...legacyRoots(env)].map((root) => resolve(root)))];
+const otherBook = (dir, book) => book !== resolve(dir) && !lstatSync(join(book, "moved.json"), NO);
+function liveIn(book) {
+  const runs = read(book, "runs"), live = runningOf(runs).length;
+  return placesOf(book, runs, live && archivedIn(book) ? 0 : live);
+}
 function otherRunning(dir, env) {
-  return [...new Set([sharedRoot(env), sageRoot(env), ...legacyRoots(env)].map((root) => resolve(root)))].flatMap(folders).flatMap((book) => {
-    if (book === resolve(dir) || lstatSync(join(book, "moved.json"), NO) || !lstatSync(join(book, "runs.tsv"), NO)) return [];
-    try {
-      const runs = read(book, "runs"), live = runningOf(runs).length;
-      return [placesOf(book, runs, live && archivedIn(book) ? 0 : live)];
-    } catch { return []; }
+  return logbookRoots(env).flatMap(folders).flatMap((book) => {
+    if (!otherBook(dir, book) || !lstatSync(join(book, "runs.tsv"), NO)) return [];
+    try { return [liveIn(book)]; } catch { return []; }
   });
 }
+function countRunning(dir, env) {
+  let unread = false;
+  const tryRead = (get, none) => { try { return get(); } catch { unread = true; return none; } };
+  const isLogbook = (book) => ["runs.tsv", "tasks.tsv"].some((file) => lstatSync(join(book, file), NO));
+  const own = tryRead(() => (isLogbook(dir) ? runningOf(read(dir, "runs")).length : 0), 0);
+  const books = logbookRoots(env).flatMap((root) => tryRead(() => (statSync(root, NO) ? folders(root) : []), []));
+  const running = books.reduce((n, book) => n + tryRead(() => (otherBook(dir, book) && isLogbook(book) ? liveIn(book).live : 0), 0), own);
+  return { running, unread };
+}
+const updateOf = (dir, env) => { try { return updateLine(updatePlaces(env), () => countRunning(dir, env)); } catch { return undefined; } };
 const macRunning = (dir, env, runs) => otherRunning(dir, env).reduce((n, book) => n + book.live, runningOf(runs).length);
 const heldElsewhere = (dir, env) => {
   const others = otherRunning(dir, env), runs = read(dir, "runs");
@@ -3456,7 +3469,9 @@ function sageCommand(argv, env) {
       const folder = opt.project ?? env.PWD;
       const located = () => { try { return storeDir(folder, env); } catch (e) { if (readMode) throw e; return null; } };
       const dir = !env.SAGE_BOARD_ROOTS && folder ? located() : null, key = dir && `${isShared(dir, env) ? "shared" : "current"}/${basename(dir)}`;
-      return boardView({ sources, scope, project: folder, logbookKey: readMode ? key : null, here: key?.startsWith("shared/") ? key : null, providerRoots: sessionRoots(root, legacyRoots(env), provider), taskId: /^T[1-9]\d*$/.test(pos[0] ?? "") ? pos[0] : null, format: opt.view ?? "chat", port: boardPort(env) });
+      const taskId = /^T[1-9]\d*$/.test(pos[0] ?? "") ? pos[0] : null;
+      const view = boardView({ sources, scope, project: folder, logbookKey: readMode ? key : null, here: key?.startsWith("shared/") ? key : null, providerRoots: sessionRoots(root, legacyRoots(env), provider), taskId, format: opt.view ?? "chat", port: boardPort(env) });
+      return [view, opt.view === "status" && !taskId && dir && updateOf(dir, env)].filter(Boolean).join("\n");
     } catch (error) { refuse(error.message); }
   }
   if (!readMode && statSync(root, { throwIfNoEntry: false })?.isDirectory() && ["projects.tsv", "projects.made"].every((f) => !lstatSync(join(root, f), { throwIfNoEntry: false }))) known(root);
@@ -4650,7 +4665,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       return !task || own || ENDED.includes(task.state) ? "logged" : `logged. The merge of ${sub} now waits until the session that has it answers this note (${task.chief ? `chief ${chiefLabel(dir, task.chief)}` : "no session has it now"}).`;
     }
     case "status":
-      return [status(dir), updateLine(updatePlaces(env), () => macRunning(dir, env, read(dir, "runs")))].filter(Boolean).join("\n");
+      return [status(dir), updateOf(dir, env)].filter(Boolean).join("\n");
     case "trial":
       return trialCommand(dir, pos, opt);
     case "scorecard":
