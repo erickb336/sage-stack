@@ -2745,11 +2745,13 @@ function move(task, to) {
   task.state = to;
 }
 
+const noPrFor = (task) => !builds(task) ? `${task.id} is an investigation: it changes no code, so it has no pull request. A build is its own task: sage task add --size ${BUILD_SIZE_LIST}, then give that task the PR.`
+  : task.state === "concluded" ? `${task.id} ended at concluded, which takes no pull request. A change is its own task: sage task add --size ${BUILD_SIZE_LIST}, then give that task the PR. Nothing changed.` : "";
+
 function setPr(task, pr, why, at = now()) {
   const adoption = adoptionOf(task);
   if (adoption?.pr !== undefined && pr !== adoption.pr) refuse(`${task.id}'s adoption keeps PR ${adoption.pr}. Nothing changed.`);
-  if (pr && !builds(task)) refuse(`${task.id} is an investigation: it changes no code, so it has no pull request. A build is its own task: sage task add --size ${BUILD_SIZE_LIST}, then give that task the PR.`);
-  if (pr && task.state === "concluded") refuse(`${task.id} ended at concluded, which takes no pull request. A change is its own task: sage task add --size ${BUILD_SIZE_LIST}, then give that task the PR. Nothing changed.`);
+  if (pr && noPrFor(task)) refuse(noPrFor(task));
   if (pr && !PR.test(pr)) refuse(`${JSON.stringify(pr)} is not a pull request number. Give only its digits, with no leading zero, for example pr=5 or --pr 5.`);
   const was = task.pr;
   task.pr = pr;
@@ -3000,7 +3002,7 @@ function assessMerge(sha, env, options, logbook = null) {
   return skipped.length ? { ...verdict, reason: `${verdict.reason} Skipped ${skipped.map(visible).join(", ")}: a saved change is incomplete there, and it has no row for this commit. Any write there finishes it or says what to do.` } : verdict;
 }
 
-const taskBranch = (id) => `the branch to a task name (for example sage/${id.toLowerCase()}-<words>)`;
+const taskBranch = (ids, pr) => `the branch to a task name (for example sage/${ids[0].toLowerCase()}-<words>; GitHub then closes PR ${pr}, so open a new pull request and set its number as the pr= of ${ids.join(" and ")})`;
 const ownersOf = (tasks) => tasks.map((t) => `${t.name} (${t.how})`).join(", ");
 const commandsOf = (steps) => {
   for (const [{ id, trySet }, change] of steps) {
@@ -3032,7 +3034,7 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
     const cfg = config(env, home);
     const broken = Object.keys(cfg).find((k) => cfg[k] === "invalid");
     if (broken) return { ok: false, reason: `the merge check refuses every merge, because ${broken} in ${join(root, "config.json")} is not a number. Set it with sage config ${broken}=<n> (a whole number from ${floor(broken)} to 10), or remove the key.` };
-    const [listed, strangers, absent, unreadable] = [known(root, undefined, undefined, readOnly), [], [], []];
+    const [listed, strangers, owners, unreadable] = [known(root, undefined, undefined, readOnly), [], [], []];
     if (!listed) madeBefore(root);
     if (!listed) return { ok: false, reason: `the known project list is missing, and a read does not make it. A write of the state tool in a logbook of this root, such as ${LIST_WRITE}, makes ${join(root, "projects.tsv")} or says how to get it back.` };
     const each = (logbook === null ? folders(root) : [join(root, logbook)]).flatMap((dir) => {
@@ -3072,7 +3074,8 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
           return "";
         } catch (e) { if (e instanceof Refusal) return e.message; throw e; }
       };
-      if (head !== undefined && ofPr.size) absent.push(...tasks.filter((t) => !ofPr.has(t.id) && owns(t.id)).map((t) => ({ id: t.id, trySet, name: `${visible(dir)} ${t.id}`, how: how(t.id) })));
+      const noWork = (t) => noPrFor(t) !== "" && !ranOn.has(t.id) && !trySet(t.id, "branch=", false);
+      if (head !== undefined && ofPr.size) owners.push(...tasks.filter((t) => owns(t.id)).map((t) => ({ id: t.id, trySet, ofPr: ofPr.has(t.id), noWork: () => noWork(t), name: `${visible(dir)} ${t.id}`, how: how(t.id) })));
       const graph = waitGraph(tasks, book ? rowsOf(book.milestones) : [], gates, decisions);
       const chief = basename(dir) !== mine ? undefined : merger ?? (session !== undefined ? chiefFor(project, session, env) : undefined);
       const checkoutRoot = gitOf(dir);
@@ -3155,19 +3158,22 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
     if (!each.length) return { ok: false, reason: `no verdicts recorded for ${sha}. ${seen.docs?.only ? "Record checks-pass on it." : "Record the reviews and QA with sage verdict first."}` };
     if (pr && !each.some((r) => r.ofPr)) return { ok: false, reason: `no task of PR ${pr}${mine === undefined ? "" : ` in this project's logbook (${visible(mine)})`} has verdicts on ${sha.slice(0, 7)}: only ${each.map((r) => `${visible(r.dir)} ${r.id}`).join(", ")} ${each.length === 1 ? "has" : "have"}. Record PR ${pr}'s verdicts under its own task (sage verdict <T> --sha <sha> --pr ${pr}), or set its PR: sage task <T> set pr=${pr}.` };
     const strays = head === undefined ? [] : each.filter((r) => r.ofPr && !r.owns);
+    const absent = owners.filter((o) => !o.ofPr), onPr = each.filter((r) => r.ofPr).map((r) => r.id), others = onPr.length > 1 ? owners : absent;
+    const barred = (bar, move = "") => `${bar} Clear that and check again${others.every((o) => o.noWork()) ? `${move}, or rename ${taskBranch(onPr, pr)}` : ""}`;
     if (strays.length && each.every((r) => r.ok)) {
       const back = strays.every((r) => r.back) && new Map(strays.flatMap((r) => r.back.map((id) => [`${r.dir} ${id}`, { id, trySet: r.trySet }])));
-      const plan = back && commandsOf([...absent.map((a) => [a, `pr=${pr}`]), ...[...back.values()].map((b) => [b, `branch=${head}`])]);
-      const fix = !back ? `Rename ${taskBranch(strays[0].id)}` : plan.bar ? `It is the branch of another task, but ${plan.bar} Clear that and check again, or rename ${taskBranch(strays[0].id)}`
+      const plan = commandsOf([...absent.map((a) => [a, `pr=${pr}`]), ...(back ? [...back.values()].map((b) => [b, `branch=${head}`]) : [])]);
+      const nameless = !back && owners.length > 0 && !plan.bar;
+      const fix = !owners.length ? `Rename ${taskBranch(onPr, pr)}` : plan.bar ? `It is the branch of another task, but ${barred(plan.bar)}` : nameless ? `It is the branch of ${ownersOf(owners)}, and no branch= can name it`
         : absent.length ? `It is the branch of another task, and ${ownersOf(absent)} ${absent.length === 1 ? "is" : "are"} not on PR ${pr}. Run in this order: ${plan.commands}. Then record the verdicts of ${absent.map((a) => a.id).join(" and ")} on this SHA with --pr ${pr}, because each task of a shared branch must pass on its own verdicts`
         : `It is the branch of another task, so set the branch= back to it: ${plan.commands}`;
-      return { ok: false, reason: `PR ${pr}'s head branch ${JSON.stringify(head)} is not a branch of ${strays.map((r) => `${visible(r.dir)} ${r.id}`).join(", ")}, so the merge check refuses: each task that is or was on a pull request must own its head branch, a branch named for the task. ${fix}, or the user lands this pull request.` };
+      return { ok: false, reason: `PR ${pr}'s head branch ${JSON.stringify(head)} is not a branch of ${strays.map((r) => `${visible(r.dir)} ${r.id}`).join(", ")}, so the merge check refuses: each task that is or was on a pull request must own its head branch, a branch named for the task. ${fix}, ${nameless ? "so" : "or"} the user lands this pull request.` };
     }
     if (absent.length && each.every((r) => r.ok)) {
       const one = absent.length === 1, { bar } = commandsOf(absent.map((a) => [a, `pr=${pr}`]));
       const movable = absent.filter((a) => a.how === "by its branch=" && !a.trySet(a.id, "branch=", false)).map((a) => a.name);
       const move = !movable.length ? "" : `, or move ${movable.length < absent.length ? movable.join(", ") : one ? "it" : "them"} to another branch`;
-      const fix = bar ? `But ${bar} Clear that and check again${move}, or rename ${taskBranch(each.find((r) => r.ofPr).id)}, or the user lands this pull request`
+      const fix = bar ? `But ${barred(bar, move)}, or the user lands this pull request`
         : `Set ${one ? "its" : "the"} pr=${pr}${one ? "" : " of each"} and record its verdicts with --pr ${pr}${move}`;
       return { ok: false, reason: `PR ${pr}'s head branch ${JSON.stringify(head)} also belongs to ${ownersOf(absent)}, which ${one ? "is" : "are"} not on PR ${pr}, so the merge check refuses: each task of a shared branch must be on its pull request and pass on its own verdicts. ${fix}.` };
     }
