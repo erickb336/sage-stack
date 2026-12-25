@@ -9,6 +9,7 @@ export const BARS = [
 export const LOOK = 10, HOLDS = [160, 320, 480, 630], END = 630, TOKEN_BUILDS = 30, TOKEN_FLOOR = 0.87, FIX_DAYS = 14;
 const Z5 = 1.645, DAY = 864e5;
 export const ARM_ROW = /^trial (T[1-9]\d*) arm (base|trial)$/;
+export const inBuilderTrial = (decisions, task) => decisions.filter((d) => d.task === task && /^own C[1-9]\d*$/.test(d.by ?? "")).map((d) => ARM_ROW.exec(d.decision)?.[2]).findLast(Boolean) === "trial";
 export const armRow = (trial, arm) => `trial ${trial} arm ${arm}`;
 
 export const armOf = (trial, task) => (createHash("sha256").update(`${trial}\n${task}`).digest()[0] & 1 ? "trial" : "base");

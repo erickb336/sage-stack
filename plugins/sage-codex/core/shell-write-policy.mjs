@@ -164,7 +164,7 @@ function walkPath(path, links) {
 }
 const under = (path, folder) => path.startsWith(folder.endsWith(sep) ? folder : folder + sep);
 const meets = (path, folder) => path === folder || under(path, folder) || under(folder, path);
-function pathsOf(word, dir, follow = true) {
+export function pathsOf(word, dir, follow = true) {
   const written = isAbsolute(word) ? word : `${resolve(dir)}/${word}`;
   return [...new Set([resolve(written), written].flatMap((absolute) => [join(realPath(dirname(absolute)), basename(absolute)), ...(follow ? [realPath(absolute)] : [])]))];
 }

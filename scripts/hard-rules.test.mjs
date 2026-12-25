@@ -569,5 +569,8 @@ test("T1563: ordinary work passes in both hooks: code and writes in scratch, a c
     ["qa", [`cp ~/.sage/p-abc/reports/R1.md ${own}/R1.md`, `node ${sibling}/scripts/probe.mjs`, `node --test ${sibling}/scripts/a.test.mjs`, `node -e "import('${w.home}/.codex/plugins/cache/sage/sage/v1/skills/sage/sage.mjs')"`]],
   ]) for (const command of commands) same(await shell(role, command), 0, `${role}: ${command}`);
   for (const command of ["rm ~/.sage/p-abc/tasks.tsv", `mv ~/.sage/p-abc/tasks.tsv ${own}/tasks.tsv`, "echo x >> ~/.sage/p-abc/tasks.tsv"]) for (const role of ["chief", "qa"]) same(await shell(role, command), 1, `${role}: ${command}`);
-  for (const role of ["chief", "qa", "lead"]) same(await write(role, join(w.project, "README.md")), 0, `${role} edits a project file`);
+  for (const role of ["chief", "qa"]) same(await write(role, join(w.project, "README.md")), 0, `${role} edits a project file`);
+  const lead = await write("lead", join(w.project, "README.md"));
+  assert.match(lead.Claude ?? "passed", /^sage: the hook cannot read .* so you change no file\./, "T1618: Claude's hook refuses a file change of a lead that it does not know, with no hard rule number");
+  assert.equal(lead.Codex, undefined, "Codex's hook stays as before");
 });

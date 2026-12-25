@@ -67,7 +67,8 @@ try {
     const { faultRule } = await import(new URL("../core/fault-rule.mjs", import.meta.url).href).catch(() => ({}));
     const off = () => { try { return !JSON.parse(readFileSync(join(hooksState, `${input.session_id}.json`), "utf8")).sage && !/^sage:/.test(input.agent_type); } catch { return false; } };
     const hard = name === "sage-hook.mjs" && input?.hook_event_name === "PreToolUse" && !off() && (faultRule ? faultRule(input) : /\b(?:merge|push)\b/.test(input.tool_input?.command) ? 2 : undefined);
-    if (hard) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: `${reason} The call can touch hard rule ${hard}, so it is refused until a hook loads.` } }));
+    const lead = name === "sage-hook.mjs" && input?.hook_event_name === "PreToolUse" && /^sage:lead$/i.test(input.agent_type ?? "") && /^(?:Edit|Write|MultiEdit|NotebookEdit)$/.test(input.tool_name ?? "");
+    if (hard || lead) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: `${reason} The call ${hard ? `can touch hard rule ${hard}` : "changes a file for a lead"}, so it is refused until a hook loads.` } }));
     else process.stderr.write(`${reason}\n`);
   }
 }

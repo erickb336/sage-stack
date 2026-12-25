@@ -149,10 +149,11 @@ export function validateInstructionRecord(binding, reference, context, previous)
   const doc = get(reference.run, reference.digest);
   const independent = review => {
     need(Object.hasOwn(BACKS, review.role), "a completed independent review must classify this duty");
-    const authors = runs.filter(r => r.task === binding.task && writers.has(r.role) && r.status === "done" && actorOf(r.id));
+    const builder = !!context.builder?.(binding.task);
+    const authors = runs.filter(r => r.task === binding.task && (writers.has(r.role) || (builder && r.role === "lead")) && r.status === "done" && actorOf(r.id));
     need(authors.some(r => reference.author === undefined || r.id === reference.author) &&
       authors.every(r => digest(actorOf(r.id).actor) && actorOf(r.id).actor !== review.actor),
-      "the reviewer must be another agent than each implementer, designer or arena-judge run of " + binding.task + ", and --author, when given, names one of them (" +
+      "the reviewer must be another agent than each implementer, designer or arena-judge run of " + binding.task + (builder ? " and than its builder, whose lead run counts once it is done" : "") + ", and --author, when given, names one of them (" +
       (authors.map(r => r.id).join(", ") || "none is done") + ")");
   };
   independent(doc);

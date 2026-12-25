@@ -688,8 +688,9 @@ test("T301: the state tool refuses what the lead file says is the sage's, so the
 
 test("T301: the lead file gets only the tools that a lead needs", () => {
   const tools = /^tools: (.+)$/m.exec(TEXT.split("\n---\n")[0])?.[1].split(", ") ?? assert.fail("agents/lead.md lists its tools");
-  assert.deepEqual(tools.filter((t) => !["Bash", "Read", "Grep", "Glob", "Agent", "SendMessage"].includes(t)), [], "no tool past the lead's own: no web, no MCP, no edit");
+  assert.deepEqual(tools.filter((t) => !["Bash", "Read", "Edit", "Write", "Grep", "Glob", "Agent", "SendMessage"].includes(t)), [], "no tool past the lead's own: no web, no MCP");
   for (const t of ["Bash", "Agent", "SendMessage"]) assert.ok(tools.includes(t), `the examples need ${t}`);
+  for (const t of ["Edit", "Write"]) assert.ok(tools.includes(t), `a builder needs ${t} (T1618); the hook refuses it to every other lead`);
 });
 
 const stepOf = (text, n) => new RegExp(`^( *)${n}\\. \\*\\*[\\s\\S]*?(?=^\\1${n + 1}\\. |(?![\\s\\S]))`, "m").exec(text)?.[0] ?? assert.fail(`no step ${n}`);
