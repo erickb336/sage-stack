@@ -293,6 +293,9 @@ test("T1537: a board that is closed while it starts ends its start with an error
   const started = assert.rejects(early.start(), /could not start/);
   await Promise.all([started, early.close()]);
   assert.equal(early.address(), null);
+  const bound = createBoardServer({ sources: f.sources, port }), start = bound.start();
+  await Promise.allSettled([start, new Promise((done, fail) => process.nextTick(() => bound.close().then(done, fail)))]);
+  assert.equal(bound.address(), null, "F-T1537-3: also between the bind and the listening event");
   const next = createBoardServer({ sources: f.sources, port });
   t.after(() => next.close());
   assert.equal((await next.start()).port, port);

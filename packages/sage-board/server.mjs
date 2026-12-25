@@ -695,7 +695,7 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     close() {
       if (closePromise) return closePromise;
       closed = true;
-      freePort();
+      if (local.size) freePort();
       Atomics.store(threadOptions.closing, 0, 1);
       for (const client of clients) { client.response.destroy(); removeClient(client); }
       readyReject(new Error("the board server is closed"));
