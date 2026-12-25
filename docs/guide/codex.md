@@ -65,7 +65,10 @@ Do this check after the install, after an update that asks you to run `hooks ins
 
 ## Update and remove
 
-- **Update** at a quiet moment, when no agent runs: run `codex plugin marketplace upgrade sage`, then `codex plugin add sage@sage`, then start a new session.
+- **See whether a newer sage is ready:** at a quiet moment, run `codex plugin marketplace upgrade sage` first, then ask the chief for the status ([what each line means](install.md#update)).
+
+  `status` compares the installed sage with the marketplace copy on this Mac, so an old copy gives no `update` line, also when a newer sage exists. Wait for a quiet moment, because Codex can also replace the installed sage when it refreshes the copy.
+- **Update** at a quiet moment, when no lead or agent runs in any project: run `codex plugin marketplace upgrade sage`, then `codex plugin add sage@sage`, then start a new session.
 
   Your trust stays after an update, because Codex trusts sage's entries in your hooks file, and an update does not change them. When the start status asks you to run `hooks install`, run it. When it changed an entry, it asks you to trust that hook again with `/hooks`: until then, Codex does not run the hook and shows no warning.
 - **An old pin:** when the start status says that the marketplace does not take sage from `stable`, or the upgrade fails, run these 3 commands once:

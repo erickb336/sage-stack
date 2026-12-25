@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { stableWarning, UPDATE } from "../plugins/sage-codex/hooks/entries.mjs";
 import { ROOT } from "./build.mjs";
 
 const IDENTITY = ["-c", "user.name=Erick Benitez-Ramos", "-c", "user.email=141277478+erickb336@users.noreply.github.com"];
@@ -18,16 +19,22 @@ const PROVIDERS = {
     setUp(w) {
       const source = join(w.base, "sage-stack"), copy = join(w.env.CLAUDE_CONFIG_DIR, "plugins/marketplaces/sage");
       mkdirSync(source);
+      cpSync(w.installed, join(source, this.plugin), { recursive: true });
       git(source, w.env, "init", "-q", "-b", "stable");
-      const commit = () => { git(source, w.env, "commit", "-q", "--allow-empty", "-m", "a reviewed change"); return git(source, w.env, "rev-parse", "HEAD"); };
+      const commit = () => { git(source, w.env, "add", "-A"); git(source, w.env, "commit", "-q", "--allow-empty", "-m", "a reviewed change"); return git(source, w.env, "rev-parse", "HEAD"); };
       const installedCommit = commit();
       mkdirSync(join(copy, ".claude-plugin"), { recursive: true });
       const catalog = JSON.parse(readFileSync(join(ROOT, this.catalog), "utf8"));
       catalog.plugins.find((p) => p.name === "sage").source.url = source;
       writeFileSync(join(copy, this.catalog), JSON.stringify(catalog));
       writeFileSync(join(w.env.CLAUDE_CONFIG_DIR, "plugins/known_marketplaces.json"), JSON.stringify({ sage: { source: { source: "git", url: "https://example.com/sage-stack.git" }, installLocation: copy } }));
-      writeFileSync(join(w.env.CLAUDE_CONFIG_DIR, "plugins/installed_plugins.json"), JSON.stringify({ version: 2, plugins: { "sage@sage": [{ scope: "user", installPath: w.installed, gitCommitSha: installedCommit }] } }));
-      return { copy, moveStable: commit, unreachable: () => rmSync(source, { recursive: true }) };
+      writeFileSync(join(w.env.CLAUDE_CONFIG_DIR, "plugins/installed_plugins.json"), JSON.stringify({ version: 2, plugins: { "sage@sage": [
+        { scope: "project", installPath: join(w.base, "gone"), gitCommitSha: "0".repeat(40) }, { scope: "local" }, null,
+        { scope: "user", installPath: w.installed, gitCommitSha: installedCommit },
+      ] } }));
+      git(copy, w.env, "init", "-q", "-b", "main");
+      return { copy, movePastPlugin: commit, moveStable: () => { appendFileSync(join(source, this.plugin, "skills/sage/SKILL.md"), "\nA newer line.\n"); commit(); },
+        refreshCopy: () => git(copy, w.env, "fetch", "-q", "--depth", "1", source, "stable"), unreachable: () => rmSync(source, { recursive: true }) };
     },
   },
   codex: {
@@ -38,9 +45,9 @@ const PROVIDERS = {
       cpSync(join(ROOT, this.catalog), join(copy, this.catalog));
       cpSync(w.installed, join(copy, this.plugin), { recursive: true });
       git(copy, w.env, "init", "-q", "-b", "main");
-      const publish = () => { git(copy, w.env, "add", "-A"); git(copy, w.env, "commit", "-q", "-m", "a reviewed change"); git(copy, w.env, "update-ref", "refs/remotes/origin/stable", "HEAD"); };
+      const publish = () => { git(copy, w.env, "add", "-A"); git(copy, w.env, "commit", "-q", "--allow-empty", "-m", "a reviewed change"); git(copy, w.env, "update-ref", "refs/remotes/origin/stable", "HEAD"); };
       publish();
-      return { copy, moveStable: () => { appendFileSync(join(copy, this.plugin, "skills/sage/SKILL.md"), "\nA newer line.\n"); publish(); } };
+      return { copy, movePastPlugin: publish, refreshCopy() {}, moveStable: () => { appendFileSync(join(copy, this.plugin, "skills/sage/SKILL.md"), "\nA newer line.\n"); publish(); } };
     },
   },
 };
@@ -59,18 +66,22 @@ function world(t, name) {
   const w = { base, env, installed, calls, step: p.step };
   Object.assign(w, p.setUp(w));
   w.oldCatalog = () => writeFileSync(join(w.copy, p.catalog), oldCatalog(`./${p.plugin}`));
-  const project = join(base, "project");
-  mkdirSync(project);
-  git(project, env, "init", "-q", "-b", "main");
-  git(project, env, "commit", "-q", "--allow-empty", "-m", "first");
-  w.sage = (...args) => {
+  const sageIn = (project, ...args) => {
     const r = spawnSync(process.execPath, [join(installed, "skills/sage/sage.mjs"), ...args, "--project", project], { cwd: project, env, encoding: "utf8", timeout: 60_000 });
     assert.equal(r.status, 0, `sage ${args.join(" ")}: ${r.stderr}`);
     return r.stdout;
   };
+  w.project = (folder) => {
+    const project = join(base, folder), sage = (...args) => sageIn(project, ...args);
+    mkdirSync(project);
+    git(project, env, "init", "-q", "-b", "main");
+    git(project, env, "commit", "-q", "--allow-empty", "-m", "first");
+    sage("init");
+    sage("task", "add", "--name", tname(), "--title", "a task", "--size", "tiny", "--priority", "P2");
+    return sage;
+  };
+  w.sage = w.project("project");
   w.update = () => w.sage("status").split("\n").filter((line) => line.startsWith("update"));
-  w.sage("init");
-  w.sage("task", "add", "--name", tname(), "--title", "a task", "--size", "tiny", "--priority", "P2");
   return w;
 }
 
@@ -84,6 +95,7 @@ for (const name of Object.keys(PROVIDERS)) {
     const w = world(t, name);
     assert.deepEqual(w.update(), [], "the installed sage is stable's: no update line");
     w.moveStable();
+    w.refreshCopy();
     const [line, ...more] = w.update();
     assert.equal(more.length, 0);
     assert.ok(line.includes("the stable branch has another sage than the installed one"), line);
@@ -97,9 +109,42 @@ for (const name of Object.keys(PROVIDERS)) {
     w.moveStable();
     w.sage("run", "add", "T1", "--role", "qa");
     const [line] = w.update();
-    assert.ok(line.includes("1 run of this logbook still runs"), line);
+    assert.ok(line.includes("1 sage agent still runs on this Mac, counted in all projects."), line);
     assert.ok(line.includes("wait for a quiet moment"), line);
     assert.ok(!line.includes(w.step), line);
+  });
+
+  test(`T1484 (${name}): a running run of another project on this Mac says to wait too, names no project, and stops counting when that project is archived`, (t) => {
+    const w = world(t, name), other = w.project("sample-shop");
+    w.moveStable();
+    other("run", "add", "T1", "--role", "qa");
+    w.sage("run", "add", "T1", "--role", "qa");
+    const [line] = w.update();
+    assert.ok(line.includes("2 sage agents still run on this Mac, counted in all projects. Recommend no update now: wait for a quiet moment"), line);
+    assert.ok(!line.includes("sample-shop") && !line.includes(w.step), line);
+    w.sage("run", "done", "R1", "--status", "failed", "--why", "other");
+    assert.ok(w.update()[0].includes("1 sage agent still runs"));
+    other("config", "archived=yes");
+    assert.ok(w.update()[0].includes(w.step));
+  });
+
+  test(`T1484 (${name}): a logbook of another project that sage cannot read leaves the status and its update line, which says to check that project by hand`, (t) => {
+    const w = world(t, name), other = w.project("sample-shop"), book = other("logbook").trim();
+    w.moveStable();
+    chmodSync(book, 0o000);
+    let line;
+    try { [line] = w.update(); } finally { chmodSync(book, 0o755); }
+    assert.ok(line.includes(w.step) && line.includes("First check that no agent runs in another project, because sage could not count them."), line);
+  });
+
+  test(`T1484 (${name}): when stable moves with no change of this app's plugin files, status gives no update line`, (t) => {
+    const w = world(t, name);
+    w.movePastPlugin();
+    w.refreshCopy();
+    assert.deepEqual(w.update(), []);
+    w.moveStable();
+    w.refreshCopy();
+    assert.equal(w.update().length, 1);
   });
 
   test(`T1465 (${name}): a marketplace copy whose catalog does not take sage from stable gets an update line with the step to stable, also when the files are the same`, (t) => {
@@ -107,7 +152,7 @@ for (const name of Object.keys(PROVIDERS)) {
     w.oldCatalog();
     const [line, ...more] = w.update();
     assert.equal(more.length, 0);
-    assert.ok(line.includes("does not take sage from the stable branch, so an update can install changes that are not reviewed yet"), line);
+    assert.ok(line.includes(`the catalog in the sage marketplace copy (${w.copy}) does not take sage from the stable branch, so an update can install changes that are not reviewed yet`), line);
     assert.ok(line.includes(`the owner runs in a terminal: ${w.step}.`), line);
   });
 
@@ -131,4 +176,25 @@ test("T1465 (claude): when sage cannot read stable's commit, for example offline
   assert.equal(w.update().length, 1, "the source answers");
   w.unreachable();
   assert.deepEqual(w.update(), []);
+});
+
+test("T1484 (claude): while the marketplace copy does not hold stable's newest commit, the update line says that the newer version may have no change", (t) => {
+  const w = world(t, "claude");
+  w.movePastPlugin();
+  const [line] = w.update();
+  assert.ok(line.includes("the newer version may have no change for this app. Only the owner approves an update"), line);
+  assert.ok(line.includes(w.step), line);
+});
+
+test("T1484 (codex): the start status and the update line warn about a catalog off stable with the same words", (t) => {
+  const w = world(t, "codex");
+  assert.equal(stableWarning(w.env.CODEX_HOME), undefined);
+  w.oldCatalog();
+  const warning = /^sage: (.+? are not reviewed yet)\. /.exec(stableWarning(w.env.CODEX_HOME))[1];
+  assert.ok(w.update()[0].startsWith(`update  ${warning}. `));
+});
+
+test("T1484: the guide gives the same Codex update steps as the update line", () => {
+  const steps = UPDATE.split(", then ").map((step) => `\`${step}\``).join(", then ");
+  for (const page of ["codex.md", "how-it-works.md"]) assert.ok(readFileSync(join(ROOT, "docs/guide", page), "utf8").includes(steps), page);
 });

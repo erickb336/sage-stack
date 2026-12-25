@@ -20,17 +20,23 @@ For pull requests and the merge check, you also need `gh`, logged in (`gh auth l
 
 ## Update
 
-sage never updates on its own. Update only at a quiet moment, when no lead or agent runs: an update replaces sage's files under each running session. Only you approve an update: the chief never runs it.
+sage never updates on its own. Update only at a quiet moment, when no lead or agent runs in any project on this Mac: an update replaces sage's files under each running session. Only you approve an update: the chief never runs it.
 
-To see whether an update changes anything, ask the chief for the status. The `status` command compares the installed sage with the newest sage on the `stable` branch, and writes nothing:
+To see whether an update changes anything:
+
+1. Refresh the marketplace copy first: run `claude plugin marketplace update sage` in a terminal. This does not change the installed sage. With an old copy, `status` often cannot tell whether sage's files changed.
+2. Ask the chief for the status. The `status` command compares the installed sage with the newest sage on the `stable` branch, and writes nothing:
 
 | What `status` shows | What it means |
 | --- | --- |
-| No `update` line | An update changes nothing. sage also shows no line when it cannot read `stable`, for example offline. |
-| An `update` line that says to wait for a quiet moment | An update changes sage, and a run still runs. Do not update now. |
-| An `update` line that says that only the owner approves an update | An update changes sage, and no run runs. The line gives the update commands. |
+| No `update` line | An update changes nothing. sage also shows no line when it cannot read `stable`, for example offline, or in Codex when the marketplace copy is old. |
+| An `update` line that says to wait for a quiet moment | A newer sage is ready, and a sage agent still runs. The line counts the agents of all projects on this Mac. Do not update now. |
+| An `update` line that says that only the owner approves an update | A newer sage is ready, and no sage agent runs. The line gives the update commands. |
+| An `update` line that says that the newer version may have no change for this app | The `stable` branch moved, but sage cannot tell whether the files of your app's plugin changed. You can wait: an update may change nothing. |
 
-To update, run these two commands in a terminal, in this order:
+In Codex, an old copy hides a newer sage, so do [the Codex steps](codex.md#update-and-remove).
+
+To update in Claude Code, run these two commands in a terminal, in this order:
 
 ```sh
 claude plugin marketplace update sage
