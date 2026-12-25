@@ -147,7 +147,7 @@ The board server reads your logbooks, on this Mac only: it refuses every request
 
 - **A link in the chief's message** is checked before you see it. When the board does not answer, the hook starts it once, and the chief fixes a link that still does not open.
 - **After an update** of sage or a change of the board's config, the board line says that a restart is needed: run the `board --stop` command that it gives, then ask for the board again.
-- **To stop the board,** use "Stop the board" in its side bar, or run `board --stop`. The chiefs and their agents keep working.
+- **To stop the board,** use "Stop the board" in its side bar, or run `board --stop`. It stops within a few seconds, also while it reads, and it still saves an answer that you sent just before. The chiefs and their agents keep working.
 
 ### Change the board's port
 
