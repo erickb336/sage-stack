@@ -115,7 +115,7 @@ The next deploy of the project can bring the fault back, so the fix still goes t
 
 **First look if the app saves logs:** [`observability`](https://developers.cloudflare.com/workers/wrangler/configuration/#observability) in the project's wrangler file, also under `env`.
 
-- **It is off** when `enabled`, `logs.enabled` or `logs.persist` is `false`. A grant then opens no logs, so propose none. To save them is a change of the service, with its own decision on people's data.
+- **It is off** when `logs.enabled` or `logs.persist` is `false`, or when `enabled` is `false` and has [no `logs.enabled` beside it](https://github.com/cloudflare/workers-sdk/blob/main/packages/wrangler/src/containers/config.ts). A grant then opens no logs, so propose none. To save them is a change of the service, with its own decision on people's data.
 - **The file does not have it:** it is on by default for newly created `Workers`, so an older app can be off. Ask the owner if the app's **Observability** page in the dashboard shows logs.
 
 1. Add [Cloudflare's MCP server](https://github.com/cloudflare/mcp) to your program, with the project's name. In Claude: `claude mcp add --transport http sample-shop-read https://mcp.cloudflare.com/mcp`, then `/mcp` to sign in. In Codex: `codex mcp add sample-shop-read --url https://mcp.cloudflare.com/mcp`, then `codex mcp login sample-shop-read`.
