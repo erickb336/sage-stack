@@ -158,7 +158,7 @@ test("T1468: MCP rechecks owner and logbook before saving only the requested lim
   writeFileSync(projectFile, "[agents]\nmax_threads = 6\n");
   writeFileSync(userFile, "[agents]\nmax_concurrent_threads_per_session = 20\n");
   chmodSync(file, 0o600);
-  const pending = await admitRaise(s, "12");
+  const pending = await admitRaise(s, "12", { text: "Raise this project’s Sage agent limit to 12" });
   const reply = await pending.apply();
   assert.match(reply, /Requested 12.*Saved max_agents=12.*0 running, 0 queued/);
   assert.match(reply, /estimate: 6 agents .*if trusted.*20 agents.*under \[agents\] in .*\.codex\/config.toml/);
@@ -226,6 +226,18 @@ test("a shared logbook through the server: the root's session is one chief, a le
   assert.match((await s.call("pickup", { task: "T1" })).error, /the owner gave it to Claude/);
   writeFileSync(join(dir, "chiefs.tsv"), "id\tother\n");
   assert.match((await s.call("task_add", { name: tname(), title: "third", size: "small", priority: "P2" })).error, /^sage: .*chiefs\.tsv is damaged, so sage cannot tell which chief owns a task/, "F-T604-18: the tool gives the real cause");
+});
+
+test("T813: the Codex task tool adds a step and raises the size, with the shared rule and its refusals", async (t) => {
+  const s = await connect(t);
+  await s.call("init");
+  await s.call("task_add", { name: tname(), title: "first", size: "tiny", priority: "P2" });
+  const set = (fields, why) => s.call("task_set", { task: "T1", fields, ...(why && { why }) });
+  assert.match((await set({ size: "small" })).error, /a larger size needs the reason/);
+  assert.match(await set({ size: "small" }, "two parts"), /^T1 framed · small · round 0 · route build,code-review,qa /);
+  assert.match((await set({ add: "ux-review" })).error, /an added step needs the reason/);
+  assert.match(await set({ add: "ux-review" }, "a new line"), /^T1 framed · small · round 0 · route build,code-review,ux-review,qa /);
+  assert.match((await set({ size: "tiny" }, "r")).error, /a size only goes up/);
 });
 
 const bare = (why) => String(why).replace(/^sage: hard rule \d \([^)]*\): /, "sage: ");

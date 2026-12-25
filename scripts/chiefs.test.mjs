@@ -1437,6 +1437,30 @@ test(`T901: a legacy Claude logbook with a damaged table: a plain push passes as
   }
 });
 
+for (const [name, own, other] of pairs) {
+  test(`${name}: T813: only the chief that has the task adds a step or raises the size, and the decision trail names it`, (t) => {
+    const w = world(t, own, other);
+    w.owner("task", "add", "--name", tname(), "--title", "a", "--size", "tiny", "--priority", "P2");
+    w.owner("run", "add", "T1", "--role", "lead");
+    const before = w.tables();
+    for (const change of ["add=ux-review", "size=small"]) {
+      const words = ["task", "T1", "set", change, "--why", "r"];
+      assert.throws(() => w.intruder(...words), /T1 belongs to chief C1/, change);
+      assert.throws(() => w.nobody(...words), NO_CHIEF, change);
+      assert.throws(() => w.lead("R1", ...words), { message: `a lead sets only state, branch, pr of its task, not ${change.split("=")[0]}. Nothing changed.` });
+    }
+    assert.equal(w.tables(), before);
+    assert.match(w.owner("task", "T1", "set", "size=small", "--why", "two parts"), /^T1 framed · small · .*route build,code-review,qa /);
+    assert.match(w.owner("task", "T1", "set", "add=ux-review", "--why", "a new line"), /route build,code-review,ux-review,qa /);
+    const trail = w.cells("decisions").trim().split("\n").map((line) => line.split("\t").slice(1, 4));
+    assert.deepEqual(trail.slice(-2), [["T1", "size tiny → small", "two parts · by C1"], ["T1", "added ux-review at framed", "a new line · by C1"]]);
+    w.owner("task", "T1", "set", "state=briefed");
+    w.owner("task", "T1", "set", "add=design", "--why", "a screen");
+    assert.throws(() => w.lead("R1", "task", "T1", "set", "state=building", "--why", "r"), /T1 is briefed, and the chief added a design step that did not run: .* Report to your chief\. Nothing changed\.$/);
+    w.owner("task", "T1", "set", "state=building", "--why", "the owner saw it");
+  });
+}
+
 function autopilot(w, name, on) {
   if (name === "Codex" && on) return codexAutopilot(modeDirectory(w.env), stateKey, "session-a");
   const [dir, file] = name === "Claude" ? [join(w.env.CLAUDE_CONFIG_DIR, "sage", ".hooks"), "session-a.json"] : [modeDirectory(w.env), `${stateKey({ session_id: "session-a" })}.json`];

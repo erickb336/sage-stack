@@ -10,7 +10,7 @@ import { briefProject, markFile, privateDirectory, readState } from "./hook-stat
 import { patchTargets } from "../runtime/patch-targets.mjs";
 import { agentPathOf, sageName, sessionMeta, TASK_NAME } from "./report-gate.mjs";
 import { modeDirectory } from "./sage-codex-hook.mjs";
-import { autopilotSwitch, capacityOwner, dispatchBinding, NEW_ON, readRecord, RECORD_RANGE, RECORD_VERSION } from "./owner-record.mjs";
+import { autopilotSwitch, CAPACITY_FORM, capacityOwner, capacityRefusal, dispatchBinding, NEW_ON, readRecord, RECORD_RANGE, RECORD_VERSION } from "./owner-record.mjs";
 import { ASK_INSTALL } from "./entries.mjs";
 import { mergeCommand, permitFile, permitFolder } from "../skills/sage/merge.mjs";
 
@@ -101,23 +101,21 @@ async function toolArgv(name, input) {
 const proofFile = (env, id) => join(modeDirectory(env), "proofs", `${createHash("sha256").update(id).digest("hex")}.json`);
 const comparisonHash = input => createHash("sha256").update(JSON.stringify([input?.project, input?.task, input?.run, input?.sha256])).digest("hex");
 const configHash = input => createHash("sha256").update(JSON.stringify([input?.project, Object.entries(input?.settings ?? {}).sort()])).digest("hex");
-const LIMIT_REQUEST = "the owner sends one direct message, for example “Raise this project's Sage agent limit to 12”. Use the config tool with only max_agents and that exact number in the current shared project.";
+const LIMIT_REQUEST = `a shell command does not raise the agent limit. The owner sends one direct message, for example “${CAPACITY_FORM}”, and the chief calls the config tool with that number`;
 
+const markOf = (request, env) => { try { return readState(markFile(modeDirectory(env), request.session)); } catch { return undefined; } };
 export function verifyCapacity(request, env) {
-  try {
-    const mark = readState(markFile(modeDirectory(env), request.session));
-    return capacityOwner(readRecord(request.transcript), mark, request);
-  } catch { return false; }
+  try { return capacityOwner(readRecord(request.transcript), markOf(request, env), request); } catch { return false; }
 }
 
 function capacityProof(f, env, pid) {
   const { project, settings } = f.input, keys = Object.keys(settings ?? {});
   if (!tool.capacityWrite(["config", ...keys.map(k => k + "=")])) return;
   const target = settings[keys[0]];
-  if (keys.length !== 1 || keys[0] !== "max_agents") throw Error(LIMIT_REQUEST);
+  if (keys.length !== 1 || keys[0] !== "max_agents") throw Error("max_agents goes alone in its config call. Set the other keys in another call");
   const { identity } = tool.capacityPlace(f.cwd, project, env);
   const request = { identity, target, pid, session: f.session, cwd: f.cwd, turn: f.turn, callId: f.toolUseId, transcript: f.transcript };
-  if (!verifyCapacity(request, env)) throw Error(LIMIT_REQUEST);
+  if (!verifyCapacity(request, env)) throw Error(capacityRefusal(readRecord(request.transcript), markOf(request, env), request));
   return request;
 }
 export function writeProof({ tool_use_id: id, session_id: session, tool_name: tool, tool_input: input }, env = process.env, caller) {
@@ -351,7 +349,7 @@ export async function gate(input, { mode = readMode, check = checkMerge, env = p
     if (why) return refuse(thread, "state-tool-caller", why);
     if (sageTool[1] === "config") {
       try { caller.capacity = capacityProof(f, env, ppid); }
-      catch { return kept(4, "capacity-request", LIMIT_REQUEST); }
+      catch (error) { return kept(4, "capacity-request", error.message); }
     }
     try { writeProof(input, env, caller); } catch (error) { return deny("proof-unsaved", `sage: the gate could not save its proof of this call (${error?.message ?? error}), so the sage server would refuse it. Check the folder ${modeDirectory(env)}`); }
     return undefined;
