@@ -4641,7 +4641,7 @@ test("F-T1624-1: when another task of the head branch can have work on it, the r
   assert.deepEqual(wrong, []);
   again();
   ranOn(s, "T1", "implementer", "feature/x");
-  const lands = " It is the branch of T1 (by run R1 on it), and no branch= can name it, so the user lands this pull request.";
+  const lands = " It is the branch of T1 (by run R3 on it), and no branch= can name it, so the user lands this pull request.";
   assert.ok(check("feature/x").text.endsWith(lands), check("feature/x").text);
   s.ok("task", "T1", "set", "pr=41");
   clean("T1");
@@ -4675,7 +4675,7 @@ test("F-T1624-1, F-T1624-2: when no other task can have work on the head branch,
   again();
   s.ok("task", "T3", "set", "branch=sage/t3", "pr=41");
   clean("T3");
-  assert.match(check("sage/t4-a").text, /set its number as the pr= of T2 and T3\), or the user lands this pull request\.$/, "two tasks of the PR");
+  assert.ok(check("sage/t4-a").text.endsWith("set its number as the pr= of T2 and T3), or the user lands this pull request."), "two tasks of the PR");
   for (const id of ["T2", "T3"]) s.ok("task", id, "set", "pr=42");
   const renamed = () => s.run("merge-check", "--sha", SHA, "--pr", "42", "--head", "sage/t2-new");
   assert.deepEqual(follow(renamed().stderr), ["task T2 set branch=sage/t2-new", "task T3 set branch=sage/t2-new"]);
