@@ -54,6 +54,7 @@
     "core/roles/ux-reviewer.md": ["core/references/look-check.md", "core/references/working-rules.md"],
     "skills/cloud-work/SKILL.md": ["core/references/cloud-access.md"],
     "skills/presentation/SKILL.md": ["core/references/playbooks/"],
+    "skills/project-log-skill/SKILL.md": ["core/references/cloud-access.md"],
     "skills/sage/references/arena.md": ["skills/sage/references/roles.md"],
     "skills/sage/references/briefs.md": ["core/references/design-format.md", "core/references/fragile-patterns.md", "core/references/prior-art.md", "skills/sage/references/roles.md"],
     "skills/sage/references/commands.md": ["core/references/proof-check.md"],

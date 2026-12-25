@@ -107,6 +107,7 @@ sage mode is the default answer for real work: the chief runs the agents and the
 | Write text that a person reads on the first pass | [`writing-standard`](https://github.com/erickb336/sage-stack/blob/main/plugins/sage/skills/writing-standard/SKILL.md) |
 | Write or review a project README | [`readme-guide`](https://github.com/erickb336/sage-stack/blob/main/plugins/sage/skills/readme-guide/SKILL.md) |
 | Deploy to, change or debug a service on a cloud | [`cloud-work`](https://github.com/erickb336/sage-stack/blob/main/plugins/sage/skills/cloud-work/SKILL.md) |
+| Give a project with a live service its own log skill, so that agents find the cause of a fault sooner | [`project-log-skill`](https://github.com/erickb336/sage-stack/blob/main/plugins/sage/skills/project-log-skill/SKILL.md) |
 | Make or change a script, a utility or a tool that stays in a project, so that Claude and Codex run it on a plain request | [`agent-ready-tools`](https://github.com/erickb336/sage-stack/blob/main/plugins/sage/skills/agent-ready-tools/SKILL.md) |
 | Use sage's approved words | [`dictionary`](https://github.com/erickb336/sage-stack/blob/main/plugins/sage/skills/dictionary/SKILL.md) |
 | Apply one working rule, such as "prove it works" | a `principle-<name>` skill ([Principles](https://github.com/erickb336/sage-stack/blob/main/docs/guide/principles.md)) |
