@@ -22,7 +22,7 @@ const HOOK = fileURLToPath(new URL("../plugins/sage-codex/hooks/gate-hook.mjs", 
 const TOOL = fileURLToPath(new URL("../plugins/sage-codex/skills/sage/sage.mjs", import.meta.url));
 const { checkMerge, gate, readMode } = await import(HOOK);
 const UNREADABLE = "sage: the hook could not read this tool call, so it refuses it. Codex may have changed its hook input: update the sage plugin, or tell the user";
-const { stateKey } = await import(new URL("../plugins/sage-codex/hooks/hook-state.mjs", import.meta.url));
+const { markFile, stateKey } = await import(new URL("../plugins/sage-codex/hooks/hook-state.mjs", import.meta.url));
 const { recordBrief } = await import(new URL("../plugins/sage-codex/hooks/brief-hook.mjs", import.meta.url));
 const { ROUTES } = await import(new URL("../plugins/sage-codex/hooks/dispatch.mjs", import.meta.url));
 const { BRIEF_FIELDS } = await import(new URL("../plugins/sage-codex/core/index.mjs", import.meta.url));
@@ -84,7 +84,8 @@ test("T1468: only one direct current owner message authorizes an exact cap chang
       const input = request({ ...bad, ...(text ? { text } : {}) }), why = denied(await run(input));
       for (const cause of causes) assert.match(why, cause, JSON.stringify(bad));
       if (causes.length === 1) for (const other of [LETTERS, SPACES, TOP, AFTER, BEFORE, DIGITS]) assert.equal(other.test(why), other === causes[0], `${JSON.stringify(bad)}: ${why}`);
-      if (!bad.settings || bad.text) assert.match(why, /asks for 13|Raise this project's Sage agent limit to 12/, "the right form");
+      const n = Number(bad.settings?.max_agents ?? 12), form = `Raise this project's Sage agent limit to ${n > 0 && n <= 50 ? n : "<n>"}`;
+      if (!bad.settings || bad.text) assert.ok(/asks for 13/.test(why) || why.includes(form), `the right form: ${why}`);
       assert.equal(takeProof(meta, "config", env, input.tool_input), null);
     }
   }
@@ -101,6 +102,64 @@ test("T1468: only one direct current owner message authorizes an exact cap chang
   assert.equal(await run(input), undefined);
   assert.equal(takeProof({ ...meta, turnId: "t2" }, "config", env, input.tool_input), null);
   assert.equal(readFileSync(file, "utf8"), old);
+});
+
+test("T1625: a refused raise names the owner's own number, else the number of the chief's call, else a place for it", async t => {
+  const project = tempDir("capacity-", t), env = { ...process.env, SAGE_HOME: join(project, "sage"), SAGE_TEST_PIDS: "{}" };
+  assert.equal(spawnSync("git", ["init", "-q", project], { env }).status, 0);
+  codexTool.sage(["link", "--separate", "--project", project], env);
+  const FORM = "Raise this project's Sage agent limit to", right = `${FORM} 45`, picture = { type: "input_image", image_url: "fixture" };
+  const user = (text, type = "user", more = []) => ({ type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text }, ...more],
+    internal_chat_message_metadata_passthrough: { turn_id: "t1", content_item_kinds: ["user.text", ...more.map(() => "user.image")], content_item_metadata: ["", ...more].map(() => ({ provenance: { type } })) } } });
+  const delivery = (text, client_id = "client-1") => ({ type: "event_msg", payload: { type: "item_completed", thread_id: base.session_id, turn_id: "t1", item: { type: "UserMessage", client_id, content: [{ type: "text", text }] } } });
+  const sent = text => [user(text), delivery(text)], event = payload => [{ type: "event_msg", payload }];
+  const why = async (options, call, change = () => {}) => {
+    const input = capacityRequest({ project, env }, base.session_id, "45", { settings: { max_agents: call }, ...options });
+    change(input.transcript_path, markFile(join(input.transcript_path, "../.."), base.session_id));
+    const reason = denied(await gate(input, { env }));
+    assert.ok(reason, `refused: ${JSON.stringify(options)}`);
+    return reason;
+  };
+  const offered = reason => /Raise this project's Sage agent limit to ([^"”]*)["”]/.exec(reason)?.[1];
+  const noMark = (_, mark) => rmSync(mark), otherProcess = (_, mark) => writeFileSync(mark, JSON.stringify({ ...JSON.parse(readFileSync(mark, "utf8")), pid: 1 }));
+  const withPicture = file => writeFileSync(file, readFileSync(file, "utf8").split("\n").map(line => line.includes("response_item") ? JSON.stringify(user(right, "user", [picture])) : line).join("\n"));
+
+  for (const [name, options, change, again = false] of [
+    ["no start note", {}, noMark, true], ["another process", {}, otherProcess, true], ["a stopped turn", { extra: event({ type: "turn_aborted", turn_id: "t1" }) }, undefined, true],
+    ["a wrong form and no start note", { text: `${right}.` }, noMark], ["a picture", {}, withPicture], ["another typed text", { extra: event({ type: "user_message", message: "cancel" }) }],
+    ["a later message of the owner with no number", { extra: sent("also fix the tests") }], ["a later message of an agent", { extra: [user("cancel 3 runs", "agent")] }],
+    ["a later text of another program", { extra: [user(`${FORM} 30.`), delivery(`${FORM} 30.`, null)] }],
+    ["queued, in a wrong form", { trigger: "queue", text: `${right}.`, extra: [delivery(`${right}.`)] }], ["during a turn, in a wrong form", { text: "Fix 3 tests", extra: sent(`${right}.`) }],
+  ]) {
+    const reason = await why(options, "13", change);
+    assert.equal(offered(reason), "45", `${name}: ${reason}`);
+    assert.equal(reason.includes(" again"), again, `${name}: "again" only for a text that the owner sent: ${reason}`);
+  }
+  for (const [name, options] of [["queued", { trigger: "queue" }], ["during a turn", { text: "Fix 3 tests", extra: sent(right) }]]) {
+    assert.equal(offered(await why(options, "45")), "45", name);
+    assert.match(await why(options, "13"), /asks for 45, and the call has another number/, name);
+  }
+
+  for (const text of [`${right}.`, right.toLowerCase(), `${right}\n`, `${FORM}  45`, `${FORM} 045`, `${FORM}: 45`, `${FORM} <45>`, `${FORM} 45, please`, `For 2 weeks: ${right}`, "Raise the agent limit to 45", right.replace("'", "’’")]) {
+    assert.equal(offered(await why({ text }, "13")), "45", text);
+  }
+  const unclear = ["45.5", "45,000", "45 000", "450", "-45", "45k", "45%", "45-50", "12, no, 45", "0.45", "0", "51", "forty-five", "twelve, for 3 projects", ""].map(value => `${FORM} ${value}`);
+  for (const text of [...unclear, "Raise the limit, 3 agents wait", "Set the rate limit to 30"]) {
+    assert.equal(offered(await why({ text }, "44")), "44", `the chief's number: ${text}`);
+    const reason = await why({ text }, "51");
+    assert.equal(offered(reason), "<n>", `${text}: ${reason}`);
+    assert.match(reason, /with the owner's own number in place of <n>$/, text);
+  }
+  for (const call of ["0", "4.5", "x", "", 51, ["45"], null]) assert.equal(offered(await why({ text: `${FORM} 0` }, call)), "<n>", JSON.stringify(call));
+  assert.equal(offered(await why({ text: `${FORM} 0` }, 44)), "44", "a call with a number that is not a text");
+
+  for (const [name, options] of [["an agent's text", { origin: "agent" }], ["a turn of an agent", { attribution: { parent_turn_id: "parent" } }], ["a turn of an automation", { trigger: "automation_cron_scheduled" }],
+    ["a text of another program in the owner's turn", { text: "Fix the tests", extra: [user(`${right}.`), delivery(`${right}.`, null)] }],
+    ["a newer number that sage cannot read", { text: `${right}.`, extra: sent("make it 30 instead") }], ["a record of an unknown form", { extra: [{ type: "unknown", payload: {} }] }]]) {
+    const reason = await why(options, "44");
+    assert.equal(offered(reason), "44", `${name}: ${reason}`);
+    assert.ok(!reason.includes(" again"), `${name}: ${reason}`);
+  }
 });
 
 test("T91, T1563: every thread compares a retained report: it is a read", async t => {

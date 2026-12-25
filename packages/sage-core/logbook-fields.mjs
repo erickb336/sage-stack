@@ -59,6 +59,8 @@ export const ROUND_CEILING = 5;
 export const maxAgents = config => countOf(config?.max_agents) ?? MAX_AGENTS;
 export const CAPACITY_PHRASE = "Raise this project's Sage agent limit to";
 export const capacityTarget = text => new RegExp(`^${CAPACITY_PHRASE.replace("'", "['’]")} ([1-9]|[1-4]\\d|50)$`).exec(text)?.[1];
+const ASKED = /agents?\s+limit\s+to[\s:="'“”‘’(<*`]*0*([1-9]|[1-4]\d|50)(?!\p{L}|\s*%)\P{N}*$/iu;
+export const capacityNumber = text => ASKED.exec(text)?.[1];
 export function capacityFault(text) {
   if (capacityTarget(text)) return undefined;
   const [, before, words, gap, value, after] = /^(.*?)(raise\s+this\s+project\S?s\s+sage\s+agent\s+limit\s+to)(\s*)(\d*)(.*)$/is.exec(text) ?? [];

@@ -1,5 +1,5 @@
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
-import { CAPACITY_PHRASE, capacityFault, capacityTarget, exactPhrase, PHRASES, switchModes } from "sage-core";
+import { CAPACITY_PHRASE, capacityFault, capacityNumber, capacityTarget, exactPhrase, PHRASES, switchModes } from "sage-core";
 
 export const RECORD_BUDGET = Object.freeze({ chunk: 64 * 1024, entry: 64 * 1024 * 1024, values: 16 * 1024 * 1024, facts: 200_000, milliseconds: 6000 });
 export const RECORD_VERSION = /^(?:0\.(?:16[4-9]|1[7-9]\d|[2-9]\d\d|[1-9]\d{3,})|[1-9]\d*\.(?:0|[1-9]\d*))\.(?:0|[1-9]\d*)(?:-[a-z]+(?:\.(?:0|[1-9]\d*))+)?$/;
@@ -150,7 +150,7 @@ export function readRecord(path, { pause = sleep, read = readSync, now = () => p
   const deadline = now() + budget.milliseconds;
   for (let attempt = 0; ; attempt++) {
     const record = { trigger: new Map(), opener: new Map(), agentOpened: new Set(), lastUser: new Map(), calls: new Map(), aborted: new Set(), switches: [], start: 0, turns: new Map(), active: new Set() };
-    let values = 0, facts = 0;
+    let values = 0, facts = 0, asked;
     const retain = (...items) => {
       const bytes = items.reduce((sum, item) => sum + (typeof item === "string" ? item.length * 2 : isObject(item) || Array.isArray(item) ? JSON.stringify(item).length * 2 : 8), 64);
       if (facts + 1 > budget.facts) return RESOURCE(`projection exceeds ${budget.facts} facts`);
@@ -172,7 +172,7 @@ export function readRecord(path, { pause = sleep, read = readSync, now = () => p
         record.session = detached(p.id);
         record.root = !(isObject(p.source) && (Object.hasOwn(p.source, "subagent") || Object.hasOwn(p.source, "internal")));
         record.start = i + 1;
-        record.capacity = record.capacityFault = undefined;
+        record.capacity = record.capacityFault = record.asked = asked = undefined;
         record.main = (p.agent_path == null || p.agent_path === "/root") && (p.session_id == null || p.session_id === p.id);
         record.turns.clear();
         record.active.clear();
@@ -216,6 +216,11 @@ export function readRecord(path, { pause = sleep, read = readSync, now = () => p
         record.capacity = target ? { i, target } : undefined;
         record.capacityFault = message?.owner ? capacityFault(message.text) : undefined;
       }
+      if (message?.owner && /\d/.test(message.text)) {
+        asked = detached({ i, turn, text: message.text, number: capacityNumber(message.text), again: Boolean(capacityTarget(message.text)) });
+      }
+      if (message?.delivery && asked?.turn === p.turn_id) asked.delivery = { text: message.text, thread: p.thread_id, client: p.item.client_id };
+      if (asked && ownerSent(record, asked)) record.asked = asked;
       if (message?.delivery && record.capacity && capacityTarget(message.text) !== record.capacity.target) record.capacity = undefined;
       if (entry.type === "event_msg" && p.type === "user_message" && record.capacity
         && capacityTarget(p.message) !== record.capacity.target) record.capacity = undefined;
@@ -305,16 +310,22 @@ export function capacityOwner(record, mark, request) {
     && (!record.calls.has(callId) || callInRecord(record, callId, i + 1));
 }
 
-export const CAPACITY_FORM = `${CAPACITY_PHRASE} 12`;
+function capacityForm(record, { turn, target }) {
+  const { number, again } = record.asked?.turn === turn ? record.asked : {};
+  const n = number ?? (["string", "number"].includes(typeof target) ? capacityTarget(`${CAPACITY_PHRASE} ${target}`) : undefined);
+  return { form: `${CAPACITY_PHRASE} ${n ?? "<n>"}`, own: n ? "" : ", with the owner's own number in place of <n>", again };
+}
+
 export function capacityRefusal(record, mark, request) {
   const { turn, pid, target } = request;
   const code = () => dispatchBinding(record, mark, request).refused ?? (mark.pid !== pid ? "mark-process-mismatch" : undefined)
     ?? (record.agentOpened.has(turn) ? "turn-agent-started" : record.trigger.get(turn)?.code);
   const unbound = record.refused ? record : markRefusal(record, mark) ?? (code() && bindingRefusal(code()));
-  if (unbound) return `${unbound.cause}. The owner can ${onAgain(unbound.onStep, CAPACITY_FORM)}`;
-  if (record.direct && record.capacityFault) return `${record.capacityFault}. The owner sends one message with only this form: “${CAPACITY_FORM}”`;
+  const { form, own, again } = capacityForm(record, request);
+  if (unbound) return `${unbound.cause}. The owner can ${again ? onAgain(unbound.onStep, form) : `${unbound.onStep}, then send "${form}"${own}`}`;
+  if (record.direct && record.capacityFault) return `${record.capacityFault}. The owner sends one message with only this form: “${form}”${own}`;
   if (record.capacity && record.capacity.target !== target) return `the owner's message asks for ${record.capacity.target}, and the call has another number. Call config again with ${record.capacity.target}`;
-  return `sage does not see the request as one direct message that started this turn: a queued message, a message during a turn, and one with a picture or a file do not count. When no turn runs, the owner sends only “${CAPACITY_FORM}”`;
+  return `sage does not see the request as one direct message that started this turn: a queued message, a message during a turn, and one with a picture or a file do not count. When no turn runs, the owner sends only “${form}”${own}`;
 }
 
 export const validKey = (key) => isObject(key) && dispatchId(key.turn) && Number.isInteger(key.from) && key.from >= 0;
@@ -342,11 +353,12 @@ const delivered = (record, { text, delivery }) => dispatchId(record.session) && 
 
 const turnCounts = (record, turn) => !record.agentOpened.has(turn) && record.trigger.get(turn)?.counts;
 
-function ownerOn(record, s) {
+function ownerSent(record, s) {
   const counts = turnCounts(record, s.turn);
-  if (!s.textOnly || !counts) return false;
-  return (counts === "person" && record.opener.get(s.turn) === s.i) || delivered(record, s);
+  return Boolean(counts) && ((counts === "person" && record.opener.get(s.turn) === s.i) || delivered(record, s));
 }
+
+const ownerOn = (record, s) => s.textOnly && ownerSent(record, s);
 
 function markRefusal(record, mark) {
   if (!isObject(mark)) return NO_MARK();

@@ -4,13 +4,13 @@ import { createHash, randomUUID } from "node:crypto";
 import { accessSync, constants, existsSync, linkSync, mkdirSync, readdirSync, realpathSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { commitIdentity, createCommandPolicy, faultRule, hardRule, hardText, PR, programName, programsRun, programWord, toolCommands, readModeFile, readTime, ROLE_LOGBOOK, setCommitIdentity, sharedRoot, stableOn, stateToolRun } from "sage-core";
+import { CAPACITY_PHRASE, commitIdentity, createCommandPolicy, faultRule, hardRule, hardText, PR, programName, programsRun, programWord, toolCommands, readModeFile, readTime, ROLE_LOGBOOK, setCommitIdentity, sharedRoot, stableOn, stateToolRun } from "sage-core";
 import { modeFile, readMode, tool } from "../skills/sage/sage.mjs";
 import { briefProject, markFile, privateDirectory, readState } from "./hook-state.mjs";
 import { patchTargets } from "../runtime/patch-targets.mjs";
 import { agentPathOf, sageName, sessionMeta, TASK_NAME } from "./report-gate.mjs";
 import { modeDirectory } from "./sage-codex-hook.mjs";
-import { autopilotSwitch, CAPACITY_FORM, capacityOwner, capacityRefusal, dispatchBinding, NEW_ON, readRecord, RECORD_RANGE, RECORD_VERSION } from "./owner-record.mjs";
+import { autopilotSwitch, capacityOwner, capacityRefusal, dispatchBinding, NEW_ON, readRecord, RECORD_RANGE, RECORD_VERSION } from "./owner-record.mjs";
 import { ASK_INSTALL } from "./entries.mjs";
 import { mergeCommand, permitFile, permitFolder } from "../skills/sage/merge.mjs";
 
@@ -101,7 +101,7 @@ async function toolArgv(name, input) {
 const proofFile = (env, id) => join(modeDirectory(env), "proofs", `${createHash("sha256").update(id).digest("hex")}.json`);
 const comparisonHash = input => createHash("sha256").update(JSON.stringify([input?.project, input?.task, input?.run, input?.sha256])).digest("hex");
 const configHash = input => createHash("sha256").update(JSON.stringify([input?.project, Object.entries(input?.settings ?? {}).sort()])).digest("hex");
-const LIMIT_REQUEST = `a shell command does not raise the agent limit. The owner sends one direct message, for example “${CAPACITY_FORM}”, and the chief calls the config tool with that number`;
+const LIMIT_REQUEST = `a shell command does not raise the agent limit. The owner sends one direct message, for example “${CAPACITY_PHRASE} 12”, and the chief calls the config tool with that number`;
 
 const markOf = (request, env) => { try { return readState(markFile(modeDirectory(env), request.session)); } catch { return undefined; } };
 export function verifyCapacity(request, env) {
