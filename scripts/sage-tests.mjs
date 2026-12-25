@@ -4536,6 +4536,82 @@ test("R1759-1: when the sage moves a task of a shared PR off its head branch, th
   assert.equal(two.check().status, 0, "the commands of the refusal work, in their order");
 });
 
+function sharedBranch(prepare, { tasks = 3, on = ["T2"] } = {}) {
+  const s = store(), clean = (id) => { for (const k of ["checks-pass", "review-clean", "qa-pass"]) s.ok("verdict", id, "--sha", SHA, "--kind", k, "--cycle", "1", "--pr", "41"); };
+  for (let n = 1; n <= tasks; n++) s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", `task ${n}`, "--size", "small");
+  prepare(s);
+  on.forEach(clean);
+  const check = (head) => { const r = s.run("merge-check", "--sha", SHA, "--pr", "41", "--head", head); return { status: r.status, text: `${r.stdout}${r.stderr}`.trim().replace(/^sage: /, "").replace(/\S+ (?=T\d+(?: \(|,| may))/g, (m) => (m.includes("/") ? "" : m)) }; };
+  const follow = (text) => [...text.matchAll(/sage (task T\d+ set \S+?)(?=[,.] )/g)].map(([, command]) => { s.ok(...command.split(" ")); return command; });
+  return { s, clean, check, follow };
+}
+const ASSIGNMENT = /is not a branch of|also belongs to/;
+
+test("F-T747-1: a head named for a task that is not on the PR: the refusal gives its pr= before the branch= commands, and its commands in their order leave only its verdicts", () => {
+  const cases = [
+    ["a task with no branch=", (s) => s.ok("task", "T2", "set", "branch=sage/t2", "pr=41"), {},
+      "T1 (by its name) is not on PR 41. Run in this order: sage task T1 set pr=41, then sage task T1 set branch=sage/t1-a, then sage task T2 set branch=sage/t1-a. Then record the verdicts of T1 on this SHA", ["T1"]],
+    ["a task whose branch= is the head", (s) => { s.ok("task", "T1", "set", "branch=sage/t1-a"); s.ok("task", "T2", "set", "branch=sage/t2", "pr=41"); }, {},
+      "T1 (by its name) is not on PR 41. Run in this order: sage task T1 set pr=41, then sage task T2 set branch=sage/t1-a. Then record the verdicts of T1 on this SHA", ["T1"]],
+    ["a task on another PR", (s) => { s.ok("task", "T1", "set", "branch=sage/t1-b", "pr=50"); s.ok("task", "T2", "set", "branch=sage/t2", "pr=41"); }, {},
+      "T1 (by its name) is not on PR 41. Run in this order: sage task T1 set pr=41, then sage task T1 set branch=sage/t1-a, then sage task T2 set branch=sage/t1-a. Then record the verdicts of T1 on this SHA", ["T1"]],
+    ["an abandoned task", (s) => { s.ok("task", "T1", "set", "state=abandoned"); s.ok("task", "T2", "set", "branch=sage/t2", "pr=41"); }, {},
+      "T1 (by its name) is not on PR 41. Run in this order: sage task T1 set pr=41, then sage task T1 set branch=sage/t1-a, then sage task T2 set branch=sage/t1-a. Then record the verdicts of T1 on this SHA", ["T1"]],
+    ["two tasks of the PR, and a third that ran on the branch", (s) => { s.ok("run", "add", "T4", "--role", "implementer", "--branch", "sage/t1-a"); s.ok("run", "done", "R1", "--status", "done"); for (const id of ["T2", "T3"]) s.ok("task", id, "set", `branch=sage/${id.toLowerCase()}`, "pr=41"); }, { tasks: 4, on: ["T2", "T3"] },
+      "T1 (by its name), T4 (by run R1 on it) are not on PR 41. Run in this order: sage task T1 set pr=41, then sage task T4 set pr=41, then sage task T1 set branch=sage/t1-a, then sage task T2 set branch=sage/t1-a, then sage task T3 set branch=sage/t1-a. Then record the verdicts of T1 and T4 on this SHA", ["T1", "T4"]],
+  ];
+  for (const [name, prepare, options, way, verdicts] of cases) {
+    const { clean, check, follow } = sharedBranch(prepare, options), first = check("sage/t1-a");
+    assert.equal(first.status, 1, name);
+    assert.ok(first.text.endsWith(` It is the branch of another task, and ${way} with --pr 41, because each task of a shared branch must pass on its own verdicts, or the user lands this pull request.`), `${name}: ${first.text}`);
+    assert.equal(follow(first.text).length, way.split("sage task").length - 1, name);
+    const second = check("sage/t1-a");
+    assert.equal(second.status, 1, name);
+    assert.doesNotMatch(second.text, ASSIGNMENT, name);
+    assert.match(second.text, /T1.* has no verdicts on this SHA|T1.*0 of 1 clean cycles on this SHA/, name);
+    verdicts.forEach(clean);
+    const last = check("sage/t1-a");
+    assert.equal(last.status, 0, `${name}: ${last.text}`);
+  }
+});
+
+test("T747: a refusal for a shared head branch prints no command that the state tool refuses: it gives the reason and another way", () => {
+  const investigation = (s) => s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "look", "--size", "investigate");
+  const why = "T3 does not take pr=41 now: T3 is an investigation: it changes no code, so it has no pull request.";
+  const rename = "Clear that and check again, or rename the branch to a task name (for example sage/t2-<words>), or the user lands this pull request.";
+  const named = sharedBranch((s) => { investigation(s); s.ok("task", "T2", "set", "branch=sage/t2", "pr=41"); }, { tasks: 2 }).check("sage/t3-a").text;
+  assert.ok(named.includes(` It is the branch of another task, but ${why}`) && named.endsWith(rename), named);
+  assert.doesNotMatch(named, /Run in this order/);
+  const hold = (s) => { const file = join(s.dir, "tasks.tsv"); writeFileSync(file, readFileSync(file, "utf8").replace(/^(T1\t.*?\t)framed\t/m, "$1held\t")); };
+  for (const [head, how] of [["sage/t1-a", "by its name"], ["sage/t2-a", "by its branch="]]) {
+    const held = sharedBranch((s) => { s.ok("task", how === "by its name" ? "T1" : "T2", "set", `branch=${head}`); s.ok("task", "T1", "set", `branch=${head}`); s.ok("task", "T2", "set", `branch=${head}`, "pr=41"); hold(s); }).check(head);
+    assert.equal(held.status, 1);
+    assert.ok(held.text.includes(`also belongs to T1 (${how}), which is not on PR 41`) && held.text.includes("But T1 does not take pr=41 now: T1 is held, so it takes no pr=: only the sage moves a held task") && held.text.endsWith(rename), held.text);
+    assert.doesNotMatch(held.text, /Set its pr=41|Nothing changed|move it to another branch/);
+  }
+});
+
+test("R1859-2: a head in another letter case than its owner's branch= gives the same result and the same advice, and the commands work", () => {
+  const upper = "SAGE/T1-A", lower = "sage/t1-a";
+  const states = {
+    "T2 left the shared branch": [(s) => { for (const id of ["T1", "T2"]) s.ok("task", id, "set", `branch=${lower}`, "pr=41"); s.ok("task", "T2", "set", "branch=sage/t2"); }, ["T1", "T2"], 1],
+    "T1 is not on the PR": [(s) => { s.ok("task", "T1", "set", `branch=${lower}`); s.ok("task", "T2", "set", "branch=sage/t2", "pr=41"); }, ["T2"], 1],
+    "both tasks own the branch": [(s) => { for (const id of ["T1", "T2"]) s.ok("task", id, "set", `branch=${lower}`, "pr=41"); }, ["T1", "T2"], 0],
+    "T3 shares it by its branch= and is not on the PR": [(s) => { s.ok("task", "T1", "set", `branch=${lower}`, "pr=41"); s.ok("task", "T3", "set", `branch=${lower}`); }, ["T1"], 1],
+  };
+  for (const [name, [prepare, on, status]] of Object.entries(states)) {
+    const { clean, check, follow } = sharedBranch(prepare, { on }), same = check(lower), other = check(upper);
+    assert.equal(same.status, status, name);
+    assert.deepEqual({ ...other, text: other.text.replaceAll(upper, lower) }, same, name);
+    if (!status || name.startsWith("T3")) continue;
+    assert.ok(follow(other.text).length, name);
+    assert.doesNotMatch(check(upper).text, ASSIGNMENT, name);
+    clean("T1");
+    assert.equal(check(upper).status, 0, name);
+    assert.equal(check(lower).status, 0, name);
+  }
+});
+
 test("R1740-3: a run on the head branch in another letter case owns it, as a task's name does", () => {
   const s = store();
   for (const title of ["first", "second"]) s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", title, "--size", "small");
