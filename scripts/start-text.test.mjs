@@ -7,8 +7,8 @@ import { pathToFileURL } from "node:url";
 import { ROOT } from "./build.mjs";
 import { START_LIMITS, startText } from "./start-text.mjs";
 
-const copyPlugin = (folder) => {
-  cpSync(join(ROOT, "plugins/sage"), folder, { recursive: true });
+const copyPlugin = (folder, plugin = "sage") => {
+  cpSync(join(ROOT, "plugins", plugin), folder, { recursive: true });
   return folder;
 };
 
@@ -27,6 +27,20 @@ test("T1109: the start text sizes are the same at a short and a very long checko
 
   appendFileSync(join(long, "skills/sage/SKILL.md"), "x".repeat(100));
   assert.equal((await startText("chief-of-staff", long)).bytes, (await startText("chief-of-staff", short)).bytes + 100, "the measure reads the plugin copy that it is given");
+});
+
+test("T1616: a chief whose start text is cut still sees the order to read all of it", async (t) => {
+  const dir = tempDir("sage-cut-", t);
+  const deep = join(dir, ...Array.from({ length: 4 }, (_, i) => `${i}-${"long-folder-".repeat(15)}`));
+  const order = "When this text is cut, read all of it from the file that the app names, before any other work.";
+  for (const [plugin, hook] of [["sage", "sage-hook.mjs"], ["sage-codex", "sage-codex-hook.mjs"]]) {
+    const folder = copyPlugin(join(deep, plugin), plugin);
+    const text = (await import(pathToFileURL(join(folder, "hooks", hook)).href)).chiefText();
+    const start = text.indexOf(order), end = start + order.length, path = text.indexOf(folder);
+    assert.ok(path > 0 && folder.length > 700, `${plugin}: the text names its long folder`);
+    assert.ok(start >= 0 && end <= 2000, `${plugin}: the order is whole in the 2,000 characters of the preview, not at ${start}`);
+    assert.ok(end < path, `${plugin}: the order stands before the first path, which can be any length`);
+  }
 });
 
 test("T1195: each helper role starts without the tools that it never uses, and keeps its skills", async () => {
