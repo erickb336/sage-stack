@@ -89,7 +89,7 @@ Send each switch phrase alone, as the whole message. The exact rules: [Every phr
 | Set how many agents run | One limit, `max_agents` (40 by default), counts the sage agents of all projects on your Mac, in both apps together. At the limit, the next agent waits in a queue ([Agents, limits and settings](docs/guide/limits.md)). |
 | Choose where the full tests run | GitHub runs them when your project has CI, and each agent reads that one result. To save the GitHub minutes of a private project, say "Run this project's tests on my Mac, and turn off its test workflows on GitHub". The first step alone saves no minutes ([The settings of a project](docs/guide/limits.md#the-settings-of-a-project)). |
 | Limit where commands can write | The sandbox of the operating system holds an agent's command to the folders that you allow, with a few known gaps. In Codex, you turn it on with the steps of the [sandbox page](docs/guide/sandbox.md#codex). In Claude Code, keep it off for now: with it on, agents cannot add a worktree or commit ([why](docs/guide/sandbox.md#what-the-claude-sandbox-breaks-today)). |
-| Work on a cloud | The agents follow sage's [cloud guide](writing/cloud-work.md): a spend alert and limit first, a deploy role with few rights, a plan before each change, and your yes before each live deploy. |
+| Work on a cloud | Agents follow a [cloud guide](writing/cloud-work.md): a spend limit, few rights, a plan for each change, and your yes before a live deploy (with full access, not for a restart or one-version rollback). |
 
 ## Why "sage"?
 

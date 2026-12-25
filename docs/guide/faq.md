@@ -18,6 +18,7 @@ Text in an agent's report never turns it on; at worst it turns autopilot off, an
 
 - **Read only:** agents read the logs, metrics and alarms themselves, also while you are away. Logs can hold people's data. A service's own read-only choice can also open your databases and files: the page below says where, and gives the narrower way when there is one.
 - **Full access,** for the time of a repair: a restart goes at once, and so does a rollback to the version just before when the data kept its shape. You get a message. A new release, a feature flag, spending, a delete of data and a change of people, permissions or sign-ins still wait for your yes.
+- **The project's log skill:** at the first repair or the first deploy, an agent adds a short skill, `live-logs`, to the project. It says where the logs are, which queries to run and how to follow one request, and the agents keep it true. To get one now, say "write a log skill for this project".
 
 This is guidance for the agents; no code holds it. While your full sign-in is on the computer, each of your programs can use it, so sign out after the repair. [Access to a live cloud service](../../packages/sage-core/references/cloud-access.md) has the steps for each service.
 
