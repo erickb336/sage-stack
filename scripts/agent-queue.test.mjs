@@ -2,7 +2,7 @@ import { homeEnv, tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, watch, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, watch, writeFileSync } from "node:fs";
 import { uptime } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -461,6 +461,25 @@ test("T1515 F-T1515-1: projects whose logbooks are in a provider root share the 
   assert.deepEqual([queue.mac, queue.limit], [4, 4], "the board counts the same agents against the same limit");
   oldLogbook(join(w.env.CODEX_HOME, "sage", "codex-moved-0c0c0c"), 5, { moved: true });
   assert.equal(queueOf(w.project, w.env).running, 4, "the moved logbook's 5 running runs take no place: they went to the shared logbook");
+});
+
+test("T1623: the agent cap counts no run of a damaged runs.tsv, and admits no run while a project's folder cannot be read", (t) => {
+  const w = world(t), book = join(w.env.SAGE_SHARED_HOME, "oak-0a0a0a");
+  shared(w);
+  oldLogbook(book, 2);
+  assert.equal(queueOf(w.project, w.env).running, 2);
+  const table = join(book, "runs.tsv"), whole = readFileSync(table, "utf8");
+  writeFileSync(table, `<<<<<<< a merge\n${whole}`);
+  assert.equal(queueOf(w.project, w.env).running, 0);
+  writeFileSync(table, whole);
+  chmodSync(book, 0o000);
+  try {
+    assert.throws(() => queueOf(w.project, w.env), { code: "EACCES" });
+    assert.throws(() => w.claude("run", "add", "T1", "--role", "qa"), { code: "EACCES" });
+  } finally { chmodSync(book, 0o755); }
+  assert.deepEqual(w.runs().rows, []);
+  assert.match(w.claude("run", "add", "T1", "--role", "qa"), /^R1 running /);
+  assert.match(w.claude("run", "add", "T1", "--role", "qa"), /^R2 is queued, .*this Mac runs 3 of its 3 sage agents \(max_agents, for all projects; 2 of them in other projects: oak-0a0a0a 2\)\./);
 });
 
 test("T1573: a run from before this Mac's last start, or of an archived project, takes no place; a run that can be alive always does; the queued run's line and the board say the same", (t) => {

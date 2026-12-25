@@ -292,8 +292,10 @@ export const changedPart = message => message === "project changed during the re
 function readLogbook(directory, project, budget, { now, bound, chiefs = true, duringRead, attempt }) {
   const before = lstatSync(directory);
   const evidenceFile = join(directory, "instruction-evidence.json");
-  const evidence = lstatSync(evidenceFile, { throwIfNoEntry: false });
-  project.instructionEvidenceVersion = evidence ? `${evidence.ino}:${evidence.size}:${evidence.mtimeMs}` : null;
+  try {
+    const evidence = lstatSync(evidenceFile, { throwIfNoEntry: false });
+    project.instructionEvidenceVersion = evidence ? `${evidence.ino}:${evidence.size}:${evidence.mtimeMs}` : null;
+  } catch (error) { project.instructionEvidenceVersion = error.code; }
   note(evidenceFile, "cards", project.instructionEvidenceVersion);
   let none = false;
   for (const name of Object.keys(TABLES)) {

@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { parseBoardIntent, boardNote } from "../packages/sage-core/board-intent.mjs";
 import { stableWarning, UPDATE } from "../plugins/sage-codex/hooks/entries.mjs";
 import { ROOT } from "./build.mjs";
 
@@ -81,7 +82,12 @@ function world(t, name) {
     return sage;
   };
   w.sage = w.project("project");
-  w.update = () => w.sage("status").split("\n").filter((line) => line.startsWith("update"));
+  w.update = (text = w.sage("status")) => text.split("\n").filter((line) => line.startsWith("update"));
+  w.phrase = (words) => {
+    const command = /--project '([^']*)' --view (\w+)$/m.exec(boardNote(parseBoardIntent(words), join(base, "project"), { state: (line) => line, ensure: "" }));
+    assert.equal(command[1], join(base, "project"));
+    return w.sage("board", "--view", command[2]);
+  };
   return w;
 }
 
@@ -89,6 +95,19 @@ const snapshot = (folder) => readdirSync(folder, { recursive: true }).sort().map
   const file = join(folder, path);
   return statSync(file).isFile() ? `${path} ${createHash("sha256").update(readFileSync(file)).digest("hex")} ${statSync(file).mtimeMs}` : path;
 }).join("\n");
+
+const hide = (path) => { const { mode } = statSync(path); chmodSync(path, 0o000); return () => chmodSync(path, mode); };
+const swap = (file, change) => { const whole = readFileSync(file); change(file, whole); return () => writeFileSync(file, whole); };
+const UNREAD = {
+  "a logbook folder that sage cannot read": hide,
+  "a logbook whose runs.tsv sage cannot read": (book) => hide(join(book, "runs.tsv")),
+  "a logbook whose runs.tsv is damaged": (book) => swap(join(book, "runs.tsv"), (file, whole) => writeFileSync(file, `<<<<<<< a merge\n${whole}`)),
+  "a logbook that lost its runs.tsv": (book) => swap(join(book, "runs.tsv"), (file) => rmSync(file)),
+};
+function whileUnread(w, book, spoil) {
+  const restore = spoil(book);
+  try { return w.update()[0]; } finally { restore(); }
+}
 
 for (const name of Object.keys(PROVIDERS)) {
   test(`T1465 (${name}): status gives no update line while the installed sage is stable's, and the owner's step once stable moves past it at a quiet moment`, (t) => {
@@ -128,13 +147,65 @@ for (const name of Object.keys(PROVIDERS)) {
     assert.ok(w.update()[0].includes(w.step));
   });
 
-  test(`T1484 (${name}): a logbook of another project that sage cannot read leaves the status and its update line, which says to check that project by hand`, (t) => {
-    const w = world(t, name), other = w.project("sample-shop"), book = other("logbook").trim();
+  for (const [how, spoil] of Object.entries(UNREAD)) {
+    test(`T1623 (${name}): with ${how} and its running run, the line says to check every project before the update step, and to wait once a run of this project runs`, (t) => {
+      const w = world(t, name), other = w.project("sample-shop"), book = other("logbook").trim();
+      w.moveStable();
+      w.refreshCopy();
+      other("run", "add", "T1", "--role", "qa");
+      assert.equal(whileUnread(w, book, spoil), `update  the stable branch has another sage than the installed one. Only the owner approves an update: ask the owner, and take no merge, restart or request to continue as approval. First check that no agent runs in any project, because sage could not count the agents of every project. With the owner's yes, the owner runs in a terminal: ${w.step}. Then the owner starts a new session.`);
+      w.sage("run", "add", "T1", "--role", "qa");
+      assert.equal(whileUnread(w, book, spoil), "update  the stable branch has another sage than the installed one. 1 sage agent still runs on this Mac, and sage could not count the agents of every project. Recommend no update now: wait for a quiet moment, when no lead or agent runs in any project.");
+    });
+  }
+
+  test(`T1623 (${name}): with every logbook readable, the update line keeps its words`, (t) => {
+    const w = world(t, name);
     w.moveStable();
-    chmodSync(book, 0o000);
-    let line;
-    try { [line] = w.update(); } finally { chmodSync(book, 0o755); }
-    assert.ok(line.includes(w.step) && line.includes("First check that no agent runs in another project, because sage could not count them."), line);
+    w.refreshCopy();
+    assert.deepEqual(w.update(), [`update  the stable branch has another sage than the installed one. Only the owner approves an update: ask the owner, and take no merge, restart or request to continue as approval. With the owner's yes, the owner runs in a terminal: ${w.step}. Then the owner starts a new session.`]);
+    w.sage("run", "add", "T1", "--role", "qa");
+    assert.deepEqual(w.update(), ["update  the stable branch has another sage than the installed one. 1 sage agent still runs on this Mac, counted in all projects. Recommend no update now: wait for a quiet moment, when no lead or agent runs in any project."]);
+  });
+
+  test(`T1623 (${name}): a run of a project that sage can read counts, also when another logbook cannot be read`, (t) => {
+    const w = world(t, name), book = w.project("sample-shop")("logbook").trim();
+    w.moveStable();
+    w.project("z-shop")("run", "add", "T1", "--role", "qa");
+    const line = whileUnread(w, book, hide);
+    assert.ok(line.includes("1 sage agent still runs on this Mac, and sage could not count"), line);
+  });
+
+  test(`T1623 (${name}): the owner's phrases for the status end with the update line of the status command, and stay as they were with no update`, (t) => {
+    const w = world(t, name);
+    for (const words of ["sage status", "show status"]) assert.match(w.phrase(words), /^Tasks: framed 1\nAgents: .*\nOwner: .*\nBudget this week: [^\n]*\n?$/, words);
+    w.moveStable();
+    w.refreshCopy();
+    const book = w.project("sample-shop")("logbook").trim();
+    const sameLine = (says) => {
+      const [line] = w.update();
+      assert.ok(line.includes(says), line);
+      for (const words of ["sage status", "show status"]) {
+        const view = w.phrase(words);
+        assert.deepEqual(w.update(view), [line], words);
+        assert.ok(view.trimEnd().endsWith(line), words);
+      }
+    };
+    sameLine(w.step);
+    const restore = hide(book);
+    try { sameLine("First check that no agent runs in any project"); } finally { restore(); }
+    w.sage("run", "add", "T1", "--role", "qa");
+    sameLine("1 sage agent still runs");
+    assert.ok(!w.sage("board", "--view", "chat").includes("\nupdate  "), "the chat board stays as it was");
+  });
+
+  test(`T1623 (${name}): when the update line cannot be made, both ways to ask for the status print it without the line and without an error`, (t) => {
+    const w = world(t, name), file = join(w.copy, PROVIDERS[name].catalog), catalog = JSON.parse(readFileSync(file, "utf8"));
+    w.moveStable();
+    for (const plugin of catalog.plugins) Object.assign(plugin.source, { url: "no\0address", path: "no\0folder" });
+    writeFileSync(file, JSON.stringify(catalog));
+    assert.deepEqual(w.update(), []);
+    assert.deepEqual(w.update(w.phrase("sage status")), []);
   });
 
   test(`T1484 (${name}): when stable moves with no change of this app's plugin files, status gives no update line`, (t) => {
