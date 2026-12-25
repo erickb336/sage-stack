@@ -93,6 +93,7 @@ function boardCommand(option, configPath, env, explicit = false) {
   return ["node", quote(fileURLToPath(import.meta.url)), "board", option, ...(!explicit && configPath === defaultConfigPath(env) ? [] : ["--config", quote(configPath)])].join(" ");
 }
 
+const lookPastAStoppingBoard = async config => { const found = await probe(config); return ["other", "timeout"].includes(found.kind) ? probe(config) : found; };
 const UNREACHABLE_EXIT = 3;
 const ESCALATE = "In Codex, run it escalated (outside the sandbox), or in Terminal on the Mac.";
 const moveCommand = (configPath, config, env) => boardCommand(`--port ${config.port < 65535 ? config.port + 1 : 1024}`, configPath, env);
@@ -142,7 +143,7 @@ async function ensureAlone(configPath, config, env, link = false, project = null
   const url = `http://127.0.0.1:${config.port}/`, opens = project && `project=${project}`;
   const address = () => link ? `${url}app/#pair=${startLink(stateFolder(configPath))}${opens ? `&${opens}` : ""}` : `${url}${opens ? `app/#${opens}` : ""}`;
   const ready = start => BOARD_LINE.ready(start, address(), link);
-  const found = await probe(config), refused = notOurs(found, configPath, config, env);
+  const found = await lookPastAStoppingBoard(config), refused = notOurs(found, configPath, config, env);
   if (refused) throw new Error(refused);
   if (found.kind === "board") {
     const code = Math.max(...["cli.mjs", "server.mjs"].map(name => statSync(fileURLToPath(new URL(name, import.meta.url))).mtimeMs));
@@ -266,7 +267,7 @@ async function movePort(configPath, value, env, kill) {
     try { accessSync(path, constants.W_OK); } catch (error) { throw new Error(`this command cannot write ${path} (${error.code}), so it cannot change the board config. Nothing changed.`); }
   }
   const text = `${JSON.stringify({ ...raw, port }, null, 2)}\n`, config = validateBoardConfig({ ...raw, port }, configPath);
-  const found = await probe(old);
+  const found = await lookPastAStoppingBoard(old);
   if (found.kind === "blocked") throw new Error(`${notOurs(found, configPath, old, env)} Nothing changed.`);
   const stopped = found.kind === "board" && found.id === configId(configPath) ? ` The board on 127.0.0.1:${old.port} stopped.` : "";
   const cannotWrite = error => `this command cannot write ${configPath} (${error.code ?? error.message}), so`;
@@ -291,17 +292,21 @@ async function movePort(configPath, value, env, kill) {
 }
 
 async function stopBoard(configPath, config, env, kill) {
-  const at = `127.0.0.1:${config.port}`, found = await probe(config), pid = readPid(configPath);
+  const at = `127.0.0.1:${config.port}`;
+  let found = await lookPastAStoppingBoard(config), pid = readPid(configPath);
+  if (found.kind === "board" && found.pid !== pid) { found = await lookPastAStoppingBoard(config); pid = readPid(configPath); }
   if (found.kind === "none") return `No board server runs on ${at}.`;
   const problem = notOurs(found, configPath, config, env);
   if (problem) throw new Error(problem);
   if (!pid) throw new Error(`the board on ${at} has no board.pid next to ${configPath}, so this command cannot tell its process. Stop it where it started (for example launchctl bootout).`);
   if (found.pid !== pid) throw new Error(`the board on ${at} is process ${found.pid}, but board.pid says ${pid}. Stop it where it started (for example launchctl bootout).`);
-  kill(pid, "SIGTERM");
-  for (const end = Date.now() + 10_000; Date.now() < end; await new Promise(wake => setTimeout(wake, 100))) {
-    if ((await probe(config)).kind === "none") return `Board server stopped: ${at} is free. Ask for the board again to start it.`;
+  try { kill(pid, "SIGTERM"); } catch (error) { if (error.code !== "ESRCH") throw error; }
+  for (const end = Date.now() + 10_000;; await new Promise(wake => setTimeout(wake, 100))) {
+    const last = Date.now() >= end, now = await probe(config);
+    if (now.kind === "none" || last && await bind(config.port) === null) return `Board server stopped: ${at} is free. Ask for the board again to start it.`;
+    if (now.kind === "board" && now.pid !== pid) throw new Error(`the board server stopped, and another board server started on ${at} (process ${now.pid}).`);
+    if (last) throw new Error(`the board server got the stop signal, but ${at} is still taken after 10 s.`);
   }
-  throw new Error(`the board server got the stop signal, but ${at} is still taken after 10 s.`);
 }
 
 function parse(argv) {
@@ -373,7 +378,7 @@ export async function runBoardCli(argv, { output = line => process.stdout.write(
   if (options.serve) {
     if (value !== "all" || options.project) throw new TypeError("server uses all configured sources; no project option");
     const configPath = boundedPath(options.config), server = createBoardServer({ ...config, sources: readSources(config.sources, env), providerRoots: providerRoots(env), id: configId(configPath), stateDir: stateFolder(configPath), pairCommand: boardCommand("--pair", configPath, env), onStop: () => close() });
-    const close = () => server.close().finally(() => { if (readPid(configPath) === process.pid) rmSync(pidPath(configPath), { force: true }); });
+    const close = async () => { try { if (readPid(configPath) === process.pid) rmSync(pidPath(configPath), { force: true }); } finally { await server.close(); } };
     try { await server.start(); } catch (error) { throw error.code === "EADDRINUSE" ? new Error(`${error.message} ${moveHint(configPath, config, env)}`) : error; }
     try { writePid(configPath, process.pid); replaceFile(join(dirname(configPath), PORT_FILE), `${config.port}\n`); } catch (error) { await close(); throw error; }
     output(`Sage board: http://127.0.0.1:${config.port}/ · only on this Mac.`);
@@ -388,7 +393,7 @@ export async function runBoardCli(argv, { output = line => process.stdout.write(
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
     const server = await runBoardCli(process.argv.slice(2));
-    if (server) { const stop = () => { server.close().then(() => { process.exitCode = 0; }).catch(() => { process.exitCode = 1; }); }; process.once("SIGINT", stop); process.once("SIGTERM", stop); }
+    if (server) { const stop = () => { server.close().then(() => { process.exitCode = 0; }).catch(() => { process.exitCode = 1; }); }; process.on("SIGINT", stop); process.on("SIGTERM", stop); }
   } catch (error) {
     const line = error.code === "EPERM" && error.path ? `this command cannot write ${error.path}: a sandbox or the system blocks writes there (EPERM). ${ESCALATE}` : error.message;
     process.stderr.write(`${BOARD_LINE.problem}${line}\n`); process.exitCode = error.exitCode ?? 1;

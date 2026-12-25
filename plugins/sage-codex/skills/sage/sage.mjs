@@ -37,7 +37,7 @@ export const sandboxPlaces = (env) => {
 };
 export const updatePlaces = (env) => {
   const codexHome = env.CODEX_HOME ?? join(env.HOME || homedir(), ".codex");
-  return { installed: join(dirname(fileURLToPath(import.meta.url)), "../.."), marketplace: join(codexHome, MARKETPLACE_COPY), catalog: CATALOG, step: UPDATE, toStable: toStable(codexHome) };
+  return { compare: "copy", installed: join(dirname(fileURLToPath(import.meta.url)), "../.."), marketplace: join(codexHome, MARKETPLACE_COPY), catalog: CATALOG, step: UPDATE, toStable: toStable(codexHome) };
 };
 export const tool = createStateTool({ provider: "codex", legacyRoots, sandboxPlaces, updatePlaces,
   queueWait: () => "Codex has no wait for a place: after a run ends, call spawn_agent again with the same task name. The gate names the run's place again, or lets it start.", autopilot: provenAutopilot,

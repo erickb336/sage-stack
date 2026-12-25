@@ -29,7 +29,7 @@ const DISK_REMEASURE_MS = 60_000;
 
 export const folderIdentity = info => `${info.dev}:${info.ino}:${info.birthtimeMs}`;
 
-function watchPlan(configured) {
+function watchPlan(configured, ended) {
   const plans = new Map();
   const add = (path, child = null) => {
     const info = lstatSync(path);
@@ -39,6 +39,7 @@ function watchPlan(configured) {
     plans.set(path, plan);
   };
   const tree = (path, parts) => {
+    if (ended()) return;
     add(path);
     for (const entry of readdirSync(path, { withFileTypes: true })) if (entry.isDirectory() && ["folder", "light"].includes(boardRead([...parts, entry.name]))) try { tree(join(path, entry.name), [...parts, entry.name]); } catch {}
   };
@@ -53,7 +54,7 @@ function watchPlan(configured) {
   return [...plans.values()];
 }
 
-export function serve(port, { configured, providerRoots = [], reader = false, duringRead = null, holds = null, walks, booted }) {
+export function serve(port, { configured, providerRoots = [], reader = false, duringRead = null, holds = null, walks, closing = null, booted }) {
   const landing = landingRule(configured), render = reader ? MARKDOWN : null;
   const post = (message, transfer = []) => port.postMessage(message, transfer);
   const stop = slot => !isMainThread && holds && Atomics.exchange(holds, slot, 0) && process.exit(1);
@@ -62,6 +63,7 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
     Atomics.add(holds, 1, 1); Atomics.notify(holds, 1);
     Atomics.wait(holds, slot, 1);
   };
+  const ended = () => closing !== null && Atomics.load(closing, 0) === 1;
   const walkNumber = () => Atomics.add(walks, 0, 1) + 1;
   let read = null, built = null, model = null, shown = null, counted = null, readAt = null, checkable = false, behind = false;
   const cache = readCache(), cards = cardCache(), outside = { known: new Map(), read: new Map(), model: new Map() };
@@ -70,9 +72,9 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
   function diskOf(sources) {
     const at = Date.now(), sizes = new Map();
     for (const project of sources.flatMap(source => source.projects)) {
-      if (!project.dir) continue;
+      if (!project.dir || ended()) continue;
       let kept = disk.get(project.dir);
-      if (!kept || at - kept.at >= DISK_REMEASURE_MS) disk.set(project.dir, kept = { at, bytes: logbookBytes(project.dir) });
+      if (!kept || at - kept.at >= DISK_REMEASURE_MS) disk.set(project.dir, kept = { at, bytes: logbookBytes(project.dir, ended) });
       sizes.set(project.key, kept.bytes);
     }
     return sizes;
@@ -84,12 +86,12 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
     stop(3);
     read = built = model = shown = counted = null;
     let folders = [];
-    try { folders = watchPlan(configured); } catch {}
+    try { folders = watchPlan(configured, ended); } catch {}
     post({ type: "plan", plan: walkNumber(), folders, read: true });
   }
 
   function readAll(slot) {
-    const [found, wanted] = outsideRound(outside.known, () => readBoardSources(configured, { duringRead: duringRead ?? (() => hold(slot)), providerRoots, cache }));
+    const [found, wanted] = outsideRound(outside.known, () => readBoardSources(configured, { duringRead: duringRead ?? (() => hold(slot)), providerRoots, cache, ended }));
     outside.read = wanted;
     for (const [index, source] of found.entries()) if (source.diagnostics.includes("ENOENT") && !lstatSync(configured[index].path, { throwIfNoEntry: false })) source.diagnostics = source.diagnostics.filter(message => message !== "ENOENT");
     return found;
@@ -106,6 +108,7 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
     readAt = now ?? new Date().toISOString();
     try {
       read = readAll(0);
+      if (ended()) return;
       next = buildModel(read, readAt);
     } catch { failed = true; next = { ...buildBoardModel([], { now: readAt }), diagnostics: UNAVAILABLE }; }
     built = next; checkable = !failed && !next.changing.length; behind = false;
@@ -116,6 +119,7 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
     if (!built || !checkable || behind) return post({ type: "checked" });
     let next;
     try { next = readAll(5); } catch { behind = true; return post({ type: "checked" }); }
+    if (ended()) return;
     const change = readChange(cache, read, next);
     if (change === "cards") { behind = true; return post({ type: "checked" }); }
     if (change === "live") { read = next; built = buildModel(read, built.at); }
@@ -124,6 +128,7 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
   }
 
   function report(kind, failed) {
+    if (ended()) return;
     const next = built;
     if (counted?.built !== next) {
       const keys = [null, ...next.projects.map(project => project.key)], sizes = diskOf(read ?? []), numbers = keys.map(key => boardStats(next, key, sizes));
@@ -143,6 +148,7 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
         : { ...built, stale: false };
       const overview = { ...boardOverview(next), stats };
       for (const book of overview.agents) for (const run of book.runs) if (run.status === "failed" || run.role === "arena-judge") {
+        if (ended()) return;
         const task = next.tasks.find(item => item.key === run.task.key), row = task?.runs.find(item => item.id === run.id), dir = task && logbookDir(configured, task);
         if (row && run.status === "failed") run.why = failureOf({ dir, task, run: row })?.text ?? null;
         if (row && run.role === "arena-judge") run.report = runFiles(dir, pageTaskFolder(task.project.slice(task.project.indexOf("/") + 1), task.id), task, row).report;
@@ -251,7 +257,7 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
     };
     try {
       if (folders) {
-        const walked = watchPlan(configured), plan = walkNumber();
+        const walked = watchPlan(configured, ended), plan = walkNumber();
         hold(4);
         post({ type: "plan", plan, folders: walked });
       }
@@ -268,6 +274,7 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
       for (const book of books) {
         const source = configured.find(item => book.startsWith(`${item.id}/`)), dir = join(source.path, book.slice(source.id.length + 1));
         for (const key of activity.keys()) if (key.startsWith(`${book}/`) && /^R[1-9]\d*$/.test(key.slice(book.length + 1))) {
+          if (ended()) return;
           let now = null;
           try { now = readActions(dir, key.slice(book.length + 1), 1).actions[0] ?? null; } catch {}
           update(key, { now });
@@ -278,7 +285,7 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
   }
 
   const handlers = { outside: ({ values }) => { outside.known = new Map(values); }, build: planWatchers, read: readAndBuild, check, publish, sent: confirm, ask, seed, light, drop: () => { read = built = model = shown = counted = null; }, close: () => port.close() };
-  port.on("message", message => handlers[message.type](message));
+  port.on("message", message => ended() ? port.close() : handlers[message.type](message));
   return { model: () => built, cards };
 }
 

@@ -8,14 +8,15 @@ const LOGBOOK_FOLDERS = { briefs: "kept briefs", reports: "kept reports", kept: 
 const TOP = 15;
 const count = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
 
-function size(path) {
+function size(path, ended = null) {
+  if (ended?.()) return 0;
   let st;
   try { st = lstatSync(path); } catch { return 0; }
   let bytes = st.blocks === undefined ? st.size : st.blocks * 512;
   if (st.isDirectory()) {
     let names = [];
     try { names = readdirSync(path); } catch {}
-    for (const name of names) bytes += size(join(path, name));
+    for (const name of names) bytes += size(join(path, name), ended);
   }
   return bytes;
 }
@@ -25,7 +26,7 @@ const human = (n) => {
   while (n >= 1000 && k < units.length - 1) { n /= 1000; k++; }
   return `${k ? n.toFixed(1) : n} ${units[k]}`;
 };
-export const logbookBytes = (dir) => entries(dir).reduce((n, name) => n + size(join(dir, name)), 0);
+export const logbookBytes = (dir, ended = null) => entries(dir).reduce((n, name) => n + size(join(dir, name), ended), 0);
 const real = (path) => { try { return realpathSync(path); } catch { return undefined; } };
 const inside = (child, parent) => { const r = relative(parent, child); return Boolean(r) && !r.startsWith("..") && !isAbsolute(r); };
 const entries = (dir) => { try { return readdirSync(dir).sort(); } catch { return []; } };

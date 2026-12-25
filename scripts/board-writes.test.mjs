@@ -2,8 +2,10 @@ import { gitRepo, tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
+import { connect } from "node:net";
 import { hostname, uptime } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -656,6 +658,57 @@ test("F-T1076-2: closing the board waits for a write that the board stopped wait
   free();
   await closing;
   assert.equal(JSON.parse(w.gate("G1").answered).answer, "no", "the board closed only after its open write ended");
+});
+
+test("T1537: a write that has started when the board stops lands, and its reply reaches the browser; the port is free before that, a new board serves it, and the old board keeps its hands off the new one's pairing", async t => {
+  const writes = [], started = Promise.withResolvers();
+  const w = await board(t, { probe: null, write: job => { const done = writeInWorker(job); writes.push(job); started.resolve(); return done; } }), p = await pair(w);
+  const open = await needs(w), need = open.needs.find(item => item.gate === "G1");
+  const free = holdLock(w), body = { logbook: w.logbook, gate: "G1", option: 1, digest: need.digest };
+  const half = request({ host: "127.0.0.1", port: w.port, path: "/api/unpair", method: "POST", agent: false, headers: { Host: `127.0.0.1:${w.port}`, ...w.own, "Content-Length": 2 } });
+  const unanswered = new Promise(done => { half.once("response", response => done(response.statusCode)); half.once("error", error => done(error.code)); });
+  half.write("{");
+  const answered = call(w.port, "/api/answer", { headers: p.headers, body });
+  await started.promise;
+  let closed = false;
+  const closing = w.server.close().then(() => { closed = true; });
+  await assert.rejects(call(w.port, "/app/", { method: "GET" }), { code: "ECONNREFUSED" }, "the port is free while the write waits for the logbook lock");
+  const next = quietBoard({ sources: [{ id: "shared", label: "Shared", path: w.env.SAGE_SHARED_HOME }], port: w.port, app: APP, stateDir: w.stateDir, pairCommand: "node /sample/board/cli.mjs board --pair" }, { probe: null });
+  t.after(() => next.close());
+  await next.start();
+  half.end("}");
+  assert.equal(closed, false, "the old board waits for its write");
+  free();
+  const reply = await answered;
+  assert.deepEqual([reply.status, reply.json.ok], [200, true], reply.text);
+  assert.equal(await unanswered, "ECONNRESET", "a request that was not whole at the stop gets no answer");
+  await closing;
+  assert.equal(JSON.parse(w.gate("G1").answered).answer, "yes");
+  assert.equal(writes.length, 1);
+  assert.equal((await call(w.port, "/api/name", { headers: p.headers, body: {} })).status, 400, "the browser is still paired with the new board");
+});
+
+test("T1537: a request whose headers end after the stop gets no answer; a stopped board still ends each logbook of an archive that has started", async t => {
+  const jobs = [], first = Promise.withResolvers(), held = Promise.withResolvers();
+  const w = await board(t, { probe: null, write: async job => { jobs.push(job.argv[0]); first.resolve(); await held.promise; return { code: 0, text: "sample" }; } }), p = await pair(w);
+  const open = await needs(w), key = open.projects[0].key;
+  const archives = [1, 2].map(() => call(w.port, "/api/archive", { headers: p.headers, body: { project: key } }));
+  await first.promise;
+  const socket = connect(w.port, "127.0.0.1");
+  await once(socket, "connect");
+  let heard = "";
+  socket.on("data", part => { heard += part; }).on("error", () => {});
+  const ended = new Promise(done => socket.once("close", done));
+  socket.write(`GET /app/ HTTP/1.1\r\nHost: 127.0.0.1:${w.port}\r\n`);
+  assert.equal((await call(w.port, "/api/name", { headers: p.headers, body: {} })).status, 400, "the board has seen the first lines of the late request");
+  const closing = w.server.close();
+  socket.write("\r\n");
+  await new Promise(wake => setTimeout(wake, 200));
+  held.resolve();
+  assert.deepEqual((await Promise.all(archives)).map(reply => reply.status), [200, 200], "both archives that came before the stop end and reply");
+  await Promise.all([closing, ended]);
+  assert.equal(heard, "");
+  assert.deepEqual(jobs, ["config", "config"]);
 });
 
 test("F-T1077-5: a write to a logbook that is not shared says that the board writes only a shared logbook, and changes nothing", async t => {
