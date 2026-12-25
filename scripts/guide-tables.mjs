@@ -28,7 +28,7 @@ function phrases() {
     "",
     table(["Phrase", "What it does"], boards),
     "",
-    `In Codex, the message ${code(`${CAPACITY_PHRASE} <n>`)}, alone, raises the agent limit to <n>, at most ${COUNT_KEYS.max_agents.top}.`,
+    `In Codex, the message ${code(`${CAPACITY_PHRASE} <n>`)}, alone, raises the agent limit to ${code("<n>")}, at most ${COUNT_KEYS.max_agents.top}.`,
   ].join("\n");
 }
 
@@ -42,10 +42,14 @@ const WHO = {
   owner: "you, or the chief for you",
 };
 const SAMPLE = { "<T>": "T1", "<R>": "R1", "<M>": "M1", "<C>": "C1" };
-function whoRuns(row) {
-  const pos = row.form.replace(/\s*\[[^\]]*\]/g, "").split(" ").slice(1).map((w) => SAMPLE[w] ?? w);
+function whoWith(row, form) {
+  const pos = form.split(" ").slice(1).map((w) => SAMPLE[w] ?? w);
   const { kind } = typeof row.need === "function" ? row.need(pos) : row.need;
-  return kind === "task" ? `the task's owning chief${row.lead ? ", or its lead" : ""}` : WHO[kind];
+  return `${kind === "task" ? "the task's owning chief" : WHO[kind]}${row.lead ? `, or ${kind === "task" ? "its" : "the task's"} lead` : ""}`;
+}
+function whoRuns(row) {
+  const alone = whoWith(row, row.form.replace(/\s*\[[^\]]*\]/g, "")), full = whoWith(row, row.form.replace(/[[\]]/g, ""));
+  return full === alone ? alone : `${alone}; with ${code(/\[([^\]]*)\]/.exec(row.form)[1])}, ${full}`;
 }
 
 function commands() {
@@ -64,7 +68,7 @@ function limits() {
     ...Object.entries(HOST_LIMITS).map(([host, seconds]) => [`sage's deadline for one hook call in ${host === "claude" ? "Claude Code" : "Codex"}`, `${seconds * DEADLINE_SHARE} s of the host's ${seconds} s`]),
   ];
   return [
-    "Settings: ask the chief, which runs `sage config <key>=<n>`. A value outside the range is refused.",
+    "Settings: ask the chief, which runs `sage config <key>=<n>`. A value outside the range is refused. In Codex, `max_agents` has its own rule ([The agent limit](#the-agent-limit)).",
     "",
     table(["Setting", "Default", "Range", "What it counts"], settings),
     "",

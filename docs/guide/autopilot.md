@@ -46,7 +46,7 @@ In sage mode, the hook checks each `git push` of the chief and of the agents, in
 - writes a branch of a live task of another chief ([Shared logbooks](shared-logbooks.md));
 - sends a tag, or writes `stable` when the project has `stable=yes`;
 - sends a commit whose email is not the project's `commit_email` (see below);
-- names no branch, when the hook cannot see which branch it sends. The refusal says: "Name the branch: git push -u origin <branch>".
+- names no branch, when the hook cannot see which branch it sends. The refusal says: "Name the branch: `git push -u origin <branch>`".
 
 When the branch is in a variable or a `$(…)`, the hook judges the push by the current checkout. When the folder is in one, or after `cd -`, it judges the current folder and the last folder that it could read ([rule 3](how-it-works.md#the-four-hard-rules) refuses a git command that throws work away there). So `git push origin "$(git branch --show-current)"` is refused in a checkout on main, and passes in a task's worktree.
 

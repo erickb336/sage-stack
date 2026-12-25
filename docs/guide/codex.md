@@ -18,6 +18,15 @@ sage was checked with the Codex CLI and with the desktop app's own Codex, not wi
 max_concurrent_threads_per_session = 10
 ```
 
+When your config sets this limit under `[features.multi_agent_v2]`, that number counts the chief's own thread too. So for 10 agents, set 11 there:
+
+```toml
+[features.multi_agent_v2]
+max_concurrent_threads_per_session = 11
+```
+
+With no setting, Codex's default for a multi-agent v2 model is 4 threads, the chief's included: 3 agents.
+
 ## Install
 
 1. Add the sage marketplace, in a terminal. It takes the plugin from the `stable` branch, which holds only reviewed changes:
@@ -145,6 +154,8 @@ The agent checks the file hash, counts and each pair in order before and after t
 
 Every agent runs on the session's model. The model keys of Claude Code give a Codex agent a reasoning effort: `opus` is `high`, `sonnet` is `medium` and `haiku` is `low`. To change a key, ask the chief, for example to set `model.qa.small` to `haiku`.
 
+The defaults are those of [The models](limits.md#the-models), so the code review of a tiny task runs at `medium`. By default, sage sets no effort for the candidates of an arena, a lead or an investigation.
+
 ## The rules in Codex
 
 The hook `hooks/gate-hook.mjs` holds the [four hard rules](how-it-works.md#the-four-hard-rules), from the same core module as in Claude Code. It runs before each shell command, each patch, each agent start, each message to another thread and each logbook tool call, also inside code mode:
@@ -154,6 +165,8 @@ The hook `hooks/gate-hook.mjs` holds the [four hard rules](how-it-works.md#the-f
 - the sage tools that write the logbook refuse an agent that is not a lead;
 - no thread sends a message to the session's main thread, and no agent runs `codex resume`, `fork` or `queue`;
 - no one changes Codex's config file, its hooks file, sage's launcher or a `.codex` folder of the project.
+
+The chief and the leads start the agents, as in Claude Code ([The agents of a task](limits.md#the-agents-of-a-task)). The agents' instructions say so; the hook does not hold it.
 
 A Codex hook cannot ask you, so for a first upload of a blank repository or a move of its default branch the chief gets a refusal with the command, and gives you the command to run in a terminal.
 

@@ -2,7 +2,7 @@
 name: sage-help
 description: "Help with sage: how to set it up, switch sage mode and autopilot, read the board, answer the chief's questions, pick a skill or a principle, fix a run that went wrong, and find where sage keeps its files. The user types /sage:sage-help (or /sage-help) with a question. Load it only when the user types it; do not load it on your own. Claude Code only."
 license: MIT
-allowed-tools: Read, Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/README.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/install.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/sage-mode.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/questions.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/troubleshooting.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/reference.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/board.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/learn-sage.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/how-it-works.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/principles.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/faq.md)
+allowed-tools: Read, Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/README.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/install.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/sage-mode.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/questions.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/troubleshooting.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/reference.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/board.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/learn-sage.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/how-it-works.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/principles.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/faq.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/autopilot.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/limits.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/tasks.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/sandbox.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/shared-logbooks.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/codex.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/team-review.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/concepts.md), Bash(curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/docs/guide/remote-control.md)
 ---
 
 # sage help
@@ -33,7 +33,7 @@ Give only the phrases that this map or the source writes, letter for letter: do 
   curl -fsS https://raw.githubusercontent.com/erickb336/sage-stack/main/<path>
   ```
 
-  The paths: `README.md`, `docs/guide/install.md`, `docs/guide/sage-mode.md`, `docs/guide/questions.md`, `docs/guide/troubleshooting.md`, `docs/guide/reference.md`, `docs/guide/board.md`, `docs/guide/learn-sage.md`, `docs/guide/how-it-works.md`, `docs/guide/principles.md` and `docs/guide/faq.md`.
+  The paths: `README.md`, `docs/guide/install.md`, `docs/guide/sage-mode.md`, `docs/guide/questions.md`, `docs/guide/troubleshooting.md`, `docs/guide/reference.md`, `docs/guide/board.md`, `docs/guide/learn-sage.md`, `docs/guide/how-it-works.md`, `docs/guide/principles.md`, `docs/guide/faq.md`, `docs/guide/autopilot.md`, `docs/guide/limits.md`, `docs/guide/tasks.md`, `docs/guide/sandbox.md`, `docs/guide/shared-logbooks.md`, `docs/guide/codex.md`, `docs/guide/team-review.md`, `docs/guide/concepts.md` and `docs/guide/remote-control.md`.
 
 - **A plugin file** is in the installed plugin. Claude Code prints this skill's base directory above these instructions. Read the file at the path that the **Read** line gives, from that directory: for example `<base directory>/../../agents/chief-of-staff.md`.
 
@@ -48,7 +48,7 @@ Find the need in the question and in the conversation. A clear question goes to 
 1. **Start and switch:** Get set up · Switch sage mode or autopilot · What sage does alone, and what it asks
 2. **Daily use:** Show the board · Answer the chief's questions · Pick a skill or a principle
 3. **When something goes wrong:** Fix a run that went wrong
-4. **Where things are:** Where sage keeps things
+4. **Where things are:** Where sage keeps things · Another topic
 
 When the picked group has two or more sections, ask a second choice question with its sections as the options. A group with one section goes to it. Answer only the section that the user picks. Without AskUserQuestion, write the four groups as a numbered list, and ask the user to reply with a number.
 
@@ -135,7 +135,7 @@ Each role agent of sage mode starts with the principles of its role, so the user
 
 This section has no read: the README and the chief's instructions name state-tool commands here. Answer from this text alone. Give these paths, and no state-tool command (see the rule above).
 
-- **The logbook** of each project, in `~/.claude/sage/<project>-<hash>/`: its tasks, runs, findings, verdicts, the user's answers and the decision trail.
+- **The logbook** of each project, in `~/.sage/<project>-<hash>/` when Claude and Codex share it, else in `~/.claude/sage/<project>-<hash>/`: its tasks, runs, findings, verdicts, the user's answers and the decision trail.
 - **The hook's state**, in `~/.claude/sage/.hooks/`: the modes, autopilot and the agent slots, and in `cache/` the answers that the hook keeps between starts (safe to delete).
 - **The pages folder** of each task, in `~/sage-worktrees/<project>-<hash>/pages/<task>/`, outside the logbook: research pages, designs and findings pages.
 - **The board's files**, when the user runs the board server: its config in `~/.config/sage-board/`; after a setup by hand, its installed copy and pages folder in `~/.local/share/sage-board/`, and its login file `~/Library/LaunchAgents/dev.sage.board.plist`.
@@ -148,11 +148,28 @@ Make the pages folder of T3, and print its path and the path of this project's l
 
 Link [Where sage keeps things](https://github.com/erickb336/sage-stack/blob/main/docs/guide/reference.md#where-sage-keeps-things).
 
+## Another topic
+
+**Read:** the page of the topic in this table. Give the facts of that page, and link it.
+
+| The user asks about | Page |
+| --- | --- |
+| Autopilot, what a merge needs, findings and repair rounds, the push rules | [`docs/guide/autopilot.md`](https://github.com/erickb336/sage-stack/blob/main/docs/guide/autopilot.md) |
+| The number of agents, who starts them, the models, a setting of a project | [`docs/guide/limits.md`](https://github.com/erickb336/sage-stack/blob/main/docs/guide/limits.md) |
+| Milestones, releases, what a task waits for, a local sample | [`docs/guide/tasks.md`](https://github.com/erickb336/sage-stack/blob/main/docs/guide/tasks.md) |
+| sage in Codex: install, approval prompts, the thread limit | [`docs/guide/codex.md`](https://github.com/erickb336/sage-stack/blob/main/docs/guide/codex.md) |
+| One logbook for Claude and Codex, who owns a task | [`docs/guide/shared-logbooks.md`](https://github.com/erickb336/sage-stack/blob/main/docs/guide/shared-logbooks.md) |
+| Where a command can write | [`docs/guide/sandbox.md`](https://github.com/erickb336/sage-stack/blob/main/docs/guide/sandbox.md) |
+| A teammate who approves each merge on GitHub | [`docs/guide/team-review.md`](https://github.com/erickb336/sage-stack/blob/main/docs/guide/team-review.md) |
+| Sessions on a phone | [`docs/guide/remote-control.md`](https://github.com/erickb336/sage-stack/blob/main/docs/guide/remote-control.md) |
+| A word of sage | [`docs/guide/concepts.md`](https://github.com/erickb336/sage-stack/blob/main/docs/guide/concepts.md) |
+
 ## Close calls
 
 - **The board or "status":** the board reads every project's logbook; "status" gives the lines of one project.
 - **The off phrase of sage mode, or autopilot off:** autopilot off stops only the merges; the off phrase of sage mode ends the mode, and autopilot goes off with it.
-- **Not in sage:** pstack's own modes, poteto mode, orchestrate and autopilot (sage mode replaces them; see [Credit](https://github.com/erickb336/sage-stack/blob/main/CONTRIBUTING.md#credit)). sage's own autopilot is a different thing: the switch above. sage mode does not run in Codex yet: Codex gets the principles, the writing skills and the manual logbook commands ([sage in Codex](https://github.com/erickb336/sage-stack/blob/main/docs/guide/codex.md)).
+- **Not in sage:** pstack's own modes, poteto mode, orchestrate and autopilot (sage mode replaces them; see [Credit](https://github.com/erickb336/sage-stack/blob/main/CONTRIBUTING.md#credit)). sage's own autopilot is a different thing: the switch above.
+- **sage in Codex:** sage mode, autopilot and the board work there too, but this help skill is for Claude Code only ([sage in Codex](https://github.com/erickb336/sage-stack/blob/main/docs/guide/codex.md)).
 
 ## Reply
 

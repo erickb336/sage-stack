@@ -28,7 +28,7 @@ Put a board phrase at the start of a message:
 | `show board <task id>` or `board <task id>` | It shows one task in full. |
 | `show status` or `sage status` | It shows the task states, the agents and what needs you. |
 
-In Codex, the message `Raise this project's Sage agent limit to <n>`, alone, raises the agent limit to <n>, at most 50.
+In Codex, the message `Raise this project's Sage agent limit to <n>`, alone, raises the agent limit to `<n>`, at most 50.
 
 <!-- The end of the phrases table. -->
 

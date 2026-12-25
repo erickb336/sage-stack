@@ -45,7 +45,7 @@ Any agent may run the read forms: `help`, `status`, `logbook`, `standing [--all]
 | `sage lint <T>` | the task's owning chief, or its lead |
 | `sage round <T>` | the task's owning chief, or its lead |
 | `sage task <T> set <key=value>` | the task's owning chief, or its lead |
-| `sage pages <T> record <file>` | a chief |
+| `sage pages <T> record <file>` | a chief, or the task's lead |
 | `sage task add` | a chief |
 | `sage task names` | a chief |
 | `sage task-adopt <T>` | the task's owning chief |
@@ -55,7 +55,7 @@ Any agent may run the read forms: `help`, `status`, `logbook`, `standing [--all]
 | `sage milestone <M> set release=<name>` | a chief |
 | `sage milestone propose [<M>]` | a chief |
 | `sage release add` | a chief |
-| `sage gate add [<T>]` | a chief |
+| `sage gate add [<T>]` | a chief; with `<T>`, the task's owning chief |
 | `sage gate answer\|undo` | you, or the chief for you |
 | `sage log <T> <decision> --why <why> [--owner yes]` | a chief |
 | `sage observe <T>` | a chief |
