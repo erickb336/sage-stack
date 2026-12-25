@@ -29,7 +29,7 @@ Do it in the pull request of that same task, and do not ask the owner. Say it th
    - **An old group misleads.** A deleted group gives an error. A group that no service writes to any more gives an empty result and no error, so look at the time of its newest line.
    - **A renamed service** keeps its old name in the table until its old lines expire. The old name stays the current one until the deploy, and gets its end date after it.
    - **Groups of other apps** in the account get one line with their names, so that the next comparison skips them. In a public repository, give only their number.
-3. Read a few new lines of each service. They show the real fields, and which ones hold people's data.
+3. Get the names of the fields first: `aws logs get-log-group-fields`, or `telemetry/keys` on Cloudflare. The names and the log calls show which ones hold people's data. Then read a few new lines of each service, with only the fields that you need. For plain-text lines, see `core/references/cloud-access.md` in the plugin folder.
 4. Run each query exactly as the file will give it, on a short time range that has such lines. Keep it when its result is right. An empty result proves nothing. Compare a 0 with a plain count by that field: `ok = 0` gives a false 0 when `ok` is text.
 5. Follow one real request through all services.
 6. Mark each line that no query proved: `from the code` when you read it there, and `not checked` for the rest.
@@ -51,7 +51,7 @@ On Cloudflare:
 
 - **The list:** call `telemetry/values` with the key `$metadata.service`, the type `string`, `datasets` (`[]` is the default) and a time range: the longest time that the logs keep. One day can miss an old name.
 - **The metrics:** the read-only sign-in cannot read the metrics API. Use `$workers.wallTimeMs`, `$workers.cpuTimeMs` and `$workers.outcome`, on Cloudflare's own log line for each request.
-- **People's data:** the `events` view and `wrangler tail` return whole events. So for step 3 of part 2, get the names of the fields first, with `telemetry/keys`. Each query's code then picks its fields by name and returns only those, and the file does not use `wrangler tail`.
+- **People's data:** the `events` view and `wrangler tail` return whole events. So each query's code picks its fields by name and returns only those, and the file does not use `wrangler tail`.
 
 Never put an account id, a key, a real log line or a real request id in it.
 
