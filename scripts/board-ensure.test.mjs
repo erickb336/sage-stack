@@ -662,6 +662,37 @@ test("T216: a program that takes the port and never answers gives one line that 
   } finally { for (const socket of sockets) socket.destroy(); await new Promise((accept) => silent.close(accept)); }
 });
 
+test("T1537: a board that stops removes its own board.pid before its port is free, so it never removes the one of a new board", async (t) => {
+  const { env, config, port } = await withPort(t), pidFile = join(dirname(config), "board.pid");
+  createBoardConfig(config, { sources: [{ id: "sample", path: join(dirname(dirname(config)), "none") }], port });
+  const served = await runBoardCli(["board", "--serve"], { env, output: () => {} });
+  assert.equal(readFileSync(pidFile, "utf8"), `${process.pid}\n`);
+  const closing = served.close();
+  assert.equal(existsSync(pidFile), false, "the file goes in the same step that frees the port");
+  assert.equal((await get(port)).error, "ECONNREFUSED");
+  writeFileSync(pidFile, "424242\n");
+  await closing;
+  assert.equal(readFileSync(pidFile, "utf8"), "424242\n");
+});
+
+test("T1537: board --stop looks at the port once more after its limit, treats a process that is already gone as stopped, and names a new board that took the port", async (t) => {
+  const { env, config, port } = await withPort(t);
+  createBoardConfig(config, { sources: [{ id: "sample", path: join(dirname(dirname(config)), "none") }], port });
+  const serve = () => runBoardCli(["board", "--serve"], { env, output: () => {} });
+  const stop = async kill => { const lines = []; await runBoardCli(["board", "--stop"], { env, output: line => lines.push(line), kill }); return lines; };
+  const stopped = [`Board server stopped: 127.0.0.1:${port} is free. Ask for the board again to start it.`], real = Date.now;
+  t.after(() => { Date.now = real; });
+  let served = await serve();
+  assert.deepEqual(await stop(() => { served.close(); Date.now = () => real() + (Date.now.calls = (Date.now.calls ?? 0) + 1) * 60_000; }), stopped, "a command that a busy Mac held for longer than its limit still sees the free port");
+  Date.now = real;
+  served = await serve();
+  assert.deepEqual(await stop(() => { served.close(); throw Object.assign(new Error("kill ESRCH"), { code: "ESRCH" }); }), stopped);
+  served = await serve();
+  const other = createHttpServer((request, response) => { response.writeHead(200, { "Content-Type": "text/html", "Content-Security-Policy": "default-src 'none'", "Cross-Origin-Resource-Policy": "same-origin", "X-Sage-Board": `id=${configId(config)}; pid=424242; started=1` }); response.end(); });
+  t.after(() => shut(other));
+  await assert.rejects(stop(() => { served.close(); other.listen(port, "127.0.0.1"); }), { message: `the board server stopped, and another board server started on 127.0.0.1:${port} (process 424242).` });
+});
+
 test("T216: a board of another config on the port is not reported as this one, and stop leaves it running (F-T216-10)", async (t) => {
   const { dir, env, config, port } = await withPort(t);
   createBoardConfig(config, { sources: [{ id: "sample", path: join(dir, "logbooks") }], port });

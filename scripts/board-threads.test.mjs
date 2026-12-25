@@ -2,7 +2,7 @@ import { tempDir } from "./test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import fs, { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import fs, { appendFileSync, chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
@@ -428,19 +428,34 @@ test("T1215 (F-T1215-12): after 3 stops in 5 minutes the stream gets the banner,
   assert.equal(JSON.parse((await get(f, `/app/task/${KEY}`)).body).title, "Sample first task", "the other thread read, and it answers while the stopped one waits 30 s");
 });
 
-test("T1534 (F-T1534-5): close() never ends a thread in the middle of a read: the thread reads on, and close() ends only after the read and the thread's own exit", async t => {
-  const holds = newHolds();
+test("T1537 (F-T1537-1), T1534 (F-T1534-5): close() frees the port at once while a full read and a light read are held in their threads; it cuts no thread off, and after the hold each thread stops with no further logbook read", async t => {
+  const holds = new Int32Array(new SharedArrayBuffer(20));
+  const f = await controlledWatches(options => board(t, { ...options, holds, lightEvery: 50, logbook: { running: true } })), events = stream(f); t.after(() => events.close());
+  await events.model(model => has(model, "Sample first task"));
+  const second = join(f.root, "second-abcdef");
+  cpSync(f.project, second, { recursive: true });
   Atomics.store(holds, 0, 1);
-  const f = await board(t, { holds, ready: false });
+  writeFileSync(join(f.project, "tasks.tsv"), tasks("Sample title of the held read"));
+  f.notify(f.project, "change", "tasks.tsv");
   await readHeld(holds);
+  Atomics.store(holds, 4, 1);
+  mkdirSync(join(f.root, ".hooks", "helpers"));
+  f.notify(join(f.root, ".hooks"), "rename", "helpers");
+  await readHeld(holds, 2);
   let closed = false;
   const closing = f.server.close().then(() => { closed = true; });
-  writeFileSync(join(f.project, "tasks.tsv"), tasks("Sample title that changed during the read"));
+  await assert.rejects(get(f, "/", { method: "HEAD" }), { code: "ECONNREFUSED" }, "the port is free while both reads are still held");
+  const next = quietBoard({ sources: [{ id: "sample", path: f.root }], port: f.port, app: APP }, { probe: null });
+  t.after(() => next.close());
+  await next.start();
+  assert.equal((await get(f, "/app/")).status, 200, "a new board serves the same port while the old one still ends");
+  assert.equal(closed, false, "close() waits for the held threads: it cuts none off");
+  assert.equal(Atomics.load(holds, 1), 2);
+  await until(() => Atomics.notify(holds, 4) === 1, "the held light read wakes");
   await until(() => Atomics.notify(holds, 0) === 1, "the held read wakes with its hold still set");
-  await readHeld(holds, 2);
-  assert.equal(closed, false, "the logbook changed during the read, so the thread read it again after close() and reached the hold a second time");
-  release(holds);
   await within(closing, "close()");
+  assert.equal(Atomics.load(holds, 1), 2, "the thread stopped before the second logbook: a read of it would reach the hold again");
+  assert.equal((await get(f, "/app/")).status, 200, "the new board still answers after the old one ended");
 });
 
 test("T1215 (C5): close() stops the threads, so a process whose board closed ends by itself", t => {

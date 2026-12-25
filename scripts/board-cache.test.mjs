@@ -9,6 +9,7 @@ import * as reader from "../packages/sage-core/board-reader.mjs";
 import { buildBoardModel, cardCache } from "../packages/sage-core/board-model.mjs";
 import { boardOverview } from "../packages/sage-core/board-overview.mjs";
 import { boardStats } from "../packages/sage-core/board-stats.mjs";
+import { logbookBytes } from "../packages/sage-core/storage.mjs";
 import { fileURLToPath } from "node:url";
 import { loadBoardApp } from "../packages/sage-board/server.mjs";
 import { serve } from "../packages/sage-board/thread.mjs";
@@ -299,13 +300,49 @@ test("T1295: with no file change, the board builds again at least once a minute 
   assert.equal((await stream.until(model => model.projects[0]?.list === "quiet", "the model after 14 days")).projects[0].list, "quiet");
 });
 
-function boardThread(w) {
-  const sent = [];
+function boardThread(w, options = {}) {
+  const sent = [], port = { closed: false };
   let take;
-  const board = serve({ postMessage: message => sent.push(message), on: (type, handler) => { take = handler; } }, { configured: w.sources, providerRoots: w.providerRoots, duringRead: () => {}, walks: new Int32Array(new SharedArrayBuffer(4)) });
-  return { ...board, sent, post: message => take(message) };
+  const board = serve({ postMessage: message => sent.push(message), on: (type, handler) => { take = handler; }, close: () => { port.closed = true; } }, { configured: w.sources, providerRoots: w.providerRoots, duringRead: () => {}, walks: new Int32Array(new SharedArrayBuffer(4)), ...options });
+  return { ...board, sent, port, post: message => take(message) };
 }
 const beat = (w, at) => { const file = join(w.book, "live", "C1.json"); writeFileSync(`${file}.tmp`, live(at)); renameSync(`${file}.tmp`, file); };
+
+test("T1537: a read whose stop flag is set opens no further file, and the disk count of a logbook looks at no further file", t => {
+  const w = world(); w.now = T0;
+  t.after(() => rmSync(w.base, { recursive: true, force: true }));
+  const real = { openSync: fs.openSync, lstatSync: fs.lstatSync }, opened = [], counted = [];
+  t.after(() => { Object.assign(fs, real); syncBuiltinESMExports(); });
+  const reads = ended => { opened.length = 0; reader.readBoardSources(w.sources, { now: w.now, providerRoots: w.providerRoots, cache: reader.readCache(), ended }); return opened.length; };
+  fs.openSync = (path, ...rest) => { opened.push(String(path)); return real.openSync(path, ...rest); };
+  syncBuiltinESMExports();
+  const all = reads(null);
+  assert.ok(all > 10, `the sample logbooks have ${all} files to read`);
+  assert.equal(reads(() => opened.length >= 3), 3, "the flag was set at the third file, and the read opened no fourth one");
+  fs.openSync = real.openSync;
+  fs.lstatSync = (path, ...rest) => { counted.push(String(path)); return real.lstatSync(path, ...rest); };
+  syncBuiltinESMExports();
+  logbookBytes(w.book, () => counted.length >= 2);
+  assert.equal(counted.length, 2);
+});
+
+test("T1537: a board thread whose stop flag is set during a read builds and posts nothing, and closes its port at its next message, whatever waits in its queue", t => {
+  const w = world(); w.now = T0;
+  t.after(() => rmSync(w.base, { recursive: true, force: true }));
+  for (const type of ["read", "check"]) {
+    const closing = new Int32Array(new SharedArrayBuffer(4));
+    let stopNow = false;
+    const thread = boardThread(w, { closing, duringRead: () => { if (stopNow) Atomics.store(closing, 0, 1); } });
+    if (type === "check") thread.post({ type: "read", now: iso(T0) });
+    const posted = thread.sent.length;
+    stopNow = true;
+    thread.post({ type, now: iso(T0 + MIN) });
+    assert.equal(thread.sent.length, posted, `${type}: no built model leaves the thread`);
+    assert.equal(thread.port.closed, false);
+    thread.post({ type: "build" });
+    assert.deepEqual([thread.port.closed, thread.sent.length], [true, posted], `${type}: the waiting message starts no work`);
+  }
+});
 
 test("T1303 (F-T1303-1): on the board's thread, a heartbeat builds no card and keeps each card object, and a change to one task builds that card only", t => {
   const w = world(); w.now = T0;
