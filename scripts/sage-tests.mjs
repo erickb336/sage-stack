@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir, uptime } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -2953,7 +2953,7 @@ test("T314: task add takes --priority and --kind, and task set takes priority= a
   assert.equal(s.ok("task", "T2", "set", "priority=P0", "kind=docs"), "T2 framed · tiny · round 0 · route build · P0 · kind docs");
   assert.equal(s.ok("task", "T1", "set", "kind=none"), "T1 framed · small · round 0 · route build,code-review,qa · P1");
   assert.deepEqual(rows(s.dir, "tasks").map((t) => [t.id, t.priority, t.kind]), [["T1", "P1", ""], ["T2", "P0", "docs"]]);
-  assert.match(s.no("task", "T2", "set", "colour=red"), /^sage: task set takes state=, branch=, pr=, title=, name=, request=, cause=, fault=, priority=, kind=, waits=, milestone=, release=, offer=, drop=, approval= or page=$/);
+  assert.match(s.no("task", "T2", "set", "colour=red"), /^sage: task set takes state=, branch=, pr=, title=, name=, request=, cause=, fault=, priority=, kind=, waits=, milestone=, release=, offer=, add=, size=, drop=, approval= or page=$/);
 });
 
 test("T1083: task set request= keeps the owner's request on one line, in a column that the logbook adds when a task first has one; none clears it", () => {
@@ -4578,17 +4578,108 @@ test("F-T747-1: a head named for a task that is not on the PR: the refusal gives
 test("T747: a refusal for a shared head branch prints no command that the state tool refuses: it gives the reason and another way", () => {
   const investigation = (s) => s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "look", "--size", "investigate");
   const why = "T3 does not take pr=41 now: T3 is an investigation: it changes no code, so it has no pull request.";
-  const rename = "Clear that and check again, or rename the branch to a task name (for example sage/t2-<words>), or the user lands this pull request.";
   const named = sharedBranch((s) => { investigation(s); s.ok("task", "T2", "set", "branch=sage/t2", "pr=41"); }, { tasks: 2 }).check("sage/t3-a").text;
-  assert.ok(named.includes(` It is the branch of another task, but ${why}`) && named.endsWith(rename), named);
+  assert.ok(named.includes(` It is the branch of another task, but ${why}`) && named.endsWith(` Clear that and check again, or ${RENAME}, or the user lands this pull request.`), named);
   assert.doesNotMatch(named, /Run in this order/);
-  const hold = (s) => { const file = join(s.dir, "tasks.tsv"); writeFileSync(file, readFileSync(file, "utf8").replace(/^(T1\t.*?\t)framed\t/m, "$1held\t")); };
   for (const [head, how] of [["sage/t1-a", "by its name"], ["sage/t2-a", "by its branch="]]) {
-    const held = sharedBranch((s) => { s.ok("task", how === "by its name" ? "T1" : "T2", "set", `branch=${head}`); s.ok("task", "T1", "set", `branch=${head}`); s.ok("task", "T2", "set", `branch=${head}`, "pr=41"); hold(s); }).check(head);
+    const held = sharedBranch((s) => { s.ok("task", how === "by its name" ? "T1" : "T2", "set", `branch=${head}`); s.ok("task", "T1", "set", `branch=${head}`); s.ok("task", "T2", "set", `branch=${head}`, "pr=41"); setCell(s, "T1", "state", "held"); }).check(head);
     assert.equal(held.status, 1);
-    assert.ok(held.text.includes(`also belongs to T1 (${how}), which is not on PR 41`) && held.text.includes("But T1 does not take pr=41 now: T1 is held, so it takes no pr=: only the sage moves a held task") && held.text.endsWith(rename), held.text);
+    assert.ok(held.text.includes(`also belongs to T1 (${how}), which is not on PR 41`) && held.text.includes("But T1 does not take pr=41 now: T1 is held, so it takes no pr=: only the sage moves a held task") && held.text.endsWith(` ${NO_RENAME}`), held.text);
     assert.doesNotMatch(held.text, /Set its pr=41|Nothing changed|move it to another branch/);
   }
+});
+
+const RENAME = "rename the branch to a task name (for example sage/t2-<words>; GitHub then closes PR 41, so open a new pull request and set its number as the pr= of T2)";
+const NO_RENAME = "Clear that and check again, or the user lands this pull request.";
+const setCell = (s, id, column, value) => {
+  const file = join(s.dir, "tasks.tsv"), [head, ...lines] = readFileSync(file, "utf8").trimEnd().split("\n"), cols = head.split("\t");
+  if (!cols.includes(column)) cols.push(column);
+  const row = (line) => { const cells = cols.map((_, k) => line.split("\t")[k] ?? ""); return (cells[0] === id ? cells.with(cols.indexOf(column), value) : cells).join("\t"); };
+  writeFileSync(file, `${[cols.join("\t"), ...lines.map(row)].join("\n")}\n`);
+};
+const ranOn = (s, id, role, branch) => { const run = s.ok("run", "add", id, "--role", role, "--branch", branch).split(" ")[0]; s.ok("run", "done", run, "--status", "done", "--tokens", "1"); };
+const branches = (s, ...pairs) => pairs.forEach(([id, branch]) => s.ok("task", id, "set", `branch=${branch}`));
+
+function ownersOfHead() {
+  const book = sharedBranch((s) => {
+    for (const size of ["investigate", "fix"]) s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", size, "--size", size);
+    s.ok("task", "T2", "set", "branch=sage/t2", "pr=41");
+  });
+  const saved = join(tempDir("sage-saved-"), "logbook");
+  cpSync(book.s.dir, saved, { recursive: true });
+  return { ...book, again: () => { rmSync(book.s.dir, { recursive: true }); cpSync(saved, book.s.dir, { recursive: true }); } };
+}
+
+test("F-T1624-1: when another task of the head branch can have work on it, the refusal never says to rename the branch or to move a task off it", () => {
+  const { s, clean, check, again } = ownersOfHead(), held = (id = "T1") => setCell(s, id, "state", "held"), concluded = () => setCell(s, "T5", "state", "concluded");
+  const adopted = JSON.stringify({ version: 2, provider: "codex", task: "T2", logbook: "/old", project: "/p", round: 0, digest: "0".repeat(64), branch: "sage/t2" });
+  const cases = [
+    ["held, by its name", "sage/t1-a", () => { branches(s, ["T1", "sage/t1-a"], ["T2", "sage/t1-a"], ["T1", ""]); held(); }],
+    ["held, by a run", "sage/t2", () => { ranOn(s, "T1", "implementer", "sage/t2"); held(); }],
+    ["held, by its branch=", "sage/t2", () => { branches(s, ["T1", "sage/t2"]); held(); }],
+    ["held, by its name, and T2 is on another branch", "sage/t1-a", () => held()],
+    ["held, by its branch=, and T2 is on another branch", "sage/t3-a", () => { branches(s, ["T3", "sage/t3-a"], ["T1", "sage/t3-a"]); held(); }],
+    ["held, by a run on a branch that no branch= names", "feature/x", () => { ranOn(s, "T1", "implementer", "feature/x"); held(); }],
+    ["a held investigation", "sage/t4-a", () => held("T4")],
+    ["an investigation with a run on the branch", "sage/t2", () => ranOn(s, "T4", "investigate", "sage/t2")],
+    ["an investigation with a run on the branch, and T2 is on another branch", "sage/t4-a", () => ranOn(s, "T4", "investigate", "sage/t4-a")],
+    ["a concluded fix with a run on the branch", "sage/t2", () => { ranOn(s, "T5", "implementer", "sage/t2"); concluded(); }],
+    ["a concluded fix with a run on the branch, and T2 is on another branch", "sage/t5-a", () => { ranOn(s, "T5", "implementer", "sage/t5-a"); concluded(); }],
+    ["a held task, and an investigation with no run on the branch", "sage/t2", () => { branches(s, ["T1", "sage/t2"], ["T4", "sage/t2"]); held(); }],
+    ["an investigation with no run on the branch, and a task that ran on it", "sage/t4-a", () => ranOn(s, "T1", "implementer", "sage/t4-a")],
+    ["a held task, and a task that can move to another branch", "sage/t2", () => { branches(s, ["T1", "sage/t2"], ["T3", "sage/t2"]); held(); }],
+    ["an investigation with no run on the branch, and a second task of the PR on it", "sage/t2", () => { s.ok("task", "T3", "set", "branch=sage/t2", "pr=41"); clean("T3"); branches(s, ["T4", "sage/t2"]); }],
+    ["the owner is on the PR, and T2 cannot take its branch=", "sage/t1-a", () => { s.ok("task", "T1", "set", "branch=sage/t1-a", "pr=41"); clean("T1"); setCell(s, "T2", "adoption", adopted); }],
+  ];
+  const wrong = [];
+  for (const [name, head, prepare] of cases) {
+    again();
+    prepare();
+    const { status, text } = check(head);
+    if (status !== 1 || !/T\d does not take (pr=41|branch=\S+) now: /.test(text) || !text.endsWith(`. ${NO_RENAME}`) || /rename|to another branch/i.test(text)) wrong.push(`${name}: ${text}`);
+  }
+  assert.deepEqual(wrong, []);
+  again();
+  ranOn(s, "T1", "implementer", "feature/x");
+  const lands = " It is the branch of T1 (by run R3 on it), and no branch= can name it, so the user lands this pull request.";
+  assert.ok(check("feature/x").text.endsWith(lands), check("feature/x").text);
+  s.ok("task", "T1", "set", "pr=41");
+  clean("T1");
+  assert.ok(check("feature/x").text.endsWith(lands), "also when T1 is on the PR");
+});
+
+test("F-T1624-1, F-T1624-2: when no other task can have work on the head branch, the refusal says to rename it and that GitHub closes the PR, and that way ends in a pass", () => {
+  const { s, clean, check, follow, again } = ownersOfHead(), concluded = () => setCell(s, "T5", "state", "concluded"), move = "move it to another branch, or ";
+  const cases = [
+    ["an investigation, by its name", "sage/t4-a", () => branches(s, ["T4", "sage/t4-a"], ["T2", "sage/t4-a"], ["T4", ""])],
+    ["an investigation, by its branch=", "sage/t2", () => branches(s, ["T4", "sage/t2"]), move],
+    ["an investigation with a run on another branch, and T2 is on another branch", "sage/t4-a", () => ranOn(s, "T4", "investigate", "sage/t4-b")],
+    ["a concluded fix, by its branch=", "sage/t2", () => { branches(s, ["T5", "sage/t2"]); concluded(); }, move],
+    ["a concluded fix, and T2 is on another branch", "sage/t5-a", concluded],
+    ["an investigation and a concluded fix", "sage/t4-a", () => { branches(s, ["T4", "sage/t4-a"], ["T5", "sage/t4-a"]); concluded(); }],
+    ["no other task", "feature/x", () => {}],
+  ];
+  for (const [name, head, prepare, or = ""] of cases) {
+    again();
+    prepare();
+    const { status, text } = check(head);
+    assert.equal(status, 1, `${name}: ${text}`);
+    const way = head === "feature/x" ? ` a branch named for the task. R${RENAME.slice(1)}` : ` Clear that and check again, or ${or}${RENAME}`;
+    assert.ok(text.endsWith(`${way}, or the user lands this pull request.`), `${name}: ${text}`);
+    const [, branch, id] = /for example (\S+)-<words>; .* set its number as the pr= of (T\d+)\)/.exec(text);
+    s.ok("task", id, "set", "pr=42");
+    const after = s.run("merge-check", "--sha", SHA, "--pr", "42", "--head", `${branch}-new`);
+    assert.equal(after.status, 0, `${name}: ${after.stderr}`);
+    assert.equal(after.stdout.trim(), "T2 may merge: 1 clean cycle on this SHA", name);
+  }
+  again();
+  s.ok("task", "T3", "set", "branch=sage/t3", "pr=41");
+  clean("T3");
+  assert.ok(check("sage/t4-a").text.endsWith("set its number as the pr= of T2 and T3), or the user lands this pull request."), "two tasks of the PR");
+  for (const id of ["T2", "T3"]) s.ok("task", id, "set", "pr=42");
+  const renamed = () => s.run("merge-check", "--sha", SHA, "--pr", "42", "--head", "sage/t2-new");
+  assert.deepEqual(follow(renamed().stderr), ["task T2 set branch=sage/t2-new", "task T3 set branch=sage/t2-new"]);
+  assert.equal(renamed().status, 0, renamed().stderr);
 });
 
 test("R1859-2: a head in another letter case than its owner's branch= gives the same result and the same advice, and the commands work", () => {

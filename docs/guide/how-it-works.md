@@ -143,6 +143,11 @@ A new logbook starts with a standing order that allows this. An older logbook ke
 
 Each task gets the least route for its size. The chief can add steps, and remove only one: the UX review of a large task whose kind is not ui or design, with a reason that the decision trail keeps (`sage task <T> set drop=ux-review --why "<reason>"`). The size stays, so the task still needs its 2 clean cycles, and its design, your design approval, the PE check, the security review, the code review and QA stay.
 
+When the chief sees later that a task needs more, it adds the step or raises the size, also with a reason in the decision trail:
+
+- **One more check:** `sage task <T> set add=ux-review --why "<reason>"`. A review or QA can join until the task is verified, and the task then merges only with its clean result. A design, a PE check or an arena can join only before the build starts.
+- **A larger size:** `sage task <T> set size=large --why "<reason>"`, only while the task is framed. The task gets the route of its new size and keeps the steps that the chief added.
+
 <a href="../assets/routes-light.svg">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/routes-dark.svg">
@@ -257,7 +262,7 @@ A task that sage frames itself, such as the follow-up task of a finding, has no 
 
 A tiny task's route is only the build: it has no review and no QA, so it has no cycle. It is clean when its checks pass on its commit.
 
-A **docs-only** pull request can omit the usual review cycles after its checks pass. A new duty that an agent receives still needs evidence. A later commit that changes another file brings the cycles back.
+A **docs-only** pull request can omit the usual review cycles after its checks pass. A new duty that an agent receives still needs evidence, and a check that the chief added later must still be clean. A later commit that changes another file brings the cycles back.
 
 Documentation is a Markdown or picture file under a `docs` folder, or a README, CHANGELOG, LICENSE or CONTRIBUTING file, never executable and outside dot folders such as `.github`. Code, config and `.txt` files under `docs`, and skill, agent and principle files, are not documentation: skills, agents and principles steer agents. See [Docs-only pull requests](autopilot.md#what-a-merge-needs).
 

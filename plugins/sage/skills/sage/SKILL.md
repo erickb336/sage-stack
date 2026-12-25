@@ -35,6 +35,7 @@ Read `skills/sage/references/commands.md` for the full row of a command before y
 | `task <T> set waits=<T,T>` · `waits=` (or `waits=none`) | Sets or clears the tasks that this task waits for. |
 | `task <T> set state=<state> [branch=<b>] [pr=<n>]` | Moves the task. |
 | `task <T> set drop=ux-review --why "<reason>"` | Takes ux-review out of a large task whose kind is not ui or design. The size, its clean cycles and every other step stay. |
+| `task <T> set add=<step>[,<step>] --why "<reason>"` · `size=small\|large --why "<reason>"` | Adds a step to the route, or raises the size while the task is framed. |
 | `round <T> [--why "<reason>"]` | Starts a repair round on the open medium and high findings marked fix; the next cycle confirms each fix. |
 | `run add <T> --role <role> [--branch <b>] [--candidate <k>]` · `run done <R> --status done\|blocked\|question\|failed [--report <path>] [--why "<reason>"]` | Records an agent run. `--why "<reason>"` is needed with `--status failed`: one line of at most 200 characters that the board shows. |
 | `finding add <T> --source <role> --severity high\|medium\|low --summary "<s>" [--key <K>] [--run <R>] [--class <class>]` | Records a finding. A known key with `--severity medium` raises a low finding. |

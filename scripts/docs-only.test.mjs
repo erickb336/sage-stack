@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { docsOnly } from "../plugins/sage/core/docs-only.mjs";
-import { keepReport } from "../plugins/sage/skills/sage/sage.mjs";
+import { keepReport, logbookView } from "../plugins/sage/skills/sage/sage.mjs";
 import { backed } from "./verdict-backing.mjs";
 
 const TOOL = fileURLToPath(new URL("../plugins/sage/skills/sage/sage.mjs", import.meta.url));
@@ -49,6 +49,7 @@ function world(t, { size = "large", risk = ["--risk", "input"], origin = true } 
   for (const state of ["briefed", "building", "reviewing"]) ok("task", "T1", "set", `state=${state}`, ...(state === "briefed" ? skipsDesign : []));
   return {
     project, git, work, fetch, ok, cli, run,
+    leadSees: (sha) => logbookView(project, env).cleanCycles("T1", sha),
     checked: (sha) => ok("verdict", "T1", "--sha", sha, "--kind", "checks-pass", "--cycle", "1", "--pr", "41"),
     check: (sha) => cli("merge-check", "--sha", sha, "--pr", "41"),
     refused: (sha) => {
@@ -140,6 +141,58 @@ test("T1239: a docs-only head moves to verified with checks-pass alone", (t) => 
   w.checked(head);
   w.ok("task", "T1", "set", "state=verifying");
   assert.match(w.ok("task", "T1", "set", "state=verified"), /^T1 verified/);
+});
+
+test("T813: a step that the chief adds with task set holds a docs-only head too; the same step from task add does not", (t) => {
+  const w = world(t, { size: "small", risk: ["--add", "ux-review", "--why", "a page"] });
+  const head = w.work({ "docs/guide.md": "how\n" });
+  w.checked(head);
+  assert.match(w.check(head), DOCS, "task add acts as before");
+  w.ok("task", "T1", "set", "add=security-review", "--why", "the page shows a token");
+  assert.match(w.refused(head), /^sage: T1: 0 of 1 clean cycles on this SHA; never recorded: security-clean\. .* is docs-only: .* and each of its clean cycles needs only security-review, which the chief added to the task\.$/);
+  assert.equal(w.leadSees(head), 0, "a lead does not move it to verifying yet");
+  w.ok("task", "T1", "set", "state=verifying");
+  assert.match(w.run("task", "T1", "set", "state=verified").stderr, /T1 is not verified on .*never recorded: security-clean/);
+  w.ok("verdict", "T1", "--sha", head, "--kind", "security-clean", "--cycle", "1", "--pr", "41");
+  assert.equal(w.check(head), "T1 may merge: 1 clean cycle on this SHA");
+  assert.equal(w.leadSees(head), 1);
+  assert.match(w.ok("task", "T1", "set", "state=verified"), /^T1 verified/);
+});
+
+test("T813: the cycles of the commit before a clean merge of main carry only with the verdict of the added step", (t) => {
+  const w = world(t, { size: "small", risk: [] });
+  const verdict = (sha, kind) => w.ok("verdict", "T1", "--sha", sha, "--kind", kind, "--cycle", "1", "--pr", "41");
+  const reviewed = w.work({ "src/new.js": "new\n" });
+  for (const kind of ["review-clean", "qa-pass"]) verdict(reviewed, kind);
+  w.git("checkout", "-q", "main");
+  w.work({ "src/other.js": "other\n" });
+  w.fetch();
+  w.git("checkout", "-q", "sage/t1");
+  w.git("merge", "-q", "--no-edit", "main");
+  const head = w.git("rev-parse", "HEAD");
+  w.checked(head);
+  assert.match(w.check(head), /^T1 may merge: 1 clean cycle, cycles carried from /);
+  w.ok("task", "T1", "set", "add=ux-review", "--why", "a new line");
+  assert.match(w.refused(head), /^sage: T1: 0 of 1 clean cycles on this SHA; never recorded: review-clean, ux-clean, qa-pass\./);
+  verdict(reviewed, "ux-clean");
+  assert.match(w.check(head), /^T1 may merge: 1 clean cycle, cycles carried from /);
+});
+
+test("T813: a step that joins another task does not hold a docs-only head", (t) => {
+  const w = world(t, { size: "small", risk: ["--add", "ux-review", "--why", "a page"] });
+  w.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "t", "--size", "small");
+  w.ok("task", "T2", "set", "add=ux-review", "--why", "r");
+  const head = w.work({ "docs/guide.md": "how\n" });
+  w.checked(head);
+  assert.match(w.check(head), DOCS);
+});
+
+test("T813: a step that joins in the same command as the move to verified counts at once on a docs-only head", (t) => {
+  const w = world(t, { size: "small", risk: [] });
+  const head = w.work({ "docs/guide.md": "how\n" });
+  w.checked(head);
+  assert.match(w.run("task", "T1", "set", "add=ux-review", "state=verified", "--why", "r").stderr, /T1 is not verified on .*never recorded: ux-clean/);
+  assert.match(w.cli("task", "T1"), /^T1 reviewing .* route build,code-review,qa /);
 });
 
 function docsOnlyEachAlone(t, paths) {

@@ -124,6 +124,7 @@ function stateMove(state, own, task, view, head, roundKeys) {
   const next = LEAD_MOVES[task.state] ?? [];
   if (!next.includes(state)) return `${own} is ${task.state}: ${next.length ? `a lead moves it only to ${next.join(" or ")}` : "only the chief moves it from there"}.`;
   if (task.state === "framed" && String(task.route ?? "").split(",").includes("design")) return `${own} is framed, and its route has a design step: the chief runs the design before the brief. Report to your chief.`;
+  if (state === "building" && view.lateDesign(task)) return `${own} is briefed, and the chief added a design step that did not run: the chief runs the design or skips it before the build. Report to your chief.`;
   const back = ["verifying", "verified"].includes(task.state) && state === "reviewing";
   if (back || state === "verifying") {
     const tip = head();
