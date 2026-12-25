@@ -215,6 +215,7 @@ test('T575: an unrelated task with the source number claims nothing, from adopti
   assert.equal(tool.read(s.dest, 'tasks').find(task => task.id === 'T95').branch, '', 'the unrelated task stays as it was');
   reviewed(s, OVERLAP);
   assert.equal(s.ok('merge-check', '--sha', SHA, '--pr', '362', '--head', OVERLAP), 'T1 may merge: 2 clean cycles on this SHA');
+  assert.equal(s.ok('merge-check', '--sha', SHA, '--pr', '362', '--head', OVERLAP.toUpperCase()), 'T1 may merge: 2 clean cycles on this SHA', 'R1859-2: the head in another letter case');
 });
 
 test('T575: an adopted branch stays the adopted task\'s own, and a later record of the other task still counts', t => {

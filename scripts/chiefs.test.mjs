@@ -399,6 +399,25 @@ for (const [name, own, other] of pairs) {
     assert.deepEqual(board(), { ok: true, scope: "all", reason: "T1 may merge: 2 clean cycles on this SHA" }, "after the cycle the board says may merge");
   });
 
+  once(`T747 ${name}: the head branch belongs to another chief's task: the refusal prints no command that this chief cannot run, and its commands work after the take`, (t) => {
+    const w = world(t, own, other);
+    w.intruder("task", "add", "--name", tname(), "--title", "a", ...ADD);
+    w.owner("task", "add", "--name", tname(), "--title", "b", ...ADD);
+    w.owner("task", "T2", "set", "branch=sage/t2", "pr=41");
+    for (const kind of ["checks-pass", "review-clean", "qa-pass"]) w.owner(...backed(["verdict", "T2", "--sha", SHA, "--kind", kind, "--pr", "41"], { cli: w.owner, keep: (fields) => own.keepReport(w.project, fields, w.env) }));
+    const check = () => { try { return w.owner("merge-check", "--sha", SHA, "--pr", "41", "--head", "sage/t1-a"); } catch (e) { return e.message; } };
+    const barred = check();
+    assert.ok(barred.includes(" It is the branch of another task, but T1 does not take pr=41 now: T1 belongs to chief C2 ("), barred);
+    assert.doesNotMatch(barred, /Run in this order|Nothing changed/);
+    w.owner("pickup", "T1", "--why", "take it");
+    const open = check();
+    for (const command of ["task T1 set pr=41", "task T1 set branch=sage/t1-a", "task T2 set branch=sage/t1-a"]) {
+      assert.ok(open.includes(`sage ${command}`), open);
+      w.owner(...command.split(" "));
+    }
+    assert.match(check(), /T1 .*has no verdicts on this SHA|T1.*0 of 1 clean cycles on this SHA/);
+  });
+
   const listOf = (w, count) => {
     for (let n = 2; n <= count; n++) w.owner("task", "add", "--name", tname(), "--title", `task ${n}`, ...ADD);
     return Array.from({ length: count }, (_, k) => `T${k + 1}`);
