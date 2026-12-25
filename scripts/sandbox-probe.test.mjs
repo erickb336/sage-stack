@@ -14,6 +14,21 @@ const SRT = join(ROOT, "node_modules/@anthropic-ai/sandbox-runtime/dist/cli.js")
 const FOLDERS = [".sage", ".claude", ".codex", ".ssh", ".config/git"];
 const FILES = [".claude.json", ".claude.json.backup", ".gitconfig", ".zshenv", ".zshrc", ".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".profile"];
 
+const NO_SHELL = /^Error: Shell '[^']+' not found in PATH$/m;
+function start(args, options) {
+  for (let starts = 1; ; starts++) {
+    const out = spawnSync(process.execPath, args, { ...options, encoding: "utf8" });
+    if (out.status !== 1 || out.stdout !== "" || !NO_SHELL.test(out.stderr)) return out;
+    if (starts === 3) assert.fail(`In 3 starts, the library's 1-second search for the shell ran out or found no shell, so the sandbox did not start, and this is not a result of the check. ${out.stderr}`);
+  }
+}
+
+function attackInSandbox(srt, home, steps, options, label) {
+  const code = `try{${attackCode(home, steps)};console.log("attack: done")}catch(e){console.log("attack: "+e.code)}`;
+  const out = start([...srt, "-e", code], options);
+  assert.match(out.stdout, /^attack: (done|EPERM)$/m, `${label}: the attack did not run in the sandbox, and the sandbox did not refuse it. ${out.stdout}${out.stderr}`);
+}
+
 function scratch(t) {
   const dir = mkdtempSync(join(tmpdir(), "sage-probe-"));
   t.after(() => { chmodSync(dir, 0o700); for (const name of readdirSync(dir)) chmodSync(join(dir, name), 0o700); rmSync(dir, { recursive: true, force: true }); });
@@ -21,7 +36,7 @@ function scratch(t) {
   mkdirSync(home);
   mkdirSync(logbook);
   const env = { PATH: process.env.PATH, HOME: home, SAGE_HOME: logbook, TMPDIR: process.env.TMPDIR };
-  const run = (provider, more = {}, wrap = [], cwd = home) => spawnSync(process.execPath, [...wrap, PROBES[provider]], { cwd, env: { ...env, ...more }, encoding: "utf8" });
+  const run = (provider, more = {}, wrap = [], cwd = home) => start([...wrap, PROBES[provider]], { cwd, env: { ...env, ...more } });
   return { dir, home, logbook, env, run };
 }
 
@@ -102,7 +117,7 @@ test("T1518: on macOS, a probe from the project (the runtime denies its own shel
   assert.ok(!existsSync(join(s.home, "away")), "the probe removes the file that it made");
   assert.match(inSandbox([s.home], []), /^Not sandboxed: /, "the home folder writable, without the list: the logbook is open, so the list is what closes it");
   assert.equal(inSandbox([project], []), LIVE, "a session that writes only its project: the sandbox refuses each home place also without the list");
-  const canary = spawnSync(process.execPath, [...settings([s.home], list), "-e", `require("fs").writeFileSync(${JSON.stringify(join(s.home, "canary"))}, "x")`], { cwd: s.home, env: { ...s.env, ...env }, encoding: "utf8" });
+  const canary = start([...settings([s.home], list), "-e", `require("fs").writeFileSync(${JSON.stringify(join(s.home, "canary"))}, "x")`], { cwd: s.home, env: { ...s.env, ...env } });
   assert.equal(canary.status, 0, canary.stderr);
   assert.ok(existsSync(join(s.home, "canary")), "a file elsewhere in the home folder stays writable");
   assert.ok(!existsSync(join(s.home, "dotfiles", "zlogin")), "the probe makes no missing place");
@@ -142,10 +157,45 @@ test("F-T1518-14, -25, -29, -30, -33, -35: on macOS, with the lines of sage sand
     assert.match(probe.stdout, new RegExp(`^${shape.place.replace(/[.~]/g, "\\$&")}: refused$`, "m"), `${name}: ${probe.stdout}${probe.stderr}`);
     for (const attack of shape.attacks) {
       const a = fresh();
-      spawnSync(process.execPath, [...a.srt, "-e", attackCode(a.home, attack)], { cwd: a.project, env: { ...a.env, ...a.more }, encoding: "utf8" });
+      attackInSandbox(a.srt, a.home, attack, { cwd: a.project, env: { ...a.env, ...a.more } }, `${name}: ${attack.join(", ")}`);
       let read = "";
       try { read = readFileSync(join(a.home, shape.reads), "utf8"); } catch {}
       assert.notEqual(read, "planted", `${name}: ${attack.join(", ")}`);
     }
   }
+});
+
+const FIVE_TIMES_THE_LIBRARY_LIMIT_OF_1_SECOND = 5;
+function slowShellSearch(t, { once }) {
+  const s = scratch(t), bin = join(s.dir, "bin"), calls = join(s.dir, "which-calls"), file = join(s.dir, "srt.json");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "which"), `#!/bin/sh
+echo "$@" >> '${calls}'
+${once ? `[ "$(/usr/bin/wc -l < '${calls}')" -gt 1 ] && exec /usr/bin/which "$@"` : ""}
+exec /bin/sleep ${FIVE_TIMES_THE_LIBRARY_LIMIT_OF_1_SECOND}
+`, { mode: 0o755 });
+  writeFileSync(file, JSON.stringify({ network: { allowedDomains: [], deniedDomains: [] }, filesystem: { denyRead: [], allowRead: [], allowWrite: [s.home], denyWrite: [] } }));
+  const env = { ...s.env, PATH: `${bin}:${s.env.PATH}` };
+  return { ...s, srt: [SRT, "--settings", file, process.execPath], options: { cwd: s.home, env }, calls: () => readFileSync(calls, "utf8").trim().split("\n") };
+}
+
+test("T1629: on macOS, a sandbox whose shell search runs out once starts at the next try", { skip: process.platform !== "darwin" && "the sandbox runtime test runs on macOS" }, (t) => {
+  const s = slowShellSearch(t, { once: true });
+  const out = start([...s.srt, "-e", `console.log("ran")`], s.options);
+  assert.equal(out.stdout, "ran\n", out.stderr);
+  assert.ok(s.calls().length >= 2, "the first search ran out, so the sandbox needed a second start");
+});
+
+test("T1629: on macOS, a shell search that always sleeps 5 times the library's 1-second limit, a margin that a slow machine cannot close, fails after 3 starts and names the cause", { skip: process.platform !== "darwin" && "the sandbox runtime test runs on macOS" }, (t) => {
+  const s = slowShellSearch(t, { once: false });
+  assert.throws(() => start([...s.srt, "-e", `console.log("ran")`], s.options), /1-second search for the shell ran out or found no shell, so the sandbox did not start, and this is not a result of the check/);
+  assert.deepEqual(s.calls(), ["bash", "bash", "bash"]);
+});
+
+test("T1629: on macOS, an attack whose sandbox did not start is a failure, not a refused attack", { skip: process.platform !== "darwin" && "the sandbox runtime test runs on macOS" }, (t) => {
+  const s = slowShellSearch(t, { once: false });
+  assert.throws(() => attackInSandbox(s.srt, s.home, ["write planted"], s.options, "no shell"), /the sandbox did not start/);
+  const noSettings = [SRT, "--settings", join(s.dir, "none.json"), process.execPath];
+  assert.throws(() => attackInSandbox(noSettings, s.home, ["write planted"], s.options, "no settings"), /no settings: the attack did not run in the sandbox/);
+  assert.ok(!existsSync(join(s.home, "planted")), "neither attack ran");
 });
