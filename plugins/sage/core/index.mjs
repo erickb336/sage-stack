@@ -63,6 +63,7 @@ export { branchProtection } from "./branch-protection.mjs";
 export { briefSections } from "./brief.mjs";
 export { buildBoardModel } from "./board-model.mjs";
 export { capacityFault } from "./logbook-fields.mjs";
+export { capacityNumber } from "./logbook-fields.mjs";
 export { capacityTarget } from "./logbook-fields.mjs";
 export { cardCache } from "./board-model.mjs";
 export { catalogWarning } from "./plugin-update.mjs";

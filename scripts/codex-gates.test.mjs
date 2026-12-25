@@ -153,10 +153,10 @@ test("T1625: a refused raise names the owner's own number, else the number of th
   for (const call of ["0", "4.5", "x", "", 51, ["45"], null]) assert.equal(offered(await why({ text: `${FORM} 0` }, call)), "<n>", JSON.stringify(call));
   assert.equal(offered(await why({ text: `${FORM} 0` }, 44)), "44", "a call with a number that is not a text");
 
-  for (const [name, options, change] of [["an agent's text", { origin: "agent" }], ["a turn of an agent", { attribution: { parent_turn_id: "parent" } }], ["a turn of an automation", { trigger: "automation_cron_scheduled" }],
+  for (const [name, options] of [["an agent's text", { origin: "agent" }], ["a turn of an agent", { attribution: { parent_turn_id: "parent" } }], ["a turn of an automation", { trigger: "automation_cron_scheduled" }],
     ["a text of another program in the owner's turn", { text: "Fix the tests", extra: [user(`${right}.`), delivery(`${right}.`, null)] }],
-    ["a newer number that sage cannot read", { text: `${right}.`, extra: sent("make it 30 instead") }], ["no record", {}, file => rmSync(file)]]) {
-    const reason = await why(options, "44", change);
+    ["a newer number that sage cannot read", { text: `${right}.`, extra: sent("make it 30 instead") }], ["a record of an unknown form", { extra: [{ type: "unknown", payload: {} }] }]]) {
+    const reason = await why(options, "44");
     assert.equal(offered(reason), "44", `${name}: ${reason}`);
     assert.ok(!reason.includes(" again"), `${name}: ${reason}`);
   }
