@@ -41,6 +41,7 @@ Without full access, a repair goes through the pull request and the project's ow
 - **When a vendor has only a wide read-only choice,** say in `steps for you` what it opens. The owner decides.
 - **Full access can break all of it:** delete the database, the files and the backups, make data public, and spend money. A mistake can do that, and so can a false line in a log that an agent believes.
 - **A profile is a name and not a wall.** While the full sign-in is on the computer, each program of that user can use it, also an agent that works on something else. So full access ends with a sign-out.
+- **A user or a key that somebody made during full access** still works after the sign-out, because [a key is long-term](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_access-keys.html). Look for one at the end.
 
 These protections need no code from sage:
 
@@ -64,8 +65,8 @@ These protections need no code from sage:
 
 - **What it makes:** the user `sample-shop-read`, one policy, and one key in a profile of the same name. It never shows the key. The key is plain text in your AWS credentials file, as with each AWS key. Your own sign-in stays in a temporary folder, and the file ends it also when a step fails or you stop it.
 - **When it stops and changes nothing:** AWS has a user of that name with other rights, which a live service can use. Or this computer has a key of another AWS account under that name ([AWS says whose key it is](https://docs.aws.amazon.com/STS/latest/APIReference/API_GetAccessKeyInfo.html)). The text gives the next step.
-- **What it can do:** 14 actions on logs, metrics and alarms, in one Region. They reach **each log group of the AWS account** in that Region, also those of other apps in it. AWS lists each one as read or list, for [logs](https://docs.aws.amazon.com/service-authorization/latest/reference/list_logs.html) and for [metrics](https://docs.aws.amazon.com/service-authorization/latest/reference/list_cloudwatch.html). It cannot see [masked data](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/mask-sensitive-log-data.html). A log group with [its own KMS key](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/encrypt-log-data-kms.html) can also need `kms:Decrypt`, which the file does not give.
-- **How long:** 180 days, by an [end date in the policy](https://docs.aws.amazon.com/IAM/latest/UserGuide/access-keys_inline-policy.html). Run the same line again to add 180 days. For a new computer or a lost key, add `--new-key`.
+- **What it can do:** 14 actions on logs, metrics and alarms, in one Region. They reach **each log group of the AWS account** in that Region, also those of other apps in it. A run of the file with a second Region ends the access to the first one. AWS lists each one as read or list, for [logs](https://docs.aws.amazon.com/service-authorization/latest/reference/list_logs.html) and for [metrics](https://docs.aws.amazon.com/service-authorization/latest/reference/list_cloudwatch.html). It cannot see [masked data](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/mask-sensitive-log-data.html). A log group with [its own KMS key](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/encrypt-log-data-kms.html) can also need `kms:Decrypt`, which the file does not give.
+- **How long:** 180 days, by an [end date in the policy](https://docs.aws.amazon.com/IAM/latest/UserGuide/access-keys_inline-policy.html). Run the same line again to add 180 days. For a new computer or a lost key, add `--new-key`. After you deactivated the key, that is the way back too: the same line alone leaves the key [inactive](https://docs.aws.amazon.com/IAM/latest/APIReference/API_AccessKeyMetadata.html).
 - **To end it:** in the console, IAM, Users, `sample-shop-read`: [deactivate the key, then delete the user](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_users_remove.html).
 - **The test:** before the file makes the key, it asks AWS's [policy simulator](https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_testing-policies.html), which runs none of the actions. Then the agent runs `aws secretsmanager list-secrets --profile sample-shop-read --region us-east-1`. The answer must be `AccessDenied`.
 
@@ -73,11 +74,14 @@ These protections need no code from sage:
 
 ```sh
 aws logs describe-log-groups --profile sample-shop-read --region us-east-1
-aws logs start-query --profile sample-shop-read --region us-east-1 --log-group-names /aws/ecs/sample-shop-api --start-time $(($(date +%s) - 3600)) --end-time $(date +%s) --query-string 'fields @timestamp, @message | filter @message like /(?i)error|502/ | sort @timestamp desc | limit 50'
+aws logs get-log-group-fields --profile sample-shop-read --region us-east-1 --log-group-name /aws/ecs/sample-shop-api
+aws logs start-query --profile sample-shop-read --region us-east-1 --log-group-names /aws/ecs/sample-shop-api --start-time $(($(date +%s) - 3600)) --end-time $(date +%s) --query-string 'fields @timestamp, status, errorCode, requestId | filter status >= 500 | sort @timestamp desc | limit 50'
 aws logs get-query-results --profile sample-shop-read --region us-east-1 --query-id <the id from start-query>
 aws cloudwatch get-metric-statistics --profile sample-shop-read --region us-east-1 --namespace AWS/ApplicationELB --metric-name HTTPCode_ELB_502_Count --dimensions Name=LoadBalancer,Value=app/sample-shop/0123456789abcdef --start-time 2026-12-24T09:00:00Z --end-time 2026-12-24T11:00:00Z --period 60 --statistics Sum
 aws cloudwatch describe-alarms --profile sample-shop-read --region us-east-1 --state-value ALARM
 ```
+
+**Name the fields, also in the filter, and leave out `@message`.** It is [the whole line](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CWL_AnalyzeLogData-discoverable-fields.html), with each email and phone number in it, and a free-text field such as `message` can hold them too. [`get-log-group-fields`](https://docs.aws.amazon.com/AmazonCloudWatchLogs/latest/APIReference/API_GetLogGroupFields.html) gives the names in the lines of the last 15 minutes, or around a `--time`. When it gives only names that start with `@`, the lines are plain text, and only `@message` has their text. Then take few lines (`limit 5`), and quote nothing from them.
 
 `get-query-results` can say `Running`: ask again. [`HTTPCode_ELB_502_Count`](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-cloudwatch-metrics.html) counts the errors that the load balancer made itself, and `HTTPCode_Target_5XX_Count` those of your service. `aws cloudwatch list-metrics` gives the names. AWS lists [the causes of a 502](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-troubleshooting.html).
 
@@ -132,8 +136,17 @@ async () => (await cloudflare.request({
       { key: "$workers.event.response.status", operation: "gte", type: "number", value: 500 },
     ] },
   },
-})).result
+})).result.events.events.map((e) => ({
+  time: e.timestamp,
+  status: e.$workers.event.response.status,
+  outcome: e.$workers.outcome,
+  kind: e.$metadata.error?.match(/\b[A-Za-z]*Error\b/)?.[0],
+  requestId: e.$metadata.requestId,
+}))
 ```
+
+- **It picks [fields by name](https://developers.cloudflare.com/api/resources/workers/subresources/observability/subresources/telemetry/methods/query/),** because a whole event also holds the URL, the headers and all that the app logged. For a field of the app, get its name first with [`telemetry/keys`](https://developers.cloudflare.com/api/resources/workers/subresources/observability/subresources/telemetry/methods/keys/), and pick only that one from `e.source`.
+- **It gives no error text,** which can hold an email or a phone number. `kind` is only the name of the error, such as `TypeError`. When you need the text, read it for one `requestId`, and quote nothing from it: `$metadata.errorTemplate`, or else `$metadata.error`. If Cloudflare takes people's data out of the template: not checked.
 
 **Full access:** the owner runs [`npx wrangler auth create sample-shop-full`](https://developers.cloudflare.com/workers/wrangler/profiles/) (a beta; `npx wrangler login` is the older way, with [all rights](https://developers.cloudflare.com/workers/wrangler/commands/general/)). To end it: `npx wrangler auth delete sample-shop-full` (the older way: `npx wrangler logout`), then **Revoke** for Wrangler on the page above. The other line there, of the MCP server, is your read only.
 
