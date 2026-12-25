@@ -177,7 +177,23 @@ test("T1193: Stats count the weighted tokens of the transcripts, keep an old row
   assert.equal(stats.total.tokens, 800000, "only the weighted count is added; the old count and the provider's own count are not");
   assert.deepEqual(stats.total.measure, { weighted: 800000, counted: 1, uncounted: 1, peak: 310727, providers: { codex: { tokens: 52000, counted: 1, uncounted: 1 } } });
   assert.deepEqual(stats.perWeek.tokens.at(-1), 800000);
+  const none = boardStats(model(source("claude", [book("claude", "gamma-cccccc", "gamma", table({ tasks: [task("T1", "building")], runs: runs.slice(1) }))])));
+  assert.deepEqual([none.total.tokens, none.projects[0].tokens], [null, null], "T1291: runs with no weighted count give no 0");
   const panel = taskPanel(built, built.tasks[0].key);
   assert.deepEqual(panel.runs.map(r => [r.weighted, r.peak, r.provider, r.own]), [[800000, 190000, null, null], [null, 310727, null, null], [null, null, "codex", 52000], [null, null, "codex", null]]);
   assert.deepEqual([panel.cost.weighted, panel.cost.counted, panel.cost.peak, panel.cost.providers.codex.tokens], [800000, 1, 310727, 52000]);
+});
+
+test("F-T1291-2: a week whose runs have no weighted count gives null, not 0; a week with a count gives the sum, and a week with no run gives 0", () => {
+  const weeks = [
+    ["a measured run", [{ spend_weighted: "800000" }], 800000],
+    ["a measured and an unmeasured run", [{ spend_weighted: "500000" }, { tokens: "310727" }], 500000],
+    ["no measure", [{ tokens: "310727" }, {}], null],
+    ["only a Codex run with its own count", [{ tokens: "52000", usage_provider: "codex" }], null],
+    ["a measured 0 and an unmeasured run", [{ spend_weighted: "0" }, {}], 0],
+    ["no run", [], 0],
+  ];
+  const runs = weeks.flatMap(([, own], w) => own.map((extra, i) => run(`R${w + 1}${i}`, "T1", `${WEEKS_MONDAY_21_SEP_TO_9_NOV[w]}T10:00:00Z`, `${WEEKS_MONDAY_21_SEP_TO_9_NOV[w]}T11:00:00Z`, "", extra)));
+  const { perWeek } = boardStats(model(source("claude", [book("claude", "alpha-aaaaaa", "alpha", table({ tasks: [task("T1", "building")], runs }))])));
+  assert.deepEqual(weeks.map(([name], w) => [name, perWeek.tokens[w]]), weeks.map(([name, , tokens]) => [name, tokens]));
 });

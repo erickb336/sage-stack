@@ -648,10 +648,10 @@ test("T954, T1408: at its stop, a Codex run's own token total from its session r
 
   const lead = add("lead");
   assert.deepEqual(gate(stop({ agent_transcript_path: record("lead", lead), cwd: project, last_assistant_message: FULL })), {});
-  ok("run", "done", lead, "--status", "done", ...fallback);
+  ok("run", "done", lead, "--status", "done", "--tokens", "7", "--usage-source", "typed", "--usage-evidence", "typed");
   const qa = add("qa");
   assert.deepEqual(gate(stop({ agent_transcript_path: record("qa", qa), cwd: project, last_assistant_message: FULL })), {});
-  ok("run", "done", qa, "--status", "done", ...fallback);
+  ok("run", "done", qa, "--status", "done");
   for (const id of [lead, qa]) {
     const r = row(id);
     assert.deepEqual([r.status, r.tokens, r.usage_status, r.usage_source], ["done", "25811", "measured", "Codex session record: thread_token_usage.total_tokens of the agent's last token_usage_record line"], id);
@@ -660,7 +660,7 @@ test("T954, T1408: at its stop, a Codex run's own token total from its session r
     assert.deepEqual([r.spend_input, r.spend_cache_write, r.spend_cache_read, r.spend_output, r.spend_weighted], ["3300", "0", "21000", "1511", String(3300 + 21000 * 0.1 + 1511 * 8)],
       "T1408: the split of the thread's usage (input after the cached part, cached input, output) and its count weighted by OpenAI's price ratios");
   }
-  assert.match(ok("status"), /about 0k weighted tokens · codex own count 52k · 2 measured, 0 unavailable, 0 legacy-unrecorded/);
+  assert.match(ok("status"), / · codex own count about 52k · 2 measured, 0 not measured/);
   assert.match(ok("board", "T12", "--view", "task"), new RegExp(`${lead} [^\\n]*· lead · done · [^\\n]*· 25811 tokens, codex own count\\n${qa} [^\\n]*· qa · done · [^\\n]*· 25811 tokens, codex own count`));
   const blocked = add("lead"), file = record("lead", blocked);
   gate(stop({ agent_transcript_path: file, cwd: project, last_assistant_message: FULL }));

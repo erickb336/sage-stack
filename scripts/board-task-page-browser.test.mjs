@@ -158,7 +158,7 @@ test("T1083: a field with no data says unknown and why, never a blank", async t 
   const base = await board(t);
   const cases = [
     ["T40", "Sample crash fix", { Goal: "unknown · The logbook keeps no brief of R25: sage keeps briefs only for newer runs.", Criteria: "unknown · The logbook keeps no brief of R25: sage keeps briefs only for newer runs." }, /of an unknown budget: the brief is not read/, []],
-    ["T4", "Sample queue", { Goal: "unknown · No agent has run on this task yet, so there is no brief.", Criteria: "unknown · No agent has run on this task yet, so there is no brief." }, /Agent time: unknown · no run of this task has a start timeWeighted tokens: unknown · no run of this task has a weighted count/, ["⧗ Waits for T2 (in progress)."]],
+    ["T4", "Sample queue", { Goal: "unknown · No agent has run on this task yet, so there is no brief.", Criteria: "unknown · No agent has run on this task yet, so there is no brief." }, /Agent time: unknown · no run of this task has a start timeWeighted tokens: not measured/, ["⧗ Waits for T2 (in progress)."]],
   ];
   for (const [id, title, parts, cost, waits] of cases) {
     const { page, problems } = await open(t, base, taskPage(id));

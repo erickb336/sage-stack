@@ -1717,12 +1717,10 @@ test("T930: only the chief calls milestone_propose and config, and a lead sets n
 test("T506: the chief saves a report with pages, and each run_done example ends a Codex run on the first try", async (t) => {
   const s = await connect(t);
   const runDone = (await s.tools()).find((tool) => tool.name === "run_done");
-  for (const field of ["usage", "usage-source", "usage-evidence", "report"]) {
-    assert.match(runDone.inputSchema.properties[field].description, /needed with usage unavailable|it needs status done/, field);
-  }
+  assert.deepEqual(runDone.inputSchema.required.filter((field) => field !== "project"), ["run", "status"]);
   const { renderChiefInstructions } = await import(pathToFileURL(join(ROOT, "plugins/sage-codex/core/index.mjs")));
   const chief = renderChiefInstructions(JSON.parse(readFileSync(join(ROOT, "plugins/sage-codex/chief-bindings.json"), "utf8"))).replace(/\s+/g, " ");
-  const examples = { description: runDone.description.match(/for example (\{.*\})\.$/)?.[1], dispatch: chief.match(/`run_done`, no `tokens`, for example `(\{.*?\})`/)?.[1] };
+  const examples = { description: runDone.description.match(/for example (\{.*\})\.$/)?.[1], dispatch: chief.match(/`run_done`, for example `(\{.*?\})`/)?.[1] };
   const usageInterface = JSON.parse(`{${chief.match(/`run_add` `("usage-interface": "[a-z-]+")`/)?.[1]}}`)["usage-interface"];
   assert.equal(usageInterface, "collaboration-tools");
 
@@ -1759,7 +1757,8 @@ test("T506: the chief saves a report with pages, and each run_done example ends 
     assert.equal(await s.call("run_done", { ...call, project: s.project, run, report: path }), `${run} done`, where);
   }
   assert.deepEqual(readdirSync(folder).sort(), ["R1-report.md", "R3-report.md"]);
-  assert.match(await s.call("status"), /\nagents {2}3 runs · 1 running · about 0k weighted tokens · partial measured total; 0 measured, 2 unavailable, 0 legacy-unrecorded\n/);
+  assert.match(await s.call("status"), /\nagents {2}3 runs · 1 running · not measured · partial measured total; 0 measured, 2 not measured\n/);
+  assert.equal(await s.call("run_done", { run: "R2", status: "done" }), "R2 done", "T1291: a status alone ends a QA run");
 });
 
 
