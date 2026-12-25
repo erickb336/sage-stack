@@ -167,29 +167,32 @@ test("F-T1518-14, -25, -29, -30, -33, -35: on macOS, with the lines of sage sand
 
 const FIVE_TIMES_THE_LIBRARY_LIMIT_OF_1_SECOND = 5;
 function slowShellSearch(t, { once }) {
-  const s = scratch(t), bin = join(s.dir, "bin"), calls = join(s.dir, "which-calls"), file = join(s.dir, "srt.json");
+  const s = scratch(t), bin = join(s.dir, "bin"), starts = join(s.dir, "starts"), countStart = join(s.dir, "count-start.mjs"), file = join(s.dir, "srt.json");
   mkdirSync(bin);
+  writeFileSync(countStart, `import { appendFileSync } from "node:fs";
+appendFileSync(${JSON.stringify(starts)}, "start\\n");
+`);
   writeFileSync(join(bin, "which"), `#!/bin/sh
-echo "$@" >> '${calls}'
-${once ? `[ "$(/usr/bin/wc -l < '${calls}')" -gt 1 ] && exec /usr/bin/which "$@"` : ""}
+${once ? `[ "$(/usr/bin/wc -l < '${starts}')" -gt 1 ] && exec /usr/bin/which "$@"` : ""}
 exec /bin/sleep ${FIVE_TIMES_THE_LIBRARY_LIMIT_OF_1_SECOND}
 `, { mode: 0o755 });
   writeFileSync(file, JSON.stringify({ network: { allowedDomains: [], deniedDomains: [] }, filesystem: { denyRead: [], allowRead: [], allowWrite: [s.home], denyWrite: [] } }));
   const env = { ...s.env, PATH: `${bin}:${s.env.PATH}` };
-  return { ...s, srt: [SRT, "--settings", file, process.execPath], options: { cwd: s.home, env }, calls: () => readFileSync(calls, "utf8").trim().split("\n") };
+  const srt = ["--import", pathToFileURL(countStart).href, SRT, "--settings", file, process.execPath];
+  return { ...s, srt, options: { cwd: s.home, env }, starts: () => readFileSync(starts, "utf8").split("\n").length - 1 };
 }
 
 test("T1629: on macOS, a sandbox whose shell search runs out once starts at the next try", { skip: process.platform !== "darwin" && "the sandbox runtime test runs on macOS" }, (t) => {
   const s = slowShellSearch(t, { once: true });
   const out = start([...s.srt, "-e", `console.log("ran")`], s.options);
   assert.equal(out.stdout, "ran\n", out.stderr);
-  assert.ok(s.calls().length >= 2, "the first search ran out, so the sandbox needed a second start");
+  assert.ok(s.starts() >= 2, "the first search ran out, so the sandbox needed a second start");
 });
 
 test("T1629: on macOS, a shell search that always sleeps 5 times the library's 1-second limit, a margin that a slow machine cannot close, fails after 3 starts and names the cause", { skip: process.platform !== "darwin" && "the sandbox runtime test runs on macOS" }, (t) => {
   const s = slowShellSearch(t, { once: false });
   assert.throws(() => start([...s.srt, "-e", `console.log("ran")`], s.options), /1-second search for the shell ran out or found no shell, so the sandbox did not start, and this is not a result of the check/);
-  assert.deepEqual(s.calls(), ["bash", "bash", "bash"]);
+  assert.equal(s.starts(), 3);
 });
 
 test("T1629: on macOS, an attack whose sandbox did not start is a failure, not a refused attack", { skip: process.platform !== "darwin" && "the sandbox runtime test runs on macOS" }, (t) => {
