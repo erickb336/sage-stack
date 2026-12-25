@@ -169,6 +169,22 @@ test("T1468: MCP rechecks owner and logbook before saving only the requested lim
   assert.ok((await pending.apply()).error);
 });
 
+test("T1625: the text that a refusal gives, sent as it is, saves the owner's own number", async t => {
+  const s = await connectShared(t), session = "019a0000-0000-7000-8000-0000000000aa";
+  await s.call("link", { separate: true });
+  const file = join(s.env.SAGE_SHARED_HOME, "config.json"), old = JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), max_agents: 8 });
+  const right = "Raise this project's Sage agent limit to 45", user = text => ({ type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text }],
+    internal_chat_message_metadata_passthrough: { turn_id: "t1", content_item_kinds: ["user.text"], content_item_metadata: [{ provenance: { type: "user" } }] } } });
+  for (const [name, options] of [["queued", { trigger: "queue" }], ["during a turn", { text: "Fix the tests", extra: [user(right)] }], ["a stopped turn", { extra: [{ type: "event_msg", payload: { type: "turn_aborted", turn_id: "t1" } }] }],
+    ["a full stop", { text: `${right}.` }], ["small letters", { text: right.toLowerCase() }]]) {
+    writeFileSync(file, old);
+    const refused = await s.gateOf(capacityRequest(s, session, "45", options), { env: s.env });
+    const text = /[“"](Raise this project's[^”"]*)[”"]/.exec(refused?.hookSpecificOutput?.permissionDecisionReason)?.[1];
+    const raise = await admitRaise(s, "45", { text, settings: { max_agents: /\d+$/.exec(text)?.[0] } });
+    assert.match(await raise.apply(), /Saved max_agents=45/, `${name}: ${text}`);
+  }
+});
+
 test("the state server serves only a call that sage's gate saw: with no hook running, sage records nothing and says why (R1916-2)", async (t) => {
   const s = await connect(t);
   const NO_GATE = `sage's gate is not running. If sage's hooks are not installed yet, tell the user. To install them, the user runs this command in a terminal, or says yes and then the chief runs it (never without that yes): node "${join(s.dir, "plugin/skills/sage/sage.mjs")}" hooks install. Then the user trusts them with /hooks in the Codex CLI (or the app's hook review), and you try again.`;
