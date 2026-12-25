@@ -424,6 +424,20 @@ test("F-T1158-8: each column chart has a title on both axes, and each week tick 
   assert.deepEqual(problems, []);
 });
 
+test("F-T1291-2: in the chart of weighted tokens, a week whose runs have no measure shows a dash and no bar, and a week with no run shows 0", async t => {
+  const { page, problems } = await statsPage(t, { edit: fourProjects });
+  const chart = page.locator(".chart", { hasText: "Weighted tokens per week" });
+  const read = async () => ({
+    columns: [...new Set(await chart.locator(".cols > div").evaluateAll(items => items.map(item => `${item.textContent}, ${item.querySelector("i") ? "bar" : "no bar"}, hover ${item.title.split(": ")[1]}`)))].sort(),
+    table: [...new Set(await chart.locator("td").allTextContents())].sort(),
+    line: /weighted by price\.(.*)$/.exec(await chart.locator(".ax").textContent())[1],
+  });
+  await until(read, { columns: ["0, bar, hover 0", "–, no bar, hover not measured"], table: ["0", "not measured"], line: " A dash (–) means not measured: no run of that week has a weighted count." });
+  await page.getByLabel("Show").selectOption({ label: "old-notes" });
+  await until(read, { columns: ["0, bar, hover 0"], table: ["0"], line: "" });
+  assert.deepEqual(problems, []);
+});
+
 test("F-T1158-7 and F-T1158-3: when a logbook cannot be read, Stats shows one banner that says what it leaves out, and fetches again on each read", async t => {
   const { page, project, problems } = await statsPage(t);
   const openTasks = () => page.locator(".stat-tiles .kpi", { hasText: "open tasks" }).locator(".n").textContent();

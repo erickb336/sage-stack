@@ -35,7 +35,7 @@ function Chart({ title, axis, x, y, rows, across, value = row => String(row.valu
         ))}</div>
       ) : <>
         <p className="u" aria-hidden="true">{y}</p>
-        <div className="cols" aria-hidden="true">{rows.map(row => <div key={row.label} title={`${row.label}: ${value(row)}`}><b>{value(row)}</b><i style={{ height: `${row.value / max * 100}%` }} /></div>)}</div>
+        <div className="cols" aria-hidden="true">{rows.map(row => <div key={row.label} title={`${row.label}: ${value(row)}`}>{row.value === null ? <b>–</b> : <><b>{value(row)}</b><i style={{ height: `${row.value / max * 100}%` }} /></>}</div>)}</div>
         <div className="xs" aria-hidden="true">{rows.map(row => <span key={row.label}>{row.tick ?? row.label}</span>)}</div>
         <p className="u ux" aria-hidden="true">{x}</p>
       </>}
@@ -76,7 +76,7 @@ function Numbers({ stats }) {
     <div className="charts">
       <Chart title="Merged pull requests per week" y="Pull requests" x={WEEK_AXIS} axis="Pull requests, by the week they merged." rows={perWeek(stats.perWeek.merged)} />
       <Chart title="Agent time per week" y="Hours" x={WEEK_AXIS} axis="Hours from start to end of each ended run, by the week it ended. The runs of a task that moved to the shared logbook stay in its old logbook and count here." rows={perWeek(stats.perWeek.hours)} />
-      <Chart title="Weighted tokens per week" y="Weighted tokens" x={WEEK_AXIS} axis="Weighted tokens of the runs that have a weighted count, by the week the run ended: the run's summed usage over all its API calls, weighted by price." rows={perWeek(stats.perWeek.tokens)} value={row => big(row.value)} />
+      <Chart title="Weighted tokens per week" y="Weighted tokens" x={WEEK_AXIS} axis={`Weighted tokens of the runs that have a weighted count, by the week the run ended: the run's summed usage over all its API calls, weighted by price.${stats.perWeek.tokens.includes(null) ? " A dash (–) means not measured: no run of that week has a weighted count." : ""}`} rows={perWeek(stats.perWeek.tokens)} value={row => big(row.value)} />
       <Chart title="Repair rounds per merged pull request" y="Pull requests" x="Repair rounds" axis={`Pull requests merged in the last 8 weeks, by their repair rounds. ${ROUND}`} rows={stats.rounds.map(row => ({ label: row.label, value: row.count }))} />
       <Chart title="Open tasks by state" axis="Open tasks now, by their state." across rows={stats.open.map(row => ({ label: row.word, value: row.count }))} />
       {all && <Chart title="Merged pull requests by project" axis="Pull requests merged in the last 8 weeks." across rows={byProject(stats.projects, "merged")} />}
