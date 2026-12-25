@@ -1,7 +1,7 @@
 import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { ROOT } from "./build.mjs";
@@ -20,13 +20,13 @@ function world(t, cloud = {}, local = {}) {
   writeFileSync(join(dir, "cloud.json"), JSON.stringify({ account: "111122223333", user: null, policy: null, keys: [], made: 0, ...cloud }));
   writeFileSync(join(dir, "local.json"), JSON.stringify(local));
   const json = (name) => JSON.parse(readFileSync(join(dir, name), "utf8"));
-  const start = (extra, options = {}) => spawn("/bin/bash", [SETUP, ...(options.args ?? RUN)], {
+  const start = (extra, options = {}) => spawn("/bin/bash", [options.file ?? SETUP, ...(options.args ?? RUN)], {
     cwd: dir, detached: true, stdio: ["pipe", "pipe", "pipe"],
     env: { HOME: home, PATH: `${bin}:/usr/bin:/bin`, TMPDIR: dir, FAKE_AWS: dir, AWS_PROFILE: "another-project", AWS_ACCESS_KEY_ID: "AKIAOTHER", AWS_REGION: "eu-west-1", AWS_DEFAULT_REGION: "eu-west-1", ...extra },
   });
-  async function run({ answer = "yes\n", env = {}, args, stopAt, signal = "SIGINT" } = {}) {
+  async function run({ answer = "yes\n", env = {}, args, file, stopAt, signal = "SIGINT" } = {}) {
     for (const f of ["calls.jsonl", "hangs"]) rmSync(join(dir, f), { force: true });
-    const child = start({ ...env, ...(stopAt && stopAt !== "question" ? { FAKE_AWS_HANG: stopAt } : {}) }, { args });
+    const child = start({ ...env, ...(stopAt && stopAt !== "question" ? { FAKE_AWS_HANG: stopAt } : {}) }, { args, file });
     let out = "", stopped = false;
     const stop = () => { if (!stopped) { stopped = true; process.kill(-child.pid, signal); } };
     const watch = stopAt && setInterval(() => { if (stopAt === "question" ? out.includes("Type yes") : existsSync(join(dir, "hangs"))) stop(); }, 10);
@@ -38,7 +38,7 @@ function world(t, cloud = {}, local = {}) {
     const calls = existsSync(join(dir, "calls.jsonl")) ? readFileSync(join(dir, "calls.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : [];
     return { code, out, calls, steps: calls.map((c) => c.step), stopped, cloud: json("cloud.json"), local: json("local.json") };
   }
-  return { run };
+  return { run, dir };
 }
 
 function assertClean(r, what) {
@@ -92,13 +92,15 @@ test("without a yes nothing changes, and the text says first what the file makes
 
 const STEPS = ["login", "sts get-caller-identity", "iam list-access-keys", "iam create-user", "iam wait", "iam put-user-policy", "iam simulate-principal-policy", "iam create-access-key", "configure save", "configure set"];
 
+const NEXT = /Stopped\.\n(To go on, run the same command again\.|[^]*\nTo make a new \w+, run: )/;
+
 for (const step of STEPS) {
   test(`a failure of "${step}" and a stop during it leave no sign-in and no lost key, and the next run finishes`, async (t) => {
     await Promise.all([{ env: { FAKE_AWS_FAIL: step } }, { stopAt: step }].map(async (how) => {
       const w = world(t), what = `${step} ${JSON.stringify(how)}`, r = await w.run(how);
       assert.notEqual(r.code, 0, what);
       assertClean(r, what);
-      if (how.stopAt) assert.ok(r.stopped, what);
+      if (how.stopAt) { assert.ok(r.stopped, what); assert.match(r.out, NEXT, what); }
       assert.deepEqual(r.cloud.keys, step === "configure set" ? [r.local[NAME].id] : [], `${what}: ${r.out}`);
       const next = await w.run(/run: .*--new-key/.test(r.out) ? { args: [...RUN, "--new-key"] } : {});
       assert.equal(next.code, 0, `${what}, next run: ${next.out}`);
@@ -147,6 +149,51 @@ test("on a new computer the file stops with the next step, and --new-key replace
   assert.match(next.out, /old key is deleted/);
   works(next);
   assert.notEqual(next.cloud.keys[0], "AKIAOLD");
+});
+
+test("a stop or a failure while the old key is deleted says that it may be gone, and the printed command finishes", async (t) => {
+  for (const how of [{ stopAt: "iam delete-access-key" }, { env: { FAKE_AWS_FAIL: "iam delete-access-key" } }]) {
+    const w = world(t);
+    await w.run();
+    const r = await w.run({ ...how, args: FULL });
+    assert.notEqual(r.code, 0);
+    assert.match(r.out, /The old key of sample-shop-read may be deleted in AWS now\.[^]*To make a new key, run: .* sample-shop us-east-1 --new-key\n/);
+    assert.doesNotMatch(r.out, /same command again/);
+    assertClean(r, "old key");
+    const next = await w.run({ args: FULL });
+    assert.equal(next.code, 0, next.out);
+    works(next);
+  }
+});
+
+test("a stop at the new key says that the old one is deleted", async (t) => {
+  const r = await world(t, { ...MADE, keys: ["AKIAOLD"] }).run({ stopAt: "iam create-access-key", args: FULL });
+  assert.match(r.out, /The old key of sample-shop-read is deleted in AWS\.[^]*new key was not saved here, so it was deleted[^]*--new-key/);
+  assert.deepEqual(r.cloud.keys, []);
+  assertClean(r, "new key");
+});
+
+test("an answer without a key is not a saved key", async (t) => {
+  for (const answer of ["", "None", "None\tNone"]) {
+    const r = await world(t, { answer }).run();
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /AWS did not give the new key\.[^]*To make a new key, run: .*--new-key/);
+    assert.deepEqual([r.cloud.keys, r.local], [[], {}]);
+    assertClean(r, "no key");
+  }
+});
+
+test("a command to run now can be pasted with a space in the path", async (t) => {
+  const w = world(t, { ...MADE, keys: ["AKIAOLD"] }), file = join(w.dir, "two words.sh");
+  copyFileSync(SETUP, file);
+  const r = await w.run({ file });
+  assert.ok(r.out.includes(`make a new one:  bash ${w.dir}/two\\ words.sh sample-shop us-east-1 --new-key\n`), r.out);
+});
+
+test("the last line is still true after an update of sage: it names no path", async (t) => {
+  const { out } = await world(t).run(), last = out.slice(out.indexOf("Agents can read until"));
+  assert.match(last, /To add 180 days, ask your agent for the line that does it for sample-shop in us-east-1\./);
+  assert.doesNotMatch(last, /\.sh/);
 });
 
 const FULL = [...RUN, "--new-key"], both = (check) => Promise.all([RUN, FULL].map(check));
@@ -230,6 +277,13 @@ test("a user that can do more than read gets no key", async (t) => {
   assertClean(r, "wide rights");
 });
 
+test("a stop at the first read keeps the key and says what to do", async (t) => {
+  const r = await world(t).run({ stopAt: "logs describe-log-groups" });
+  assert.match(r.out, NEXT);
+  works(r);
+  assertClean(r, "stop at the first read");
+});
+
 test("a first read that does not work yet keeps the key and says what to do", async (t) => {
   const r = await world(t).run({ env: { FAKE_AWS_FAIL: "logs describe-log-groups" } });
   assert.equal(r.code, 0);
@@ -238,10 +292,12 @@ test("a first read that does not work yet keeps the key and says what to do", as
   assertClean(r, "first read");
 });
 
-test("a missing or wrong project name or Region shows how to use the file, and calls nothing", async (t) => {
-  for (const args of [[], ["sample-shop"], ["Sample Shop", "us-east-1"], ["sample-shop", "virginia"], [...RUN, "--force"]]) {
+test("a missing or wrong project name, Region or third word says which one, and calls nothing", async (t) => {
+  const name = /^The first word must be the project name/, region = /^The second word must be the Region's code, such as us-east-1/;
+  for (const [args, says] of [[[], name], [["Sample Shop", "us-east-1"], name], [["sample-shop"], region], [["sample-shop", "virginia"], region], [[...RUN, "--force"], /^The third word can only be --new-key/]]) {
     const r = await world(t).run({ args });
     assert.equal(r.code, 2);
+    assert.match(r.out, says);
     assert.match(r.out, /Use: bash /);
     assert.deepEqual(r.calls, []);
   }

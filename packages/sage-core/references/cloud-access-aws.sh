@@ -10,11 +10,12 @@ PROJECT=${1:-} REGION=${2:-} MODE=${3:-} DAYS=180
 CAN="logs:DescribeLogGroups logs:DescribeLogStreams logs:GetLogGroupFields logs:GetLogRecord logs:GetLogEvents logs:FilterLogEvents logs:StartQuery logs:StopQuery logs:GetQueryResults cloudwatch:DescribeAlarms cloudwatch:DescribeAlarmHistory cloudwatch:ListMetrics cloudwatch:GetMetricData cloudwatch:GetMetricStatistics"
 POLICY=read-logs-and-metrics
 CANNOT="logs:Unmask logs:PutLogEvents logs:DeleteLogGroup s3:GetObject dynamodb:GetItem secretsmanager:GetSecretValue ssm:GetParameter lambda:UpdateFunctionCode iam:CreateUser iam:CreateAccessKey"
-T="" KEY="" KEY_ID=""
+T="" KEY="" KEY_ID="" OLD=""
 
 say() { printf '%s\n' "$@"; }
 stop() { say "" "Stopped: $1" >&2; exit 1; }
-again() { say "bash $0 $PROJECT $REGION${1:+ $1}"; }
+SELF=$(printf %q "$0")
+again() { say "bash $SELF $PROJECT $REGION${1:+ $1}"; }
 
 # Your own sign-in lives only in the temporary folder $T, so no other program finds it.
 own() {
@@ -32,10 +33,12 @@ finish() {
   local code=$?
   trap '' INT TERM HUP
   trap - EXIT
+  if [ "$OLD" ]; then say "$OLD"; fi
   if [ "$KEY" = unsaved ]; then
     if delete_keys; then say "The new key was not saved here, so it was deleted in AWS."
     else say "The new key was not saved here, and it may still be in AWS."; fi
-    say "To make a new one, run:  $(again --new-key)"
+  fi
+  if [ "$OLD$KEY" ]; then say "To make a new key, run:  $(again --new-key)"
   elif [ "$code" -gt 128 ]; then say "To go on, run the same command again."; fi
   if [ -n "$T" ]; then
     own logout >/dev/null 2>&1
@@ -50,10 +53,10 @@ trap 'say "" Stopped.; exit 129' HUP
 trap 'say "" Stopped.; exit 130' INT
 trap 'say "" Stopped.; exit 143' TERM
 
-if ! [[ $PROJECT =~ ^[a-z0-9][a-z0-9-]{0,49}$ && $REGION =~ ^[a-z]{2}(-[a-z]+)+-[0-9]+$ && $MODE =~ ^(--new-key)?$ ]]; then
-  say "Use: bash $0 <project> <Region> [--new-key]" "Example: bash $0 sample-shop us-east-1" "The project name has small letters, digits and hyphens." >&2
-  exit 2
-fi
+usage() { say "$1" "Use: bash $SELF <project> <Region> [--new-key]" "Example: bash $SELF sample-shop us-east-1" >&2; exit 2; }
+[[ $PROJECT =~ ^[a-z0-9][a-z0-9-]{0,49}$ ]] || usage "The first word must be the project name: small letters, digits and hyphens, 50 at most."
+[[ $REGION =~ ^[a-z]{2}(-[a-z]+)+-[0-9]+$ ]] || usage "The second word must be the Region's code, such as us-east-1, and not its name."
+[[ $MODE =~ ^(--new-key)?$ ]] || usage "The third word can only be --new-key."
 command -v aws >/dev/null || stop "this computer has no aws command. Install the AWS CLI, version 2.32 or newer: https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html"
 NAME=$PROJECT-read
 UNTIL=$(date -u -v+${DAYS}d +%Y-%m-%d 2>/dev/null || date -u -d "+$DAYS days" +%Y-%m-%d) || stop "the end date could not be worked out."
@@ -135,7 +138,8 @@ read -r ANSWER || ANSWER=""
 
 RETRY="Run the same command again: it goes on from here."
 if ! [ "$USER_MADE" ]; then
-  own iam create-user --user-name "$NAME" >/dev/null && own iam wait user-exists --user-name "$NAME" || stop "AWS did not make the user. $RETRY"
+  # Not with >/dev/null: a stop during a redirected function loses its text too.
+  MADE=$(own iam create-user --user-name "$NAME") && own iam wait user-exists --user-name "$NAME" || stop "AWS did not make the user. $RETRY"
 fi
 own iam put-user-policy --user-name "$NAME" --policy-name $POLICY --policy-document \
   '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["'"${CAN// /\",\"}"'"],"Resource":"*","Condition":{"StringEquals":{"aws:RequestedRegion":"'"$REGION"'"},"DateLessThan":{"aws:CurrentTime":"'"$UNTIL"'T00:00:00Z"}}}]}' \
@@ -159,18 +163,21 @@ tries() { local n; for n in 1 2 3 4 5 6; do "$@" && return 0; sleep 3; done; ret
 tries rights_are_right || stop "the test of the rights failed: $NAME can do too much or too little, or AWS did not answer. No new key was made. $RETRY If it fails again, delete the user $NAME in IAM, and tell your agent."
 
 if [ $PLAN = key ]; then
-  delete_keys || stop "AWS did not delete the old key. Run:  $(again --new-key)"
+  if [ -n "$IDS" ]; then OLD="The old key of $NAME may be deleted in AWS now. If it is, it works on no computer."; fi
+  delete_keys || stop "AWS did not say that the old key is deleted."
+  if [ -n "$IDS" ]; then OLD="The old key of $NAME is deleted in AWS. It works on no computer."; fi
   KEY=unsaved
   PAIR=$(own iam create-access-key --user-name "$NAME" --query 'AccessKey.[AccessKeyId,SecretAccessKey]' --output text) || stop "AWS did not make the key."
+  [[ $PAIR =~ ^AKIA[A-Z0-9]+[[:space:]]+[^[:space:]]+$ ]] || stop "AWS did not give the new key."
   KEY_ID=${PAIR%%[[:space:]]*}
   printf '%s\n%s\n\n\n' "$KEY_ID" "${PAIR##*[[:space:]]}" | aws configure --profile "$NAME" >/dev/null || stop "the key could not be saved on this computer."
   PAIR=""
   [ "$(aws configure get aws_access_key_id --profile "$NAME")" = "$KEY_ID" ] || stop "the key could not be saved on this computer."
-  KEY=saved
+  KEY="" OLD=""
 fi
 aws configure set region "$REGION" --profile "$NAME" || stop "the Region could not be saved on this computer. $RETRY"
 
 first_read() { aws logs describe-log-groups --max-items 1 --profile "$NAME" >/dev/null 2>&1; }
 if tries first_read; then say "" "Done. The first read with the profile $NAME worked."
 else say "" "The access is set up, but the first read did not work yet. A new key can need some minutes." "Ask your agent to try it. If it still fails, run the same command again."; fi
-say "Agents can read until $UNTIL. To add $DAYS days, run:  $(again)"
+say "Agents can read until $UNTIL. To add $DAYS days, ask your agent for the line that does it for $PROJECT in $REGION."
