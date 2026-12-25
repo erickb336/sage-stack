@@ -10,9 +10,9 @@ metadata:
 
 # The project's log skill
 
-A project with a live service has one short skill, `live-logs`. It says where the logs are, which queries to run and how to follow one request, so the next fault gets its cause sooner. You write it and keep it true. The owner does no upkeep, and an update of sage never overwrites it.
+A project with a live service has one short skill, `live-logs`. It says where the logs are, which queries to run and how to follow one request. You write it and keep it true. The owner does no upkeep, and an update of sage never overwrites it.
 
-It holds only this project's facts. General knowledge comes from the vendor's plugin. The rules are in part 4 of `skills/cloud-work/SKILL.md` in the plugin folder, and the sign-in is in `core/references/cloud-access.md` there.
+It holds only this project's facts. General knowledge comes from the vendor's plugin. The rules and the sign-in are in parts 1 and 4 of `skills/cloud-work/SKILL.md` in the plugin folder.
 
 **1. When you write or change it**
 
@@ -32,7 +32,7 @@ Do it in the pull request of that same task, and do not ask the owner. Say it th
 1. Read the infrastructure files and the log calls in the code.
 2. With the read-only sign-in, get the real list of log groups, or on Cloudflare of service names (part 3). Without that sign-in, go to step 6.
    - **An old group misleads.** A deleted group gives an error. A group that no service writes to any more gives an empty result and no error, so look at the time of its newest line.
-   - **A renamed service** keeps its old name in the table, with the end date, until its old lines expire.
+   - **A renamed service** keeps its old name in the table until its old lines expire. The old name stays the current one until the deploy, and gets its end date after it.
    - **Groups of other apps** in the account get one line with their names, so that the next comparison skips them. In a public repository, give only their number.
 3. Read a few new lines of each service. They show the real fields, and which ones hold people's data.
 4. Run each query exactly as the file will give it, on a short time range that has such lines. Keep it when its result is right. An empty result proves nothing. Compare a 0 with a plain count by that field: `ok = 0` gives a false 0 when `ok` is text.
@@ -45,7 +45,7 @@ Parts 2 and 5 of `skills/agent-ready-tools/SKILL.md` give the place of the file,
 
 | Part | Example |
 | --- | --- |
-| The sign-in, and how to run a query | `--profile sample-shop-read --region us-east-1`; times in epoch seconds; ask again while the answer is `Running` |
+| The read-only sign-in, which each command in the file names, and how to run a query | `--profile sample-shop-read --region us-east-1`; times in epoch seconds; ask again while the answer is `Running` |
 | A table: each service, its log group (on Cloudflare, the Worker's name), its metrics, and the file that defines it | Order job, `/aws/lambda/sample-shop-orders`, `AWS/Lambda` `Errors`, `infra/orders.ts` |
 | Three or four queries to copy, each with its use | Errors by kind; slow requests by kind; one request in all services |
 | How to follow one request | The API makes `requestId`, and puts it in each order message |
@@ -54,9 +54,9 @@ Parts 2 and 5 of `skills/agent-ready-tools/SKILL.md` give the place of the file,
 
 On Cloudflare:
 
-- **The list:** call `telemetry/values` with the key `$metadata.service`, over the longest time that the logs keep. One day can miss an old name.
+- **The list:** call `telemetry/values` with the key `$metadata.service`, the type `string`, `datasets` (`[]` is the default) and a time range: the longest time that the logs keep. One day can miss an old name.
 - **The metrics:** the read-only sign-in cannot read the metrics API. Use `$workers.wallTimeMs`, `$workers.cpuTimeMs` and `$workers.outcome`, on Cloudflare's own log line for each request.
-- **People's data:** the `events` view and `wrangler tail` return whole events. So each query's code picks its fields by name and returns only those, and the file does not use `wrangler tail`.
+- **People's data:** the `events` view and `wrangler tail` return whole events. So for step 3 of part 2, get the names of the fields first, with `telemetry/keys`. Each query's code then picks its fields by name and returns only those, and the file does not use `wrangler tail`.
 
 Never put an account id, a key, a real log line or a real request id in it.
 
