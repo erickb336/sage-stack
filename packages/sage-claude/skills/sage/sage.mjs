@@ -33,10 +33,11 @@ export const sandboxPlaces = (env) => {
 const PLUGIN = join(dirname(fileURLToPath(import.meta.url)), "../..");
 export const updatePlaces = (env) => {
   const plugins = join(env.CLAUDE_CONFIG_DIR ?? join(env.HOME || homedir(), ".claude"), "plugins"), read = (file) => JSON.parse(readFileSync(join(plugins, file), "utf8"));
+  const isPlugin = (entry) => { try { return realpathSync(entry.installPath) === realpathSync(PLUGIN); } catch { return false; } };
   let marketplace, commit;
   try { marketplace = read("known_marketplaces.json")?.sage?.installLocation; } catch {}
-  try { commit = read("installed_plugins.json")?.plugins?.["sage@sage"]?.find((entry) => realpathSync(entry.installPath) === realpathSync(PLUGIN))?.gitCommitSha; } catch {}
-  return { commit: typeof commit === "string" ? commit : undefined, marketplace: typeof marketplace === "string" ? marketplace : undefined, catalog: ".claude-plugin/marketplace.json", step: "claude plugin marketplace update sage && claude plugin update sage@sage" };
+  try { commit = read("installed_plugins.json")?.plugins?.["sage@sage"]?.find(isPlugin)?.gitCommitSha; } catch {}
+  return { compare: "remote", installed: PLUGIN, commit: typeof commit === "string" ? commit : undefined, marketplace: typeof marketplace === "string" ? marketplace : undefined, catalog: ".claude-plugin/marketplace.json", step: "claude plugin marketplace update sage && claude plugin update sage@sage" };
 };
 const tool = createStateTool({
   provider: "claude",

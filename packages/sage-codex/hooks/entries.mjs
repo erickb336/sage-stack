@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { catalogOnStable } from "sage-core";
+import { catalogWarning } from "sage-core";
 import { activeVersion, LAUNCHER_VERSION, localCopyWarning, launchCommand, launcherFolder, planHooks, pluginOff, readText, sageGroup, TIMEOUTS, tomlValue, uninstall, versionsFolder, writeAtomic } from "./launch.mjs";
 
 export const EVENTS = {
@@ -29,9 +29,8 @@ const UNPIN = "codex plugin marketplace remove sage, then codex plugin marketpla
 export const toStable = (codexHome) => (tomlValue(codexHome, ["marketplaces", "sage", "ref"]) === undefined ? UPDATE : UNPIN);
 
 export function stableWarning(codexHome) {
-  const copy = join(codexHome, MARKETPLACE_COPY);
-  if (catalogOnStable(copy, CATALOG) !== false) return undefined;
-  return `sage: the catalog in the sage marketplace copy (${copy}) does not take sage from the stable branch, so an update can install changes that are not reviewed yet. To move to stable, at a quiet moment the user runs in a terminal: ${toStable(codexHome)}. Then start a new session.`;
+  const warning = catalogWarning(join(codexHome, MARKETPLACE_COPY), CATALOG);
+  return warning && `sage: ${warning}. To move to stable, at a quiet moment the user runs in a terminal: ${toStable(codexHome)}. Then start a new session.`;
 }
 const snake = (event) => event.replace(/(?<!^)([A-Z])/g, "_$1").toLowerCase();
 

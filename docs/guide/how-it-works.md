@@ -278,6 +278,7 @@ Both plugin catalogs (Claude Code and Codex) take sage from the `stable` branch 
 - **The move.** Only the chief moves `stable`, with the state tool: `sage stable` fetches `main` and `stable` from origin and prints the target, and `sage stable move --sha <target>` pushes it. The move checks that the commit is the target and comes after `stable`, and it never force-pushes.
 - **When GitHub cannot answer.** When `gh` is offline, at a rate limit or not logged in, `stable` stays, and the line of the first commit that it could not read says what to do.
 - **Other pushes.** In sage mode, the hook refuses any other push to `stable`.
+- **When you update.** Wait for a quiet moment, when no lead or agent runs in any project.
 - **Your update.** In Claude Code, run `claude plugin marketplace update sage`, then `claude plugin update sage@sage`, then start a new session ([why two commands](install.md#update)). In Codex, run `codex plugin marketplace upgrade sage`, then `codex plugin add sage@sage`, then start a new session.
 
 ### The setting

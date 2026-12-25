@@ -14,9 +14,11 @@ function catalogSource(marketplace, catalog) {
 }
 const onStable = (source) => source.ref === STABLE && typeof source.url === "string" && !source.url.startsWith("-") && typeof source.path === "string";
 
-export function catalogOnStable(marketplace, catalog) {
+const offStable = (marketplace) => `the catalog in the sage marketplace copy (${marketplace}) does not take sage from the ${STABLE} branch, so an update can install changes that are not reviewed yet`;
+
+export function catalogWarning(marketplace, catalog) {
   const source = catalogSource(marketplace, catalog);
-  return source && onStable(source);
+  return source && !onStable(source) ? offStable(marketplace) : undefined;
 }
 
 const blobId = (body) => createHash("sha1").update(`blob ${body.length}\0`).update(body).digest("hex");
@@ -35,9 +37,9 @@ function folderBlobs(root) {
   return blobs;
 }
 
-function copyBlobs(copy, source) {
+function copyBlobs(copy, source, commit) {
   const folder = source.path.replace(/^\.\//, "").replace(/\/+$/, "");
-  const r = spawnSync("git", ["-C", copy, "ls-tree", "-r", "-z", `refs/remotes/origin/${STABLE}`, "--", folder], { encoding: "utf8", maxBuffer: 2 ** 28 });
+  const r = spawnSync("git", ["-C", copy, "ls-tree", "-r", "-z", commit, "--", folder], { encoding: "utf8", maxBuffer: 2 ** 28, env: { ...process.env, GIT_NO_LAZY_FETCH: "1" } });
   if (r.status !== 0 || !r.stdout) return undefined;
   return new Map(r.stdout.split("\0").filter(Boolean).map((line) => {
     const [meta, path] = line.split("\t");
@@ -50,22 +52,30 @@ function remoteCommit(source) {
   return r.status === 0 ? /^[0-9a-f]{40}\b/.exec(r.stdout)?.[0] : undefined;
 }
 
-function stableDiffers(places, source) {
-  const copyHoldsStable = Boolean(places.installed);
-  if (!copyHoldsStable) {
-    const tip = places.commit && remoteCommit(source);
-    return Boolean(tip) && tip !== places.commit;
-  }
-  const offered = copyBlobs(places.marketplace, source), installed = offered && folderBlobs(places.installed);
-  return Boolean(installed) && (installed.size !== offered.size || [...offered].some(([path, id]) => installed.get(path) !== id));
+function filesDiffer(places, source, commit) {
+  const offered = copyBlobs(places.marketplace, source, commit), installed = offered && folderBlobs(places.installed);
+  return installed && (installed.size !== offered.size || [...offered].some(([path, id]) => installed.get(path) !== id));
 }
 
-export function updateLine(places, running) {
+const DIFFERS = `the ${STABLE} branch has another sage than the installed one`;
+const MAY_DIFFER = `the ${STABLE} branch moved after the installed sage, but the newer version may have no change for this app`;
+const COMPARE = {
+  copy: (places, source) => (filesDiffer(places, source, `refs/remotes/origin/${STABLE}`) ? DIFFERS : undefined),
+  remote: (places, source) => {
+    const tip = places.commit && remoteCommit(source);
+    if (!tip || tip === places.commit) return undefined;
+    const differ = filesDiffer(places, source, tip);
+    return differ === undefined ? MAY_DIFFER : differ ? DIFFERS : undefined;
+  },
+};
+
+export function updateLine(places, countRunning) {
   const source = places?.marketplace && catalogSource(places.marketplace, places.catalog);
   if (!source) return undefined;
-  const stable = onStable(source);
-  if (stable && !stableDiffers(places, source)) return undefined;
-  const what = stable ? `the ${STABLE} branch has another sage than the installed one` : `the catalog in the sage marketplace copy does not take sage from the ${STABLE} branch, so an update can install changes that are not reviewed yet`;
-  if (running) return `update  ${what}, and ${running} run${running === 1 ? "" : "s"} of this logbook still run${running === 1 ? "s" : ""}. Recommend no update now: wait for a quiet moment, when no lead or agent runs.`;
-  return `update  ${what}. Only the owner approves an update: ask the owner, and take no merge, restart or request to continue as approval. With the owner's yes, the owner runs in a terminal: ${stable ? places.step : places.toStable ?? places.step}. Then the owner starts a new session.`;
+  const stable = onStable(source), what = stable ? COMPARE[places.compare](places, source) : offStable(places.marketplace);
+  if (!what) return undefined;
+  let running;
+  try { running = countRunning(); } catch {}
+  if (running) return `update  ${what}. ${running} sage agent${running === 1 ? "" : "s"} still run${running === 1 ? "s" : ""} on this Mac, counted in all projects. Recommend no update now: wait for a quiet moment, when no lead or agent runs in any project.`;
+  return `update  ${what}. Only the owner approves an update: ask the owner, and take no merge, restart or request to continue as approval. With the owner's yes, the owner runs in a terminal: ${stable ? places.step : places.toStable ?? places.step}.${running === undefined ? " First check that no agent runs in another project, because sage could not count them." : ""} Then the owner starts a new session.`;
 }
