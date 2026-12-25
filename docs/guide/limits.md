@@ -1,16 +1,22 @@
 # Agents, limits and settings
 
-This page tells you how many agents sage runs, the limits that you can set, and the other settings of a project. You change each one by asking the chief.
+This page tells you how many agents sage runs, the limits that you can set, and the other settings of a project. To change a setting, ask the chief.
 
 ## The agents of a task
 
 Each task with a build gets one lead. The lead runs the build, the reviews, QA and the repair rounds with its helpers, and gives the chief one report, so the chat shows a few lines for each pull request. An investigation has no pull request, so it runs without a lead.
 
+Who starts the agents, in Claude Code and in Codex:
+
+- **The chief** starts each lead. It also starts the agents that work outside a lead's team: the designer, the PE, the agents of an arena, and the two agents of an investigation.
+- **A lead** starts its helpers: the implementer, the reviewers and QA.
+- **The other agents** start no agent.
+
 ## The limits
 
 <!-- The limits table comes from the code (scripts/guide-tables.mjs): change the code, then run npm run build. -->
 
-Settings: ask the chief, which runs `sage config <key>=<n>`. A value outside the range is refused.
+Settings: ask the chief, which runs `sage config <key>=<n>`. A value outside the range is refused. In Codex, `max_agents` has its own rule ([The agent limit](#the-agent-limit)).
 
 | Setting | Default | Range | What it counts |
 | --- | --- | --- | --- |
@@ -37,7 +43,9 @@ Fixed limits: only a change of the code changes them.
 `max_agents` is one count for all projects on this Mac, in Claude Code and in Codex. It is in the `config.json` of the shared root (`~/.sage`).
 
 - When the Mac runs as many sage agents as the limit, the next run waits in a queue, for example `R12 is queued, place 2`. A run that ends admits the oldest queued run.
-- To change the limit, ask the chief, for example "set max_agents to 30". A lower value stops no running agent: it only holds the next one. In Codex, send the raise phrase alone ([Every phrase](sage-mode.md#every-phrase)).
+- **To change the limit in Claude Code,** ask the chief of any project, for example "set max_agents to 30". It can raise or lower the limit. A lower value stops no running agent: it only holds the next one.
+- **To raise the limit in Codex,** send the raise phrase alone, in a project with a [shared logbook](shared-logbooks.md) ([Every phrase](sage-mode.md#every-phrase)).
+- **To lower the limit from Codex,** there is no way today: a chief in Codex can only raise it. Ask a chief in Claude Code. The new value then counts in Codex too.
 - A run that shows "running" holds a place until it ends. When its session closed and nothing ended the run, a chief of that project ends it.
 - Two kinds of runs hold no place: a run from before this Mac's last start, and a run of an archived project. An agent that still works when you archive its project finishes its run, and it does not count.
 - After a restart of this Mac, a lead that goes on counts again from its first write in a shared logbook, and another agent that goes on does not count.
@@ -46,9 +54,20 @@ Fixed limits: only a change of the code changes them.
 
 ## The models
 
-sage uses balanced model defaults: Sonnet does the UX review, the build of a tiny task and the QA of a small task, and Opus does the other roles. To change one, ask the chief, for example `sage config model.qa.small=opus`. The keys are `model.<role>`, `model.<role>.<size>` and `model.<role>.risk` (for a task with a risk flag).
+The model of an agent depends on its work and on the size of the task. The defaults in Claude Code:
 
-In Codex, every agent runs on the session's model, and the same keys give it a reasoning effort ([Model keys in Codex](codex.md#model-keys-in-codex)).
+| Work | Model |
+| --- | --- |
+| The UX review of each task | Sonnet |
+| The build, the code review and the QA of a tiny task | Sonnet |
+| The QA of a small task | Sonnet |
+| The candidates of an [arena](how-it-works.md#the-arena) | Opus for the first, Sonnet for the second and the third, then Opus again |
+| The other designs, PE checks, builds, reviews and QA, and the arena's judge | Opus |
+| A lead, an investigation and its evidence review | The model of your session |
+
+To change a default, ask the chief, for example `sage config model.qa.small=opus`. The keys are `model.<role>`, `model.<role>.<size>` and `model.<role>.risk` (for a task with a risk flag), and `arena_models` for the candidates. No key sets the model of a lead or of an investigation.
+
+In Codex, every agent runs on the session's model. There, the same keys set the reasoning effort in place of the model ([Model keys in Codex](codex.md#model-keys-in-codex)).
 
 ## The settings of a project
 
