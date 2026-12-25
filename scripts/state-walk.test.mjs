@@ -331,3 +331,130 @@ test("T1417: a logbook with no fault column opens with no repair, and gets the c
   w.set(ids[1], "fault=input: the date field");
   assert.deepEqual(claude.read(w.dir, "tasks").map((r) => r.fault ?? ""), ["", "input: the date field", "", ""]);
 });
+
+const LARGE = "design,pe,build,code-review,security-review,ux-review,qa";
+const onOrigin = (w) => execFileSync("git", ["-C", w.project, "update-ref", "refs/remotes/origin/main", "main"]);
+const lineOf = (w, id) => claude.read(w.dir, "tasks").find((r) => r.id === id);
+
+test("T813: a review step that joins a task in review counts from then on: the old clean cycle does not merge it, and its clean verdict does", (t) => {
+  const w = world(t), id = w.add("small"), branch = `sage/${id.toLowerCase()}`, tip = w.branch(branch);
+  onOrigin(w);
+  const check = () => w.as("merge-check", "--sha", tip, "--pr", "12");
+  w.set(id, `branch=${branch}`, "pr=12", "state=reviewing");
+  w.verdicts(id, tip, "checks-pass", "review-clean", "qa-pass");
+  assert.match(check(), /^T1 may merge: 1 clean cycle on this SHA/);
+  w.set(id, "state=verifying");
+  assert.equal(w.set(id, "add=ux-review", "--why", "the change shows a new line"), `${id} verifying · small · round 0 · route build,code-review,ux-review,qa · ${branch} · PR 12 · P2`);
+  assert.deepEqual(w.trail(id).at(-1), ["added ux-review at verifying", "the change shows a new line"]);
+  assert.throws(check, /T1: 0 of 1 clean cycles on this SHA; never recorded: ux-clean\./);
+  assert.match(w.refused("task", id, "set", "state=verified"), /T1 is not verified on .*never recorded: ux-clean/);
+  w.verdicts(id, tip, "ux-clean");
+  assert.match(check(), /^T1 may merge: 1 clean cycle on this SHA/);
+  w.set(id, "state=verified");
+  assert.match(w.refused("task", id, "set", "add=security-review", "--why", "it reads a token"), /T1 is verified, so its checks are over\. Move it back first: sage task T1 set state=reviewing\. Then add the step: sage task T1 set add=security-review --why "<reason>"\. Nothing changed\.$/);
+  assert.match(w.set(id, "state=reviewing", "add=security-review", "--why", "it reads a token"), /route build,code-review,security-review,ux-review,qa /);
+});
+
+test("T813: a task on the same pull request keeps its own route, so its added step holds the merge for both", (t) => {
+  const w = world(t), a = w.add("small"), b = w.add("small"), branch = `sage/${a.toLowerCase()}`, tip = w.branch(branch);
+  onOrigin(w);
+  for (const id of [a, b]) {
+    w.set(id, `branch=${branch}`, "pr=12", "state=reviewing");
+    w.verdicts(id, tip, "checks-pass", "review-clean", "qa-pass");
+  }
+  assert.match(w.as("merge-check", "--sha", tip, "--pr", "12"), /may merge/);
+  w.set(b, "add=ux-review", "--why", "a new screen");
+  assert.throws(() => w.as("merge-check", "--sha", tip, "--pr", "12"), /T2: 0 of 1 clean cycles on this SHA; never recorded: ux-clean/);
+});
+
+test("T813: each review step joins in each state from framed to verifying, also while the task is held", (t) => {
+  const w = world(t), states = ["framed", "briefed", "building", "held", "reviewing", "verifying"];
+  for (const state of states) {
+    const id = w.add("tiny");
+    if (state === "held") w.set(id, "state=building");
+    if (state !== "framed") w.set(id, ...(state === "verifying" ? ["state=reviewing"] : [`state=${state}`]));
+    if (state === "verifying") w.set(id, "state=verifying");
+    assert.match(w.set(id, "add=qa,code-review,security-review,ux-review,qa", "--why", "r"), new RegExp(`^${id} ${state} · tiny · .*route build,code-review,security-review,ux-review,qa `), state);
+    assert.deepEqual(w.trail(id).at(-1), [`added qa,code-review,security-review,ux-review at ${state}`, "r"]);
+  }
+});
+
+test("T813: design, pe and arena join only while the task is framed or briefed, by the rules of task add", (t) => {
+  const w = world(t), tiny = w.add("tiny"), small = w.add("small");
+  assert.match(w.set(tiny, "add=arena", "--why", "three ways to do it"), /route arena,build,code-review /, "an arena on a tiny task brings the code review, as in task add");
+  assert.match(w.set(small, "add=design,pe", "--why", "it needs a design"), /route design,pe,build,code-review,qa /);
+  assert.match(w.refused("task", small, "set", "state=briefed"), /T2's route has a design step/);
+  const late = w.add("small");
+  w.set(late, "state=briefed");
+  assert.match(w.set(late, "add=pe", "--why", "r"), /^T3 briefed · .*route pe,build,code-review,qa /);
+  w.set(late, "state=building");
+  for (const step of ["design", "arena", "design,ux-review"]) assert.match(w.refused("task", late, "set", `add=${step}`, "--why", "r"), /joins a route only while the task is framed or briefed, and T3 is building\. .*sage task add\. Nothing changed\.$/, step);
+});
+
+test("T813: add= refuses with the way forward, and changes nothing", (t) => {
+  const w = world(t), id = w.add("small"), study = w.add("investigate"), gone = w.add("small");
+  w.set(gone, "state=abandoned", "--why", "stopped");
+  const no = (task, value, expected, ...why) => assert.match(w.refused("task", task, "set", `add=${value}`, ...why), expected, `${task} ${value}`);
+  no(id, "ux-review", /an added step needs the reason: sage task T1 set add=ux-review --why "<reason>"\./);
+  no(id, "ux-review", /an added step needs the reason/, "--why", " ");
+  for (const odd of ["", ",", "colour", "build", "investigate", "evidence-review", "ux-review,colour"]) no(id, odd, /add= takes code-review, security-review, ux-review, qa, design, pe or arena, joined by a comma.*sage task add\. Nothing changed\.$/, "--why", "r");
+  no(id, "qa", /T1's route has qa already: leave it out\. Its route: build,code-review,qa\./, "--why", "r");
+  no(id, "qa,ux-review,code-review", /T1's route has qa and code-review already: leave them out\./, "--why", "r");
+  no(gone, "ux-review", /T3 is abandoned, and an ended task takes no step: frame that work as its own task: sage task add\./, "--why", "r");
+  no(study, "ux-review", /T2 is an investigation: it has no pull request/, "--why", "r");
+  assert.match(w.refused("task", id, "set", "title=x", "--why", "r"), /--why gives the reason of an abandon, .* of an added step, of a larger size, or of a skip/);
+  assert.match(w.refused("task", id, "set", "add=ux-review", "add=ux-review", "--why", "r"), /T1's route has ux-review already/);
+});
+
+test("T813: a larger size gives the route of task add, and keeps the risk flag's review and the added steps", (t) => {
+  const w = world(t), route = (id) => lineOf(w, id).route;
+  const tiny = w.add("tiny", "--risk", "data", "--add", "pe", "--why", "r"), fix = w.add("fix"), small = w.add("small"), arena = w.add("tiny", "--add", "arena", "--why", "r");
+  assert.equal(w.set(tiny, "size=small", "--why", "two parts"), "T1 framed · small · round 0 · route pe,build,code-review,security-review,qa · P2");
+  assert.deepEqual(w.trail(tiny).at(-1), ["size tiny → small", "two parts"]);
+  w.set(tiny, "size=large", "--why", "three parts");
+  assert.equal(route(tiny), LARGE);
+  assert.match(w.set(fix, "size=small", "--why", "it needs QA"), /^T2 framed · small · .*route build,code-review,qa /);
+  w.set(small, "size=large", "add=arena", "--why", "a new flow");
+  assert.equal(route(small), `design,arena,${LARGE.slice(7)}`);
+  assert.deepEqual(w.trail(small), [["size small → large", "a new flow"], ["added arena at framed", "a new flow"]]);
+  w.set(arena, "size=small", "--why", "r");
+  assert.equal(route(arena), "arena,build,code-review,qa");
+  assert.match(w.refused("task", small, "set", "state=briefed"), /T3's route has a design step/);
+});
+
+test("T813: a task of kind ui or design that becomes large gets the arena, also when the same command sets the kind", (t) => {
+  const w = world(t), framed = w.add("large", "--kind", "ui"), a = w.add("small", "--kind", "ui"), b = w.add("tiny"), c = w.add("small", "--kind", "ui", "--add", "arena", "--why", "r"), d = w.add("small", "--kind", "docs");
+  assert.match(w.set(a, "size=large", "--why", "a new screen"), / · arena of 3 by default for a large ui task \(one designer instead: abandon T2, and frame it again with --no-arena "<reason>"\)$/);
+  w.set(b, "size=large", "kind=design", "--why", "r");
+  assert.doesNotMatch(w.set(c, "size=large", "--why", "r"), /by default/, "it has its arena already");
+  w.set(d, "size=large", "--why", "r");
+  assert.deepEqual([a, b, c, d].map((id) => lineOf(w, id).route === lineOf(w, framed).route), [true, true, true, false]);
+  assert.deepEqual(w.trail(a), [["size small → large", "a new screen"], ...w.trail(framed)]);
+});
+
+test("T813: size= refuses with the way forward, and changes nothing", (t) => {
+  const w = world(t), [tiny, small, fix, large, study, gone, busy] = ["tiny", "small", "fix", "large", "investigate", "small", "tiny"].map((size) => w.add(size));
+  w.set(gone, "state=abandoned", "--why", "stopped");
+  w.set(busy, "state=briefed");
+  const no = (id, size, expected, why = "r") => assert.match(w.refused("task", id, "set", `size=${size}`, ...(why ? ["--why", why] : [])), expected, `${id} ${size}`);
+  no(tiny, "small", /a larger size needs the reason: sage task T1 set size=small --why "<reason>"\./, "");
+  no(tiny, "huge", /size is one of tiny, small, fix, large, investigate, not "huge"\./);
+  no(tiny, "", /size is one of/);
+  no(tiny, "tiny", /T1 is tiny, and a size only goes up: T1 can become small or large, not tiny/);
+  no(tiny, "fix", /not fix/);
+  no(small, "tiny", /T2 is small, and a size only goes up: T2 can become large, not tiny .*sage task add\. Nothing changed\.$/);
+  no(small, "fix", /not fix/);
+  no(fix, "tiny", /T3 can become small or large, not tiny/);
+  for (const size of ["tiny", "small", "fix", "large"]) no(large, size, /T4 is large, and a size only goes up, and large is the largest: it stays large\./);
+  no(small, "investigate", /no task changes to or from investigate: frame the investigation as its own task: sage task add --size investigate\./);
+  no(study, "large", /T5 is an investigation, and no task changes to or from investigate: frame the build as its own task/);
+  no(gone, "large", /T6 is abandoned, and an ended task keeps its size/);
+  no(busy, "large", /T7 is briefed, and a size changes only while the task is framed\. .*sage task T7 set add=<step> --why "<reason>"\./);
+});
+
+test("T813: a dropped ux-review stays out when another step joins, and add= brings it back", (t) => {
+  const w = world(t), id = w.add("large");
+  w.set(id, "drop=ux-review", "--why", "no screen");
+  assert.match(w.set(id, "add=arena", "--why", "r"), /route design,arena,pe,build,code-review,security-review,qa /);
+  assert.match(w.set(id, "add=ux-review", "--why", "a screen after all"), /route design,arena,pe,build,code-review,security-review,ux-review,qa /);
+});

@@ -228,6 +228,18 @@ test("a shared logbook through the server: the root's session is one chief, a le
   assert.match((await s.call("task_add", { name: tname(), title: "third", size: "small", priority: "P2" })).error, /^sage: .*chiefs\.tsv is damaged, so sage cannot tell which chief owns a task/, "F-T604-18: the tool gives the real cause");
 });
 
+test("T813: the Codex task tool adds a step and raises the size, with the shared rule and its refusals", async (t) => {
+  const s = await connect(t);
+  await s.call("init");
+  await s.call("task_add", { name: tname(), title: "first", size: "tiny", priority: "P2" });
+  const set = (fields, why) => s.call("task_set", { task: "T1", fields, ...(why && { why }) });
+  assert.match((await set({ size: "small" })).error, /a larger size needs the reason/);
+  assert.match(await set({ size: "small" }, "two parts"), /^T1 framed · small · round 0 · route build,code-review,qa /);
+  assert.match((await set({ add: "ux-review" })).error, /an added step needs the reason/);
+  assert.match(await set({ add: "ux-review" }, "a new line"), /^T1 framed · small · round 0 · route build,code-review,ux-review,qa /);
+  assert.match((await set({ size: "tiny" }, "r")).error, /a size only goes up/);
+});
+
 const bare = (why) => String(why).replace(/^sage: hard rule \d \([^)]*\): /, "sage: ");
 const OFF_LIST = (name) => `sage: "${name.replaceAll("_", " ")}" is not on a lead's list. A lead records only its own task, with run add, run done, finding add, finding close, finding triage, verdict, evidence, lint, round, pages, and task set of state, branch, pr. Put what else the logbook needs in your report`;
 const BRIEF = ["GOAL", "SCOPE", "CONTEXT", "DECISIONS", "ACCEPTANCE", "VERIFY", "BUDGET", "FORBIDDEN", "REPORT", "STANDING"].map((field) => `${field}: the ${field.toLowerCase()}.`).join("\n");
