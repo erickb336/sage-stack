@@ -4650,7 +4650,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       return !task || own || ENDED.includes(task.state) ? "logged" : `logged. The merge of ${sub} now waits until the session that has it answers this note (${task.chief ? `chief ${chiefLabel(dir, task.chief)}` : "no session has it now"}).`;
     }
     case "status":
-      return [status(dir), updateLine(updatePlaces(env), runningOf(read(dir, "runs")).length)].filter(Boolean).join("\n");
+      return [status(dir), updateLine(updatePlaces(env), () => macRunning(dir, env, read(dir, "runs")))].filter(Boolean).join("\n");
     case "trial":
       return trialCommand(dir, pos, opt);
     case "scorecard":

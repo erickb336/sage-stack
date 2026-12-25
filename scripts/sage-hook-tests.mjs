@@ -1082,7 +1082,7 @@ test("T240: the help phrase switches nothing and lists every phrase that the hoo
       assert.notEqual(core.parseBoardIntent(form.replace("<project>", "sage-bot").replace("<task id>", "T197")), null, form);
     }
   }
-  assert.match(note, /\n- "claude plugin marketplace update sage", then "claude plugin update sage@sage": updates sage from its stable branch;/);
+  assert.match(note, /\n- "claude plugin marketplace update sage", then "claude plugin update sage@sage": updates sage from its stable branch\. Wait for a quiet moment, when no lead or agent runs in any project: /);
   assert.match(note, /\nSwitches: send the phrase alone, as the whole message, in any letter case\. Spaces at the ends and one full stop are fine\. Any other message switches nothing\.\nA phrase also works in a message that you send while Claude works: Claude Code gives the hook that message bare, as it gives a new one\.\n/);
   assert.equal((await modesAfter(["sage help"], { notes: true })).note.split("\n")[1], "Now: sage mode is off, and autopilot is off.");
   assert.equal((await modesAfter(["sage help me with the board"], { notes: true })).note, "", "more words: no help, and no note");
