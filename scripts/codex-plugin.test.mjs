@@ -1,7 +1,7 @@
 import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, linkSync, mkdirSync, readFileSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, linkSync, mkdirSync, readFileSync, renameSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { basename, join, relative, resolve } from "node:path";
 import { test } from "node:test";
 import { z } from "zod";
@@ -263,12 +263,29 @@ for (const kind of ["file", "hard link", "dangling", "folder", "ancestor", "user
       symlinkSync(file, join(home, "config.toml"));
     }
     const said = capacityEstimate(cwd, kind === "user alias" ? home : outside, 12);
-    assert.match(said, /agent cap is 12/);
+    assert.match(said, /capacity unknown.*agent cap is 12/, "after a raise");
     assert.doesNotMatch(said, /set max_concurrent_threads_per_session|config\.toml/);
     assert.match(said, /[Cc]heck .*new session/);
+    assert.equal(capacityEstimate(cwd, kind === "user alias" ? home : outside, 12, true), undefined, "T1478: nothing at a session start");
     assert.equal(readFileSync(user, "utf8"), "[agents]\nmax_threads = 4\n");
   });
 }
+
+test("T1478: a session start says nothing when a link hides the capacity, and a real shortage still warns", t => {
+  for (const threads of [undefined, "[agents]\nmax_threads = 4\n"]) {
+    const { run, home } = installed(t, { trust: ALL, cliVersion: "0.164.0", threads }), user = join(home, "config.toml"), text = readFileSync(user, "utf8");
+    const start = folder => run({ hook_event_name: "SessionStart", source: "startup", cwd: join(home, folder) }).systemMessage;
+    mkdirSync(join(home, "real/project"), { recursive: true });
+    symlinkSync(join(home, "real"), join(home, "linked"));
+    assert.equal(start("linked/project"), undefined, "a folder under a linked folder");
+    if (threads) assert.match(start("real/project"), /estimate: 4 agents .*agent cap is 40/);
+    else assert.equal(start("real/project"), undefined);
+    renameSync(user, join(home, "real/config.toml"));
+    symlinkSync(join(home, "real/config.toml"), user);
+    assert.equal(start("real/project"), undefined, "a linked config.toml");
+    assert.equal(readFileSync(user, "utf8"), text);
+  }
+});
 
 test("T1468: the user settings folder is shared even when its name differs in case", t => {
   const cwd = tempDir("sage-case-", t);
