@@ -27,7 +27,7 @@ Your own place is your run's scratch folder, `<scratch>/<run id>/`. An implement
 - **Starts:** a lead is named `lead-T<n>`, and a helper is named by its run id.
 - **Brief and report:** a brief has its ten fields, and a report its seven.
 - **Proofs:** a proof command only reads, runs no inline code, and writes only in your scratch folder.
-- **The cloud:** a deploy, spending and a delete of data wait for a gate.
+- **The cloud:** a deploy, spending and a delete of data wait for a gate. One exception, for a repair with full access, is in the cloud guide (`skills/cloud-work/SKILL.md`, part 4).
 
 ## Known limits
 
