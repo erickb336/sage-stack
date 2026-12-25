@@ -33,6 +33,7 @@ const slotStep = (runs, background) => `${nodeCommand(WAIT, ["--slot", ...runs].
 const SHELL_TOOLS = /^(?:Bash|Monitor|PowerShell|mcp__terminal__.+)$/;
 const CHIEF = /(^|:)chief-of-staff$/;
 const OURS = /^sage:/i;
+const leadFileCall = (input) => /^sage:lead$/i.test(input?.agent_type ?? "") && FILE_TOOLS.test(input.tool_name ?? "");
 const agentEvent = (input) => "agent_id" in (input ?? {}) || (OURS.test(input?.agent_type ?? "") && !CHIEF.test(input.agent_type));
 export const BRIEF_FIELDS = ["GOAL", "SCOPE", "CONTEXT", "DECISIONS", "ACCEPTANCE", "VERIFY", "BUDGET", "FORBIDDEN", "REPORT", "STANDING"];
 export const REPORT_FIELDS = ["STATUS", "RESULT", "EVIDENCE", "FINDINGS", "QUESTIONS", "NOT VERIFIED", "BRANCH"];
@@ -202,9 +203,12 @@ function handleEvent(input, state, slots) {
     if (reason) return { decision: "block", reason };
   }
   if (event === "SubagentStop") {
-    const helper = slots.helperFor(input.agent_id), { run, folder = input.cwd } = helper ?? slots.runOf(input.agent_id) ?? {}, text = input.last_assistant_message?.trim?.();
+    const helper = slots.helperFor(input.agent_id), { run, task, folder = input.cwd } = helper ?? slots.runOf(input.agent_id) ?? {}, text = input.last_assistant_message?.trim?.();
     if (ours) keepRunText(folder, "reports", run, text);
-    if (input.agent_type === "sage:lead" && typeof text === "string" && core.missingFields(REPORT_FIELDS, text).length) return void keepSpend(input, undefined, run);
+    if (input.agent_type === "sage:lead" && typeof text === "string" && core.missingFields(REPORT_FIELDS, text).length) {
+      try { if (logbookOf(folder).builder(task)) keepActor(input, folder, { run, task, role: "lead" }, headOf(folder, task)); } catch {}
+      return void keepSpend(input, undefined, run);
+    }
     const head = helper && headOf(helper.folder, helper.task);
     if (helper) try { keepActor(input, helper.folder, helper, head); } catch {}
     let changed = [];
@@ -592,7 +596,14 @@ const READ_TOOLS = /^(?:Read|Grep)$/;
 function hardCaller(input, main, slots) {
   if (main || CHIEF.test(input.agent_type ?? "")) return { role: "chief", subagent: !main };
   const helper = slots.helperFor(input.agent_id);
-  if (!helper && input.agent_type === "sage:lead") return { role: "lead", ...(slots.leadOf(input.agent_id) ?? {}) };
+  if (!helper && input.agent_type === "sage:lead") {
+    const lead = slots.leadOf(input.agent_id) ?? {};
+    return { role: "lead", ...lead, project: lead.folder, branch: () => logbookOf(lead.folder).task(lead.task)?.branch, builder: () => {
+      const view = logbookOf(lead.folder);
+      if (digest(view.dir) !== lead.logbook || view.leadRun(lead.task)?.id !== lead.run) throw Error("this lead run has ended");
+      return view.builder(lead.task);
+    } };
+  }
   const { role = OURS.test(input.agent_type ?? "") ? String(input.agent_type).slice(5).toLowerCase() : "agent", run, task, folder = input.cwd } = helper ?? slots.runOf(input.agent_id) ?? briefOfTranscript(agentFile(input.transcript_path, input.agent_id)) ?? {};
   return { role, run, task, branch: () => run && logbookOf(folder).row(run)?.branch };
 }
@@ -627,6 +638,8 @@ function hardCheck(input, state, main, slots) {
       const found = core.hardRule(act, ctx);
       if (found?.decision === "deny") return deny(event, found.rule, found.reason, found.hard);
       if (found) asked ??= decide(event, found.decision, found.reason);
+      const place = leadFileCall(input) && core.leadFiles(act, ctx);
+      if (place) return deny(event, "lead-files", place);
     }
   } catch (e) {
     return off ? undefined : fault(input, e);
@@ -636,6 +649,7 @@ function hardCheck(input, state, main, slots) {
 function fault(input, error) {
   const hard = faultRule(input), why = `the hook could not check this call (${error?.message ?? error})`;
   if (hard) return deny("PreToolUse", "hook-error", `${why}, and the call can touch hard rule ${hard}, so the hook refuses it. Reinstall or update the sage plugin, and tell the user.`, hard);
+  if (leadFileCall(input)) return deny("PreToolUse", "lead-files", `${why}, so a lead changes no file. Put this in your report.`);
   process.stderr.write(`sage: ${why}. The call goes on.\n`);
 }
 

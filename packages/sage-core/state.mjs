@@ -52,7 +52,7 @@ import { adoptBrief, languageList, placeToolFiles, projectLanguages } from "./li
 import { DOCS_RULE, docsNote, docsPathsProblem, globsOf } from "./docs-only.mjs";
 import { BRANCH, ofTask, TASK_NAME_MAX, taskNameProblem, taskNameTwin, taskNames } from "./task-name.mjs";
 import { BUILD_SIZES, BUILD_SIZE_LIST, NEXT, SIZES, STOP_STATES } from "./routes.mjs";
-import { armOf, armRow, ARM_ROW, covers, coverText, decide, failedBranches, resultLine, trialData } from "./scorecard.mjs";
+import { armOf, armRow, ARM_ROW, covers, coverText, decide, failedBranches, inBuilderTrial, resultLine, trialData } from "./scorecard.mjs";
 import { updateLine } from "./plugin-update.mjs";
 
 export const STUCK_WRITE = 'This command changed nothing. This project cannot save changes; other projects work. Tell the owner. There are two ways out. With a backup: the owner restores the folder that `sage logbook` prints; rows newer than the backup are lost. With no backup: after the owner accepts the loss of this saved change, the chief runs `sage logbook repair --accept-change-loss yes --project <the project>`, or the owner runs it in a terminal when the chief cannot; it keeps the file, and a half-published update keeps mixed tables. Do not remove review-pending.json by hand.';
@@ -777,7 +777,7 @@ function keepRunActor(project, { run, task, role, actor, sha, outputs = [] }, en
 
 const instructionFile = dir => join(dir, "instruction-evidence.json");
 const instructionRecords = dir => JSON.parse(readRegular(instructionFile(dir), { link: false, max: 4 << 20 }) ?? "[]");
-function instructionContext(dir, runs, verdicts, checkout) {
+function instructionContext(dir, runs, verdicts, checkout, decisions) {
   const once = read => {
     const files = new Map();
     return run => {
@@ -791,7 +791,7 @@ function instructionContext(dir, runs, verdicts, checkout) {
     return !!checkout && !carryProblem(checkout, from, to, verdicts.filter(v => tasks.includes(v.task)));
   });
   return {
-    runs, verdicts, retained: once(run => keptOf(dir, run)),
+    runs, verdicts, builder: once(task => inBuilderTrial(decisions, task)), retained: once(run => keptOf(dir, run)),
     carries: (from, to, tasks) => /^[0-9a-f]{40}$/.test(from ?? "") && carriesOf(JSON.stringify([from, to, [...tasks]])),
     briefOf: once(run => readRegular(join(dir, "briefs", run + ".md"), { link: false, max: 1 << 20 })),
     actorOf: once(run => JSON.parse(readRegular(join(dir, "kept", run + ".actor"), { link: false, max: 65536 }) ?? "null")),
@@ -811,7 +811,7 @@ function dutyList(project, { sha, pr }, env) {
   if (!ofPr.size) refuse(`no task of this project's logbook (${visible(id)}) is on PR ${pr}: the chief sets it with sage task <T> set pr=${pr}.`);
   const exposure = instructionExposure(checkout, sha, pullRequestBase(pr, githubReads(checkout, env)));
   if (exposure.error || exposure.unresolved?.length) refuse(visible(exposure.error || exposure.unresolved.join("; ")));
-  const missing = [...dutiesWithoutEvidence(exposure, instructionRecords(dir), id, pr, ofPr, instructionContext(dir, runs, ledger, checkout))];
+  const missing = [...dutiesWithoutEvidence(exposure, instructionRecords(dir), id, pr, ofPr, instructionContext(dir, runs, ledger, checkout, decisions))];
   const ids = [...ofPr], fields = { project: id, task: ids[0], pr, base: exposure.base, main: exposure.main, head: exposure.head };
   const kept = runs.filter(r => ofPr.has(r.task) && r.status === "done").flatMap(r => {
     const report = keptOf(dir, r.id);
@@ -843,7 +843,7 @@ function recordInstruction(dir, project, task, opt, env) {
   const records = instructionRecords(dir);
   const same = r => r.duty === ref.duty && r.task === ref.task && r.project === ref.project && r.pr === ref.pr &&
     r.main === ref.main && r.base === ref.base && r.head === ref.head;
-  const context = instructionContext(dir, read(dir, "runs"), read(dir, "ledger"), checkoutTop(project));
+  const context = instructionContext(dir, read(dir, "runs"), read(dir, "ledger"), checkoutTop(project), read(dir, "decisions"));
   const sameMain = main => main === exposure.main || context.mainKeeps(main, exposure.main, dutyPaths(duty));
   try { validateInstructionRecord(binding, ref, { ...context, sameMain }, records.find(r => same(r) && r.type === "plan")); } catch (e) { refuse(e.message + ". Nothing changed."); }
   const prior = records.find(r => same(r) && r.type === ref.type && r.run === ref.run);
@@ -3007,7 +3007,7 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
         for (const number of checkPrs) {
           const exposure = checkoutFact("instructions", [checkoutRoot, sha, mergedInto ?? baseOf(number)], { error: "instruction evidence is not checked yet" });
           const contributing = pr ? ofPr : prHistory(number, tasks, decisions, ledger);
-          instructionReason = visible(missingInstruction(exposure, instructionRecords(dir), basename(dir), number, contributing, instructionContext(dir, runs, ledger, checkoutRoot)));
+          instructionReason = visible(missingInstruction(exposure, instructionRecords(dir), basename(dir), number, contributing, instructionContext(dir, runs, ledger, checkoutRoot, decisions)));
           if (instructionReason) break;
         }
         if (instructionReason) seen.docs = null;
@@ -3218,6 +3218,7 @@ function logbookView(project, env = process.env, { max = Infinity } = {}) {
     },
     shared: isShared(dir, env),
     leadRun: (task) => one(rows("runs").filter((r) => r.task === task && r.role === "lead" && r.status === "running")),
+    builder: (task) => inBuilderTrial(rows("decisions"), task),
     findings: (task) => rows("findings").filter((f) => f.task === task),
     unrecorded(id) {
       const task = one(rows("tasks").filter((t) => t.id === id));

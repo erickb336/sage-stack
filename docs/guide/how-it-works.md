@@ -47,6 +47,7 @@ An answer with no rule number is not a hard rule. Examples:
 - a start that the record cannot take, such as a run that waits in the queue: the hook gives the command to run;
 - a report with a missing field: it goes back once;
 - in Claude Code, the end of a lead while its helper still runs: the hook gives the command that waits for the helper;
+- in Claude Code, a file change by a lead: its implementer changes the files (a [builder](#a-builder-a-trial) may, in its own task's worktree);
 - in Codex, a sage tool that writes, for an agent whose role may not use it;
 - in Claude Code, a state tool write that names another chief: the hook gives the session's own chief;
 - a call that the hook could not read.
@@ -62,7 +63,7 @@ Each role has its own place. Rule 3 refuses no work there when the hook can read
 
 | Role | Own place |
 | --- | --- |
-| Chief and lead | the temp folder (`/tmp` and `TMPDIR`), the chief's memory folder, and the chief's plan files of Claude Code (`~/.claude/plans/*.md`) |
+| Chief and lead | the temp folder (`/tmp` and `TMPDIR`), the chief's memory folder, and the chief's plan files of Claude Code (`~/.claude/plans/*.md`). A [builder](#a-builder-a-trial) also owns its task's worktree |
 | Implementer | its task's worktrees (a branch of its task, by the state tool's branch rule) and its run's scratch folder. The linked worktree where the session is open counts only on its run's branch, with a detached HEAD, or when the hook does not know its task. On another branch, it is yours |
 | Designer and arena judge | the worktree of its run's branch, or, when the hook does not know that branch, the linked worktree that it works in; and its run's scratch folder. Another candidate's worktree is not its own |
 | Other agents | the run's scratch folder in the temp folder (`<scratch>/<run id>/`), with its worktrees, and a detached review copy |
@@ -101,13 +102,22 @@ Which agents write, and where:
 - The implementer and the arena judge change files, each in its own git worktree. The judge writes the final version on its own new branch.
 - A designer in an arena works the same way, on its own branch. A designer outside an arena writes only its design page, in the task's pages folder, so its run needs no branch.
 - The investigate agent writes only its research page, in the task's pages folder.
-- The others change no files.
+- The others change no files. One exception is on trial: [a builder](#a-builder-a-trial).
 
 Only one agent writes on a branch at a time. Reviewers start fresh, so they don't share the builder's blind spots.
 
 A lead runs up to 9 helpers at once. This Mac runs at most 40 sage agents at once by default (`max_agents`), for all projects, in Claude Code and Codex together, and a lead counts as an agent. When the Mac is full, `run add` queues the next run until a place frees.
 
 How the lead and the models work: see [Agents, limits and settings](limits.md).
+
+### A builder (a trial)
+
+A builder is a lead that builds its task itself, with no implementer. A fresh code reviewer and a fresh QA still check each version. Every other task keeps the way above: its lead changes no files.
+
+- **To mark a task:** the chief that has it writes one line in its decision trail before the lead starts: `sage log T12 "trial T10 arm trial" --why "the builder trial"`. T10 is the task of the trial.
+- **To take the mark off:** the same line with `arm base`.
+- **What the mark allows:** the lead changes files only in a linked worktree on its task's branch, and in its run's scratch folder.
+- **Where it works:** in Claude Code, on a [shared logbook](shared-logbooks.md).
 
 ### The look check
 

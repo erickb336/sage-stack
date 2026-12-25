@@ -9,7 +9,7 @@ import { touchedRule } from "./fault-rule.mjs";
 import { firstCreation, firstMove, firstUpload, moveCheck, MOVE_NOTE, TO_MAIN } from "./first-upload.mjs";
 import { BOARD, hardPlaces, LOGBOOK } from "./protected-places.mjs";
 import { createPushPolicy } from "./push-policy.mjs";
-import { destroyParts, PATH_LIMIT, holdsWorkTree, literalNames, placeHit, projectCheckout, projectCheckouts, protectedRead, protectedWrite } from "./shell-write-policy.mjs";
+import { destroyParts, PATH_LIMIT, holdsWorkTree, literalNames, pathsOf, placeHit, projectCheckout, projectCheckouts, protectedRead, protectedWrite } from "./shell-write-policy.mjs";
 import { chiefVerdict, LEAD_KINDS, leadRequest, notOnList } from "./lead-policy.mjs";
 import { WRITERS } from "./role-policy.mjs";
 import { formOf } from "./state-forms.mjs";
@@ -65,7 +65,7 @@ function setup(ctx) {
   let rows;
   return {
     ...ctx, env, home, own: (ctx.own ?? []).map((path) => realOf(resolve(path))),
-    task: fact(ctx.task), branch: fact(ctx.branch),
+    task: fact(ctx.task), branch: fact(ctx.branch), builder: fact(ctx.builder),
     rows: (cwd) => (rows ??= hardPlaces(ctx.roots ?? [], env, ctx.folders, { plugin: ctx.plugin, checkouts: ctx.off ? [] : checkoutsOf(cwd) }).filter(({ place }) => !ctx.off || [LOGBOOK, BOARD].includes(place))),
   };
 }
@@ -128,7 +128,13 @@ function commonDirOf(root) {
     return realOf(common ? resolve(dir, common) : dir);
   } catch { return undefined; }
 }
+function builderTree(tree, c) {
+  if (!tree?.linked || c.builder() !== true) return false;
+  const branch = branchOf(tree.root), mine = c.branch(), project = commonDirOf(workTreeOf(realOf(c.project))?.root ?? "");
+  return Boolean(branch && project && commonDirOf(tree.root) === project) && (mine ? branch.toLowerCase() === mine.toLowerCase() : ofTask(c.task(), branch));
+}
 function ownTree(tree, cwd, c) {
+  if (c.role === "lead") return builderTree(tree, c);
   if (!tree || !WRITERS.includes(c.role)) return false;
   const here = workTreeOf(realOf(resolve(c.folder ?? cwd))), inside = Boolean(tree.linked && here?.linked && here.root === tree.root);
   const mine = c.branch(), branch = branchOf(tree.root), onMine = branch?.toLowerCase() === mine?.toLowerCase();
@@ -136,12 +142,13 @@ function ownTree(tree, cwd, c) {
   const task = c.task();
   return Boolean(task && branch && ofTask(task, branch)) || (inside && (!task || !branch || onMine));
 }
+const inRunFolder = (path, c) => /^R[1-9]\d*$/.test(c.run ?? "") && temp.some((root) => within(path, root) && relative(root, path).split(sep).includes(c.run));
 function inScratch(path, c) {
   if (c.own.some((folder) => within(path, folder))) return true;
-  return temp.some((root) => path !== root && within(path, root) && (SCRATCH_ROLES.has(c.role) || (/^R[1-9]\d*$/.test(c.run ?? "") && relative(root, path).split(sep).includes(c.run))));
+  return SCRATCH_ROLES.has(c.role) ? temp.some((root) => path !== root && within(path, root)) : inRunFolder(path, c);
 }
 function OWN(c) {
-  if (SCRATCH_ROLES.has(c.role)) return "the temp folder";
+  if (SCRATCH_ROLES.has(c.role)) return `${c.role === "lead" && c.builder() === true ? "your task's worktree, or " : ""}the temp folder`;
   const tree = !WRITERS.includes(c.role) ? "" : c.role === "implementer" && c.task() ? "your task's worktree, or " : c.branch() ? `the worktree of your run's branch ${c.branch()}, or ` : "the linked worktree that you work in, or ";
   return `${tree}your run's scratch folder (<scratch>/${c.run ?? "<run id>"}/)`;
 }
@@ -149,6 +156,19 @@ const taskHome = (root, checkout, c) => within(root, realOf(worktreeRoot(c.env))
 const scratchTree = (root, checkout, c) => inScratch(root, c) && !taskHome(root, checkout, c);
 const scratchRepo = (tree, checkout, c) => Boolean(tree) && !(checkout && tree.root === realOf(checkout)) && scratchTree(tree.root, checkout, c);
 const ownPlace = (tree, checkout, cwd, c) => ownTree(tree, cwd, c) || scratchRepo(tree, checkout, c);
+function builderFile(path, c) {
+  const tree = workTreeOf(path);
+  if (builderTree(tree, c)) return true;
+  if (!inRunFolder(dirname(path), c)) return false;
+  return !tree || (tree.linked ? !branchOf(tree.root) : commonDirOf(tree.root) !== commonDirOf(workTreeOf(realOf(c.project))?.root ?? ""));
+}
+export function leadFiles({ paths, cwd }, ctx) {
+  const c = setup(ctx), builder = c.builder();
+  if (builder === false) return "a lead changes no files: its implementer does.";
+  if (builder !== true) return "the hook cannot read in the logbook if you are the builder of your task, so you change no file. Put this in your report.";
+  const other = paths.find((path) => !(isAbsolute(path) && pathsOf(path, cwd).every((at) => builderFile(at, c))));
+  return other === undefined ? undefined : `${quoted(other)} is not in a place of yours. A builder changes files only in a linked worktree on its task's branch${c.branch() ? ` ${c.branch()}` : ""}, and in its run's scratch folder (<temp folder>/…/${c.run}/), by the absolute path.`;
+}
 const folderAt = (path) => { try { return lstatSync(path).isDirectory(); } catch { return false; } };
 function pagesPlace(path, c, whole) {
   const folder = realOf(worktreeRoot(c.env)), [logbook, inner, ...rest] = path === folder ? [] : within(path, folder) ? relative(folder, path).split(sep) : [];

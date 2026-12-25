@@ -99,6 +99,7 @@ export { keepStartAnswers } from "./start-cache.mjs";
 export { keptUsersText } from "./pull-request.mjs";
 export { kindOf } from "./message-checks.mjs";
 export { landingRule } from "./board-view.mjs";
+export { leadFiles } from "./hard-rules.mjs";
 export { leadStopped } from "./lead-policy.mjs";
 export { logbookBytes } from "./storage.mjs";
 export { markKept } from "./state-words.mjs";
