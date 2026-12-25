@@ -63,4 +63,4 @@ export function docsOnly(project, sha, docsPaths) {
 }
 
 export const docsNote = ({ sha, count, extra, name }, late = []) =>
-  `${sha.slice(0, 7)} is docs-only: ${count === 1 ? "the one file" : `each of the ${count} files`} that it changes since its merge base with ${name} is ${extra ? "a match of the project's docs_paths or " : ""}${DOCS_RULE}. So it needs checks-pass, and lint-pass when the project lints, and no review cycle${late.length ? ` but a clean ${late.join(" and ")}, which the chief added to the task` : ""}.`;
+  `${sha.slice(0, 7)} is docs-only: ${count === 1 ? "the one file" : `each of the ${count} files`} that it changes since its merge base with ${name} is ${extra ? "a match of the project's docs_paths or " : ""}${DOCS_RULE}. So it needs checks-pass, and lint-pass when the project lints, and ${late.length ? `each of its clean cycles needs only ${late.join(" and ")}, which the chief added to the task` : "no review cycle"}.`;

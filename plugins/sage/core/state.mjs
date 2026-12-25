@@ -2452,8 +2452,9 @@ function planTaskChanges(before, id, changes, at, facts) {
   let same = false, skipped = false, walked = [], reasoned = changes.some((kv) => kv === "state=abandoned" || ROUTE_CHANGE.test(kv));
   const step = (was, v) => {
     task.state = v;
-    if (was === "framed" && v === "briefed" && list(task.route).includes("design")) {
-      if (!facts.reason) refuse(`${task.id}'s route has a design step, and framed → briefed skips it. Give the reason: sage task ${task.id} set state=${states[0].slice(6)} --why "<reason>", or walk to the owner's design approval: sage task ${task.id} set state=awaiting-you. Nothing changed.`);
+    const late = was === "briefed" && v === "building" && lateDesign(task, [...decisions, ...decided], facts.gates);
+    if (late || (was === "framed" && v === "briefed" && list(task.route).includes("design"))) {
+      if (!facts.reason) refuse(`${task.id}'s route has a design step, and ${was} → ${v} skips it. Give the reason: sage task ${task.id} set state=${states[0].slice(6)} --why "<reason>", or ${late ? `run the design first: sage task ${task.id} set state=designing --why "<reason>"` : `walk to the owner's design approval: sage task ${task.id} set state=awaiting-you`}. Nothing changed.`);
       skipped = true;
     }
     if (was === "awaiting-you" && v === "briefed" && !designApproved(facts.gates, task.id)) refuse(`${task.id} moves from awaiting-you to briefed only on the owner's approval of its design. Ask it with a design question: sage gate add ${task.id} --design <the design's page or folder in the task's pages folder> --question "<q>" --recommend 1 --message <file>. The owner's Approve, or Approve with your words, moves ${task.id} to briefed; New version moves it to designing. Nothing changed.`);
@@ -2513,7 +2514,7 @@ function planTaskChanges(before, id, changes, at, facts) {
       for (let i = 1; i < path.length; i++) {
         try { step(path[i - 1], path[i]); } catch (error) { throw walkRefusal(error, task, path, i); }
       }
-      const skip = skipped ? "skipped the design step" : "", route = path.join(" → ");
+      const skip = skipped ? SKIPPED : "", route = path.join(" → ");
       const row = back ? [`back ${route}`, facts.reason] : path.length > 2 ? [`walked ${route}`, skip ? `${skip}: ${facts.reason}` : "task set"] : skip ? [skip, facts.reason] : undefined;
       if (row) decided.splice(mark, 0, { at, task: task.id, decision: row[0], why: row[1] });
       note += `${back ? ` · back from ${path[0]}` : path.length > 2 ? ` · walked ${route}` : ""}${skip ? ` · ${skip}` : ""}`;
@@ -2608,6 +2609,13 @@ function planTaskChanges(before, id, changes, at, facts) {
   }
   if (facts.reason && !reasoned) refuse(whyBar(task.id));
   return { task, tasks, runs, decisions: [...decisions, ...decided], note, same, walked };
+}
+
+const SKIPPED = "skipped the design step";
+function lateDesign(task, decisions, gates) {
+  if (!list(task.route).includes("design") || designApproved(gates, task.id)) return false;
+  const rows = decisions.filter((d) => d.task === task.id), added = rows.findLastIndex((d) => d.decision.endsWith(" at briefed") && lateIn(d).includes("design"));
+  return added > rows.findLastIndex((d) => d.decision === SKIPPED || d.why.startsWith(`${SKIPPED}: `) || d.decision.startsWith("back briefed "));
 }
 
 function walkOf(task, to, { gates, reason }) {
@@ -2818,7 +2826,8 @@ function judge(dir, task, findings, decisions, id, rows, cycles, { repaired, cfg
 
 const cleanKinds = (task) => list(task.route).map((b) => VERDICT[b]).filter((k) => k && k !== "checks-pass");
 const LATE_STEP = /^added (\S+) at \S+$/;
-const lateSteps = (task, decisions) => list(task.route).filter((b) => decisions.some((d) => d.task === task.id && list(LATE_STEP.exec(d.decision)?.[1]).includes(b)));
+const lateIn = (d) => list(LATE_STEP.exec(d.decision)?.[1]);
+const lateSteps = (task, decisions) => list(task.route).filter((b) => decisions.some((d) => d.task === task.id && lateIn(d).includes(b)));
 const kindsOf = (task, docs, decisions) => (docs?.only ? lateSteps(task, decisions).map((b) => VERDICT[b]).filter(Boolean) : cleanKinds(task));
 const cleanCycles = (task, rows, docs, decisions) => [...new Set(rows.map((r) => r.cycle))].filter((c) => kindsOf(task, docs, decisions).every((k) => rows.some((r) => r.cycle === c && r.kind === k))).length;
 const docsOf = (dir, checkout, sha) => (checkout === undefined ? null : checkoutFact("docs", [checkout, sha, jsonObject(join(dir, "config.json"))?.docs_paths], null));
@@ -3304,6 +3313,7 @@ function logbookView(project, env = process.env, { max = Infinity } = {}) {
         return missing.length ? [{ run: run.id, role: run.role, missing, held, low }] : [];
       });
     },
+    lateDesign: (task) => lateDesign(task, rows("decisions"), rows("gates")),
     shas: (task) => new Set(rows("ledger").filter((r) => r.task === task && r.sha && !LINT_KINDS.includes(r.kind)).map((r) => r.sha)),
     verdicts: (task) => rows("ledger").filter((r) => r.task === task),
     due: (run) => (dueRuns(dir).includes(run) ? dueLine(dir, run) : ""),

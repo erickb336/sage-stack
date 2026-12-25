@@ -1435,6 +1435,10 @@ for (const [name, own, other] of pairs) {
     assert.match(w.owner("task", "T1", "set", "add=ux-review", "--why", "a new line"), /route build,code-review,ux-review,qa /);
     const trail = w.cells("decisions").trim().split("\n").map((line) => line.split("\t").slice(1, 4));
     assert.deepEqual(trail.slice(-2), [["T1", "size tiny → small", "two parts · by C1"], ["T1", "added ux-review at framed", "a new line · by C1"]]);
+    w.owner("task", "T1", "set", "state=briefed");
+    w.owner("task", "T1", "set", "add=design", "--why", "a screen");
+    assert.throws(() => w.lead("R1", "task", "T1", "set", "state=building", "--why", "r"), /T1 is briefed, and the chief added a design step that did not run: .* Report to your chief\. Nothing changed\.$/);
+    w.owner("task", "T1", "set", "state=building", "--why", "the owner saw it");
   });
 }
 

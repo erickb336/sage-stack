@@ -352,6 +352,8 @@ test("T813: a review step that joins a task in review counts from then on: the o
   assert.match(check(), /^T1 may merge: 1 clean cycle on this SHA/);
   w.set(id, "state=verified");
   assert.match(w.refused("task", id, "set", "add=security-review", "--why", "it reads a token"), /T1 is verified, so its checks are over\. Move it back first: sage task T1 set state=reviewing\. Then add the step: sage task T1 set add=security-review --why "<reason>"\. Nothing changed\.$/);
+  w.set(id, "state=pr-ready");
+  assert.match(w.refused("task", id, "set", "add=security-review", "--why", "it reads a token"), /T1 is pr-ready, so its checks are over/);
   assert.match(w.set(id, "state=reviewing", "add=security-review", "--why", "it reads a token"), /route build,code-review,security-review,ux-review,qa /);
 });
 
@@ -389,6 +391,29 @@ test("T813: design, pe and arena join only while the task is framed or briefed, 
   assert.match(w.set(late, "add=pe", "--why", "r"), /^T3 briefed · .*route pe,build,code-review,qa /);
   w.set(late, "state=building");
   for (const step of ["design", "arena", "design,ux-review"]) assert.match(w.refused("task", late, "set", `add=${step}`, "--why", "r"), /joins a route only while the task is framed or briefed, and T3 is building\. .*sage task add\. Nothing changed\.$/, step);
+});
+
+test("T813: a design that joins at briefed holds the build until the owner approves it, or the chief skips it with a reason", (t) => {
+  const w = world(t), [run, skip, both, back] = Array.from({ length: 4 }, () => w.add("small"));
+  for (const id of [run, skip, both, back]) {
+    w.set(id, "state=briefed");
+    if (id !== both) w.set(id, "add=design,pe", "--why", "a screen");
+  }
+  assert.match(w.refused("task", run, "set", "state=building"), /^T1's route has a design step, and briefed → building skips it\. Give the reason: sage task T1 set state=building --why "<reason>", or run the design first: sage task T1 set state=designing --why "<reason>"\. Nothing changed\.$/);
+  assert.match(w.refused("task", run, "set", "state=reviewing"), /T1 walks briefed → reviewing and stops at briefed → building/);
+  w.set(run, "state=designing", "--why", "the design first");
+  w.as("gate", "answer", w.design(run), "--option", "1");
+  assert.match(w.set(run, "state=building"), /^T1 building/, "the owner approved the design");
+  assert.match(w.as("task", skip, "set", "state=building", "--why", "the owner saw it"), /^T2 building .* · skipped the design step$/);
+  assert.deepEqual(w.trail(skip).at(-1), ["skipped the design step", "the owner saw it"]);
+  w.set(skip, "state=briefed", "--why", "again");
+  assert.match(w.set(skip, "state=building"), /^T2 building/, "one skip is enough");
+  assert.match(w.as("task", both, "set", "add=design", "state=building", "--why", "r"), / · skipped the design step$/);
+  w.set(back, "state=framed", "--why", "r");
+  assert.match(w.refused("task", back, "set", "state=briefed"), /framed → briefed skips it/);
+  const early = w.add("small", "--add", "design", "--why", "r");
+  w.set(early, "state=briefed", "--why", "r");
+  assert.match(w.set(early, "state=building"), /^T5 building/, "a design from task add asks once, as before");
 });
 
 test("T813: add= refuses with the way forward, and changes nothing", (t) => {

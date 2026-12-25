@@ -22,7 +22,7 @@ The merge check holds a pull request until all of these are true, on its exact h
 - **Evidence for changed agent instructions:** a change to a text that steers agents (a `CLAUDE.md`, `AGENTS.md`, a skill or a rule) needs an independent review of each changed duty. The merge check names each one ([the agents' reference](../../packages/sage-claude/skills/sage/references/merge-check-and-config.md)).
 - **A teammate's approval,** when the project has `team_review=yes` ([Team review on GitHub](team-review.md)).
 
-A **docs-only** pull request needs only its checks, whatever its size: every file is a page or a picture under a `docs` folder, or a README, CHANGELOG, LICENSE or CONTRIBUTING file. A skill, an agent file or a principle is not documentation. To add paths for one project, ask the chief, for example `sage config docs_paths=guides/**`.
+A **docs-only** pull request needs only its checks, and a review that the chief added later, whatever its size: every file is a page or a picture under a `docs` folder, or a README, CHANGELOG, LICENSE or CONTRIBUTING file. A skill, an agent file or a principle is not documentation. To add paths for one project, ask the chief, for example `sage config docs_paths=guides/**`.
 
 ## Findings and repair rounds
 

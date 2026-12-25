@@ -72,7 +72,7 @@ Give each round to a fresh agent, with the original brief, the later decisions a
 
 - A cycle is one full set of fresh reviews and QA on one head SHA. A new commit starts again from cycle 1, except a clean merge of main (also GitHub's update branch): when the pull request's own diff is the same and checks-pass is on the new head, the merge check counts the earlier head's clean cycles.
 - {{VERIFIED_RULE}}
-- **A merge** needs the task's clean cycles on its head SHA: 2 for a large task or one with a risk flag, else 1 (`sage config`: cycles.small, cycles.large, cycles.risk). A tiny task without a risk flag or an arena, or a docs-only head, needs only checks-pass.
+- **A merge** needs the task's clean cycles on its head SHA: 2 for a large task or one with a risk flag, else 1 (`sage config`: cycles.small, cycles.large, cycles.risk). A tiny task without a risk flag or an arena, or a docs-only head, needs only checks-pass, and each review that you added later.
 - An open low finding never blocks a merge; it stays on the task's polish list, or you move or dismiss it.
 - **A round hold** leaves only through the owner's answer to the one hold question: merge as it is, one more round, or keep held. Ask it with `gate add <T> --hold`, as `round` prints, with no default, and never answer it for the owner. "Merge as it is" moves the task by itself; each answer counts once (the round-hold reference).
 - **An extra round in autopilot:** give the next round yourself, up to 5 rounds in all, with `round` and its reason (`--why`), from the hold or before it. Above 5, or with autopilot off, the owner's hold question stays.
