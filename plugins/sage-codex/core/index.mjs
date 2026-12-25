@@ -71,7 +71,6 @@ export { chiefBeat } from "./chief-live.mjs";
 export { chiefEnd } from "./chief-live.mjs";
 export { chiefName } from "./state-words.mjs";
 export { chiefResume } from "./chief-live.mjs";
-export { cleanReport } from "./report-reader.mjs";
 export { clearLink } from "./chief-live.mjs";
 export { clearNote } from "./chief-live.mjs";
 export { commandText } from "./command-reader.mjs";

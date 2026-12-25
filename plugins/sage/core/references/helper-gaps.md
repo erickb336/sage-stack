@@ -14,10 +14,10 @@ A lead reads this page when a helper ends with no report, or when the hook canno
 When a line says that a report `is kept, but not recorded yet` (the logbook was busy, or the stop hook ended in the middle), do only step 2: `run done`, as each other write, first records the whole report. For a recorded run with no verdict, `run done` records the verdict, or says why none comes and what to do. The state tool records a review or QA run at its stop only when the hook can read its report, its STATUS is done and (in Claude Code) the run changed no checkout. When the wait asks you to end such a run (`End each of these runs (run done)`), or in Codex the run still runs after its report, record it yourself, in this order:
 
 1. Add each finding of its report: `sage finding add <T> --source <role> --severity <severity> --summary=<word> --run <R> --class <class>`.
-2. End the run with the STATUS of its report: `sage run done <R> --status <done, blocked or failed> --tokens <n>`.
+2. End the run with the STATUS of its report: `sage run done <R> --status <done, blocked, question or failed> --tokens <n>`. `failed` also needs `--why "<the reason>"`.
 3. Only for a report whose STATUS is done and whose RESULT is CLEAN, PASS, FINDINGS or FAIL: after the proof check and the triage, record its verdict on the commit that the report names: `sage verdict <T> --sha <sha> --kind <kind> --cycle <n> --pr <n> --run <R>`.
 
-A report with another STATUS, or a RESULT such as INCOMPLETE, says that its check did not finish, so it backs no verdict, and the state tool refuses one. Run the review or QA again under a new run.
+A report with another STATUS, a RESULT such as INCOMPLETE, or a QA PASS whose EVIDENCE says that a check `could not run`, says that its check did not finish, so it backs no verdict, and the state tool refuses one. Run the review or QA again under a new run.
 
 In Codex, the tools of the same names do the same (`finding_add`, `run_done`, `verdict`).
 

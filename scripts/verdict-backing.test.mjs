@@ -75,7 +75,7 @@ test("T483: a FINDINGS report backs a clean verdict after triage of each of its 
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "a", "--size", "small");
   const r1 = s.reviewed("T1", "code-reviewer", FINDINGS);
   s.ok("finding", "add", "T1", "--source", "code-reviewer", "--severity", "medium", "--summary", "a wrong claim", "--run", r1, "--class", "other");
-  assert.match(s.no("verdict", "T1", "--kind", "review-clean", "--sha", SHA, "--run", r1), new RegExp(`^sage: ${r1}'s report has findings \\(RESULT FINDINGS with medium findings\\), and F-T1-1 \\(medium\\) is still open: so it backs findings, or review-clean after each one is dismissed with a reason, moved or closed\\. Nothing changed\\.$`));
+  assert.match(s.no("verdict", "T1", "--kind", "review-clean", "--sha", SHA, "--run", r1), new RegExp(`^sage: ${r1}'s report has findings \\(RESULT FINDINGS with medium findings\\), and F-T1-1 \\(medium\\) is still open: so it backs findings, or review-clean after each one is dismissed with a reason, moved or closed by a review of a newer commit that confirmed its repair\\. Nothing changed\\.$`));
   s.ok("finding", "triage", "T1", "F-T1-1", "dismiss", "--reason", "the code does check it");
   assert.match(s.ok("verdict", "T1", "--kind", "review-clean", "--sha", SHA, "--run", r1), /^T1 review-clean · a1b2c3d · cycle 1$/);
   const r2 = s.reviewed("T1", "qa", reportFor("qa-fail"));

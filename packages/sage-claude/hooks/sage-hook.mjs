@@ -572,7 +572,7 @@ export async function waitForHelpers(task, cwd, { ms = WAIT_MS, dir = stateDir()
       };
       const fixed = (r) => ((all) => [[all.filter((f) => f.closed), "fixed: ", " closed"], [all.filter((f) => !f.closed), "not confirmed: ", `, for the next round (sage round ${task})`]]
         .filter(([list]) => list.length).map(([list, before, after]) => ` · ${before}${list.map((f) => f.key).join(", ")}${after}`).join(""))(view.fixes(task, r.run));
-      const verdict = (r) => ((v) => (v ? `verdict ${v.kind}, cycle ${v.cycle}${fixed(r)}` : "no verdict yet"))(view.verdicts(task).find((v) => v.run === r.run));
+      const verdict = (r) => ((v) => (v ? `verdict ${v.kind}, cycle ${v.cycle}${fixed(r)}` : / (?:medium|high)\b/.test(keys(r)) ? "no verdict yet" : "no verdict"))(view.verdicts(task).find((v) => v.run === r.run));
       list.forEach((r) => slots.tell(`${key}.${r.run}.recorded`));
       return list.length ? [...list.map((r) => `${line(r)} · recorded: ${keys(r)} · ${verdict(r)}`), "The state tool recorded each of these runs from its report: its end, its findings and its verdict. Do not record them again."] : [];
     };

@@ -318,7 +318,7 @@ test("T301 D3: after a CI failure the sage adds the finding for QA and triages i
 const REPAIRED = (extra, limit = 3) => [...BUILT, `< R3 FINDINGS: - K1 medium a.mjs:1 the token is logged${extra ? `\n- K2 ${extra} a.mjs:2 the log line has no label` : ""}`, "< R4 PASS: none",
   "$ wait T1", `→ R3 stopped · code-reviewer · FINDINGS · findings ${extra ? `medium,${extra}` : "medium"} · sha <sha7> · recorded: F-T1-1 medium${extra ? `, F-T1-2 ${extra}` : ""} · no verdict yet`,
   "$ sage run add T1 --role qa", "→ R5 running · qa on T1", "> R5 sage:qa", `< R5 PASS: none\n- F-T1-1 reproduced${extra === "medium" ? "\n- F-T1-2 reproduced" : ""}`,
-  "$ wait T1", "→ R5 stopped · qa · PASS · sha <sha7> · recorded: no finding · no verdict yet",
+  "$ wait T1", "→ R5 stopped · qa · PASS · sha <sha7> · recorded: no finding · no verdict",
   ...(extra === "medium" ? ["$ sage finding triage T1 F-T1-1 fix --proof R5", "$ sage finding triage T1 F-T1-2 fix --proof R5", "→ F-T1-2 open · fix · R3's verdict findings on <sha7>, cycle 1"]
     : ["$ sage finding triage T1 F-T1-1 fix --proof R5", "→ F-T1-1 open · fix · R3's verdict findings on <sha7>, cycle 1"]),
   "$ sage round T1", `→ T1 repairing · round 1 of ${limit} · fix ${extra === "medium" ? "F-T1-1,F-T1-2" : "F-T1-1"} · after the repair's commit, move T1 to reviewing: the next cycle confirms each fix, with code-reviewer in it`,
