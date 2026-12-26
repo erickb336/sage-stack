@@ -94,12 +94,13 @@ function Rename({ chief }) {
   );
 }
 
-function ChiefPanel({ item, now, choose, onClose }) {
+function ChiefPanel({ item, now, chosen, choose, onClose }) {
   const { chief, place } = item, heading = useRef(null), [look, tone] = lookOf(chief), pickups = pickupNotes(chief, at => clock(at, now));
   useEffect(() => { heading.current.focus(); }, []);
   const facts = [
     ["State", <><span className={tone}>{look}</span>{isStopped(chief) && ` since ${clock(stoppedAt(chief), now)}. Any free session can take its tasks.`}</>],
-    ["Chief", [chiefName(chief.id, chief.provider), place].filter(Boolean).join(" · ")],
+    chief.named && ["Chief", chiefName(chief.id, chief.provider)],
+    place && ["Project", controlsShown(place)],
     ["Started", chief.startedAt ? when(chief.startedAt) : UNKNOWN],
     ["Last act", chief.heartbeat ? clock(chief.heartbeat, now) : UNKNOWN],
     ["Tasks", `${tasksOf(item)} open`],
@@ -112,7 +113,7 @@ function ChiefPanel({ item, now, choose, onClose }) {
       <div className="panel-in"><h2 id="chief-h" ref={heading} tabIndex={-1}>{titleOf(chief)}</h2>
         <dl className="kv">{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
         <Rename chief={chief} />
-        <div className="btns"><button type="button" className="b" onClick={() => { choose(chief.key); onClose(); }}>Show only its tasks</button></div>
+        <div className="btns"><button type="button" className="b" onClick={() => { choose(chosen ? null : chief.key); onClose(); }}>{chosen ? "Show all tasks" : "Show only its tasks"}</button></div>
       </div>
     </Dialog>
   );
@@ -154,6 +155,6 @@ export function Agents({ all, facts, project, now }) {
         {hidden > 0 && <button type="button" className="kmore" onClick={() => setMost(most + SOME)}>Show {plural(Math.min(SOME, hidden), "more task")}{hidden > SOME && ` of ${hidden}`}</button>}
       </div>
     </div>
-    {about && <ChiefPanel key={opened} item={about} now={now} choose={choose} onClose={() => setOpened(null)} />}
+    {about && <ChiefPanel key={opened} item={about} now={now} chosen={opened === chief?.key} choose={choose} onClose={() => setOpened(null)} />}
   </>;
 }

@@ -50,14 +50,16 @@ function WhatYouGot({ done, blind, all, names, project, now }) {
 }
 
 const sum = list => list.reduce((a, b) => a + b, 0), added = (starts, lists) => starts.map((_, i) => sum(lists.map(list => list[i])));
+const partly = (words, some, missing) => !missing ? words : some ? `${words} or more` : "?";
 const timeWords = minutes => minutes < HOUR ? span(minutes * 60_000) : `${Math.round(minutes / HOUR)} h`;
 function ownCounts(starts, spent) {
   const own = spent.flatMap(item => item.own);
   return [...new Set(own.map(([name]) => name))].map(name => [name, added(starts, own.filter(item => item[0] === name).map(([, counts]) => counts))]);
 }
-function tokenWords(count, own, uncounted) {
-  const parts = [count > 0 && tokens(count), ...own.map(([name, n]) => n > 0 && `${tokens(n)} in ${cap(controlsShown(name))}`)].filter(Boolean);
-  return parts.length ? andOf(parts) : uncounted ? "not counted" : "0";
+const about = n => tokens(n < 1e7 ? Number(n.toPrecision(2)) : Math.round(n / 1e6) * 1e6);
+function tokenWords(count, own, uncounted, noRuns) {
+  const parts = [count > 0 && about(count), ...own.map(([name, n]) => n > 0 && `${about(n)} in ${cap(controlsShown(name))}`)].filter(Boolean);
+  return !parts.length && uncounted ? "not counted" : partly(andOf(parts) || "0", parts.length, noRuns);
 }
 
 function Chart({ label, values, say, week, small }) {
@@ -70,17 +72,17 @@ function Chart({ label, values, say, week, small }) {
     </>;
 }
 
-function Weeks({ perWeek, spent, weeks, blind }) {
+function Weeks({ perWeek, spent, weeks, blind, noRuns }) {
   const [chosen, choose] = useState(weeks.length - 1), week = [chosen, choose, weeks], minutes = added(weeks, spent.map(item => item.minutes)), counted = added(weeks, spent.map(item => item.tokens)), own = ownCounts(weeks, spent);
-  const active = weeks.filter((_, i) => perWeek[i] || minutes[i]).length;
+  const active = weeks.filter((_, i) => perWeek[i] || minutes[i]).length, unread = blind || noRuns;
   return (
     <section className="nc" aria-labelledby="weeks-h">
       <h2 id="weeks-h">Tasks done each week</h2>
-      {active < 2 ? <><p className="stand">{blind ? CANNOT_TELL : "Not enough weeks yet."}</p>{!blind && <p className="muted">{active ? `${plural(sum(perWeek), "task")} done, and ${timeWords(sum(minutes))} of agent time, so far.` : "No task is done here in the last 8 weeks."} The weeks show from the second week with work.</p>}</> : <>
+      {active < 2 ? <><p className="stand">{unread ? CANNOT_TELL : "Not enough weeks yet."}</p>{!unread && <p className="muted">{active ? `${plural(sum(perWeek), "task")} done, and ${timeWords(sum(minutes))} of agent time, so far.` : "No task is done here in the last 8 weeks."} The weeks show from the second week with work.</p>}</> : <>
         <Chart label="Tasks done each week" values={perWeek} say={i => plural(perWeek[i], "task")} week={week} />
         <div className="wtwo">
-          <Chart small label="Agent time" values={minutes} say={i => timeWords(minutes[i])} week={week} />
-          <Chart small label="Tokens" values={added(weeks, [counted, ...own.map(([, counts]) => counts)])} say={i => tokenWords(counted[i], own.map(([name, counts]) => [name, counts[i]]), minutes[i])} week={week} />
+          <Chart small label="Agent time" values={minutes} say={i => partly(timeWords(minutes[i]), minutes[i], noRuns)} week={week} />
+          <Chart small label="Tokens" values={added(weeks, [counted, ...own.map(([, counts]) => counts)])} say={i => tokenWords(counted[i], own.map(([name, counts]) => [name, counts[i]]), minutes[i], noRuns)} week={week} />
         </div>
       </>}
     </section>
@@ -106,13 +108,13 @@ export function Results({ all, facts, project, now }) {
   const spent = all.spent.filter(item => scope.some(({ key }) => key === item.key));
   const rows = scope.map(item => {
     const own = spent.find(({ key }) => key === item.key), minutes = sum(own?.minutes ?? []), noRuns = unseen([item], "runs"), noEnds = unseen([item], "decisions"), count = done.filter(task => task.project === item.key && Date.parse(task.doneAt) >= starts[0]).length;
-    return { key: item.key, name: item.name, count, minutes, unread: noRuns || noEnds, done: atLeast(count, noEnds), time: noRuns ? "?" : timeWords(minutes), tokens: noRuns ? "?" : tokenWords(sum(own?.tokens ?? []), (own?.own ?? []).map(([name, counts]) => [name, sum(counts)]), own?.uncounted) };
+    return { key: item.key, name: item.name, count, minutes, unread: noRuns || noEnds, done: atLeast(count, noEnds), time: partly(timeWords(minutes), minutes, noRuns), tokens: tokenWords(sum(own?.tokens ?? []), (own?.own ?? []).map(([name, counts]) => [name, sum(counts)]), own?.uncounted, noRuns) };
   }).filter(row => row.count || row.minutes || row.unread).sort((a, b) => b.count - a.count || b.minutes - a.minutes);
   const blind = unseen(scope, "decisions");
   return (
     <div className="resultspage">
       <WhatYouGot done={done} blind={blind} all={all} names={names} project={project} now={now} />
-      <div><Weeks perWeek={starts.map((_, i) => inWeek(done, i))} spent={spent} weeks={all.weeks} blind={blind || unseen(scope, "runs")} />{rows.length > 0 && <Costs rows={rows} />}</div>
+      <div><Weeks perWeek={starts.map((_, i) => inWeek(done, i))} spent={spent} weeks={all.weeks} blind={blind} noRuns={unseen(scope, "runs")} />{rows.length > 0 && <Costs rows={rows} />}</div>
     </div>
   );
 }
