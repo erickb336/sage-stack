@@ -86,20 +86,21 @@ export function nowOf(model, { project = null, now = Date.now(), clock }) {
   const problems = new Map(facts.problems.map(item => [item.task?.key ?? item.need?.task?.key, item])), asked = new Map(), answered = new Set(model.answered.map(item => item.task.key));
   for (const [i, { need }] of facts.questions.entries()) if (need.task && !asked.has(need.task.key)) asked.set(need.task.key, i);
   const noRuns = new Set([...live.values()].filter(item => unseen([item], "runs")).map(item => item.key));
-  const kindOf = task => task.row === "done" ? task.state !== "abandoned" && time(task.doneAt) >= midnight ? "today" : null
-    : problems.has(task.key) ? "problem" : asked.has(task.key) || answered.has(task.key) ? "asks" : stepOf(task) === UP_NEXT ? "next" : agents.get(task.key) > 0 ? "moves" : noRuns.has(task.project) ? "unseen" : "still";
+  const countOf = task => task.ended ? task.state !== "abandoned" && time(task.doneAt) >= midnight ? "today" : null
+    : agents.get(task.key) > 0 ? "moves" : stepOf(task) === UP_NEXT ? "next" : noRuns.has(task.project) ? "unseen" : "still";
+  const kindOf = (task, count) => task.row === "done" ? null : problems.has(task.key) ? "problem" : asked.has(task.key) || answered.has(task.key) ? "asks" : count;
   const textOf = (task, kind) => kind === "problem" ? problemOf(problems.get(task.key), clock) : kind === "asks" ? asked.has(task.key) ? "waits for you" : "answer sent"
     : kind === "moves" || kind === "unseen" ? doesNow(task) : [doesNow(task), NO_AGENT, quietDays(task, now) >= 1 && `last activity ${quietDays(task, now)} ${quietDays(task, now) === 1 ? "day" : "days"} ago`].filter(Boolean).join(" · ");
-  const tasks = model.tasks.filter(task => live.has(task.project) || task.project === project).map(task => ({ task, kind: kindOf(task) })), counts = new Map([...live.keys()].map(key => [key, { moves: 0, still: 0, today: 0 }]));
-  for (const { task, kind } of tasks) if (kind in (counts.get(task.project) ?? {})) counts.get(task.project)[kind]++;
+  const tasks = model.tasks.filter(task => live.has(task.project) || task.project === project).map(task => { const count = countOf(task); return { task, count, kind: kindOf(task, count) }; }), counts = new Map([...live.keys()].map(key => [key, { moves: 0, still: 0, today: 0 }]));
+  for (const { task, count } of tasks) if (count in (counts.get(task.project) ?? {})) counts.get(task.project)[count]++;
   const order = { asks: (a, b) => (asked.get(a.key) ?? Infinity) - (asked.get(b.key) ?? Infinity) || byPlan(a, b), still: (a, b) => (time(a.lastActivity) ?? now) - (time(b.lastActivity) ?? now) };
-  const of = kind => tasks.filter(item => item.kind === kind && (!project || item.task.project === project)).map(item => item.task).sort(order[kind] ?? byPlan);
+  const own = (part, value) => tasks.filter(item => item[part] === value && (!project || item.task.project === project)).map(item => item.task);
   const mine = list => project ? list.filter(item => item.project === null || item.project === project) : list;
   return {
     start: !live.size && !facts.problems.length,
-    rows: KIND_ORDER.flatMap(kind => of(kind).map(task => ({ key: task.key, name: task.name, kind, text: textOf(task, kind), step: stepOf(task) }))),
-    moving: of("moves").length, still: of("still").length, next: of("next").length,
-    done: of("today").sort(newestFirst),
+    rows: KIND_ORDER.flatMap(kind => own("kind", kind).sort(order[kind] ?? byPlan).map(task => ({ key: task.key, name: task.name, kind, text: textOf(task, kind), step: stepOf(task) }))),
+    moving: own("count", "moves").length, still: own("count", "still").length, next: own("count", "next").length,
+    done: own("count", "today").sort(newestFirst),
     questions: mine(facts.questions), blind: mine(facts.problems).some(item => notRead(item) && item.blind !== false), problems: mine(facts.problems).filter(item => !notRead(item)).map(item => ({ ...item, ...problemWords(item, { clock, named: !project && live.size > 1 }) })),
     projects: [...live.values()].sort((a, b) => a.name.localeCompare(b.name)).map(({ key, name }) => ({ key, name, questions: facts.questions.filter(item => item.project === key).length, problem: facts.problems.some(item => item.project === key), moving: counts.get(key).moves, still: counts.get(key).still, done: counts.get(key).today })),
   };

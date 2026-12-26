@@ -1,9 +1,12 @@
-import { tempDir } from "./test-env.mjs";
+import { gitRepo, tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { READ_LIMIT } from "../packages/sage-core/board-reader.mjs";
+import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
+import { READ_LIMIT, readBoardSources } from "../packages/sage-core/board-reader.mjs";
+import { headlineText } from "../packages/sage-core/board-render.mjs";
 import { NEEDS } from "../packages/sage-core/state-words.mjs";
 import { requireBrowser } from "./browser-prerequisite.mjs";
 import { startLink } from "../plugins/sage/board/access.mjs";
@@ -76,8 +79,8 @@ test("T1631 Now: the question in full with its choices, then each task in the or
   assert.equal(await hero(page).locator(".q").textContent(), "Can a viewer copy a shared list into their own lists?", "the oldest question comes first");
   assert.equal(await hero(page).locator(".pill").textContent(), "1 of 3 · asked 3 h ago");
   assert.deepEqual(await lines(rowsOf(page)), ["Shared lists | waits for you", "Crash reports | waits for you", "Start page | waits for you", "Slow uploads | in Build", "Search filters | in Build", "Checkout fix | in Review", "Tag colours | in Plan", "Map colours | in Review · no agent works on it now · last activity 3 days ago"].map(line => assertedStep(line)));
-  assert.deepEqual(await lines(page.locator("[data-part=work] .counts > div")), ["Tasks moving | 5", "No agent | 3", "Not started | 2", "Done today | 3"]);
-  assert.deepEqual(await lines(page.locator("[data-part=projects] li")), ["Sample maps | 1 moving, 2 with no agent, 0 done today | 1 question", "Sample notes | 2 moving, 1 done today | 1 question", "Sample shop | 2 moving, 1 with no agent, 2 done today | 1 question"]);
+  assert.deepEqual(await lines(page.locator("[data-part=work] .counts > div")), ["Tasks moving | 5", "No agent | 6", "Not started | 2", "Done today | 3"]);
+  assert.deepEqual(await lines(page.locator("[data-part=projects] li")), ["Sample maps | 1 moving, 3 with no agent, 0 done today | 1 question", "Sample notes | 2 moving, 1 with no agent, 1 done today | 1 question", "Sample shop | 2 moving, 2 with no agent, 2 done today | 1 question"]);
   assert.match((await lines(page.locator("[data-part=got] li")))[0], /^Order emails \| \d\d:\d\d \| Sample shop · Buyers get one email for each order\. Before, some got two\.$/);
   assert.match(await page.title(), /^\(3\) Now/);
 });
@@ -111,6 +114,74 @@ test("T1631 states: calm, no agent at work, a stopped agent, an unread logbook, 
   assert.match(await archived.locator("[data-part=start] .q").textContent(), /^Every project is archived\./);
   await archived.getByRole("button", { name: "See the archived projects" }).click();
   assert.equal(await archived.getByRole("dialog", { name: "Projects" }).locator(`[data-project="${SHOP}"]`).count(), 1);
+});
+
+const ASK = { question: "Can a viewer copy a shared list?", options: "Yes|No", recommendation: "Yes" }, SENT = { ...ASK, answered: JSON.stringify({ via: "board", at: new Date().toISOString(), answer: "Yes" }) };
+const alpha = { name: "Alpha", state: "building", agents: ["lead", "implementer"] }, beta = { name: "Beta", state: "building", last: 5 }, idle = { ...beta, name: "Alpha" };
+const shopAnd = (tasks, more) => [{ id: SHOP, name: "Sample shop", tasks, ...more }, { id: NOTES, name: "Sample notes", tasks: [{ name: "Search filters", state: "building", agents: ["implementer"] }] }];
+const MOVES = n => `Nothing needs you. | ${n} task${n === 1 ? " moves on its" : "s move on their"} own.`, STILL = n => `Nothing needs you. | But nothing moves: no agent works on your ${n} started task${n === 1 ? "" : "s"}.`;
+const TRUTH = [
+  ["an agent at work, and a task with none", [alpha, beta], [1, 1], MOVES(1)],
+  ["no agent on each task", [idle, beta], [0, 2], STILL(2)],
+  ["nothing started", [{ name: "Alpha", state: "framed" }], [0, 0], "Nothing needs you. | Nothing is started."],
+  ["a question while agents work", [{ ...alpha, asks: ASK, asked: 1 }, beta], [1, 1], ASK.question],
+  ["a question and no agent", [{ ...idle, asks: ASK, asked: 1 }], [0, 1], ASK.question],
+  ["an answer that waits for the chief, while agents work", [{ ...alpha, asks: SENT, asked: 1 }, beta], [1, 1], MOVES(1)],
+  ["an answer that waits for the chief, and no agent", [{ name: "Alpha", state: "awaiting-you", asks: SENT, asked: 1 }], [0, 1], STILL(1)],
+  ["a merged task with a question", [{ name: "Alpha", state: "merged", last: 1, asks: ASK, asked: 0.5 }, beta], [0, 1, 1], ASK.question],
+  ["a stopped agent", [{ ...idle, failed: 0.4 }, beta], [0, 2], "Sample shop: Alpha stopped.", { chief: "quiet" }],
+  ["a new agent in place of a stopped one", [{ ...alpha, failed: 0.4 }, beta], [1, 1], MOVES(1), { chief: "quiet" }],
+  ["on hold, with an agent and with none", [{ ...alpha, state: "held" }, { ...beta, state: "held" }], [1, 1], MOVES(1)],
+  ["agents that the board cannot read", [{ ...alpha, asks: SENT, asked: 1 }, beta], null, "Nothing that the board can read needs you.", { damaged: true }],
+];
+test("F-T1631-56, F-T1631-63: for each mix of started tasks, the counts, the sentence, its request and the Projects card of Now are true, with all projects and with one, and agree with Agents and the chat board", { timeout: 120_000 }, async t => {
+  for (const [mix, tasks, count, says, more] of TRUTH) {
+    const f = await board(t, shopAnd(tasks, more)), [moving, still, done = 0] = count ?? [0, 0], agents = count ? tasks.reduce((n, task) => n + (task.agents?.length ?? 0), 0) : 0, page = await open(t, f, { hash: `#now?p=${SHOP}` });
+    const card = async () => (await hero(page).locator("p").allInnerTexts()).join(" | "), counts = async () => (await lines(page.locator("[data-part=work] .counts > div"))).filter(line => /moving|No agent/.test(line));
+    const counted = (n, none) => [`Tasks moving | ${count ? n : n ? `${n}+` : "?"}`, ...none ? [`No agent | ${none}`] : []];
+    await hero(page).waitFor();
+    assert.ok((await card()).startsWith(says.replace("Sample shop: ", "")), `${mix}: ${await card()}`);
+    assert.deepEqual(await counts(), counted(moving, still), mix);
+    const row = (await lines(page.locator(`[data-part=projects] [data-project="${SHOP}"]`)))[0];
+    assert.ok(row.startsWith(`Sample shop | ${[moving && `${moving} moving`, still && `${still} with no agent`, `${done} done today`].filter(Boolean).join(", ")}`), `${mix}: ${row}`);
+    const request = hero(page).getByRole("button", { name: "Copy a request for the chief" });
+    if (says.includes("nothing moves")) {
+      await page.evaluate(() => { navigator.clipboard.writeText = async text => { window.copied = text; }; });
+      await request.click();
+      assert.equal(await page.evaluate(() => window.copied), "No agent works on the started tasks. Go on with them, or tell me what stops them.", mix);
+    } else if (!says.includes("stopped")) assert.equal(await request.count(), 0, mix);
+    await page.locator(".scope [data-project=all]").click();
+    await page.locator('.scope [data-project=all][aria-current]').waitFor();
+    assert.deepEqual(await counts(), counted(moving + 1, still), `${mix}, all projects`);
+    if (count && says.startsWith("Nothing needs you.")) {
+      assert.ok((await card()).startsWith(MOVES(moving + 1)), `${mix}, all projects: ${await card()}`);
+      const chat = headlineText(buildBoardModel(readBoardSources([{ id: "shared", path: f.logbooks, label: "Shared" }], { now: f.now.getTime() }), { now: f.now.toISOString() }));
+      assert.equal(chat, `All is well: ${moving ? `Nothing needs you. ${agents + 1} agents work on ${moving + 1} tasks in 2 projects.` : "Sample notes: 1 agent works on Search filters. Nothing needs you."}`, mix);
+    }
+    await page.goto(`${f.origin}/app/#agents`);
+    assert.equal(await page.locator("[data-count=agents] .n").textContent(), `${agents + 1}${count ? "" : "+"} of 40`, mix);
+    await page.context().close();
+  }
+});
+
+test("F-T1631-56, F-T1631-63: before an answer, just after it and after its Undo, Now says which tasks move", async t => {
+  const works = { ...alpha, asks: ASK, asked: 1 };
+  for (const [tasks, moving, after] of [[[works, beta], "1", MOVES(1)], [[works], "1", MOVES(1)], [[{ name: "Alpha", state: "awaiting-you", asks: ASK, asked: 1 }], "0", STILL(1)]]) {
+    const f = await board(t, shopAnd(tasks)), project = gitRepo(join(f.logbooks, "..", "sample-shop")), root = execFileSync("git", ["-C", project, "rev-list", "--max-parents=0", "HEAD"], { encoding: "utf8" }).trim();
+    writeFileSync(join(f.logbooks, "bindings.tsv"), `root\tfolder\tcommits\tat\n${project}\t${SHOP}\t${root}\t${f.now.toISOString()}\n`);
+    const page = await open(t, f, { hash: `#pair=${startLink(f.stateDir)}` });
+    await page.getByRole("button", { name: "Close" }).click();
+    await page.locator(`.scope [data-project="${SHOP}"]`).click();
+    await page.locator(`.scope [data-project="${SHOP}"][aria-current]`).waitFor();
+    const card = hero(page).locator("p"), alphaRow = rowsOf(page).first(), big = page.locator(".counts .big");
+    const asks = async () => { await card.filter({ hasText: ASK.question }).waitFor(); assert.deepEqual([await big.textContent(), (await lines(alphaRow))[0].split(" | ")[1]], [moving, "waits for you"]); };
+    await asks();
+    await hero(page).getByRole("button", { name: "Yes" }).click();
+    await page.locator("[data-answered] button:enabled").waitFor();
+    assert.deepEqual([(await card.allInnerTexts()).slice(0, 2).join(" | "), await big.textContent(), (await lines(alphaRow))[0].split(" | ")[1]], [after, moving, "answer sent"]);
+    await page.getByRole("button", { name: "Undo" }).click();
+    await asks();
+  }
 });
 
 const LOOSE = `#milestone?project=${NOTES}`, FILTER = `?project=${NOTES}`, TASK = key(NOTES, "T1");

@@ -62,7 +62,7 @@ function Problem({ problem, count }) {
   </>;
 }
 
-const GO_ON = "No agent works now. Go on with the started tasks, or tell me what stops them.";
+const GO_ON = "No agent works on the started tasks. Go on with them, or tell me what stops them.";
 function Calm({ moving, still, blind }) {
   return <>
     <h2>Needs you</h2>

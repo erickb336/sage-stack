@@ -4,7 +4,7 @@ import { TABLES } from "../../packages/sage-core/logbook-fields.mjs";
 import { USERS_FOLDER } from "../../packages/sage-core/pull-request.mjs";
 
 const HOUR = 3_600_000, DAY = 24;
-const EXTRA = { tasks: ["name", "chief"], runs: ["chief"], gates: ["kind"] };
+const EXTRA = { tasks: ["name", "chief"], runs: ["chief"], gates: ["kind", "answered"] };
 const LIVE = { live: 0.02, quiet: 2, none: null };
 const DONE = ["merged", "concluded"];
 export const PICK = "Yes, as a private list";
@@ -81,5 +81,5 @@ function writeBook(root, now, { id: folder, name, tasks, provider = "claude", ch
 
 export function writeNowState(root, now, state) {
   mkdirSync(root, { recursive: true });
-  return NOW_STATES[state].map(item => writeBook(root, now, item));
+  return (Array.isArray(state) ? state : NOW_STATES[state]).map(item => writeBook(root, now, item));
 }

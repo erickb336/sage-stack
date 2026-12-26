@@ -397,6 +397,8 @@ test("F-T1374-24, F-T1374-34: a running agent with the red flag 'Stopped without
   assert.deepEqual(only.agents.flatMap(item => item.runs).filter(run => run.status === "running").map(run => run.id), ["R2"], "R2 is the only running run");
   assert.deepEqual([headline(only).say, kindOf(only, "T3"), page(only).moving], ["Nothing moves and nothing needs you.", "still", 0]);
   assert.deepEqual([headline(read("stopped")).rung, kindOf(read("stopped"), "T3")], ["problem", "problem"]);
+  const helped = redFlag(seen(readAt(later(edit => edit.runs.push(running("R60", "T3"))), "2026-11-14T13:00:00.000Z"), [chief("stopped")]), ["R2"]);
+  assert.deepEqual([kindOf(helped, "T3"), page(helped).moving], ["problem", 1], "F-T1631-63: a task with a problem still moves while another agent works on it");
 });
 
 const running = (id, task) => ({ id, task, role: "implementer", round: "0", candidate: "", branch: "", status: "running", tokens: "", report: "", started: "2026-11-14T12:50:00.000Z", ended: "", chief: "C1" });
@@ -573,7 +575,7 @@ test("T1631 Now: the order of the rows, the words of each, and the counts", () =
     ["Sample crash reports", "asks", "waits for you", "Plan"],
     ["Sample shared limits", "moves", "in Review", "Review"],
   ]);
-  assert.deepEqual([now.moving, now.still, now.next], [1, 0, 2], "a task that waits for another and has no agent is not started");
+  assert.deepEqual([now.moving, now.still, now.next], [1, 3, 2], "a task counts by its agents, also with a question or a problem; one that waits for another and has no agent is not started");
 });
 
 test("T1631 Now: a started task with no agent comes last, says so, and names its last activity after one day", () => {

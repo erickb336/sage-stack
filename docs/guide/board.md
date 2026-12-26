@@ -78,7 +78,7 @@ The word at the top right says how fresh the page is: "live", "from 14:05, updat
 ### Now
 
 - **Needs you:** the oldest question in full, with its answers in a paired browser, the chief's pick first. A question that you cannot answer here says where to do it, for example "Merge it in the chief's chat." A problem shows here when no question waits, for example "Slow uploads stopped", with what happened and a request to copy for the chief.
-- **Your work now:** each started task that is not done, first those with a problem, then those that wait for you, then those that move. A row says "no agent works on it now" when nothing moves the task, and after one day also when the last activity was.
+- **Your work now:** each started task that is not done, first those with a problem, then those that wait for you, then those that move. A row says "no agent works on it now" when nothing moves the task, and after one day also when the last activity was. The numbers below the rows count each task by its agents, also a task that waits for you: "Tasks moving" has an agent at work, and "No agent" is started and has none.
 - **Projects:** a click on a project filters the board.
 - **What you got today:** each task that was done today, with the first line of its pull request's text for users that says what changed. A line shows where you looked last in this browser.
 
