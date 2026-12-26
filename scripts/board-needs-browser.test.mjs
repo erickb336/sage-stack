@@ -363,6 +363,7 @@ test("T1639 keys: g with n, i, w, a or r opens each page; the switch in Keys tur
 test("T1639 repaint: a change in another task touches nothing on Needs you, and its message is small", async t => {
   const f = await board(t, "large"), page = await open(t, f, { hash: "#needs" });
   await page.locator("#ask .opts li").first().waitFor();
+  await page.locator(".inbox h2").filter({ hasText: /^(?:To read first|Look closer)$/ }).waitFor();
   await f.server.idle(); await nextFrame(page);
   const task = await page.evaluate(() => { const { tasks } = window.boardModel, one = tasks.find(item => item.state === "building"); return one.key; }), [, folder, id] = task.split("/");
   await page.evaluate(() => { window.touched = []; new MutationObserver(all => window.touched.push(...all.map(item => item.target.className || item.target.nodeName))).observe(document.querySelector(".inbox"), { subtree: true, childList: true, characterData: true, attributes: true }); });
