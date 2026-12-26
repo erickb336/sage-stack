@@ -1,7 +1,7 @@
 import { memo } from "react";
 import { CopyButton, CopyCommand, useAccess, useSeen } from "./actions.jsx";
 import { listLink, milestoneLink, nowLink, taskLink } from "./address.js";
-import { Ask, SentLine, Unsent, hasPick, subjectOf } from "./answers.jsx";
+import { Ask, SentLine, Unsent, hasPick, subjectOf, unsentOf } from "./answers.jsx";
 import { openPanel } from "./panel.js";
 import { controlsShown } from "./task.jsx";
 import { ago, atLeast, clock, plural } from "./time.js";
@@ -77,7 +77,7 @@ function Hero({ page, all, rows, project, now }) {
     <section className={`nc hero ${kind}`} tabIndex={-1} data-home="" aria-label={kind === "bad" ? "A problem" : "Needs you"} data-part="needs">
       {kind === "need" ? <Question key={questions[0].need.key} item={questions[0]} all={all} count={questions.length} rows={rows} now={now} />
         : kind === "bad" ? <Problem problem={problems[0]} count={problems.length} rows={rows} /> : <><h2>Needs you</h2><Calm moving={page.moving} still={page.still} blind={page.blind} /></>}
-      <Unsent all={all} />
+      <Unsent all={all} answers={unsentOf(all, questions.slice(0, 1).map(({ key }) => key))} />
       {sent.map(item => <SentLine key={item.key} item={item} all={all} />)}
       {kind === "need" && problems.length > 0 && <p className="rd then">Also: {controlsShown(problems[0].say)}</p>}
     </section>

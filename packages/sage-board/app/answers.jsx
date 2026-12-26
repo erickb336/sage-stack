@@ -33,10 +33,10 @@ export function useNeedsLink() {
 export const subjectOf = (model, { milestone, task }) => controlsShown((model.milestones.find(item => item.key === milestone) ?? task)?.name);
 function withSent(model, answers) {
   const asked = new Set(model.projects.filter(project => !project.archived).map(project => project.key)), open = ({ need }) => asked.has(need.project) && model.needs.some(item => item.key === need.key);
-  const shown = [...answers.values()].filter(answer => !answer.refused && open(answer)), refused = [...answers.values()].filter(answer => answer.refused), unsent = refused.filter(answer => !open(answer));
-  if (!shown.length) return { ...model, refused, unsent };
+  const shown = [...answers.values()].filter(answer => !answer.refused && open(answer)), refused = [...answers.values()].filter(answer => answer.refused);
+  if (!shown.length) return { ...model, refused };
   const keys = new Set(shown.map(({ need }) => need.key));
-  return { ...model, refused, unsent, needs: model.needs.filter(need => !keys.has(need.key)),
+  return { ...model, refused, needs: model.needs.filter(need => !keys.has(need.key)),
     answered: [...model.answered, ...shown.map(({ need, text, at, sending }) => ({ key: need.key, gateId: need.gate, logbook: need.logbook, task: need.task, milestone: need.milestone, project: need.project, answer: text, at, sending }))] };
 }
 
@@ -58,7 +58,8 @@ function NotSent({ answer, name, children }) {
   return <div className="unsent" role="alert"><p><b>{refused.pending ? "Maybe not sent" : "Not sent"}: {bare(text)}{name && ` for ${name}`}.</b> {controlsShown(refused.text)}</p>{children}</div>;
 }
 
-export function Unsent({ all, answers = all.unsent }) {
+export const unsentOf = ({ refused }, shown) => refused.filter(({ need }) => !shown.includes(need.key));
+export function Unsent({ all, answers }) {
   const link = useNeedsLink();
   return answers.map(answer => <NotSent key={answer.need.key} answer={answer} name={subjectOf(all, answer.need)}>
     <span className="btns"><a className="lnk" href={link({ q: answer.need.key })}>See the answer</a><button type="button" className="b" onClick={() => put(answer.need.key, null)}>Close</button></span></NotSent>);

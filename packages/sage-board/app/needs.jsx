@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { CopyButton } from "./actions.jsx";
 import { listLink } from "./address.js";
 import { RestoreButton } from "./archive.jsx";
-import { Ask, SentLine, UndoButton, Unsent, bare, subjectOf, useNeedsLink } from "./answers.jsx";
+import { Ask, SentLine, UndoButton, Unsent, bare, subjectOf, unsentOf, useNeedsLink } from "./answers.jsx";
 import { FilePanel, Material, designOf } from "./material.jsx";
 import { Calm, Waits } from "./now.jsx";
 import { controlsShown, encodeKey, readLink } from "./task.jsx";
@@ -116,7 +116,7 @@ export function Needs({ page, facts, all, project, q, file, elsewhere, now, them
   const table = useMemo(() => gate && answersIn(gate.message?.blocks ?? []), [gate]), rows = gate ? { head: table[0]?.head, rows: table.flatMap(block => block.rows) } : problem ? { rows: [] } : null;
   const full = { gate, reading: !gate && !problem, rows, words: writes ? draft.text : null, write: text => setDraft(text === null ? null : { item, text }) };
   const told = !live && gate && (gate.answer || gate.answered) && <Answered gate={gate} archived={archived} />;
-  const sent = all.answered.filter(item => !project || item.project === project), unsent = all.refused.filter(answer => !live || answer.need.key !== key), under = stacked && !unsent.length && sent.find(item => item.key === last);
+  const sent = all.answered.filter(item => !project || item.project === project), unsent = unsentOf(all, live ? [key] : []), under = stacked && !unsent.length && sent.find(item => item.key === last);
   useEffect(() => { if (q && key !== q) side.move(link({ q: key })); }, [q, key]);
   useEffect(() => {
     if (!first.current) {

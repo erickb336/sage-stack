@@ -2,7 +2,7 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { otherCounts, span, stateText, tokens } from "./agent.jsx";
 import { CopyButton } from "./actions.jsx";
 import { filesLink, milestoneLink, openedMilestone, runLink, taskLink } from "./address.js";
-import { Ask, SentLine, Unsent } from "./answers.jsx";
+import { Ask, SentLine, Unsent, unsentOf } from "./answers.jsx";
 import { Archived } from "./archive.jsx";
 import { Dialog } from "./dialog.jsx";
 import { Icon } from "./icons.jsx";
@@ -36,7 +36,7 @@ function Answers({ all, facts, mine, archived, now }) {
       <Ask need={item.need} archived={archived} />
     </div>)}
     {all.answered.filter(mine).map(item => <SentLine key={item.key} item={item} all={all} />)}
-    <Unsent all={all} answers={all.unsent.filter(({ need }) => mine(need))} />
+    <Unsent all={all} answers={unsentOf(all, questions.map(({ key }) => key)).filter(({ need }) => mine(need))} />
   </>;
 }
 

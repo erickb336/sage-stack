@@ -577,3 +577,15 @@ test("F-T1639-16, -19: the jump box finds a milestone by its number, and says ho
   await box.fill("");
   assert.equal(await said().evaluate(line => line.classList.contains("sr")), true, "no words about matches before a search");
 });
+
+test("T1639 on Now: a refused answer shows also when its question is not the first one", async t => {
+  const f = await board(t, "question"), page = await openPaired(t, f, ALL, "#now"), { release } = await refuseFirstLate(page);
+  editTable(join(f.logbooks, SHOP), "gates", rows => { rows[0].at = f.now.toISOString(); return rows; });
+  await hero(page).locator(".q", { hasText: CRASH }).waitFor();
+  await hero(page).getByRole("button", { name: "Ask each time" }).click();
+  await hero(page).locator(".q", { hasText: DESIGN }).waitFor();
+  editTable(join(f.logbooks, MAPS), "gates", rows => { rows[0].at = new Date(f.now - 9 * 3_600_000).toISOString(); return rows; });
+  release();
+  await hero(page).getByRole("alert").filter({ hasText: /^Not sent: Ask each time for Crash reports\./ }).waitFor();
+  await hero(page).locator(".q", { hasText: DESIGN }).waitFor();
+});
