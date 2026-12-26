@@ -41,7 +41,7 @@ const sample = () => model(source("claude", [book("claude", "alpha-aaaaaa", "alp
 test("T1138: Stats for all projects counts merges, agent time and tokens of the last 8 weeks, and open tasks and questions now", () => {
   const stats = boardStats(sample());
   assert.deepEqual(stats.weeks, WEEKS_MONDAY_21_SEP_TO_9_NOV);
-  assert.deepEqual(stats.total, { merged: 3, undated: 0, open: 4, needs: 1, hours: 6.5, tokens: 53000, runs: 4, measure: { weighted: 53000, counted: 3, uncounted: 1, peak: null, providers: {} }, noTime: 0, rounds: { share: 67, mean: 2 }, disk: 0 },
+  assert.deepEqual(stats.total, { merged: 3, undated: 0, open: 4, needs: 1, hours: 6.5, tokens: 53000, runs: 4, measure: { weighted: 53000, counted: 3, uncounted: 1, peak: null, providers: { __proto__: null } }, noTime: 0, rounds: { share: 67, mean: 2 }, disk: 0 },
     "T3 and R4 are older than 8 weeks; R6 ended 1 s before the first week; R5 still runs; R2 has no token count; T1376: alpha T2 (2 rounds) and beta T1 (4) of the 3 merged needed a repair, alpha T1 (0) did not; no disk use is given");
   assert.deepEqual(stats.perWeek, { merged: [0, 1, 0, 0, 0, 0, 0, 2], hours: [0, 1, 0, 0, 0, 0, 0, 5.5], tokens: [0, 1000, 0, 0, 0, 0, 0, 52000] });
   assert.deepEqual(stats.open, [{ word: "not started", count: 1 }, { word: "waiting", count: 0 }, { word: "needs you", count: 1 }, { word: "in progress", count: 2 }]);
@@ -176,7 +176,7 @@ test("T1193: Stats count the weighted tokens of the transcripts, keep an old row
   const built = model(source("claude", [book("claude", "gamma-cccccc", "gamma", table({ tasks: [task("T1", "building")], runs }))]));
   const stats = boardStats(built);
   assert.equal(stats.total.tokens, 800000, "only the weighted count is added; the old count and the provider's own count are not");
-  assert.deepEqual(stats.total.measure, { weighted: 800000, counted: 1, uncounted: 1, peak: 310727, providers: { codex: { tokens: 52000, counted: 1, uncounted: 1 } } });
+  assert.deepEqual(stats.total.measure, { weighted: 800000, counted: 1, uncounted: 1, peak: 310727, providers: { __proto__: null, codex: { tokens: 52000, counted: 1, uncounted: 1 } } });
   assert.deepEqual(stats.perWeek.tokens.at(-1), 800000);
   const none = boardStats(model(source("claude", [book("claude", "gamma-cccccc", "gamma", table({ tasks: [task("T1", "building")], runs: runs.slice(1) }))])));
   assert.deepEqual([none.total.tokens, none.projects[0].tokens], [null, null], "T1291: runs with no weighted count give no 0");

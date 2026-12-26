@@ -3,13 +3,15 @@ import { listLink, milestoneLink, taskLink, workLink } from "./address.js";
 import { Icon } from "./icons.jsx";
 import { chiefName, controlsShown } from "./task.jsx";
 import { ago, atLeast, plural } from "./time.js";
-import { neverHidden, unseen } from "../../sage-core/board-page.mjs";
-import { CANNOT_TELL, PRIORITIES, UP_NEXT, doesMore, doesNow, prName, questionText } from "../../sage-core/state-words.mjs";
+import { Timeline, useAxis } from "./timeline.jsx";
+import { Timed } from "./use-model.js";
+import { byTime, neverHidden, unseen } from "../../sage-core/board-page.mjs";
+import { CANNOT_TELL, FINISH_FROM, FREE, PRIORITIES, UP_NEXT, cap, doesMore, doesNow, prName, questionText } from "../../sage-core/state-words.mjs";
 
-const FOLD = 6, LONG = 12, LONG_FOLD = 5, LINES = 8, MORE_ROWS = 100, GROUPS = 12, MOVED_MS = 2000;
+const FOLD = 6, LONG = 12, LONG_FOLD = 5, LINES = 8, MORE_ROWS = 100, GROUPS = 12, TIME_ROWS = 20, MOVED_MS = 2000, FILTER_MAX = 80;
 const COLUMNS = [["Up next", "next", "Next"], ["Plan", "plan", "Plan"], ["Build", "build", "Build"], ["Review", "review", "Review"], ["Done", "end", "Done"]];
 export const TONE_OF_STEP = Object.fromEntries(COLUMNS.map(([step, tone]) => [step, tone]));
-const PROBLEM = 1, NO_NAMES = new Map(), NO_MILESTONE = "No milestone", NO_PRIORITY = "No priority", DONE_TODAY = "Done today", onBoard = card => !card.task.ended || card.today;
+const PROBLEM = 1, NO_NAMES = new Map(), NO_MILESTONE = "No milestone", NO_PRIORITY = "No priority", DONE_TODAY = "Done today";
 
 function useKept(name, first) {
   const key = `board-work-${name}`, [value, setValue] = useState(() => { try { return JSON.parse(sessionStorage.getItem(key)) ?? first; } catch { return first; } });
@@ -20,10 +22,10 @@ const plain = text => ` ${text.toLowerCase().replace(/[\s·,.:;?!()“”"]+/g, 
 const joined = texts => texts.filter(Boolean).map(plain).join(" |");
 function indexOf(cards, context) {
   const states = new Set(), texts = cards.map(card => {
-    const { task, step, today, end } = card, { project, tag, ask, same, text, quiet } = cardProps(card, context), waits = text === task.waits;
-    const state = [stepGroup(card), end ? today && DONE_TODAY : step, !end && doesNow(task), tag, task.investigates && LOOKS, !waits && text, says(card) !== task.waits && says(card), quiet, task.pr && prName(task.pr), checksText(task), !task.milestone && NO_MILESTONE, !task.priority && NO_PRIORITY].filter(Boolean);
+    const { task, step, today, end } = card, { place, tag, ask, same, text, askedAt, quiet } = cardProps(card, context), waits = text === task.waits;
+    const state = [stepGroup(card), end ? today && DONE_TODAY : step, !end && doesNow(task), tag, task.investigates && LOOKS, !waits && !card.finish?.high && text, quiet, task.pr && prName(task.pr), checksText(task), !task.milestone && NO_MILESTONE, !task.priority && NO_PRIORITY].filter(Boolean);
     for (const words of state) states.add(plain(words));
-    return joined([...state, waits && text, task.name, task.id, project, task.milestone?.name, task.milestone?.id, task.priority, task.kind, chiefName(task.chief), task.pr && `pr${task.pr} #${task.pr}`, ask, same && sameText(same)]);
+    return joined([...state, waits && text, askedAt && askedText(askedAt, new Date().toISOString()), task.name, task.id, place, task.milestone?.id, task.priority, task.kind, chiefName(task.chief), task.pr && `pr${task.pr} #${task.pr}`, ask, same && sameText(same)]);
   });
   return { texts, states: [...states].join(" |") };
 }
@@ -47,21 +49,21 @@ function useFiltered(cards, context, filter) {
 }
 
 const placeText = (task, project) => [project, task.milestone?.name].filter(Boolean).map(controlsShown).join(" · ");
-const LOOKS = "looks for the cause", sameText = name => `same file as ${name}`;
+const askedText = (at, now) => `asked ${ago(at, now)}`, LOOKS = "looks for the cause", sameText = name => `same file as ${name}`;
 const looks = card => card.question ? "asks" : card.rank === PROBLEM ? "bad" : card.kind === "still" ? "still" : "";
 const TONES = { asks: "am", bad: "rd" };
-export const says = ({ text, working }) => text ?? (working > 0 ? `${plural(working, "agent")} at work` : "");
 
-const Card = memo(function Card({ task, project, look, tag, tone, ask, same, text, quiet, open, stop, moved }) {
+const Card = memo(function Card({ task, place, look, tag, tone, ask, same, elsewhere, text, askedAt, quiet, open, stop, moved }) {
   return (
     <li><a className={`kc ${look}${moved ? " moved" : ""}`} href={taskLink(task.key)} data-task={task.key} data-nav tabIndex={stop ? 0 : -1} aria-current={open || undefined}>
       {tag && <span className={`ktag ${tone}`}>{tag}</span>}
       <b>{controlsShown(task.name)}</b>
-      <span className="muted">{placeText(task, project)}</span>
+      {place && <span className="muted">{place}</span>}
       {ask && <span>{controlsShown(ask)}</span>}
       {task.investigates && <span className="muted">{LOOKS}</span>}
       {same && <span className="muted">{sameText(controlsShown(same))}</span>}
-      <span className="kfoot"><span className="muted">{controlsShown(text)}{quiet && <><br />{quiet}</>}</span>{task.pr && <span className="lab">{prName(task.pr)}</span>}</span>
+      {elsewhere && <span className="muted">{controlsShown(elsewhere)}</span>}
+      {(text || task.pr) && <span className="kfoot"><span className="muted">{askedAt ? <Timed>{now => askedText(askedAt, now)}</Timed> : controlsShown(text)}{quiet && <><br />{quiet}</>}</span>{task.pr && <span className="lab">{prName(task.pr)}</span>}</span>}
     </a></li>
   );
 });
@@ -70,9 +72,9 @@ function sameFileAs(task, rows) {
   const [first, ...more] = task.ended ? [] : task.conflicts.map(item => rows.get(item.key)?.name).filter(Boolean);
   return first && more.length ? `${first} and ${more.length} more` : first;
 }
-function cardProps(card, { names, rows, now }) {
-  const { task, tag, tone, quiet, question, problem } = card, askedAt = !problem && question?.need.askedAt;
-  return { task, project: names.get(task.project), look: looks(card), tag, tone, ask: question && questionText(question.need, question.task), same: sameFileAs(task, rows), text: askedAt ? `asked ${ago(askedAt, now)}` : says(card), quiet };
+function cardProps(card, { names, rows }) {
+  const { task, tag, tone, text, quiet, question, problem } = card;
+  return { task, place: placeText(task, names.get(task.project)), look: looks(card), tag, tone, ask: question && questionText(question.need, question.task), same: sameFileAs(task, rows), text, askedAt: !problem && question?.need.askedAt, quiet };
 }
 
 function useMoved(cards) {
@@ -177,15 +179,16 @@ const GROUPINGS = {
   priority: ["Priority", card => card.task.priority ?? NO_PRIORITY, (a, b) => last(PRIORITIES, a) - last(PRIORITIES, b)],
   chief: ["Chief", card => chiefName(card.task.chief), (a, b) => a.localeCompare(b)],
 };
-const TONE_OF_GROUP = Object.fromEntries(STEP_GROUPS.map(([name, tone]) => [name, tone]));
+const TONE_OF_GROUP = new Map(STEP_GROUPS);
 
 export const doneText = ({ own, done, total, stopped, moved }) => [(total > 0 || !own.length) && `${done} of ${plural(total, "task")} done`, stopped > 0 && `${stopped} stopped`, moved > 0 && `${moved} moved to the shared logbook`].filter(Boolean).join(", ");
+const GroupHead = ({ name, count, milestone, place, context }) => <div className="nh"><h2 className={TONE_OF_GROUP.get(name)}>{controlsShown(name)}{place && <span className="muted"> · {controlsShown(place)}</span>}{count && <span className="lab">{count}</span>}</h2>{milestone && <a className="pill" href={milestoneLink(milestone.key)}>{doneText(context.progress(milestone.key))}</a>}</div>;
 function Group({ name, milestone, cards, limit, showMore, context }) {
   const shown = cards.slice(0, limit), place = milestone && context.names.get(cards[0].task.project);
   return (
     <section className="nc wgroup" aria-label={name}>
-      <div className="nh"><h2 className={TONE_OF_GROUP[name]}>{controlsShown(name)}{place && <span className="muted"> · {controlsShown(place)}</span>}<span className="lab">{cards.length}</span></h2>{milestone && <a className="pill" href={milestoneLink(milestone.key)}>{doneText(context.progress(milestone.key))}</a>}</div>
-      <ul>{shown.map(card => <Row key={card.task.key} task={card.task} place={milestone ? null : placeText(card.task, context.names.get(card.task.project))} step={card.step} look={barLook(card)} text={says(card)} quiet={card.quiet} open={context.open === card.task.key} />)}</ul>
+      <GroupHead name={name} count={cards.length} milestone={milestone} place={place} context={context} />
+      <ul>{shown.map(card => <Row key={card.task.key} task={card.task} place={milestone ? null : placeText(card.task, context.names.get(card.task.project))} step={card.step} look={barLook(card)} text={card.text} quiet={card.quiet} open={context.open === card.task.key} />)}</ul>
       {cards.length > shown.length && <button type="button" className="kmore" onClick={() => showMore(shown.length + MORE_ROWS)}>Show {Math.min(MORE_ROWS, cards.length - shown.length)} more</button>}
     </section>
   );
@@ -203,22 +206,85 @@ function List({ cards, by, context }) {
   </>;
 }
 
-export function Work({ facts, page, project, now }) {
-  const [filter, setFilter] = useKept("filter", ""), [by, setBy] = useKept("group", "step"), { view, open } = page, moved = useMoved(facts.cards);
+function Time({ cards, axis, open }) {
+  const [all, setAll] = useState(false), shown = all ? cards : cards.slice(0, TIME_ROWS);
+  return <section className="nc" aria-label="Work over time">
+    <Timeline cards={shown} axis={axis} open={open} />
+    {shown.some(card => card.finish?.high) && <p className="muted from">{FINISH_FROM}</p>}
+    {cards.length > TIME_ROWS && <button type="button" className="kmore" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${cards.length}`}</button>}
+  </section>;
+}
+
+const isFree = card => card.text === FREE, isLinked = card => card.waiters > 0 || unmet(card).length > 0, unmet = card => card.task.waitsFor.filter(wait => !wait.met);
+const groupOf = ({ task }) => task.milestone?.key ?? task.project, placeOf = ({ task }) => task.milestone?.name ?? "no milestone";
+const firstOf = ([first, ...more]) => first && more.length ? `${first}, and ${more.length} more` : first;
+function chainsOf(cards) {
+  const chains = new Map(), depths = new Map();
+  for (const card of cards) (chains.get(groupOf(card)) ?? chains.set(groupOf(card), new Map()).get(groupOf(card))).set(card.task.key, card);
+  const depthOf = (card, chain) => {
+    if (!card) return -1;
+    if (!depths.has(card.task.key)) { depths.set(card.task.key, 0); depths.set(card.task.key, 1 + Math.max(-1, ...unmet(card).map(wait => depthOf(chain.get(wait.key), chain)))); }
+    return depths.get(card.task.key);
+  };
+  return [...chains].map(([key, chain]) => { const steps = []; for (const card of chain.values()) (steps[depthOf(card, chain)] ??= []).push(card); return { key, count: chain.size, steps: steps.filter(Boolean) }; });
+}
+
+function Order({ cards, facts, context }) {
+  const [unfolded, setUnfolded] = useKept("order", []), [most, setMost] = useKept("chains", GROUPS);
+  const free = cards.filter(isFree), alone = free.filter(card => !isLinked(card)), chains = useMemo(() => chainsOf(cards.filter(isLinked)), [cards]);
+  const waiting = useMemo(() => { const found = new Map(); for (const card of facts.cards) if (!card.task.ended) for (const { key } of unmet(card)) (found.get(key) ?? found.set(key, []).get(key)).push(card); return found; }, [facts.cards]);
+  const elsewhere = card => [firstOf(unmet(card).map(wait => facts.byKey.get(wait.key)).filter(other => other && groupOf(other) !== groupOf(card)).map(other => `${other.task.name} is in ${placeOf(other)}`)),
+    firstOf((waiting.get(card.task.key) ?? []).filter(other => groupOf(other) !== groupOf(card)).map(other => `${other.task.name} in ${placeOf(other)} waits for it`))].filter(Boolean).join(". ");
+  const show = (card, more) => <Card key={card.task.key} {...cardProps(card, context)} {...isFree(card) && { tone: "gd", text: "" }} {...more} elsewhere={elsewhere(card)} open={context.open === card.task.key} stop />;
+  const fold = (key, own) => unfolded.includes(key) ? own : own.slice(0, foldOf(null, own)), more = (key, hidden) => (hidden > 0 || unfolded.includes(key)) && <button type="button" className="kmore" onClick={() => setUnfolded(hidden ? [...unfolded, key] : unfolded.filter(item => item !== key))}>{hidden ? `Show ${hidden} more` : "Show fewer"}</button>;
+  if (!free.length && !chains.length) return <section className="nc none-found"><h2>No task waits for another one.</h2></section>;
+  return <div className="order">
+    {free.length > 0 && <section className="nc wide" aria-label={cap(FREE)}>
+      <div className="nh"><h2 className="gd">{cap(FREE)}<span className="lab">{free.length}</span></h2>{free.length > alone.length && <span className="muted">{alone.length ? `${free.length - alone.length} of them` : "Each one"} {free.length - alone.length === 1 && alone.length ? "starts" : "start"} a chain below</span>}</div>
+      {alone.length > 0 && <ul className="free">{fold("free", alone).map(card => show(card))}</ul>}
+      {more("free", alone.length - fold("free", alone).length)}
+    </section>}
+    {chains.slice(0, most).map(({ key, count, steps }) => {
+      const [{ task }] = steps[0], { milestone } = task, place = context.names.get(task.project), shown = steps.map(own => fold(key, own)), hidden = count - shown.flat().length;
+      return <section key={key} className={`nc${steps.length > 2 ? " wide" : ""}`} aria-label={milestone?.name ?? NO_MILESTONE}>
+        <GroupHead name={milestone?.name ?? NO_MILESTONE} milestone={milestone} place={place} context={context} />
+        <div className="chain">{shown.map((own, i) => <ul key={i}>{own.map(card => show(card, { place: "", ...isFree(card) && { tag: cap(FREE) } }))}</ul>)}</div>
+        {more(key, hidden)}
+      </section>;
+    })}
+    {chains.length > most && <button type="button" className="kmore wide" onClick={() => setMost(chains.length)}>Show {plural(chains.length - most, "more milestone")}</button>}
+  </div>;
+}
+
+const ALL = () => true, started = card => !card.task.ended && (card.kind !== "next" || card.bars.length > 0) || !!card.question;
+const VIEWS = {
+  board: ["Board", card => !card.task.ended || card.today || card.question],
+  list: ["List", ALL],
+  time: ["Time", started],
+  week: [null, (card, axis) => started(card) || card.end === "done" && card.bars.length > 0 && card.at >= axis.start],
+  order: ["Order", card => !card.task.ended && (isFree(card) || isLinked(card))],
+};
+const RANGES = { time: "7 hours", week: "7 days" };
+export function Work({ facts, page, project }) {
+  const [kept, setFilter] = useKept("filter", ""), filter = kept.slice(0, FILTER_MAX), on = plain(filter) !== " ", [by, setBy] = useKept("group", "step"), { view = "board", open } = page, axis = useAxis(view === "week"), moved = useMoved(facts.cards);
   const names = useMemo(() => new Map(facts.model.projects.map(item => [item.key, item.name])), [facts.model.projects]), scope = useMemo(() => project ? [project] : [...facts.live.values()], [project, facts.live]), own = useMemo(() => facts.cards.filter(card => project ? card.task.project === project.key : facts.live.has(card.task.project)), [facts, project]);
-  const context = { open, rows: facts.tasks, now, names: project ? NO_NAMES : names, progress: facts.progress };
-  const found = useFiltered(own, { ...context, names }, filter), cards = useMemo(() => view ? found : found.filter(onBoard), [found, view]), inList = filter.trim() ? found.length - cards.length : 0;
-  const more = inList > 0 && <p className="in-list">{cards.length ? plural(inList, "more match is", "more matches are") : plural(inList, "match is", "matches are")} only in the list. <a className="lnk" href={workLink({ view: "list", project: project?.key, open })}>Open the list</a></p>;
+  const context = { open, rows: facts.tasks, names: project ? NO_NAMES : names, progress: facts.progress };
+  const found = useFiltered(own, { ...context, names }, filter), cards = useMemo(() => found.filter(card => VIEWS[view][1](card, axis)), [found, view, axis]), inList = on ? found.length - cards.length : 0;
+  const link = to => workLink({ view: to !== "board" && to, project: project?.key, open }), place = VIEWS[view][0] ? view : "time";
+  const more = inList > 0 && <p className="in-list">{cards.length ? plural(inList, "more match is", "more matches are") : plural(inList, "match is", "matches are")} only in the list. <a className="lnk" href={link("list")}>Open the list</a></p>;
   return <>
     <div className="tools">
-      <div className="pills" role="group" aria-label="View">{[["Board"], ["List", "list"]].map(([name, to]) => <a key={name} className="pillopt" href={workLink({ view: to, project: project?.key, open })} aria-current={view === to ? "true" : undefined}>{name}</a>)}</div>
-      {view && <div className="pills" role="group" aria-label="Group by">{Object.entries(GROUPINGS).map(([key, [name]]) => <button key={key} type="button" className="pillopt" aria-pressed={by === key} onClick={() => setBy(key)}>{name}</button>)}</div>}
-      <label className="find"><Icon name="find" /><span className="sr">Filter</span><input type="search" value={filter} onChange={event => setFilter(event.target.value)} placeholder="Filter: a name, 32, P0, bug, Codex" autoComplete="off" /></label>
-      <span className="lab" role="status">{atLeast(cards.filter(card => !card.task.ended).length, unseen(scope))} open</span>
+      <div className="pills" role="group" aria-label="View">{Object.entries(VIEWS).map(([to, [name]]) => name && <a key={to} className="pillopt" href={link(to)} aria-current={place === to ? "true" : undefined}>{name}</a>)}</div>
+      {place === "time" && <div className="pills" role="group" aria-label="Time shown">{Object.entries(RANGES).map(([to, name]) => <a key={to} className="pillopt" href={link(to)} aria-current={view === to ? "true" : undefined}>{name}</a>)}</div>}
+      {view === "list" && <div className="pills" role="group" aria-label="Group by">{Object.entries(GROUPINGS).map(([key, [name]]) => <button key={key} type="button" className="pillopt" aria-pressed={by === key} onClick={() => setBy(key)}>{name}</button>)}</div>}
+      <label className="find"><Icon name="find" /><span className="sr">Filter</span><input type="search" value={filter} maxLength={FILTER_MAX} onChange={event => setFilter(event.target.value)} placeholder="Filter: a name, 32, P0, bug, Codex" autoComplete="off" /></label>
+      <span className="lab" role="status">{atLeast(found.filter(card => !card.task.ended).length, unseen(scope))} open</span>
     </div>
     <p className="sr" role="status">{moved?.text}</p>
-    {filter.trim() && !cards.length ? <section className="nc none-found"><h2>{inList ? "No match on the board." : `No task${project ? ` of ${controlsShown(project.name)}` : ""} matches.`}</h2>{more}<button type="button" className="lnk" onClick={() => setFilter("")}>Clear the filter</button></section>
-      : view ? <List cards={cards} by={by} context={context} /> : <>{more}<Board cards={cards} moved={moved} context={context} scope={scope} project={project?.key} /></>}
+    {on && !cards.length ? <section className="nc none-found"><h2>{inList ? "No match in this view." : `No task${project ? ` of ${controlsShown(project.name)}` : ""} matches.`}</h2>{more}<button type="button" className="lnk" onClick={() => setFilter("")}>Clear the filter</button></section>
+      : <>{more}{view === "list" ? <List cards={cards} by={by} context={context} /> : view === "order" ? <Order cards={cards} facts={facts} context={context} />
+        : view === "board" ? <Board cards={cards} moved={moved} context={context} scope={scope} project={project?.key} />
+        : cards.length ? <Time cards={[...cards].sort(byTime)} axis={axis} open={open} /> : <section className="nc none-found"><h2>No task is started.</h2></section>}</>}
   </>;
 }
 

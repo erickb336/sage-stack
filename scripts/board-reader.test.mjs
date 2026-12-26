@@ -202,15 +202,17 @@ test("recorded screenshots embed only digest-verified raster bytes; config error
   assert.equal(read().projects[0].contents.O1, undefined);
 });
 
-test("damaged task identities and states are diagnostics, and repeated artifacts share their logbook's read budget", t => {
+test("damaged task identities are diagnostics, a state that the board does not know leaves each task in the list, and repeated artifacts share their logbook's read budget", t => {
   const root = readerRoot(t);
   const project = join(root, "sample-abcdef"), artifacts = join(project, "artifacts"); mkdirSync(artifacts, { recursive: true });
   const header = "id\ttitle\tsize\trisk\troute\tstate\tbranch\tpr\tround\tkeys\n", row = "T1\tSample\tsmall\t\tbuild\tframed\t\t\t0\t\n", tasks = join(project, "tasks.tsv"), at = "2026-10-08T20:00:00.000Z";
   const read = () => readBoardSources([{ id: "sample", path: root }], { now: Date.parse(at) })[0].projects[0];
-  for (const damaged of [row.replace("T1", "bad"), row.replace("framed", "lost-state"), row + row]) {
+  for (const damaged of [row.replace("T1", "bad"), row + row]) {
     writeFileSync(tasks, header + damaged);
-    assert.ok(read().diagnostics.includes("tasks: damaged task identity or state"));
+    assert.ok(read().diagnostics.includes("tasks: damaged task identity"));
   }
+  writeFileSync(tasks, header + row + row.replace("T1", "T2").replace("framed", "constructor"));
+  assert.deepEqual([read().tables.tasks.map(({ id, state }) => [id, state]), read().diagnostics.filter(item => item.startsWith("tasks"))], [[["T1", "framed"], ["T2", "constructor"]], []], "F-T1646-4");
   writeFileSync(tasks, header + row);
   const body = "sample proof\n".repeat(70000), digest = createHash("sha256").update(body).digest("hex");
   writeFileSync(join(artifacts, "proof.txt"), body);

@@ -82,14 +82,13 @@ header.top { display: flex; align-items: center; gap: 16px; margin-bottom: 16px;
 a.pill:hover { color: var(--text); }
 .nowpage .work { grid-column: 1; grid-row: 1 / span 3; align-self: start; }
 .nowpage > :is(.hero, .got) { grid-column: span 2; }
-.nrows, .nh + .muted { margin-top: 12px; }
+.nrows, .nh + :is(.muted, .free) { margin-top: 12px; }
 .nrow { display: flex; flex-wrap: wrap; justify-content: space-between; align-content: center; align-items: center; gap: 0 12px; min-height: 48px; padding: 8px 0; text-decoration: none; }
 .nrow + .nrow { border-top: 1px solid var(--line); }
 .plist a:hover, .got a:hover, .mi:hover { background: var(--hover); }
-.nrow b { font-size: 16px; overflow-wrap: anywhere; }
+.nrow b, .hd b { font-size: 16px; overflow-wrap: anywhere; }
 .nrow span { font-size: 14px; }
-.clocked { position: relative; }
-.axis { position: relative; height: 22px; margin-top: 16px; color: var(--muted); font: 12px var(--mono); }
+.axis { position: relative; height: 22px; margin-top: 16px; }
 .axis > * { position: absolute; white-space: nowrap; }
 .axis :nth-child(2) { transform: translateX(-50%); }
 .axis :nth-child(3) { transform: translateX(-100%); }
@@ -98,16 +97,14 @@ a.pill:hover { color: var(--text); }
 .trow { display: block; margin: 0 -8px; padding: 8px 8px 12px; border-radius: 12px; text-decoration: none; }
 a.trow:hover { background: var(--hover); }
 .trow[aria-current] { background: var(--sel); }
-.hd { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; margin-bottom: 8px; font-size: 14px; overflow-wrap: anywhere; }
-.hd b { font-size: 16px; }
+.hd { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; margin-bottom: 8px; font-size: 14px; }
 .tk { position: relative; display: block; height: 23px; }
 .tk > span { position: absolute; inset: 0; overflow: hidden; border-radius: 6px; background: var(--well); box-shadow: inset 0 0 0 1px var(--line); }
-.tk .beyond { -webkit-mask: linear-gradient(270deg, transparent, #000 32px); mask: linear-gradient(270deg, transparent, #000 32px); }
+.tk .beyond { mask: linear-gradient(270deg, transparent, #000 32px); }
 .tk i { position: absolute; top: 0; bottom: 7px; min-width: 3px; margin-right: 2px; border-radius: 3px; }
 .tk .Lead { top: auto; bottom: 2px; height: 3px; }
 .tk .None { top: 3px; bottom: 10px; }
-.tk .cut { clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 5px 75%, 0 50%, 5px 25%); }
-.tk .Lead.cut, .tk .None.cut { clip-path: none; }
+.tk .cut:not(.Lead, .None) { clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 5px 75%, 0 50%, 5px 25%); }
 .Plan { background: var(--plan); }
 .Build { background: var(--build); }
 .Review { background: var(--review); }
@@ -117,7 +114,7 @@ a.trow:hover { background: var(--hover); }
 .Stopped { border: 1px solid var(--fail); background: repeating-linear-gradient(115deg, var(--fail) 0 3px, transparent 3px 7px); }
 .Finish { border: 1px solid var(--muted); background: repeating-linear-gradient(90deg, var(--muted) 0 2px, transparent 2px 6px); opacity: .75; }
 .tk .soon { top: 7px; bottom: 14px; left: var(--now); min-width: 0; margin: 0; border-radius: 0; background: repeating-linear-gradient(90deg, var(--muted) 0 3px, transparent 3px 8px); }
-.tk .fade { width: 26%; -webkit-mask: linear-gradient(90deg, #000, transparent); mask: linear-gradient(90deg, #000, transparent); }
+.tk .fade { width: 26%; mask: linear-gradient(90deg, #000, transparent); }
 .tk .nw { top: -4px; bottom: -4px; left: var(--now); width: 2px; min-width: 0; margin: 0 0 0 -1px; background: var(--text); }
 .leg { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 12px; color: var(--muted); font-size: 13px; }
 .leg i { display: inline-block; width: 14px; height: 9px; margin-right: 8px; border-radius: 3px; }
@@ -208,7 +205,7 @@ a.trow:hover { background: var(--hover); }
 .kcol.next header::before { box-shadow: inset 0 0 0 1.5px var(--muted); }
 .kcol h2 { font-size: 15px; letter-spacing: 0; white-space: nowrap; }
 .kcol header .lab { margin-left: auto; }
-.kcol ul, .wgroup ul, .side ul { margin: 0; padding: 0; list-style: none; }
+.kcol ul, .order ul, .wgroup ul, .side ul { margin: 0; padding: 0; list-style: none; }
 .kc { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); font-size: 14px; line-height: 1.4; text-decoration: none; overflow-wrap: anywhere; }
 .kc:hover { border-color: var(--muted); }
 .kc b { font-size: 16px; line-height: 1.3; }
@@ -222,6 +219,14 @@ a.trow:hover { background: var(--hover); }
 .kfoot { display: flex; justify-content: space-between; align-items: end; gap: 8px; margin-top: 8px; }
 .kfoot .lab { flex: none; }
 .kno { padding: 16px 8px; }
+.order { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 560px), 1fr)); align-items: start; gap: 16px; }
+.wide { grid-column: 1 / -1; }
+.order .nc { padding: 16px; }
+.free { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 0 12px; }
+.chain { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(200px, 340px); align-items: start; gap: 44px; margin: 12px -4px 0; padding: 4px; overflow-x: auto; }
+.chain ul { position: relative; }
+.chain ul + ul::before { content: "then"; position: absolute; top: 22px; left: -38px; padding-bottom: 4px; border-bottom: 2px solid var(--line-2); color: var(--muted); font: 12px var(--mono); }
+.ptime { display: grid; gap: 8px; margin: 8px 0; font-size: 14px; }
 .kmore { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 44px; border: 0; border-radius: 12px; background: none; color: var(--muted); text-decoration: none; }
 .kmore:hover, .kms:hover, .wr:hover { background: var(--hover); color: var(--text); }
 .kthen { padding: 8px 8px 0; }
@@ -231,7 +236,7 @@ a.trow:hover { background: var(--hover); }
 .ktabs { display: none; }
 .wgroup { margin-bottom: 16px; padding: 16px 16px 8px; }
 .wgroup .nh { padding: 0 8px 12px; }
-.wgroup h2 .lab { margin-left: 8px; }
+.nh h2 .lab { margin-left: 8px; }
 .wr { display: grid; grid-template-columns: minmax(0, 1.6fr) 170px minmax(0, 1.1fr) 230px; align-items: center; gap: 16px; min-height: 48px; padding: 12px 8px; border-top: 1px solid var(--line); font-size: 14px; text-decoration: none; overflow-wrap: anywhere; }
 .wr:hover { border-radius: 12px; }
 .wr b { display: block; font-size: 15px; }
@@ -266,6 +271,8 @@ a.trow:hover { background: var(--hover); }
   .ktabs [aria-pressed="true"] { background: var(--sel); color: var(--text); }
   .ktabs .amdot { position: absolute; top: 8px; right: 10px; }
   .kan { display: block; }
+  .chain { grid-auto-flow: row; grid-auto-columns: auto; gap: 24px; overflow: visible; }
+  .chain ul + ul::before { top: -22px; left: 14px; border: 0; content: "↓ then"; }
   .kcol { display: none; padding: 0; border: 0; background: none; }
   .kcol.on { display: block; }
   .kcol header { display: none; }

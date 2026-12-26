@@ -107,7 +107,7 @@ export function App() {
     : !all ? link === "connecting" && !notice && (path === "work" ? <WorkLoading /> : <Loading />)
     : path === "question" ? <QuestionView key={key} needKey={key} openId={params.get("open")} model={all} questions={everywhere.questions} theme={theme} project={projectOfKey(all.projects, key)} />
     : start ? <Start archived={all.projects.length > 0} bar={page.bar} />
-    : path === "work" ? <Work facts={facts} page={page} project={project} now={now} />
+    : path === "work" ? <Work facts={facts} page={page} project={project} />
     : path === "agents" ? onAgents()
     : path === "stats" ? <Stats all={all} project={project} />
     : path === "needs" ? <Hero page={here} all={all} rows={rows} project={project?.key} />

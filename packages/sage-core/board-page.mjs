@@ -106,7 +106,7 @@ export function boardFacts(model, { now = Date.now(), clock }) {
   for (const [i, { about }] of facts.asking.entries()) if (about && !asked.has(about)) asked.set(about, i);
   const noRuns = new Set(model.projects.filter(item => unseen([item], "runs")).map(item => item.key)), waiters = new Map();
   for (const wait of model.tasks.filter(task => !task.ended).flatMap(task => task.waitsFor)) if (!wait.met) waiters.set(wait.key, (waiters.get(wait.key) ?? 0) + 1);
-  const countOf = task => endOf(task) ?? (task.agents > 0 ? "moves" : stepOf(task) === UP_NEXT ? "next" : noRuns.has(task.project) ? "unseen" : "still");
+  const countOf = task => endOf(task) ?? (!isKnown(task.state) ? "next" : task.agents > 0 ? "moves" : stepOf(task) === UP_NEXT ? "next" : noRuns.has(task.project) ? "unseen" : "still");
   const cards = model.tasks.map(task => {
     const count = countOf(task), end = endOf(task), problem = task.ended ? undefined : problems.get(task.key), turn = asked.get(task.key), asks = turn !== undefined;
     const kind = end && !asks ? end : problem ? "problem" : asks || answered.has(task.key) ? "asks" : count, [tag, tone] = end && !asks ? [null, ""] : cardTag(task, { asked: asks, problem: problem?.kind });
@@ -120,16 +120,17 @@ export function boardFacts(model, { now = Date.now(), clock }) {
   return { ...facts, cards, byKey: new Map(cards.map(card => [card.task.key, card])), progress, clock };
 }
 
+const TIME_ORDER = ["problem", "asks", "moves", "unseen", "still"], placeInTime = card => TIME_ORDER.indexOf(card.kind) + 1 || TIME_ORDER.length + 1;
+export const byTime = (a, b) => placeInTime(a) - placeInTime(b) || byFinish(a, b);
 export function nowOf(facts, project = null) {
   const { live, cards, clock } = facts, shown = cards.filter(card => live.has(card.task.project) || card.task.project === project), counts = new Map([...live.keys()].map(key => [key, { moves: 0, still: 0, today: 0 }]));
   for (const { task, count, today } of shown) { const of = counts.get(task.project), name = today ? "today" : count; if (name in (of ?? {})) of[name]++; }
   const mine = project ? shown.filter(card => card.task.project === project) : shown, own = (part, value) => mine.filter(card => card[part] === value);
-  const working = own("kind", "moves").sort(byFinish);
+  const rows = mine.filter(card => TIME_ORDER.includes(card.kind)).sort(byTime);
   const some = list => project ? list.filter(item => item.project === null || item.project === project) : list;
   return {
     start: !live.size && !facts.problems.length,
-    rows: [...["problem", "asks"].flatMap(kind => own("kind", kind)), ...working, ...["unseen", "still"].flatMap(kind => own("kind", kind))],
-    soon: working.filter(card => card.finish?.high),
+    rows, soon: rows.filter(card => card.finish?.high),
     moving: own("count", "moves").length, still: own("count", "still").length, next: own("count", "next").length,
     done: own("today", true).map(card => card.task).sort(newestFirst),
     questions: some(facts.questions), blind: some(facts.problems).some(item => notRead(item) && item.blind !== false), problems: some(facts.problems).filter(item => !notRead(item)).map(item => ({ ...item, ...problemWords(item, { clock, named: !project && live.size > 1 }) })),
