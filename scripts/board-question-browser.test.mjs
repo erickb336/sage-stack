@@ -113,7 +113,7 @@ test("T1121, T1639: Needs you shows the question with what each answer leads to 
   await choose(ask(page), "A: yes").waitFor();
   assert.deepEqual(await ask(page).locator(".opts li").allInnerTexts().then(all => all.map(text => text.split("\n").filter(Boolean).slice(0, 6))), [["A: yes", "the chief's pick", "Next", "The chief adds the copy action.", "Cost", "About 1 to 2 h of agent time."], ["B: no", "Next", "The chief builds view only.", "Cost", "No extra cost now.", "Choose"]]);
   assert.match(await ask(page).locator(".back").innerText(), /The task waits\./, "what happens with no answer");
-  assert.deepEqual(await page.locator(".mat li").allInnerTexts(), ["Design notes", "Design · 1 version", "v1 prototype", "hostile.md", "Report of R1", "Brief of R1", `The task: ${await page.locator("#ask .nh .muted").innerText().then(text => text.split(" · ")[1])}`]);
+  assert.deepEqual(await page.locator(".mat li").allInnerTexts(), ["Design notes", "Design · 1 version", "Version 1 prototype", "hostile.md", "Report of R1", "Brief of R1", `The task: ${await page.locator("#ask .nh .muted").innerText().then(text => text.split(" · ")[1])}`]);
   await w.shot("needs-view");
 
   await ask(page).getByRole("link", { name: "See it in Design notes" }).click();
@@ -167,7 +167,7 @@ test("T1222, T1639: a design question opens its design with the answers under it
 test("T1121 R5: a hostile prototype or Markdown page in the material cannot read the board, its storage or its cookie, call the API, or move the top page", async t => {
   const w = await openBoard(t), { page } = w;
   await page.goto(linkOf(w));
-  await material(page, "v1 prototype").click();
+  await material(page, "Version 1 prototype").click();
   assert.equal(await panel(page).locator("iframe").getAttribute("sandbox"), "allow-scripts");
   await panel(page).getByText(/^This page runs its own scripts in a sandbox\./).waitFor();
   const out = panel(page).frameLocator("iframe").locator("#out");

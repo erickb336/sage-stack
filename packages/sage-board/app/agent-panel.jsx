@@ -6,7 +6,7 @@ import { controlsShown, inWords } from "./task.jsx";
 import { clock } from "./time.js";
 import { Timed, pathOf, useAnswer } from "./use-model.js";
 import { unseen } from "../../sage-core/board-page.mjs";
-import { CANNOT_TELL, agentNote, agentWord, cap, chiefName, runWord } from "../../sage-core/state-words.mjs";
+import { agentNote, agentWord, cap, chiefName, runWord } from "../../sage-core/state-words.mjs";
 
 const isLost = run => run.status === "running" && run.flag?.level === "red", hasEnded = run => isLost(run) || !["running", "queued"].includes(run.status);
 const sentence = text => text.replace(/[^.!?…]$/, "$&.");
@@ -48,6 +48,6 @@ export function AgentPanel({ open, up, id, card, facts, all, side, now }) {
   return <Frame open={open} up={up} side={side} name={run || problem !== "gone" ? name : blind ? "The board cannot read this agent now" : "This agent is not on the board"}>
     {run && <State run={run} failure={about?.run.failure?.text} now={now} />}
     {run && <Next run={run} problems={problems} card={card} clock={facts.clock} />}
-    {about ? <Late about={{ ...about, run }} task={task} now={now} /> : problem === "gone" ? <p className="muted">{blind ? CANNOT_TELL : `The task has no agent ${id}.`}</p> : problem ? <p className="muted" role="alert">The board cannot read the rest of this agent now.</p> : <Skeleton label="What it was asked to do" />}
+    {about ? <Late about={{ ...about, run }} task={task} now={now} /> : problem === "gone" ? <p className="muted">{blind ? "The board cannot read the agents of this project." : `The task has no agent ${id}.`}</p> : problem ? <p className="muted" role="alert">The board cannot read the rest of this agent now.</p> : <Skeleton label="What it was asked to do" />}
   </Frame>;
 }

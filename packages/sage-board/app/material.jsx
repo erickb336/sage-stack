@@ -70,7 +70,7 @@ function madeBy(item, detail) {
 export function FilePanel({ open, up, at, theme, side, children }) {
   const { task: key, thing } = opened(open), item = shapeOf(key, thing), { data: detail } = useAnswer(pathOf("task", key), at), [title, setTitle] = useState(null);
   const recorded = detail?.files.recorded.find(page => page.file === item?.file), run = item?.run && detail?.runs.find(run => run.id === item.run);
-  const here = item && (!detail || (item.kind ? run?.[item.kind] : detail.files.more || detail.files.pages?.some(page => page.name === item.file)));
+  const here = item && (!detail || (item.kind ? run : detail.files.more || detail.files.pages?.some(page => page.name === item.file)));
   return <Frame open={open} up={up} side={side} name={title ?? item?.name ?? "This file is not on the board"} note={here && <p className="muted">{detail ? controlsShown(madeBy(item, detail)) : " "}</p>}>
     {here ? <>
       {recorded?.state === "changed" && <p className="am">It changed after the chief recorded it at {clock(recorded.at, detail.at)}. You see the new page.</p>}
