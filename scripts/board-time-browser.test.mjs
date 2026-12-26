@@ -204,7 +204,7 @@ test("F-T1646-22: Time and Order draw some rows for each click, the click after 
 });
 
 test("F-T1646-35, F-T1646-24: in Time, the rows, the place and the focus stay after Files and history, another page, another range and a reload", async t => {
-  const done = Array.from({ length: 130 }, (_, i) => ({ name: `Done ${i + 1}${i % 3 ? "" : " with a name that takes two lines on a phone"}`, state: "merged", last: 20 + i / 10, runs: [["implementer", 21 + i / 10, 20 + i / 10]] })), f = await board(t, shop(done));
+  const done = Array.from({ length: 130 }, (_, i) => ({ name: `Done ${i + 1}${i % 3 ? "" : " internationalisation"}`, state: "merged", last: 20 + i / 10, runs: [["implementer", 21 + i / 10, 20 + i / 10]] })), f = await board(t, shop(done));
   for (const [width, height] of [[1440, 900], [390, 844]]) {
     const page = await open(t, f, { hash: WEEK, width, height }), rows = page.locator(".main .trow"), row = item(page, "T46"), files = panel(page).getByRole("link", { name: "Files and history" });
     const top = () => row.evaluate(one => Math.round(one.getBoundingClientRect().top)), near = async (at, why) => { assert.equal(await rows.count(), 60, `${why}, ${width} px`); await nextFrame(page); assert.ok(Math.abs(await top() - at) <= 2, `${why}, ${width} px: ${await top()} and not ${at}`); };
