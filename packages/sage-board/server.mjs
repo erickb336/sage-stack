@@ -134,7 +134,7 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
   let refreshTimer, timeTimer, settleTimer, startPromise, closePromise, closed = false, wantFull = false, fullAt = 0;
   let lightTimer, lightAt = 0, activity = new Map(), archiving = Promise.resolve();
   const dirty = { hooks: new Set(), books: new Set(), folders: false };
-  let modelEvent = null, modelSize = 0, modelAt = null, stats = null, facts = null, shownSeq = 0, notice = null, noticeTimer;
+  let modelEvent = null, modelSize = 0, modelAt = null, facts = null, shownSeq = 0, notice = null, noticeTimer;
   let epoch = newEpoch(), modelSeq = 0, ring = [], ringBytes = 0, lastPublish = null;
   const boards = [null, null], threadOptions = { configured, providerRoots, reader, holds, booted, walks: new Int32Array(new SharedArrayBuffer(4)), closing: new Int32Array(new SharedArrayBuffer(4)) };
   let light = null, answering = null, answeringGood = false, building = null, again = false, changingShown = false;
@@ -310,7 +310,6 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     building = null;
     if (message.kind === "full") fullAt = Date.now();
     const diagnostics = message.failed ? message.diagnostics : [...message.diagnostics, ...watchErrors.values()];
-    stats = message.failed ? null : new Map(message.stats.map(([key, body]) => [key, Buffer.from(body)]));
     hooks = message.hooks;
     if (!message.failed) lookOutside(message.outside);
     if (message.changing.length && !changingShown) settle();
@@ -320,7 +319,7 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
       if (answering !== null && boards[answering] !== thread) boards[answering].post({ type: "drop" });
       answering = boards.indexOf(thread); answeringGood = good;
     }
-    lastPublish = { type: "publish", diagnostics, changing: message.changing, own: boards[answering] === thread, stats: message.digest };
+    lastPublish = { type: "publish", diagnostics, changing: message.changing, own: boards[answering] === thread };
     boards[answering].post({ ...lastPublish, seq: ++publishes });
     if (again) refresh();
   }
@@ -635,16 +634,6 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     if (name.startsWith("task/")) {
       const key = taskKey(name.slice("task/".length));
       return key ? answer(request, response, fail, { kind: "task", key }) : fail(404, "This task is not on the board.");
-    }
-    if (name === "stats" || name.startsWith("stats?")) {
-      const query = new URLSearchParams(name.slice("stats?".length)), asked = query.get("project");
-      if ([...query.keys()].some(key => key !== "project") || query.getAll("project").length > 1) return fail(400, "Stats takes one project key, or none for all projects.");
-      if (!facts) return fail(503, READING);
-      if (!stats) return fail(503, "The board cannot read the logbooks now. It reads again when a logbook changes.");
-      const body = stats.get(asked);
-      if (!body) return fail(404, "This project is not on the board.");
-      response.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Content-Length": body.length });
-      return response.end(request.method === "HEAD" ? undefined : body);
     }
     if (name.startsWith("gate/")) {
       const key = taskKey(name.slice("gate/".length));

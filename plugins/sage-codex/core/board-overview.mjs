@@ -2,11 +2,11 @@ import { LAPSED, LINE, boardAnswer } from "./logbook-fields.mjs";
 import { milestoneName } from "./milestone-rules.mjs";
 import { isOpen, rowState } from "./board-model.mjs";
 import { isSilent, needsLook } from "./agent-flag.mjs";
-import { TEAM } from "./role-policy.mjs";
 import { STOP_STATES } from "./routes.mjs";
 import { cap, isKnown, milestoneSentence, runWord, taskSentence, waitText } from "./state-words.mjs";
 import { measureTotals, runMeasure } from "./usage.mjs";
 import { DAY, time } from "./board-page.mjs";
+import { spentOf } from "./board-stats.mjs";
 import { timesOf } from "./board-time.mjs";
 
 const ENDED = ["merged", "concluded", "abandoned"];
@@ -119,7 +119,7 @@ function taskRow(task, chiefs, names) {
   return value;
 }
 
-const LIVE = ["running", "queued"], HELPERS_MAX = 20;
+const LIVE = ["running", "queued"];
 
 const retried = (task, run) => task.runs.some(other => other.role === run.role && time(other.started) > time(run.started));
 const failedDecision = (task, run) => (task.decisionRows ?? []).findLast(row => String(row.decision ?? "").startsWith(`${run.id} failed: `))?.decision.slice(`${run.id} failed: `.length) ?? null;
@@ -131,52 +131,20 @@ export function runFailure(task, run, reportResult = () => null) {
 
 function agentsOf(model, recent, agents, chiefs) {
   const states = new Map(agents.filter(agent => agent.task?.key && agent.runId).map(agent => [`${agent.task.key.slice(0, agent.task.key.lastIndexOf("/"))}/${agent.runId}`, agent]));
-  const shows = run => LIVE.includes(run.status) || run.status === "failed" || needsLook(run.flag) || !!run.candidate || run.role === "arena-judge";
-  const look = [], byBook = groupBy(model.tasks.filter(task => task.runs.some(shows)), task => task.project);
-  const books = (model.agents?.limits ?? []).map(book => {
-    const all = (byBook.get(book.key) ?? []).flatMap(task => task.runs.map(run => {
-      const agent = run.status === "running" ? states.get(`${book.key}/${run.id}`) : null, flag = run.flag ?? null;
-      return { run, task, agent, flag, state: run.status !== "running" ? null : agent?.state ?? "work", look: run.status === "failed" ? !task.archived && !ENDED.includes(task.state) && recent(run.ended) && !retried(task, run) : needsLook(flag) };
-    }));
-    look.push(...all.filter(item => item.look));
-    const leads = new Map(all.filter(({ run }) => run.role === "lead" && LIVE.includes(run.status)).map(item => [item.task.key, item.run]));
-    const leadOf = ({ run, task }) => {
-      const lead = TEAM.has(run.role) && leads.get(task.key);
-      return lead && time(run.started) !== null && time(lead.started) !== null && time(run.started) > time(lead.started) ? lead : null;
-    };
+  const looks = (task, run) => run.status === "failed" ? !task.archived && !ENDED.includes(task.state) && recent(run.ended) && !retried(task, run) : needsLook(run.flag);
+  const byBook = groupBy(model.tasks, task => task.project);
+  return (model.agents?.limits ?? []).map(book => {
     const known = new Set(chiefs.filter(chief => chief.logbook === book.key).map(chief => chief.id));
-    const chiefOf = item => { const lead = leadOf(item), id = (lead?.status === "running" ? lead : item.run).chief; return known.has(id) ? id : null; };
-    const endedOf = new Map([...leads.values()].map(lead => [lead.id, all.filter(item => !LIVE.includes(item.run.status) && !item.look && leadOf(item)?.id === lead.id)]));
-    const newest = list => [...list].sort((a, b) => time(b.run.started) - time(a.run.started));
-    const ended = [...endedOf.values()].flatMap(list => newest(list).slice(0, HELPERS_MAX));
-    const failedBy = new Map();
-    for (const item of all.filter(item => item.look && item.run.status === "failed")) {
-      const lead = leadOf(item), key = lead?.status === "running" ? `lead ${lead.id}` : `chief ${chiefOf(item)}`;
-      failedBy.set(key, [...failedBy.get(key) ?? [], item]);
-    }
-    const failed = [...failedBy.values()].flatMap(list => newest(list).slice(0, HELPERS_MAX));
-    const failedMore = [...failedBy].filter(([, list]) => list.length > HELPERS_MAX).map(([key, list]) => {
-      const [kind, id] = key.split(" ");
-      return { lead: kind === "lead" ? id : null, chief: kind === "chief" && id !== "null" ? id : null, count: list.length - HELPERS_MAX };
-    });
-    const arenaRun = ({ run }) => !!run.candidate || run.role === "arena-judge";
-    const arenas = new Set(all.filter(item => arenaRun(item) && (LIVE.includes(item.run.status) || recent(item.run.ended))).map(item => item.task.key));
-    const arena = all.filter(item => arenaRun(item) && arenas.has(item.task.key) && !LIVE.includes(item.run.status) && !item.look);
-    const runs = [...new Set([...all.filter(item => LIVE.includes(item.run.status)), ...failed, ...ended, ...arena])].map(item => {
-      const { run, task, flag, state, look } = item;
+    const runs = (byBook.get(book.key) ?? []).flatMap(task => task.runs.filter(run => LIVE.includes(run.status) || looks(task, run)).map(run => {
+      const failed = run.status === "failed", agent = run.status === "running" ? states.get(`${book.key}/${run.id}`) : null, flag = failed ? { level: "red", text: runWord("failed").flag } : run.flag;
       return {
-        id: run.id, role: run.role, status: run.status, chief: chiefOf(item), lead: leadOf(item)?.id ?? null, model: run.model || null, candidate: run.candidate || null,
-        task: { key: task.key, id: task.id, title: task.title, name: task.name, named: task.named }, started: iso(run.started), ended: iso(run.ended), ...runMeasure(run), place: run.place ?? null, look, state, ...(flag ? { flag: { level: flag.level, text: flag.text } } : look && run.status === "failed" && { flag: { level: "red", text: runWord("failed").flag } }),
-        why: run.status === "failed" ? runFailure(task, run)?.text ?? null : item.agent?.why || flag?.why || null,
-        ...(endedOf.has(run.id) && { endedHelpers: endedOf.get(run.id).length }),
+        key: `${book.key}/${run.id}`, id: run.id, role: run.role, status: run.status, chief: known.has(run.chief) ? run.chief : null, candidate: run.candidate || null, task: { key: task.key, id: task.id, title: task.title, name: task.name, named: task.named },
+        started: iso(run.started), ended: iso(run.ended), place: run.place ?? null, look: looks(task, run), state: run.status === "running" ? agent?.state ?? "work" : null, ...(flag && { flag: { level: flag.level, text: flag.text } }),
+        why: failed ? runFailure(task, run)?.text ?? null : agent?.why || flag?.why || null,
       };
-    }).sort((a, b) => (time(a.started) ?? 0) - (time(b.started) ?? 0) || number(a.id) - number(b.id));
-    const byChief = new Map();
-    for (const run of runs) if (book.held.includes(run.id)) byChief.set(run.chief, (byChief.get(run.chief) ?? 0) + 1);
-    return { key: book.key, project: book.group, running: book.running, mac: book.mac, limit: book.limit, queued: book.queued.length,
-      look: all.filter(item => item.look).length, failedMore, byChief: [...byChief].map(([chief, n]) => ({ chief, count: n })).sort((a, b) => number(a.chief) - number(b.chief)), runs };
+    })).sort((a, b) => (time(a.started) ?? 0) - (time(b.started) ?? 0) || number(a.id) - number(b.id));
+    return { key: book.key, project: book.group, mac: book.mac, limit: book.limit, runs };
   });
-  return { books, look };
 }
 
 export function boardOverview(model) {
@@ -190,11 +158,10 @@ export function boardOverview(model) {
 
   const milestones = model.milestones.map(milestone => ({ key: milestone.key, id: milestone.id, name: milestone.name || milestoneName({ id: milestone.id }), goal: milestone.goal || null, project: milestone.group, need: milestone.need && milestoneNeed(milestone.need) }));
 
-  const merged = tasks.filter(task => task.state === "merged" && recent(task.completedAt));
   const chiefs = (model.projects ?? []).flatMap(project => (project.chiefs ?? []).map(chief => ({ ...chief, project: project.key, logbook: chief.key.slice(0, chief.key.lastIndexOf("/")) })));
-  const { books, look } = agentsOf(model, recent, everyAgent(model.agents), chiefs);
-  const leaving = [...merged.map(task => time(task.completedAt)), ...look.filter(item => item.run.status === "failed").map(item => time(item.run.ended))].map(when => when + DAY + 1)
-    .concat(chiefs.flatMap(chief => [time(chief.quietAt), time(chief.passOnAt)]).filter(when => when !== null));
+  const agents = agentsOf(model, recent, everyAgent(model.agents), chiefs), { until, ...spent } = spentOf(tasks, at);
+  const changes = [until, ...agents.flatMap(book => book.runs.filter(run => run.status === "failed").map(run => time(run.ended) + DAY + 1)),
+    ...chiefs.flatMap(chief => [time(chief.quietAt), time(chief.passOnAt)]).filter(when => when !== null)];
 
   const rows = tasks.map(task => taskRow(task, chiefs, taskNames)), { times, finishes } = timesOf(tasks, rows, at), needsOf = groupBy(needs, need => need.project), openOf = groupBy(tasks.filter(isOpen), task => task.group);
   return {
@@ -212,9 +179,10 @@ export function boardOverview(model) {
     tasks: rows,
     times,
     finishes,
+    ...spent,
     milestones,
-    agents: books,
-    next: leaving.length ? Math.min(...leaving) : null,
+    agents,
+    next: Math.min(...changes),
   };
 }
 

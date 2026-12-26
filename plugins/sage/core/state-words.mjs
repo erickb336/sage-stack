@@ -21,7 +21,7 @@ const PHRASE = {
 };
 const ENDS = { __proto__: null, merged: "done", concluded: "done", abandoned: "stopped" };
 const OPEN = Object.keys(PHRASE).filter(state => !ENDS[state]);
-const AGENT_WORD = { __proto__: null, implementer: "implementer", lead: "lead", designer: "designer", pe: "PE", investigate: "investigator", "code-reviewer": "code reviewer", "security-reviewer": "security reviewer", "ux-reviewer": "UX reviewer", qa: "QA agent", "evidence-review": "evidence reviewer", "arena-judge": "arena judge" };
+const AGENT_WORD = { __proto__: null, implementer: "builder", lead: "lead", designer: "designer", pe: "engineering checker", investigate: "researcher", "code-reviewer": "code reviewer", "security-reviewer": "security reviewer", "ux-reviewer": "screen reviewer", qa: "tester", "evidence-review": "report checker", "arena-judge": "judge" };
 export const agentWord = role => AGENT_WORD[role] ?? role;
 export const cap = text => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 export const andOf = list => list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)}` : list[0] ?? "";
@@ -151,6 +151,7 @@ export const runWord = (status, flag = null) => {
   const word = shown(OBJECTS.agent.states[status]);
   return flag && word.word !== UNKNOWN ? { ...word, flag: flag.text, mark: flag.level === "calm" ? word.mark : MARKS.problem, text: `${word.text} · ${flag.text}` } : word;
 };
+export const agentNote = ({ status, flag }) => status === "queued" ? ["waits for a free place", ""] : status === "failed" ? [`${MARKS.problem} failed`, "rd"] : flag?.level === "red" ? [`${MARKS.problem} stopped with no report`, "rd"] : flag ? [flag.level === "amber" ? "longer than usual" : "activity not known", ""] : null;
 export const prName = number => `PR ${number}`;
 export const chiefName = (id, provider) => [provider && `${String(provider).charAt(0).toUpperCase()}${String(provider).slice(1)}`, id].filter(Boolean).join(" · ");
 
@@ -160,6 +161,8 @@ const moved = counts => andOf(MOVED.filter(([kind]) => counts[kind]).map(([kind,
 export const pickupNotes = ({ pickedUp, passedOn }, clock) => [pickedUp && `picked up ${moved(pickedUp)} at ${clock(pickedUp.at)}${pickedUp.lost ? `, ${counted(pickedUp.lost, "run")} lost` : ""}`, passedOn && `passed on to ${passedOn.to} at ${clock(passedOn.at)}`].filter(Boolean).join(" · ");
 export const stoppedAt = (chief) => chief.reason === "ended" ? chief.endedAt : chief.reason === "quiet-8h" ? new Date(Date.parse(chief.heartbeat) + 8 * 3_600_000).toISOString() : chief.heartbeat;
 export const chiefMark = (chief) => chief.session === "stopped" ? chief.reason === "ended" ? "ended" : "stopped" : ["live", "quiet"].includes(chief.session) ? chief.session : UNKNOWN;
+const CHIEF_STOPPED = [`${MARKS.stopped} stopped`, "rd"];
+export const CHIEF_LOOK = { __proto__: null, live: ["● live", "gd"], quiet: ["◐ quiet", "muted"], stopped: CHIEF_STOPPED, ended: CHIEF_STOPPED, [UNKNOWN]: [`${MARKS.unknown} not known`, "muted"] };
 export const ANSWERED_ON = { __proto__: null, board: "on the board", chat: "in the chat", "claude-card": "on a Claude card", "codex-card": "on a Codex card" };
 export const DESIGN_OPTIONS = ["Approve", "Approve with your words", "New version"];
 export const WORDS_MAX = 1000;

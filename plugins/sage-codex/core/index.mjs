@@ -60,7 +60,6 @@ export { boardOverview } from "./board-overview.mjs";
 export { boardPort } from "./page-files.mjs";
 export { boardProjectKey } from "./board-view.mjs";
 export { boardRead } from "./board-reader.mjs";
-export { boardStats } from "./board-stats.mjs";
 export { boardView } from "./board-view.mjs";
 export { branchProtection } from "./branch-protection.mjs";
 export { briefSections } from "./brief.mjs";
