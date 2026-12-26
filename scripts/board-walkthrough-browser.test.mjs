@@ -18,6 +18,7 @@ const SHOTS = process.env.BOARD_SHOTS_DIR ?? null;
 const KEY = id => `shared/sample-app-abc123/${id}`;
 const taskPage = id => `/app/#task?key=${encodeURIComponent(KEY(id))}`;
 const HOUR = 3_600_000;
+const toNoon = 12 - new Date().getUTCHours(), ZONE_AT_NOON = `Etc/GMT${toNoon > 0 ? "-" : "+"}${Math.abs(toNoon)}`;
 let browser;
 before(async () => { browser = await chromium.launch(); });
 after(async () => { await browser?.close(); });
@@ -58,7 +59,7 @@ async function board(t, { empty = false, judge = null } = {}) {
 }
 
 async function open(t, w, path, { width = 1440, height = 900 } = {}) {
-  const context = await browser.newContext({ viewport: { width, height }, colorScheme: "dark", reducedMotion: "reduce" });
+  const context = await browser.newContext({ viewport: { width, height }, colorScheme: "dark", timezoneId: ZONE_AT_NOON, reducedMotion: "reduce" });
   t.after(() => context.close());
   const problems = [];
   await context.route("**/*", route => route.request().url().startsWith(`${w.base}/`) ? route.continue() : route.abort());
@@ -253,7 +254,7 @@ test("T1159 F-T1159-45, F-T1159-44: a browser can pair before the first task, an
 });
 
 test("T1159 F-T1159-13: a damaged board-seen value in the browser shows no line of an earlier visit, never Invalid Date", async t => {
-  const w = await board(t), context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: "dark" });
+  const w = await board(t), context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: "dark", timezoneId: ZONE_AT_NOON });
   t.after(() => context.close());
   await context.addInitScript(() => { localStorage.setItem("board-seen", "sample garbage"); sessionStorage.setItem("board-seen", "not a time"); });
   await context.route("**/*", route => route.request().url().startsWith(`${w.base}/`) ? route.continue() : route.abort());
