@@ -82,7 +82,7 @@ header.top { display: flex; align-items: center; gap: 16px; margin-bottom: 16px;
 a.pill:hover { color: var(--text); }
 .nowpage .work { grid-column: 1; grid-row: 1 / span 3; align-self: start; }
 .nowpage > :not(.work) { grid-column: span 2; }
-.nrows { margin-top: 12px; }
+.nrows, .nh + .muted { margin-top: 12px; }
 .nrow { display: flex; flex-wrap: wrap; justify-content: space-between; align-content: center; align-items: center; gap: 0 12px; min-height: 48px; padding: 8px 0; text-decoration: none; }
 .nrow + .nrow { border-top: 1px solid var(--line); }
 a.nrow:hover, .plist a:hover, .got a:hover, .mi:hover { background: var(--hover); }
@@ -96,7 +96,7 @@ a.nrow:hover, .plist a:hover, .got a:hover, .mi:hover { background: var(--hover)
 .hero.bad { border-color: color-mix(in srgb, var(--fail) 45%, transparent); background: color-mix(in srgb, var(--fail) 8%, var(--card)); }
 .nc .q { margin: 16px 0 8px; font-size: 31px; font-weight: 480; line-height: 1.18; letter-spacing: -.022em; text-wrap: balance; overflow-wrap: anywhere; }
 .btns { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-.panel-in > .btns, .hero > div > :is(.btns, .pair-line) { margin-top: 16px; }
+.panel-in > .btns, .q ~ :is(.btns, .pair-line) { margin-top: 16px; }
 .b { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; padding: 0 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--hover); font-weight: 550; text-decoration: none; }
 .b.first { border-color: var(--amber); background: var(--amber); color: var(--on-amber); }
 .b.calm { border-color: var(--text); background: var(--text); color: var(--bg); }

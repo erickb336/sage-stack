@@ -193,6 +193,30 @@ test("T1137: Archive from the list of projects asks first, names what the logboo
   assert.deepEqual(w.problems, []);
 });
 
+test("F-T1631-43: the archive banner and its Restore belong to the project of the page, not to the project filter", async t => {
+  const w = await openBoard(t), { page } = w, open = hash => page.goto(`${w.origin}/app/${hash}`), harbor = basename(w.dirs.harbor), key = encodeURIComponent(`claude/${harbor}/T1`);
+  const banner = page.locator("[data-archived]");
+  await open(`#pair=${startLink(w.stateDir)}`);
+  await now(page);
+  await open(`#now?p=${harbor}`);
+  await askArchive(page, "harbor");
+  await page.getByRole("dialog", { name: "Archive harbor?" }).getByRole("button", { name: "Archive", exact: true }).click();
+  await banner.waitFor();
+  await page.locator(".nav [data-bar=needs]").click();
+  await page.locator(".answer input:enabled").first().waitFor();
+  assert.deepEqual([await banner.count(), await page.getByText("harbor is archived.").count()], [0, 1], "the question of lantern takes an answer under no banner, and the Undo of harbor stays");
+
+  await open(`#now?p=${basename(w.dirs.lantern)}`);
+  for (const [name, hash] of [["task", `#task?key=${key}`], ["run", `#run?key=${key}&run=R1`], ["milestone", `#milestone?project=${harbor}`]]) for (const [how, go] of [["by link", () => open(hash)], ["after a reload", () => page.reload()]]) {
+    await go();
+    await page.locator(".crumb", { hasText: "harbor" }).waitFor();
+    assert.deepEqual(await banner.evaluateAll(all => all.map(item => item.dataset.archived)), [harbor], `${name} ${how}`);
+  }
+  await banner.getByRole("button", { name: "Restore harbor" }).click();
+  await banner.waitFor({ state: "detached" });
+  assert.equal(w.archived("harbor"), false);
+});
+
 test("T1137 at 390 px: a stale notice cannot satisfy the partial archive assertion; the archive note clears the header and tries again", { timeout: 60_000 }, async t => {
   let readFailure = false;
   const w = await openBoard(t, { viewport: { width: 390, height: 844 }, duringRead: () => { if (readFailure) throw new Error("Sample controlled read failure"); } }), { page } = w;

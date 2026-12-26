@@ -273,6 +273,21 @@ test("F-T1631-1: Now says where to answer each question that the board cannot an
   }
 });
 
+test("F-T1631-40: each card of Now keeps the same space above its buttons, and its text never touches its title", async t => {
+  const above = (page, selector) => page.locator(selector).evaluate(item => Math.round(item.getBoundingClientRect().top - item.previousElementSibling.getBoundingClientRect().bottom));
+  for (const state of ["question", "stopped", "still"]) {
+    const f = await board(t, state), page = await open(t, f, { hash: `#pair=${startLink(f.stateDir)}` });
+    await hero(page).locator(".btns").waitFor();
+    for (const width of [1440, 900, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.equal(await above(page, "[data-part=needs] .btns"), 16, `${state}, ${width} px`);
+    }
+  }
+  const page = await open(t, await board(t, "calm"), { hash: `#now?p=${MAPS}` });
+  await page.getByText("Nothing yet today.").waitFor();
+  assert.equal(await above(page, "[data-part=got] .nh + *"), 12, "an empty card");
+});
+
 test("F-T1631-12: with few tasks, the rows and the counts of Your work now stay together", async t => {
   const page = await open(t, await board(t, "question"), { hash: `#now?p=${NOTES}` });
   await rowsOf(page).first().waitFor();

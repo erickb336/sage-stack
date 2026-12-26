@@ -193,7 +193,7 @@ export function App() {
           <Banner read={read} page={page} project={itsProject} now={now} />
           <PairNote />
           {all && asked && !project && page.list && <p className="banner" role="status">This board shows no project {asked.slice(0, 80)}, so it shows all projects.</p>}
-          {all && <ArchiveLayer all={all} current={project ?? null} now={now} />}
+          {all && <ArchiveLayer all={all} current={path === "question" ? null : itsProject} now={now} />}
           {model && project && page.list && page.bar !== "now" && page.bar !== "results" && page.bar !== "needs" && <ChiefChips chiefs={model.chiefs} filter={chief?.key ?? null} setFilter={setChief} />}
           {body}
         </main>
