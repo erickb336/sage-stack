@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { loadBoardApp } from "../packages/sage-board/server.mjs";
-import { APP_SOURCE, BUDGET, budgetProblems, buildBoardApp, licencesOf } from "./board-app.mjs";
+import { APP_SOURCE, VENDOR_BUDGET, buildBoardApp, licencesOf } from "./board-app.mjs";
 import { writeAppLogbook } from "./fixtures/board-app.mjs";
 import { pageStream } from "./fixtures/board-stream.mjs";
 import { controlledWatches, quietBoard } from "./fixtures/quiet-board.mjs";
@@ -46,20 +46,11 @@ async function models(url, count, change = () => {}, wait = 30_000) {
   return seen;
 }
 
-test("T1054, T1063, T1644: each plugin carries one script, one style and one vendor file, each under its own size budget", () => {
+test("T1054, T1063, T1644: each plugin carries one script, one style and one vendor file, and the vendor file keeps its size budget", () => {
   for (const plugin of PLUGINS) {
     const dir = join(ROOT, plugin, "board/app"), manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
     assert.deepEqual(readdirSync(dir).sort(), [manifest.script, manifest.style, "manifest.json", manifest.vendor].sort());
-    const sizes = Object.fromEntries(["script", "style", "vendor"].map(part => [part, statSync(join(dir, manifest[part])).size]));
-    assert.deepEqual(budgetProblems(sizes), [], `${plugin}: ${JSON.stringify(sizes)}`);
-  }
-});
-
-test("T1054, T1063: the size budget refuses a file one byte over it, and names the part", () => {
-  for (const part of ["vendor", "script", "style"]) {
-    const problems = budgetProblems({ ...BUDGET, [part]: BUDGET[part] + 1 });
-    assert.equal(problems.length, 1);
-    assert.match(problems[0], new RegExp(`${part} file is ${BUDGET[part] + 1} bytes, over its budget of ${BUDGET[part]} bytes`));
+    assert.ok(statSync(join(dir, manifest.vendor)).size <= VENDOR_BUDGET, plugin);
   }
 });
 

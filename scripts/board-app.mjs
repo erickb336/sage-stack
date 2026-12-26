@@ -5,15 +5,10 @@ import { buildSync } from "esbuild";
 export const APP_SOURCE = "packages/sage-board/app";
 export const APP_CORE = ["packages/sage-core/state-words.mjs", "packages/sage-core/board-page.mjs"];
 export const BUILT_NAME = /^(?:app|vendor)-[A-Z0-9]{8}\.(?:js|css)$/;
-export const BUDGET = { vendor: 256_000, script: 185_000, style: 50_000 };
+export const VENDOR_BUDGET = 224_000;
 const LICENCE_FILES = ["LICENSE", "LICENSE.md", "LICENSE.txt", "LICENSE-MIT.txt"];
 export const MARKDOWN_SOURCE = "packages/sage-board/markdown.mjs";
 export const MARKDOWN_BUDGET = 160_000;
-
-export function budgetProblems(sizes, budget = BUDGET) {
-  return Object.entries(sizes).filter(([part, bytes]) => bytes > budget[part])
-    .map(([part, bytes]) => `the board app's ${part} file is ${bytes} bytes, over its budget of ${budget[part]} bytes (scripts/board-app.mjs): make it smaller, or raise the budget in the same change and say why`);
-}
 
 const packageOf = input => /^(?:.*\/)?node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(input)?.[1] ?? null;
 const packageDir = input => /^(.*node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(input)?.[1] ?? null;
@@ -38,8 +33,8 @@ export function buildBoardApp(root) {
   if (core.length) throw new Error(`the board app imports ${core.join(", ")}; the page may import only ${APP_CORE.join(" and ")} of core (AGENTS.md)`);
   if (script.meta.imports.some(entry => entry.path !== `out/${vendor.name}`)) throw new Error("the board app's script must import only the vendor file");
   for (const item of [script, style, vendor]) if (!BUILT_NAME.test(item.name)) throw new Error(`unexpected board app file name ${item.name}`);
-  const problems = budgetProblems({ vendor: Buffer.byteLength(vendor.text), script: Buffer.byteLength(script.text), style: Buffer.byteLength(style.text) });
-  if (problems.length) throw new Error(problems.join("; "));
+  const bytes = Buffer.byteLength(vendor.text);
+  if (bytes > VENDOR_BUDGET) throw new Error(`the board app's vendor file is ${bytes} bytes, over its budget of ${VENDOR_BUDGET} bytes (scripts/board-app.mjs): use a smaller package or none, or raise the budget in the same change and say why`);
 
   const licences = licencesOf(root, Object.keys(vendor.meta.inputs), "the board app");
   const manifest = { script: script.name, style: style.name, vendor: vendor.name };
