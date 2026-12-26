@@ -17,15 +17,13 @@ const source = (id, tasks, tables = {}, records = []) => ({ id, label: id, diagn
 const observation = (kind, data, extra = {}) => ({ id: "O1", task: "T1", kind, source: "sample recorder", basis: "observed", observedAt: now, recordedAt: now, data, ...extra });
 const lineOf = line => line && { never: line.never, text: line.text };
 
-test("board columns use every required state and completion dates, not latest activity", () => {
+test("the board shows each open task, and a finished one by its completion date, not by its latest activity", () => {
   const states = ["framed", "designing", "awaiting-you", "briefed", "building", "repairing", "held", "replan", "reviewing", "verifying", "verified", "pr-ready", "merged", "concluded", "abandoned", "merged"];
   const tasks = states.map((state, i) => task(`T${i + 1}`, state));
   const records = [13, 14, 16].map(n => observation("completion", { state: states[n - 1], at: n === 13 ? "2026-10-01T20:00:00Z" : "2026-10-01T19:59:59Z" }, { id: `O${n}`, task: `T${n}` }));
   const decision = { task: "T14", at: now, decision: "sample recent activity" };
   const model = buildBoardModel([source("one", tasks, { decisions: [decision] }, records)], { now });
-  assert.deepEqual(model.columns.map(c => c.tasks.length), [1, 2, 5, 4, 0, 1]);
-  assert.deepEqual(model.columns.find(c => c.key === "review").tasks.map(t => t.id).sort(), ["T11", "T12", "T10", "T9"].sort());
-  assert.equal(model.tasks.find(t => t.id === "T15").column, null);
+  assert.deepEqual(model.shown.map(card => card.id).sort(), tasks.map(row => row.id).filter(id => !["T14", "T15", "T16"].includes(id)).sort());
   assert.deepEqual(["T13", "T14", "T16"].map(id => cardOf(model, id).visible), [true, false, false]);
   assert.match(renderBoardStatus(model), /merged 2 · concluded 1\b/, "status still counts old completions");
   for (const state of ["merged", "concluded"]) {
@@ -151,7 +149,7 @@ test("T218 N2: with no PR observation, the newest ledger head for the task's PR 
   assert.deepEqual(t2.cycles[0].steps.map(s => s.status), ["unknown", "unknown", "unknown"]);
 });
 
-test("T218 N7: the last activity is the newest run, verdict or decision, and a column lists needs-you first, then the newest", t => {
+test("T218 N7: the last activity is the newest run, verdict or decision, and the list puts needs-you first, then the newest", t => {
   const model = logbook(t, {
     tasks: [task("T1", "framed"), task("T2", "framed"), task("T3", "framed"), task("T4", "held"), task("T5", "building")],
     runs: [{ id: "R1", task: "T1", role: "pe", status: "done", started: at(50), ended: at(45) }, { id: "R2", task: "T5", role: "implementer", status: "running", started: at(2) }],
@@ -161,8 +159,7 @@ test("T218 N7: the last activity is the newest run, verdict or decision, and a c
   });
   const last = id => model.tasks.find(x => x.id === id).lastActivity;
   assert.equal(last("T1"), at(45)); assert.equal(last("T2"), at(30)); assert.equal(last("T3"), null);
-  assert.deepEqual(model.columns.find(c => c.key === "backlog").tasks.map(x => x.id), ["T2", "T1", "T3"]);
-  assert.deepEqual(model.columns.find(c => c.key === "building").tasks.map(x => x.id), ["T4", "T5"]);
+  assert.deepEqual(model.shown.map(x => x.id), ["T4", "T5", "T2", "T1", "T3"]);
 });
 
 test("T218 N8: a moved finding shows on its old task as moved to the new task, and on the new task as from the old one", t => {
@@ -330,18 +327,18 @@ test("T314 R1042-2: the board checks a display name again: a bad one is not show
   assert.equal(model.archived.length, 0, "only archived: true archives");
 });
 
-test("T314: an archived project's tasks leave the columns and the counts, and the archived group names it, with what needs you there", t => {
+test("T314: an archived project's tasks leave the list and the counts, and the archived group names it, with what needs you there", t => {
   const model = logbooks(t, [
     { folder: "live", tasks: [task("T1", "framed"), task("T2", "awaiting-you")] },
     { folder: "old", tasks: [task("T1", "framed"), task("T2", "awaiting-you"), task("T3", "building")], config: { name: "Old app", archived: true } },
   ]);
-  assert.deepEqual(model.columns.flatMap(column => column.tasks.map(card => `${card.projectName} ${card.id}`)), ["live T1", "live T2"]);
-  assert.deepEqual(model.counts, { tasks: 2, needsOwner: 1, recordedAgents: 0, inferredWork: 0, inReview: 0 });
+  assert.deepEqual(model.shown.map(card => `${card.projectName} ${card.id}`), ["live T2", "live T1"]);
+  assert.deepEqual(model.counts, { tasks: 2, needsOwner: 1, recordedAgents: 0, inferredWork: 0 });
   assert.deepEqual(model.archived, [{ key: "old-000001", name: "Old app", tasks: 3, needsOwner: 1 }]);
   assert.equal(model.tasks.filter(card => card.archived).length, 3, "its tasks stay in the model, for their task pages");
 });
 
-test("T314: a card has the task's priority and kind from their fixed lists; a column puts needs-you first, then P0 to P3, then no priority", t => {
+test("T314: a card has the task's priority and kind from their fixed lists; the list puts needs-you first, then P0 to P3, then no priority", t => {
   const model = logbooks(t, [{ tasks: [
     task("T1", "framed", { priority: "", kind: "docs" }),
     task("T2", "framed", { priority: "P2", kind: "bug-fix" }),
@@ -349,17 +346,13 @@ test("T314: a card has the task's priority and kind from their fixed lists; a co
     task("T4", "framed", { priority: "urgent" }),
     task("T5", "framed", { priority: "P3" }),
   ] }]);
-  assert.deepEqual(model.columns[0].tasks.map(card => [card.id, card.priority, card.kind]), [["T3", "P0", ""], ["T2", "P2", "bug-fix"], ["T5", "P3", ""], ["T1", "", "docs"], ["T4", "", ""]]);
+  assert.deepEqual(model.shown.map(card => [card.id, card.priority, card.kind]), [["T3", "P0", ""], ["T2", "P2", "bug-fix"], ["T5", "P3", ""], ["T1", "", "docs"], ["T4", "", ""]]);
 });
 
-test("T314 R1040-4: Done stays newest first whatever the priority; the other columns sort by priority", () => {
-  const decisions = [{ task: "T1", at: "2026-10-05T10:00:00Z", decision: "state merged", why: "task set" }, { task: "T2", at: "2026-10-07T10:00:00Z", decision: "state merged", why: "task set" }];
-  const model = buildBoardModel([source("one", [task("T1", "merged", { priority: "P0" }), task("T2", "merged", { priority: "P3" }), task("T3", "framed", { priority: "P3" }), task("T4", "framed", { priority: "P0" })], { decisions })], { now });
-  assert.deepEqual(model.columns.find(column => column.key === "done").tasks.map(card => card.id), ["T2", "T1"]);
-  assert.deepEqual(model.columns.find(column => column.key === "backlog").tasks.map(card => card.id), ["T4", "T3"]);
+test("T314 R1040-4: a task that needs you comes before a more urgent one that does not", () => {
   const gates = [{ id: "G1", task: "T3", question: "Sample: which option?", answer: "" }];
   const gated = buildBoardModel([source("one", [task("T3", "framed", { priority: "P3" }), task("T4", "framed", { priority: "P0" })], { gates })], { now });
-  assert.deepEqual(gated.columns[0].tasks.map(card => [card.id, card.reasons.length > 0]), [["T3", true], ["T4", false]]);
+  assert.deepEqual(gated.shown.map(card => [card.id, card.reasons.length > 0]), [["T3", true], ["T4", false]]);
 });
 
 test("T314 R1043-4: the board refuses a display name that is not in the composed form (NFC), and shows the next name", t => {
@@ -407,16 +400,14 @@ test("T280, T1099: a verified task that needs you shows its Merge step as needs 
   const clean = { ledger: ["checks-pass", "review-clean", "qa-pass"].map(kind => ({ task: "T1", pr: "41", sha: head, kind, cycle: "1", at: now })) };
   const verified = (landing, autopilot = true, tables = clean) => oneTask(task("T1", "verified", { pr: "41" }), tables, [observation("mode", { autopilot })], {}, landing);
   const noHead = verified(() => assert.fail("never check an unknown head"), false, {});
-  assert.equal(noHead.column, "review");
   assert.match(noHead.loop.now.text, /not checked.*does not know the last commit of PR 41/);
   const deny = () => ({ ok: false, reason: "T1 has open findings: F-T1-1. Fix them." });
   for (const refused of [oneTask(task("T1", "pr-ready", { pr: "41" }), clean, [observation("mode", { autopilot: false })], {}, deny), verified(deny)]) {
-    assert.deepEqual([refused.column, refused.reasons, refused.loop.steps.at(-1).status], ["review", [], "blocked"]);
+    assert.deepEqual([refused.mergeCheck.ok, refused.reasons, refused.loop.steps.at(-1).status], [false, [], "blocked"]);
     assert.match(refused.loop.now.text, /refuses aaaaaaa.*open findings/);
     assert.equal(refused.loop.steps.at(-1).detail, refused.loop.now.text);
   }
   const noCheck = verified(null);
-  assert.equal(noCheck.column, "review");
   assert.match(noCheck.loop.now.text, /not checked on aaaaaaa.*cannot run/);
   assert.equal(taskWord(noCheck).word, "needs you");
   assert.equal(line(noCheck).at(-1), "Merge: need", "the step agrees with the task's word, not 'waiting'");
@@ -424,9 +415,9 @@ test("T280, T1099: a verified task that needs you shows its Merge step as needs 
   const held = verified(deny, true, { ...clean, gates });
   assert.equal(held.loop.steps.at(-1).detail, "The merge check refuses aaaaaaa. T1 has open findings: F-T1-1. Fix them. Held at gate G1 (the question above).");
   const ready = verified(passes, false), auto = verified();
-  assert.deepEqual([ready.column, ready.reasons.map(reason => reason.kind)], ["ready", ["merge"]]);
+  assert.deepEqual([ready.mergeCheck.ok, ready.reasons.map(reason => reason.kind)], [true, ["merge"]]);
   assert.match(ready.loop.steps.at(-1).detail, /does not check the PR's head branch.*merge waits for you/);
-  assert.deepEqual([auto.column, auto.mergeCheck.ok], ["ready", true]);
+  assert.deepEqual([auto.mergeCheck.ok, auto.reasons], [true, []]);
   assert.equal(line(auto).at(-1), "Merge: idle", "with nothing for you, autopilot's merge is the chief's");
 });
 
@@ -511,8 +502,8 @@ test("T1417: a fix shows its route and its state: in the build, merged, and conc
   const ledger = (pr, ...kinds) => ({ ledger: kinds.map(kind => ({ task: "T1", pr, sha: head, kind, cycle: "1", at: now })) });
   const building = fix("building", {}, { runs: [{ id: "R7", task: "T1", role: "implementer", status: "running", started: now }] });
   const merged = fix("merged", { pr: "41" }, ledger("41", "checks-pass", "review-clean")), concluded = fix("concluded", {}, ledger("", "evidence-clean"));
-  assert.deepEqual([building, merged, concluded].map(card => [card.column, taskWord(card).word, card.loop.now.text, card.problems]), [
-    ["building", "in progress", "The implementer is at work on the build.", []], ["done", "done", "Merged.", []], ["done", "done", "Closed with no merge.", []]]);
+  assert.deepEqual([building, merged, concluded].map(card => [taskWord(card).word, card.loop.now.text, card.problems]), [
+    ["in progress", "The implementer is at work on the build.", []], ["done", "Merged.", []], ["done", "Closed with no merge.", []]]);
   assert.deepEqual(line(building), ["Plan: done", "Build: run", "Review 1 of 1: wait", "Merge: wait"]);
   assert.deepEqual(building.loop.steps[2].parts.map(([name]) => name), ["checks", "code review"], "a fix has no QA");
   assert.deepEqual(line(merged), ["Plan: done", "Build: done", "Review 1 of 1: done", "Merge: done"]);

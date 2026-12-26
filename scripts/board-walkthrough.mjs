@@ -23,15 +23,16 @@ const FFMPEG_HELP = "The walkthrough needs ffmpeg 6 or later to write the GIF an
 const CAPTIONS = {
   1: ["1", "Now", "what moves, and what you got today"],
   2: ["2", "Needs you", "the question that waits for your answer"],
-  3: ["3", "A task", "its state, its next step and its agents"],
+  3: ["3", "Work", "where each task is, and why it waits"],
+  4: ["4", "A task", "its question, its agents and what it is for"],
 };
 export const TOUR_CAPTIONS = {
   1: ["1", "Now", "what needs you, what moves and what you got today"],
   2: ["2", "Needs you", "the question that waits for your answer"],
-  3: ["3", "Work", "every task, by milestone, priority, chief or state"],
-  4: ["4", "A task", "its state, its next step and its agents"],
-  5: ["5", "Agents", "each chief, its leads and their helpers, against the limits"],
-  6: ["6", "Pull requests", "each open PR, by what happens next"],
+  3: ["3", "Work", "where each task is, and why it waits"],
+  4: ["4", "A task", "its question, its agents and what it is for"],
+  5: ["5", "The list", "every task, by step, milestone, priority or chief"],
+  6: ["6", "Agents", "each chief, its leads and their helpers, against the limits"],
   7: ["7", "Results", "merged PRs, agent time and tokens of the last 8 weeks"],
   8: ["8", "Archive", "the projects that you put away, ready to restore"],
 };
@@ -136,65 +137,6 @@ function director(page, shot, st) {
     st.cap.parts = parts;
     await play(0.125, p => { st.cap.a = p; });
   };
-  return { play, box, moveCamera, moveCursor, caption };
-}
-
-async function film(page, base, shot, st) {
-  const files = new Map(), { play, box, moveCamera, moveCursor, caption: show } = director(page, shot, st), caption = key => show(CAPTIONS[key]);
-  await page.context().route(`${base}/__walk/*`, route => route.fulfill({ status: 200, contentType: "image/png", body: readFileSync(files.get(new URL(route.request().url()).pathname.split("/").pop())) }));
-
-  await page.goto(`${base}/app/#now`);
-  await page.locator("[data-part=needs]").waitFor();
-  await page.mouse.move(-10, -10);
-  await page.waitForTimeout(500);
-  const needs = await box(page.locator("[data-part=needs]")), question = await box(page.locator("[data-part=needs] button[data-key]").first());
-  const taskLink = page.locator("[data-part=work] a", { hasText: "Sample sync design" }), link = await box(taskLink);
-  files.set("first.png", await shot());
-
-  await play(1.0);
-  const onNeeds = camera(needs, 1.45);
-  await caption(2);
-  const q = onScreen(onNeeds, { x: question.x + 40, y: question.y + question.h / 2 + 4 }), start = { ...st.cursor };
-  await moveCamera(onNeeds, 0.9, e => { st.cursor.x = mix(start.x, q.x, e * 0.35); st.cursor.y = mix(start.y, q.y, e * 0.35); });
-  await moveCursor(q, 0.45);
-  await play(1.1);
-  const onLink = { x: link.x + link.w * 0.45, y: link.y + link.h / 2 + 3 };
-  await moveCamera({ s: 1, tx: 0, ty: 0 }, 0.6);
-  await moveCursor(onLink, 0.6);
-  await play(0.2);
-  st.cursor.press = true; st.ring = { x: st.cursor.x, y: st.cursor.y, r: 8, a: 0.9 };
-  await shot();
-  st.cursor.press = false;
-  files.set("before.png", await shot());
-
-  await taskLink.click();
-  const heading = page.locator("main h1", { hasText: "Sample sync design" });
-  await heading.waitFor();
-  await page.waitForTimeout(300);
-  const clicked = { ...st.cursor }, from = { x: onLink.x, y: 150 };
-  st.cam = { s: 1, tx: 0, ty: 0 };
-  Object.assign(st.cursor, from);
-  st.fade = { src: `${base}/__walk/before.png`, a: 1 };
-  st.cap.parts = CAPTIONS[3];
-  await play(0.35, p => { st.fade.a = 1 - ease(p); st.ring = { x: clicked.x, y: clicked.y, r: mix(8, 30, p), a: 0.9 * (1 - p) }; });
-  st.fade = null; st.ring = null;
-  const head = await box(heading), meta = await box(page.getByText(/^At work now/i).first());
-  const pill = await box(page.locator("main").getByText("needs you", { exact: true }).first());
-  await play(0.5);
-  const onTask = camera({ x: head.x - 10, y: head.y - 30, w: 860, h: meta.y + meta.h - head.y + 40 }, 1.4);
-  const to = onScreen(onTask, { x: pill.x + pill.w * 0.5, y: pill.y + pill.h + 8 });
-  await moveCamera(onTask, 0.9, e => { st.cursor.x = mix(from.x, to.x, e); st.cursor.y = mix(from.y, to.y, e); });
-  await play(1.6);
-
-  st.fade = { src: `${base}/__walk/first.png`, a: 0 };
-  await play(0.6, p => {
-    st.fade.a = ease(p);
-    st.cap = p < 0.5 ? { parts: CAPTIONS[3], a: 1 - 2 * p } : { parts: CAPTIONS[1], a: 2 * p - 1 };
-  });
-}
-
-async function tourFilm(page, base, shot, st) {
-  const { play, box, moveCamera, moveCursor, caption } = director(page, shot, st), whole = { s: 1, tx: 0, ty: 0 };
   const centre = r => ({ x: r.x + Math.min(r.w / 2, 60), y: r.y + r.h / 2 + 3 });
   const click = async (locator, then) => {
     await moveCursor(centre(await box(locator)), 0.7);
@@ -204,12 +146,51 @@ async function tourFilm(page, base, shot, st) {
     st.cursor.press = false;
     await locator.click();
     await then();
-    st.scroll = 0;
+    if (st.scroll !== undefined) st.scroll = 0;
     await page.waitForTimeout(300);
     const at = { ...st.ring };
     await play(0.35, p => { st.ring = { x: at.x, y: at.y, r: mix(8, 30, p), a: 0.9 * (1 - p) }; });
     st.ring = null;
   };
+  return { play, box, moveCamera, moveCursor, caption, click };
+}
+
+async function film(page, base, shot, st) {
+  const { play, box, moveCamera, moveCursor, caption: show, click } = director(page, shot, st), caption = key => show(CAPTIONS[key]);
+  let first;
+  await page.context().route(`${base}/__walk/first.png`, route => route.fulfill({ status: 200, contentType: "image/png", body: readFileSync(first) }));
+
+  await page.goto(`${base}/app/#now`);
+  await page.locator("[data-part=needs]").waitFor();
+  await page.mouse.move(-10, -10);
+  await page.waitForTimeout(500);
+  const needs = await box(page.locator("[data-part=needs]")), question = await box(page.locator("[data-part=needs] button[data-key]").first());
+  first = await shot();
+
+  await play(1.0);
+  const onNeeds = camera(needs, 1.45);
+  await caption(2);
+  const q = onScreen(onNeeds, { x: question.x + 40, y: question.y + question.h / 2 + 4 }), start = { ...st.cursor };
+  await moveCamera(onNeeds, 0.9, e => { st.cursor.x = mix(start.x, q.x, e * 0.35); st.cursor.y = mix(start.y, q.y, e * 0.35); });
+  await moveCursor(q, 0.45);
+  await play(1.1);
+  await moveCamera({ s: 1, tx: 0, ty: 0 }, 0.6);
+  await click(page.locator(".nav a[data-bar=work]"), () => page.locator(".kan [data-task]").first().waitFor());
+  await caption(3);
+  await play(1.6);
+  await click(page.locator(".kan [data-task]", { hasText: "Sample sync design" }), () => page.locator(".side .folds").waitFor());
+  await caption(4);
+  await play(2.2);
+
+  st.fade = { src: `${base}/__walk/first.png`, a: 0 };
+  await play(0.6, p => {
+    st.fade.a = ease(p);
+    st.cap = p < 0.5 ? { parts: CAPTIONS[4], a: 1 - 2 * p } : { parts: CAPTIONS[1], a: 2 * p - 1 };
+  });
+}
+
+async function tourFilm(page, base, shot, st) {
+  const { play, box, moveCamera, caption, click } = director(page, shot, st), whole = { s: 1, tx: 0, ty: 0 };
   const visit = async (locator, heading, key) => {
     await click(locator, () => page.locator("main h1", { hasText: heading }).first().waitFor());
     await caption(TOUR_CAPTIONS[key]);
@@ -232,19 +213,20 @@ async function tourFilm(page, base, shot, st) {
   await zoomOn(page.locator("[data-part=needs]"), 2);
 
   await visit(nav("work"), "Work", 3);
-  await play(2);
-  await scroll(320, 1.6);
-  await play(1.5);
-  await visit(page.locator("main a", { hasText: "Sample sync design" }).first(), "Sample sync design", 4);
+  await play(3);
+  await click(page.locator(".kan [data-task]", { hasText: "Sample sync design" }), () => page.locator(".side .folds").waitFor());
+  await caption(TOUR_CAPTIONS[4]);
   await play(3.5);
+  await click(page.locator(".panel").getByRole("button", { name: "Close" }), () => page.locator(".side").waitFor({ state: "detached" }));
+  await visit(page.locator(".pills a", { hasText: "List" }), "Work", 5);
+  await play(1.5);
+  await scroll(420, 1.6);
+  await play(1.5);
 
-  await visit(nav("agents"), "Agents", 5);
+  await visit(nav("agents"), "Agents", 6);
   await play(2);
   await scroll(420, 1.8);
   await play(2);
-  await visit(nav("work"), "Work", 3);
-  await visit(page.locator(".pills a", { hasText: "Pull requests" }), "Work", 6);
-  await play(3.5);
   await visit(nav("results"), "Results", 7);
   await play(2);
   await scroll(360, 1.6);
@@ -316,6 +298,7 @@ export async function record({ theme = "dark", tour = false, fps = FPS, browserP
     page.on("pageerror", error => problems.push(String(error)));
     await page.goto(`${base}/app/#pair=${startLink(stateDir)}`);
     await page.getByText(/^This browser is paired\./).waitFor();
+    await page.getByRole("button", { name: "Close" }).click();
     const local = [dir, homedir(), ...[process.env.USER, process.env.LOGNAME].filter(name => name && name.length > 2)];
     const st = { theme, fps, colors: THEMES[theme], cam: { s: 1, tx: 0, ty: 0 }, cursor: { x: 1180, y: 560, press: false }, ring: null, cap: { parts: CAPTIONS[1], a: 1 }, fade: null };
     let count = 0, lastCap = null;

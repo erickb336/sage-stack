@@ -1,6 +1,6 @@
 import { LINE } from "./logbook-fields.mjs";
 import { ENDED } from "./milestone-rules.mjs";
-import { rowState } from "./board-model.mjs";
+import { inDesign, rowState } from "./board-model.mjs";
 import { boardOverview, isMoving, milestoneSays } from "./board-overview.mjs";
 import { headlineOf } from "./board-page.mjs";
 import { BOARD_PORT } from "./message.mjs";
@@ -32,7 +32,7 @@ function waitNext(task) {
   if (!task.waitLine || task.loop.now.needs && !task.waitLine.never) return null;
   const open = task.waits.filter(wait => !wait.met);
   return task.waitLine.never ? "Nothing until the wait changes. Ask the chief to remove the wait, or to drop this task."
-    : `Starts when ${open.map(wait => wait.breakdown ? "you approve the breakdown" : `${wait.id} merges`).join(" and ")}.${task.column === "design" ? " Its design and PE may run before." : ""}`;
+    : `Starts when ${open.map(wait => wait.breakdown ? "you approve the breakdown" : `${wait.id} merges`).join(" and ")}.${inDesign(task) ? " Its design and PE may run before." : ""}`;
 }
 const goneText = task => { const note = goneNote(task); return note ? `\nThe folder ${md(note.name)} of ${md(note.run)} is not on this Mac now, so sage cannot read the branch there. The next review step of ${md(task.id)} stops until the folder is back.` : ""; };
 const providerText = (name, task) => name ? md(name) : `${md(title(task.providerStandIn))} (${task.shared ? "the run names no chief" : "logbook source"})`;
@@ -48,7 +48,7 @@ export function renderTaskText(task) {
   const head = task.currentHead ? `${md(task.currentHead)}${task.headBasis === "ledger" ? " (newest verdict)" : ""}` : "not recorded";
   const where = row => row.movedTo ? ` · moved to ${md(row.movedTo)}` : row.movedFrom ? ` · from ${md(row.movedFrom)}` : "";
   const rows = task.loop.steps.map(step => `${MARK[status(step.status)]} ${md(step.label)}: ${WORD[status(step.status)]}${step.detail ? ` · ${md(step.detail)}` : ""}${step.parts?.length ? `\n  ${step.parts.map(([name, value]) => `${MARK[status(value)]} ${md(name)}: ${WORD[status(value)]}`).join(" · ")}` : ""}`).join("\n");
-  const holder = `${task.shared ? `Owning chief: ${md(task.holder)}${task.owner?.unlisted ? `\n${md(`${task.owner.id} is not in chiefs.tsv, so the board does not know its provider.`)}` : ""}\n` : ""}${task.old ? `${md(`${oldWhat(task, "of")}.${task.old.finished ? "" : " The move did not take it to the shared logbook."} It stays there, read-only, and its number belongs to that old logbook.`)}\n` : ""}`;
+  const holder = `${task.shared ? `Owning chief: ${md(task.holder)}${task.owner?.unlisted ? `\n${md(`${task.owner.id} is not in chiefs.tsv, so the board does not know its provider.`)}` : ""}\n` : ""}${task.old ? `${md(`${oldWhat(task, "of")}.${task.old.finished || task.moved ? "" : " The move did not take it to the shared logbook."} It stays there, read-only, and its number belongs to that old logbook.`)}\n` : ""}`;
   return `**${md(task.title)}** ${md(task.id)}${task.was ? ` · ${md(task.was)}` : ""}\n${md(task.holder ?? task.sourceLabel)} · ${md(task.projectName)}${wordText(task)} · ${md(task.size)}${tagText(task)}${task.risk ? ` · risk: ${md(task.risk)}` : ""}${task.pr ? ` · PR ${prUrl(task) ? `[${md(task.pr)}](${mdUrl(prUrl(task))})` : md(task.pr)}` : ""}\n${holder}\n**Loop**\n${stepText(task)}\n${nowText(task)}\n${rows}\nRecorded state: ${md(task.state)} · repair round ${md(task.round)} · last commit ${head}\n\n**Brief**\nGoal: ${mdBlock(task.briefFields.goal ?? "not recorded")}\nAcceptance: ${mdBlock(task.briefFields.acceptance ?? "not recorded")}\n\nFull brief:\n${mdBlock(task.brief ?? "No verified brief content is available.")}\n\n**Agent runs**\n${task.runs.map(r => `${md(r.id)} ${providerText(r.provider, task)} · ${md(r.role)}${r.checkoutName ? ` · checkout ${md(r.checkoutName)}${r.checkoutGone ? " (gone)" : r.checkoutGone === null ? " (not checked)" : ""}` : ""} · ${md(runWord(r.status, r.flag).text)} · ${md(task.runClocks?.[r.id]?.text ?? runTime(r))} · ${md(measureLabel(r))}`).join("\n") || "No runs recorded."}${goneText(task)}\n\n**Evidence**\n${task.ledger.map(r => `${md(r.kind || `verdict ${UNKNOWN}`)} · cycle ${md(r.cycle || UNKNOWN)} · ${md(r.sha || `commit ${UNKNOWN}`)} · ${md(r.run || `run ${UNKNOWN}`)} · ${md(r.at || `time ${UNKNOWN}`)}`).join("\n") || "No verdicts recorded."}${evidenceArtifacts(task).map(r => `\n\n${md(r.data.label)} · ${md(r.source)} · ${md(r.observedAt)} · ${md(r.data.run ?? "run unknown")} · digest verified\n${mdBlock(r.content.text)}`).join("")}\n\n**Findings**\n${task.findings.map(r => `${md(SEVERITIES.includes(r.severity) ? r.severity : `severity ${UNKNOWN}`)} · ${md(r.summary)} · ${md(r.status)}${where(r)}${r.reason ? ` · ${md(r.reason)}` : ""}`).join("\n") || "No findings recorded."}\n\n**Artifacts**\n${task.artifacts.map(r => `${md(r.data.label)} · ${md(r.data.url ?? (r.content?.verified ? "local artifact; digest verified" : "local artifact; content not verified"))}`).join("\n") || "No artifacts recorded."}\n\n**Latest decisions**\n${task.decisions.map(decisionRow).join("\n") || NO_DECISIONS}`;
 }
 const movedText = item => `${item.tasks === 1 ? "1 open task has a new number" : `${item.tasks} open tasks have new numbers`}, and each card shows its old number. Finished tasks stay in Done as Old and read-only${item.finished ? `, except ${item.finished === 1 ? "1 finished task of a milestone, which moved with its milestone and has" : `${item.finished} finished tasks of milestones, which moved with their milestones and have`} a new number too` : ""}. The old-to-new map is move-map.html in the logbook folder ${item.folder}, on this Mac.`;
@@ -105,7 +105,7 @@ function problemLine(model, need, ref) {
 }
 function movingLine(task, tasks, ref) {
   const run = task.runs.filter(run => run.status === "running").sort((a, b) => flagRank(a.flag) - flagRank(b.flag))[0];
-  const { says, mark } = taskSentence(task, id => tasks.get(`${task.project}/${id}`)?.name ?? id, false);
+  const { says, mark } = taskSentence(task, id => tasks.get(`${task.project}/${id}`)?.name ?? id);
   const problem = task.problems?.length ? ownText(task, task.problems[0].text).split(/(?<=\.)\s/)[0].replace(/\.$/, "") : null;
   if (run && needsLook(run.flag)) ref([`${task.key}/${run.id}`, run.id]);
   const clock = !run ? "" : needsLook(run.flag) ? run.flag.text : run.flag ? run.flag.why : task.runClocks?.[run.id]?.text;
@@ -117,11 +117,11 @@ function doneText(task, today) {
 }
 function milestoneText(milestone, tasks) {
   const name = milestone.name ? cut(milestone.name) : "A milestone with no name";
-  const { says, need, mark } = milestoneSays(milestone, milestone.tasks.map(key => tasks.get(key)).filter(Boolean), false);
+  const { says, needsYou } = milestoneSays(milestone, milestone.tasks.map(key => tasks.get(key)).filter(Boolean));
   const next = milestone.state === "active" && (milestone.next ? tasks.get(milestone.next.key) : null);
   const more = milestone.state === "dropped" ? ` ${plural(milestone.open, "task")} ${milestone.open === 1 ? "is" : "are"} still in it. Ask the chief to take ${milestone.open === 1 ? "the task" : "each task"} out of the milestone.`
-    : need ? " See Needs you." : milestone.state !== "active" ? "" : next ? ` Next, ${sentence(cut(next.name))}` : " No task can move now.";
-  return `- ${mark} ${name}: ${plain(says)}.${more}`;
+    : needsYou ? " See Needs you." : milestone.state !== "active" ? "" : next ? ` Next, ${sentence(cut(next.name))}` : " No task can move now.";
+  return `- ${MARKS.milestone} ${name}: ${plain(says)}.${more}`;
 }
 const part = (label, groups, empty, grouped, extra = "") => {
   const shownGroups = groups.filter(group => group.lines.length);
@@ -152,7 +152,7 @@ export function renderBoardText(model, { port = BOARD_PORT } = {}) {
       ...order.filter(item => !item.reason.breakdown).flatMap(item => needLines(model, item.task, item.reason, ref)),
       ...stopped.map(chief => (ref([chief.key, chief.id]), `- ${chief.named ? `The chief ${plain(chief.name)}` : `A ${chiefName(null, chief.provider) || "sage"} chief`} stopped at ${localTime(stoppedAt(chief)).time} with ${plural(chief.tasks, "open task")}. ${chief.tasks === 1 ? "It stays open until a free session takes it. To move it" : "They stay open until a free session takes each one. To move one"} now, tell any chat to take it.`)),
     ];
-    const shown = model.columns.flatMap(column => column.tasks).filter(mine);
+    const shown = model.shown.filter(mine);
     const moving = shown.filter(isMoving).sort((a, b) => b.agents.some(agent => !agent.stale) - a.agents.some(agent => !agent.stale));
     const done = shown.filter(task => rowState(task) === "done" && task.completedAt && localTime(new Date(task.completedAt).toISOString()).date >= yesterday).sort((a, b) => b.completedAt - a.completedAt);
     const releases = (model.releases ?? []).filter(entry => mine(entry) && !entry.archived).flatMap(entry => entry.releases.filter(release => release.missing || !["done", "stopped"].includes(release.word)));

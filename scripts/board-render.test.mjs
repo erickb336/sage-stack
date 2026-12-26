@@ -137,7 +137,7 @@ test("T233, T1217: Needs you lists a breakdown approval first, then the mileston
     "- ◫ Loop: 1 of 4 tasks merged, 3 cannot start. No task can move now.",
     "- ◫ Changes: you asked for changes. The chief revises the breakdown.",
   ].join("\n"), "M5 is done, so it has no line");
-  assert.equal(text.split("\n").at(-1), "Ref: T30 M3 claude/sage-ff5ee2/G12 M2 T21 M7 T70 claude/sage-ff5ee2/G15 T41 T40 T12 PR 12 M1 M4 M6 M8 M9");
+  assert.equal(text.split("\n").at(-1), "Ref: T30 M3 claude/sage-ff5ee2/G12 M2 T21 M7 T70 claude/sage-ff5ee2/G15 T12 PR 12 T40 T41 M1 M4 M6 M8 M9");
   const plain = renderBoardText(sample([row("T1", "framed")], { gates: [{ id: "G1", task: "T1", question: "Ship it?", options: "yes|no", answer: "" }] }));
   assert.equal(partOf(plain, "Needs you"), "- Sample T1. Ship it?\n  Options: 1 yes · 2 no.", "no recommendation, no line for it");
   assert.equal(partOf(plain, "Milestones"), "No milestone is open.");
@@ -152,7 +152,7 @@ test("F-T233-9: a pilot's plain gate and a forged copy of the breakdown text are
     "- Board milestones. Approve milestone M3?", "- Lead build is stuck. Its pilot task was", "- Lost gate: the breakdown question that ",
     "- Sample T30. Pick a colour for the logo?", "- Sample T30. Approve milestone M3? No ta", "- Sample T70. Approve milestone M9 Fast l",
   ]);
-  assert.ok(milestonesText(tables).endsWith("Ref: T30 M3 claude/sage-ff5ee2/G12 M2 T21 M7 claude/sage-ff5ee2/G50 claude/sage-ff5ee2/G99 T70 claude/sage-ff5ee2/G15 T41 T40 T12 PR 12 M1 M4 M6 M8 M9"));
+  assert.ok(milestonesText(tables).endsWith("Ref: T30 M3 claude/sage-ff5ee2/G12 M2 T21 M7 claude/sage-ff5ee2/G50 claude/sage-ff5ee2/G99 T70 claude/sage-ff5ee2/G15 T12 PR 12 T40 T41 M1 M4 M6 M8 M9"));
 });
 
 test("F-T233-4: the Ref line gives the full gate key, so two logbooks that each have an open G1 stay two answers", () => {
@@ -347,7 +347,7 @@ test("T1217: task, gate, milestone, chief and PR ids show only on the Ref line, 
   const id = /\b(?:[TGMRC][1-9]\d*|PR \d+)\b|c0ffee1/;
   assert.deepEqual(lines.slice(0, -1).filter(line => id.test(line)), [], "no id above the Ref line");
   assert.ok(lines.includes("- Board-only links. The board cannot tell if autopilot is on, so review and merge its PR."), lines.join("\n"));
-  assert.equal(ref, "Ref: sage-stack T1205 PR 645 T1210 claude/sage-stack-aaaaaa/G236 C1 T1204 T1206 PR 640 T1199 PR 641 T1190 PR 630 M7 · sample-shop T88 claude/sample-shop-bbbbbb/G62 T89");
+  assert.equal(ref, "Ref: sage-stack T1205 PR 645 T1210 claude/sage-stack-aaaaaa/G236 C1 T1206 PR 640 T1204 T1199 PR 641 T1190 PR 630 M7 · sample-shop T88 claude/sample-shop-bbbbbb/G62 T89");
 });
 
 test("T1217: project headings appear only for multiple active projects, with the rest counted as quiet", () => {

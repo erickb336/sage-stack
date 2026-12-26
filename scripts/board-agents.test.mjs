@@ -145,7 +145,7 @@ test("T308, T1224: unreadable hook notes show every Claude run from the logbook,
   assert.equal(model.look, 0);
 });
 
-test("T1224 (F-T1224-2, F-T1224-4): the step line, the task page steps, the chat task card and the chat board show the Agents row's flag for the same run", () => {
+test("T1224 (F-T1224-2, F-T1224-4): the step line, the task panel, the chat task card and the chat board show the Agents row's flag for the same run", () => {
   const history = [10, 10, 10, 20, 30].map((minutes, i) => ended(`R${10 + i}`, "implementer", minutes));
   const b = book("sample-abcdef", [...history, run("R1", "implementer", 60), run("R2", "designer", 30, { task: "T2" }), run("R3", "lead", 120, { task: "T3" }), run("R4", "qa", 40, { task: "T3" })]);
   b.tables.tasks = ["T1", "T2", "T3"].map(id => task(id));
@@ -165,7 +165,7 @@ test("T1224 (F-T1224-2, F-T1224-4): the step line, the task page steps, the chat
     assert.deepEqual(card.runs.find(item => item.id === runId).flag, row.flag, `${runId}: the card's run has the row's flag`);
     assert.deepEqual([card.loop.steps[1].status, card.loop.now.text], [status, now], `${id}: the step line`);
     const panel = taskPanel(model, card.key);
-    assert.deepEqual([panel.steps[1].status, panel.runs.find(item => item.id === runId).flag?.text], [status, text], `${id}: the task page steps`);
+    assert.equal(panel.runs.find(item => item.id === runId).flag?.text, text, `${id}: the task panel's run`);
     const taskText = plain(renderTaskText(card));
     assert.ok(taskText.includes(`Now: ${now}`), `${id}: the chat task card's Now line`);
     assert.match(taskText, new RegExp(`\\n! Build: in progress · ${text} · `), `${id}: the chat task card's step`);

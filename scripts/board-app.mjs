@@ -4,8 +4,8 @@ import { buildSync } from "esbuild";
 
 export const APP_SOURCE = "packages/sage-board/app";
 export const APP_CORE = ["packages/sage-core/state-words.mjs", "packages/sage-core/board-page.mjs"];
-export const BUILT_NAME = /^(?:app|vendor|graph)-[A-Z0-9]{8}\.(?:js|css)$/;
-export const BUDGET = { vendor: 256_000, script: 220_900, style: 56_800, graph: 218_000 };
+export const BUILT_NAME = /^(?:app|vendor)-[A-Z0-9]{8}\.(?:js|css)$/;
+export const BUDGET = { vendor: 256_000, script: 185_000, style: 50_000 };
 const LICENCE_FILES = ["LICENSE", "LICENSE.md", "LICENSE.txt", "LICENSE-MIT.txt"];
 export const MARKDOWN_SOURCE = "packages/sage-board/markdown.mjs";
 export const MARKDOWN_BUDGET = 160_000;
@@ -21,7 +21,7 @@ const packageDir = input => /^(.*node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(input
 export function buildBoardApp(root) {
   const result = buildSync({
     absWorkingDir: root,
-    entryPoints: { app: `${APP_SOURCE}/main.jsx`, graph: `${APP_SOURCE}/graph.jsx`, "vendor-entry": `${APP_SOURCE}/vendor.js` },
+    entryPoints: { app: `${APP_SOURCE}/main.jsx`, "vendor-entry": `${APP_SOURCE}/vendor.js` },
     bundle: true, splitting: true, preserveSymlinks: true, format: "esm", platform: "browser", target: ["es2022"],
     minify: true, legalComments: "none", jsx: "automatic", charset: "utf8",
     define: { "process.env.NODE_ENV": "\"production\"" },
@@ -31,22 +31,19 @@ export function buildBoardApp(root) {
   const outputs = Object.entries(result.metafile.outputs).map(([path, meta]) => ({ name: path.slice("out/".length), meta, text: result.outputFiles.find(file => file.path.endsWith(`/${path}`)).text }));
   const script = outputs.find(item => item.meta.entryPoint === `${APP_SOURCE}/main.jsx`);
   const style = outputs.find(item => item.name === script.meta.cssBundle?.slice("out/".length));
-  const graph = outputs.find(item => item.meta.entryPoint === `${APP_SOURCE}/graph.jsx`);
   const shared = outputs.filter(item => !item.meta.entryPoint && item.name.endsWith(".js")), vendor = shared[0];
-  if (!script || !style || !graph || shared.length !== 1) throw new Error(`the board app build needs one script, one style, one graph file and one vendor file; if it makes two vendor files, graph.jsx reaches only part of the packages in ${APP_SOURCE}/vendor.js: import the others in graph.jsx too`);
+  if (!script || !style || shared.length !== 1) throw new Error(`the board app build needs one script, one style and one vendor file`);
   if (Object.keys(script.meta.inputs).some(packageOf)) throw new Error(`the board app's script bundles package code; import the package in ${APP_SOURCE}/vendor.js so that it goes into the vendor file`);
-  const core = [...new Set([script, graph].flatMap(item => Object.keys(item.meta.inputs)))].filter(input => input.startsWith("packages/sage-core/") && !APP_CORE.includes(input));
+  const core = Object.keys(script.meta.inputs).filter(input => input.startsWith("packages/sage-core/") && !APP_CORE.includes(input));
   if (core.length) throw new Error(`the board app imports ${core.join(", ")}; the page may import only ${APP_CORE.join(" and ")} of core (AGENTS.md)`);
-  const imports = (item, kind) => item.meta.imports.filter(entry => entry.kind === kind).map(entry => entry.path).join();
-  if (imports(script, "import-statement") !== `out/${vendor.name}` || imports(script, "dynamic-import") !== `out/${graph.name}`) throw new Error("the board app's script must import only the vendor file, and load only the graph file on demand");
-  if (graph.meta.imports.map(entry => entry.path).join() !== `out/${vendor.name}` || graph.meta.cssBundle) throw new Error("the board app's graph file must import only the vendor file, and no style");
-  for (const item of [script, style, vendor, graph]) if (!BUILT_NAME.test(item.name)) throw new Error(`unexpected board app file name ${item.name}`);
-  const problems = budgetProblems({ vendor: Buffer.byteLength(vendor.text), script: Buffer.byteLength(script.text), style: Buffer.byteLength(style.text), graph: Buffer.byteLength(graph.text) });
+  if (script.meta.imports.some(entry => entry.path !== `out/${vendor.name}`)) throw new Error("the board app's script must import only the vendor file");
+  for (const item of [script, style, vendor]) if (!BUILT_NAME.test(item.name)) throw new Error(`unexpected board app file name ${item.name}`);
+  const problems = budgetProblems({ vendor: Buffer.byteLength(vendor.text), script: Buffer.byteLength(script.text), style: Buffer.byteLength(style.text) });
   if (problems.length) throw new Error(problems.join("; "));
 
-  const licences = licencesOf(root, [vendor, graph].flatMap(item => Object.keys(item.meta.inputs)), "the board app");
-  const manifest = { script: script.name, style: style.name, vendor: vendor.name, graph: graph.name };
-  const files = new Map([[script.name, script.text], [style.name, style.text], [vendor.name, vendor.text], [graph.name, graph.text], ["manifest.json", `${JSON.stringify(manifest, null, 2)}\n`]]);
+  const licences = licencesOf(root, Object.keys(vendor.meta.inputs), "the board app");
+  const manifest = { script: script.name, style: style.name, vendor: vendor.name };
+  const files = new Map([[script.name, script.text], [style.name, style.text], [vendor.name, vendor.text], ["manifest.json", `${JSON.stringify(manifest, null, 2)}\n`]]);
   return { files, licences, manifest };
 }
 

@@ -5,7 +5,7 @@ const at = (minutes) => new Date(Date.parse(NOW) - minutes * 60_000).toISOString
 const SHA = fixtureHead;
 const ROUTE = "build,code-review,qa";
 const QUESTION = "An empty search: what does Ramen Finder show?";
-const task = (state, extra = {}) => ({ id: "T1", title: "An empty search crashes the app", size: "small", risk: "", route: ROUTE, state, branch: "", pr: "", round: "0", keys: "", hold: "", extra: "", priority: "", kind: "bug-fix", waits: "", milestone: "", ...extra });
+const task = (state, extra = {}) => ({ id: "T1", title: "An empty search crashes the app", name: "Empty search crash", size: "small", risk: "", route: ROUTE, state, branch: "", pr: "", round: "0", keys: "", hold: "", extra: "", priority: "", kind: "bug-fix", waits: "", milestone: "", ...extra });
 const gate = (answer = "") => ({ id: "G1", task: "T1", question: QUESTION, options: "a hint to type a name|all ramen shops", recommendation: "a hint to type a name", default: "a hint to type a name", answer, at: at(50) });
 const run = (id, role, status, started, ended = "") => ({ id, task: "T1", role, round: "0", candidate: "", branch: "sage/t1-empty-search", status, tokens: status === "done" ? "84000" : "", report: "", started: at(started), ended: ended === "" ? "" : at(ended), model: "" });
 const verdict = (kind, minutes, cycle = "1") => ({ task: "T1", pr: "41", sha: SHA, kind, cycle, run: "", at: at(minutes) });

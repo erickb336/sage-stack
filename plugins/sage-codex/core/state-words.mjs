@@ -1,4 +1,5 @@
 const BUILT = "built", MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+const checked = ({ ready }) => ready ? "ready to merge" : "checks passed";
 const PHRASE = {
   __proto__: null,
   framed: f => f.agents ? `in ${f.step ?? "the plan"}` : "not started",
@@ -12,7 +13,7 @@ const PHRASE = {
   repairing: f => f.made && f.step ? `${f.made}, in ${f.step}` : "in repair",
   replan: () => "the chief makes a new plan",
   verifying: f => f.step ? `the last checks before ${f.step}` : "the last checks",
-  verified: f => f.review ? "waits for review" : f.made === BUILT ? "ready to merge" : f.made ? "ready to conclude" : "ready",
+  verified: f => f.review ? "waits for review" : f.made === BUILT ? checked(f) : f.made ? "ready to conclude" : "ready",
   "pr-ready": f => PHRASE.verified(f),
   merged: f => `merged${f.day}`,
   concluded: f => f.made === BUILT ? `closed with no merge${f.day}` : `concluded${f.day}`,
@@ -20,12 +21,14 @@ const PHRASE = {
 };
 const ENDS = { __proto__: null, merged: "done", concluded: "done", abandoned: "stopped" };
 const OPEN = Object.keys(PHRASE).filter(state => !ENDS[state]);
-const cap = text => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+export const AGENT_WORD = { implementer: "implementer", lead: "lead", designer: "designer", pe: "PE", investigate: "investigator", "code-reviewer": "code reviewer", "security-reviewer": "security reviewer", "ux-reviewer": "UX reviewer", qa: "QA agent", "evidence-review": "evidence reviewer", "arena-judge": "arena judge" };
+export const cap = text => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 const andOf = list => list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)}` : list[0] ?? "";
 const dayOf = at => { const when = typeof at === "number" ? at : Date.parse(at); return Number.isFinite(when) ? ` ${new Date(when).getDate()} ${MONTHS[new Date(when).getMonth()]}` : ""; };
 const factsOf = card => ({ asked: !!card?.reasons?.length, step: card?.loop?.name || null, made: card?.loop?.build ? BUILT : card?.loop?.investigate ? "report written" : null,
-  clean: card?.loop?.cycles?.clean ?? null, required: card?.loop?.cycles?.required ?? 1, day: dayOf(card?.completedAt), agents: (card?.agents ?? []).length, review: !!card?.mergeCheck?.review });
+  clean: card?.loop?.cycles?.clean ?? null, required: card?.loop?.cycles?.required ?? 1, day: dayOf(card?.completedAt), agents: (card?.agents ?? []).length, review: !!card?.mergeCheck?.review, ready: !!card?.mergeCheck?.ok });
 export const MOVED_COPY = "the task moved to the shared logbook, and its work goes on there. This old copy is read-only";
+export const endOf = task => task.moved ? "moved" : ENDS[task.state] ?? null;
 const phraseOf = card => card.moved ? MOVED_COPY : PHRASE[card.state](factsOf(card));
 
 export function taskWord(card) {
@@ -41,53 +44,48 @@ export function taskWord(card) {
 const sentence = text => text.replace(/[^.?!]$/, "$&.");
 const IN_CHAT = "Answer in the chief's chat.";
 const lostRow = (project, need) => `In ${project}: ${sentence(need.question)} Repair the logbook, then tell me what you changed.`;
+const repairRequest = project => `The board cannot read the logbook of ${project}. Repair the logbook, then tell me what you changed.`;
+const UNREAD = { rung: "problem", unread: true, request: repairRequest };
 export const NEEDS = {
   __proto__: null,
-  gate: { rung: "question", ask: r => r.breakdown ? "Needs your approval of the breakdown." : r.design ? "Needs your approval of the design." : r.replace ? "Needs your answer: hand it to another chief?" : "Needs your answer." },
-  design: { rung: "question", ask: () => "Needs your answer on the design." },
-  merge: { rung: "question", next: "Merge it in the chief's chat.", ask: r => r.mode ? "Needs you to merge it: autopilot is off." : "Needs you to merge it: the board cannot tell if autopilot is on." },
-  "merge-check": { rung: "question", next: "Merge it in the chief's chat. The chief runs the merge check first.", ask: () => "Needs you: the merge check is not checked.", say: task => `Merge ${task} into main? The board has not checked it.` },
-  "review-wait": { rung: "question", next: "Review it, then tell the chief in its chat.", ask: () => "Needs your review of its pull request.", say: task => `${task} needs your review of its pull request.` },
+  gate: { rung: "question" },
+  design: { rung: "question" },
+  merge: { rung: "question", next: "Merge it in the chief's chat." },
+  "merge-check": { rung: "question", next: "Merge it in the chief's chat. The chief runs the merge check first.", say: task => `Merge ${task} into main? The board has not checked it.` },
+  "review-wait": { rung: "question", next: "Review it, then tell the chief in its chat.", say: task => `${task} needs your review of its pull request.` },
   move: { rung: "question" },
-  "chief-unknown": { rung: "problem", ask: () => "Needs you: its chief may have stopped.", say: task => `${task} may have stopped.`, more: "Its agent shows no change for over a day.",
+  "chief-unknown": { rung: "problem", say: task => `${task} may have stopped.`, more: "Its agent shows no change for over a day.",
     request: (project, need) => `In ${project}, task ${need.task.id} "${need.task.name}" may have stopped. ${sentence(need.question)} Look at the task, then start it again, or tell me why it cannot go on.` },
   lost: { rung: "problem", say: () => "The approval of a milestone is lost.", request: lostRow }, stuck: { rung: "problem", next: IN_CHAT },
   missing: { rung: "problem", say: () => "A milestone is missing from the logbook.", request: lostRow }, orphan: { rung: "problem", say: () => "A task is missing from the logbook.", request: lostRow },
-  unread: { rung: "problem", unread: true }, logbook: { rung: "problem", unread: true }, milestones: { rung: "problem", unread: true }, releases: { rung: "problem", unread: true },
+  unread: UNREAD, logbook: UNREAD, milestones: UNREAD, releases: UNREAD,
   limit: { rung: "problem", unread: true, request: project => `The logbook of ${project} is larger than the board's read limit, so the board shows only a part of it. Open a task that raises the limit, then tell me what you changed.` }, source: { rung: "problem", unread: true },
   "merge-refused": { rung: "chief", next: "Ask the chief in its chat to repair it." }, "checks-fail": { rung: "chief" }, "qa-fail": { rung: "chief" },
 };
 const OTHER_NEED = { rung: "question" };
 export const needRow = need => NEEDS[need?.kind] ?? OTHER_NEED;
 export const nextStep = need => { const { rung, next } = needRow(need); return next ?? (rung === "question" && !(need.gate && need.options?.length) ? IN_CHAT : null); };
-const needOf = reasons => !reasons.length ? null : reasons.length > 1 ? reasons.every(r => r.kind === "gate") ? `Needs your answers to ${reasons.length} questions.` : `Needs you for ${reasons.length} things.`
-  : needRow(reasons[0]).ask?.(reasons[0]) ?? "Needs you.";
 const neverOf = (wait, nameOf) => wait.odd ? "its waits cell is not a task id" : wait.breakdown ? `the breakdown of its milestone is ${wait.breakdown.state === "dropped" ? "dropped" : "lost"}`
-  : wait.loop ? `its waits make a loop through ${nameOf(wait.id)}` : wait.state === null ? `${wait.id} is not in the logbook` : `${nameOf(wait.id)} was abandoned`;
-function waitsOf(waits, nameOf) {
+  : wait.loop ? `its waits make a loop through ${nameOf(wait.id)}` : wait.state === null ? `${wait.id} is not in the logbook` : `${nameOf(wait.id)} was stopped`;
+export function waitText({ waits = [] }, nameOf, before = "after") {
   const never = waits.filter(wait => wait.never);
-  if (never.length) return `cannot start, because ${andOf(never.map(wait => neverOf(wait, nameOf)))}`;
-  return `waits for ${andOf(waits.map(wait => wait.breakdown ? wait.breakdown.state === "changing" ? "the new breakdown" : "your approval of the breakdown" : nameOf(wait.id)))}`;
+  if (never.length) return `because ${andOf(never.map(wait => neverOf(wait, nameOf)))}`;
+  return `${before} ${andOf(waits.map(wait => wait.breakdown ? wait.breakdown.state === "changing" ? "the new breakdown" : "your approval of the breakdown" : nameOf(wait.id)))}`;
 }
-const ROWS = { needs: ["needs you", "need"], work: ["in progress", "run"], waits: ["waiting", ""], done: ["done", "done"], stopped: ["stopped", ""] };
-const rowMark = row => ({ mark: MARKS[ROWS[row]?.[0]] ?? MARKS.unknown, tone: ROWS[row]?.[1] ?? "" });
-export function taskSentence(card, nameOf = id => id, asks = card.state !== "abandoned") {
-  const { word } = taskWord(card), reasons = asks ? card.reasons ?? [] : [], problems = card.problems ?? [], agents = ENDS[card.state] ? 0 : (card.agents ?? []).length;
-  const waiting = !!word && !ENDS[card.state] && !!card.waitLine && ["framed", "briefed"].includes(card.state), never = waiting && !!card.waitLine.never;
-  const says = `${!word ? `the board cannot read the state "${card.state}"` : waiting ? waitsOf(card.waitLine.waits ?? [], nameOf) : phraseOf(card)}${agents ? `, ${agents} ${agents === 1 ? "agent" : "agents"} at work` : ""}`;
-  const need = needOf(reasons), flag = problems[0]?.text ?? null;
-  const shown = rowMark(need ? "needs" : ENDS[card.state] === "stopped" ? "stopped" : ENDS[card.state] ? "done" : agents ? "work" : "waits");
-  const mark = need ? shown.mark : flag ? MARKS.problem : never ? MARKS["cannot start"] : !word ? MARKS.unknown : !agents && card.state === "framed" && !waiting ? MARKS["not started"] : shown.mark;
-  return { says, need, flag, mark, tone: !need && (flag || never) ? "fail" : shown.tone };
+export function taskSentence(card, nameOf = id => id) {
+  const { word } = taskWord(card), ended = ENDS[card.state], agents = ended ? 0 : (card.agents ?? []).length;
+  const waiting = !!word && !ended && !!card.waitLine && ["framed", "briefed"].includes(card.state), never = waiting && !!card.waitLine.never;
+  const says = `${!word ? `the board cannot read the state "${card.state}"` : waiting ? `${never ? "cannot start, " : ""}${waitText(card.waitLine, nameOf, "waits for")}` : phraseOf(card)}${agents ? `, ${agents} ${agents === 1 ? "agent" : "agents"} at work` : ""}`;
+  const mark = card.problems?.length ? "problem" : never ? "cannot start" : !word ? "unknown" : ended ?? (agents ? "in progress" : card.state === "framed" && !waiting ? "not started" : "waiting");
+  return { says, mark: MARKS[mark] };
 }
 
-export function milestoneSentence(milestone, needs = []) {
+export function milestoneSentence(milestone) {
   const { state, merged, total, abandoned = [], moving = 0, waiting = 0, cannotStart = [] } = milestone, asked = MILESTONE[state];
   const done = state === "done";
   const says = asked && asked[0] !== "needs you" ? asked[1].charAt(0).toLowerCase() + asked[1].slice(1, -1) : done ? `done, ${merged === total ? `all ${total}` : `${merged} of ${total}`} ${total === 1 ? "task" : "tasks"} merged${abandoned.length ? `, ${abandoned.length} abandoned` : ""}${dayOf(milestone.doneAt)}`
     : [`${merged} of ${total} ${total === 1 ? "task" : "tasks"} merged`, moving && `${moving} at work`, waiting && `${waiting} waiting`, cannotStart.length && `${cannotStart.length} cannot start`].filter(Boolean).join(", ");
-  const need = [asked?.[0] === "needs you" && asked[1], needs.length && `${andOf(needs)} ${needs.length === 1 ? "needs" : "need"} you.`].filter(Boolean).join(" ") || null;
-  return { says, need, mark: MARKS.milestone, tone: need ? "need" : done ? "done" : moving ? "run" : "" };
+  return { says, needsYou: asked?.[0] === "needs you" };
 }
 
 const MILESTONE = {
@@ -178,12 +176,18 @@ const STEP = { __proto__: null, designing: "Plan", "awaiting-you": "Plan", repla
 export const UP_NEXT = "Up next";
 export const stepOf = task => STEP[task.state] === "Done" || task.state === "abandoned" ? "Done" : !task.agents && (task.state === "framed" || task.waits) ? UP_NEXT : task.state === "framed" ? "Plan" : STEP[task.state] ?? UP_NEXT;
 export const NO_AGENT = "no agent works on it now";
-const checked = task => task.column === "ready" && task.pr ? "ready to merge" : "checks passed";
-const DOES = { __proto__: null, repairing: task => task.agents ? "fixing a problem" : "a problem to fix", held: () => "on hold", verified: checked, "pr-ready": checked };
-export const doesNow = task => DOES[task.state]?.(task) ?? `in ${stepOf(task)}`;
+export const isKnown = state => state === "framed" || !!STEP[state];
+const DOES = { __proto__: null, repairing: task => task.agents ? "fixing a problem" : "a problem to fix", held: () => "on hold by the chief", verified: checked, "pr-ready": checked };
+export const doesMore = task => DOES[task.state]?.(task) ?? null;
+export const doesNow = task => doesMore(task) ?? `in ${stepOf(task)}`;
+const PROBLEM_TAG = { __proto__: null, run: "Stopped", repair: "A problem to fix", need: "A problem" };
+export function cardTag(task, { asked, problem }) {
+  const more = doesMore(task);
+  return asked ? ["Needs you", "am"] : problem ? [PROBLEM_TAG[problem], "rd"] : task.cannotStart ? ["Cannot start", "rd"] : more ? [cap(more), task.state === "repairing" ? "rd" : task.ready ? "gd" : ""] : [null, ""];
+}
+export const goOnRequest = ({ project, task, quiet }) => `No agent works on task ${task.id} "${task.name}" in ${project}.${quiet ? ` The ${quiet.replace("activity", "activity was")}.` : ""} Go on with it, or tell me what stops it.`;
 const restartRequest = ({ project, task, run, live }) => run ? `In ${project}, the agent run ${run.id} (${run.role}) of task ${task.id} "${task.name}" stopped. Look at the run, then start the task again, or tell me why it cannot go on.`
   : `In ${project}, task ${task.id} "${task.name}" waits for a repair, and ${live === null ? "the board cannot tell if its chief is live" : "its chief is not live"}. Look at the task, then repair it, or tell me why it cannot go on.`;
-const repairRequest = project => `The board cannot read the logbook of ${project}. Repair the logbook, then tell me what you changed.`;
 export const START_PHRASE = "sage mode";
 const REPAIR = { "qa-fail": "Its last test failed", "checks-fail": "Its automatic checks failed", "merge-refused": "The merge check refused it" };
 const verb = (count, one, many) => count === 1 ? one : many;
@@ -211,13 +215,13 @@ const PROBLEM = {
 };
 export function problemWords(problem, { clock, named }) {
   const { project, say, more = null, copy = null } = PROBLEM[problem.kind](problem, clock);
-  return { say: named && project ? `${project}: ${say}` : cap(say), more, copy };
+  return { say: named && project ? `${project}: ${say}` : cap(say), more, copy, next: problem.need ? nextStep(problem.need) : null };
 }
 export const TABLE_FACTS = { tasks: "its tasks", runs: "its agents", findings: "the findings", ledger: "the review results", gates: "the questions", decisions: "the done times and decisions of its tasks", milestones: "the milestones" };
 export function missingWords({ name, unread = [], problem, books }, kinds) {
   const missing = unread.map(({ tables, logbook }) => `${tables.includes("tasks") ? TABLE_FACTS.tasks : tables.length ? andOf(tables.map(table => TABLE_FACTS[table])) : "the part that is too large to read"}${books.length > 1 ? ` (${logbook})` : ""}`);
   return missing.length || problem ? { head: `The board cannot read all of ${name}.`, text: missing.length ? `This page leaves out ${andOf(missing)}.` : sentence(cap(problem)),
-    copy: [...new Set((kinds.length ? kinds : ["logbook"]).map(kind => (NEEDS[kind].request ?? repairRequest)(name)))].join(" ") } : null;
+    copy: [...new Set((kinds.length ? kinds : ["logbook"]).map(kind => NEEDS[kind].request(name)))].join(" ") } : null;
 }
 const OLD_READ = {
   read: where => [`The board cannot read ${where ?? "the logbooks"} now.`, "It tries again by itself."],

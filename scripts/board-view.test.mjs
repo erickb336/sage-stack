@@ -151,7 +151,6 @@ for (const autopilot of [false, true]) for (const globalState of ["unavailable",
     snapshots[0].projects[0].observations.records.push({ id: "O1", task: "T1", kind: "mode", basis: "observed", source: "sample", observedAt: "2026-10-26T00:00:00Z", recordedAt: "2026-10-26T00:00:00Z", data: { autopilot } });
     const before = snapshot(root);
     const card = buildBoardModel(snapshots, { now: "2026-10-26T00:01:00Z", landing: landingRule(sources, logbookKey) }).tasks[0];
-    assert.equal(card.column, "review");
     assert.equal(card.projectCheck.ok, true);
     assert.equal(card.mergeCheck.ok, false);
     assert.match(card.loop.now.text, /project check passes.*global merge check is not checked/i);

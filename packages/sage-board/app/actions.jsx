@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { nowLink, questionLink, taskLink } from "./address.js";
+import { filesLink, nowLink, questionLink, taskLink } from "./address.js";
 import { LinkLost, PROJECT, answerOf, problemOf } from "./use-model.js";
 import { ANSWERED_ON, DESIGN_OPTIONS, SCRIPT_PAGE_NOTE, UNKNOWN, WORDS_MAX, answerNames, chiefName, runWord } from "../../sage-core/state-words.mjs";
 import { RestoreButton, RestoreHint, day } from "./archive.jsx";
@@ -275,14 +275,17 @@ const pickKey = key => `board-pick ${key}`;
 const keptPick = key => { try { return sessionStorage.getItem(pickKey(key)); } catch { return null; } };
 const keepPick = (key, option) => { try { option === null ? sessionStorage.removeItem(pickKey(key)) : sessionStorage.setItem(pickKey(key), option); } catch {} };
 const pagesPath = gate => `/pages/${gate.logbook.slice(gate.logbook.indexOf("/") + 1)}/${gate.task.id}/`;
+const DESIGNS = ["design", "prototype", "arena", "picture"];
+const designOf = ({ material: { items } }) => DESIGNS.map(kind => items.find(item => item.kind === kind && item.src && !item.gone)).find(Boolean) ?? null;
 function itemOf(gate, id) {
+  if (id === "design") return designOf(gate);
   const found = gate.material.items.find(entry => itemId(entry) === id);
   if (found || !id?.startsWith(`${gate.task.id}/`)) return found ?? null;
   const file = id.slice(gate.task.id.length + 1);
   return /^[\w./-]+\.html$/.test(file) && !file.includes("..") ? { task: gate.task.id, file, kind: "prototype", frame: "script", title: file.split("/").at(-1), src: pagesPath(gate) + file, open: pagesPath(gate) + file, why: `A prototype of ${gate.task.id}, opened from a link in the material.` } : null;
 }
 
-function Viewer({ item, gate, close, open, theme, back = <button type="button" className="btn" onClick={close}>‹ The question</button> }) {
+function Viewer({ item, gate, close, open, theme }) {
   const src = item.frame === "reader" && theme === "light" ? `${item.src}&theme=light` : item.src, [moved, setMoved] = useState(null);
   const loaded = event => {
     const doc = event.target.contentDocument;
@@ -301,7 +304,7 @@ function Viewer({ item, gate, close, open, theme, back = <button type="button" c
   };
   return (
     <section className="viewer" aria-label={`${KINDS[item.kind]}: ${moved ?? item.title}`}>
-      <p className="viewer-h">{back}<span className="grow" />{item.src && <a href={item.open} target="_blank" rel="noopener noreferrer">Open in a new tab</a>}</p>
+      <p className="viewer-h"><button type="button" className="btn" onClick={close}>‹ The question</button><span className="grow" />{item.src && <a href={item.open} target="_blank" rel="noopener noreferrer">Open in a new tab</a>}</p>
       <p className="lbl">{KINDS[item.kind]}</p><h2 id="viewer-h" tabIndex={-1}>{moved ?? item.title}</h2>
       {item.frame === "script" && <p className="frame-warn" role="note">{SCRIPT_PAGE_NOTE}</p>}
       {!item.src ? <p className="note">The board does not show this page: it has no task {item.task} in the logbook of this question.</p>
@@ -312,15 +315,6 @@ function Viewer({ item, gate, close, open, theme, back = <button type="button" c
       <p className="hint">Why it is here: {moved ? `you opened it from a link in ${item.title}.` : item.why}</p>
     </section>
   );
-}
-
-const PREVIEWS = ["design", "prototype", "arena", "picture"];
-export function DesignPreview({ needKey, at, theme }) {
-  const { gate, problem } = useGate(needKey, at), full = <a href={questionLink(needKey)}>Open the design and the full question</a>;
-  const go = id => { location.hash = `question?${new URLSearchParams({ key: needKey, ...(id && { open: id }) })}`; };
-  const item = gate && PREVIEWS.map(kind => gate.material.items.find(entry => entry.kind === kind && entry.src && !entry.gone)).find(Boolean);
-  if (!item) return <p className="faint" data-part="design">{!gate ? problem ? "The board cannot read the design now." : "Reading the design." : `The board has no design page to show here: the question names none, and ${gate.task.id}'s pages folder has none.`} {full}</p>;
-  return <Viewer item={item} gate={gate} close={() => go()} open={go} theme={theme} back={full} />;
 }
 
 function Material({ gate, open, setOpen }) {
@@ -344,7 +338,7 @@ function Material({ gate, open, setOpen }) {
           </div>
         );
       })}
-      {more > 0 && <a href={taskLink(gate.task.key, "artifacts")}>All of {task}'s pages · {more} more</a>}
+      {more > 0 && <a href={filesLink(gate.task.key)}>All of {task}'s pages · {more} more</a>}
     </section>
   );
 }

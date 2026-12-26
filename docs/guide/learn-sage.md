@@ -39,9 +39,9 @@ The chief frames one task, T1. It is small (one bounded change) and has no risk 
 
 What the app shows for an empty search is a product choice, so the chief asks you once. It asks on a choice card: a question in the chat with options to pick, its recommendation first. The chief also records the question as gate G1, a question that waits for your answer, so the board shows it under "Needs you":
 
-<img alt="The task page of T1 on a laptop screen, with SAMPLE DATA: T1 is not started and needs you at its first step, Plan. The Needs you box shows the open question and its choices, the recommendation first." src="../assets/learn-asks.png" width="100%">
+<img alt="The board on a laptop screen, with T1 open beside it and SAMPLE DATA: T1 is in the column Up next and needs you. The amber box shows the open question and its choices, the recommendation first." src="../assets/learn-asks.png" width="100%">
 
-T1's task page on the board shows where T1 is: Plan, then the steps of its route, then Merge. In Plan, the chief frames the task and writes the brief for the agents. T1 needs you, because gate G1 is open, and the page Now shows G1 under "Needs you".
+The board shows where T1 is: in the column Up next, before Plan, Build, Review and Done. In Plan, the chief frames the task and writes the brief for the agents. T1 needs you, because gate G1 is open, and the page Now shows G1 under "Needs you".
 
 `show board` prints the question in the chat too, in its Needs you part. The ids, such as the question's key, go on the last line, Ref, for the chief (SAMPLE DATA):
 
@@ -60,7 +60,7 @@ You pick option 1. Engineering choices, such as the name of the helper function,
 
 The chief starts one lead for the task's pull request: an agent that runs the build, the reviews and the repairs, and reports to the chief once. The lead starts an implementer, which works in its own git worktree. The board shows both at work:
 
-<img alt="The task page of T1 on a laptop screen, with SAMPLE DATA: T1 in progress at the step Build, with the lead and the implementer at work now." src="../assets/learn-building.png" width="100%">
+<img alt="The board on a laptop screen, with T1 open beside it and SAMPLE DATA: T1 is in the column Build, with the lead and the implementer at work now." src="../assets/learn-building.png" width="100%">
 
 You can leave. The logbook keeps the state, so a later session on the same Mac continues the work. You can also follow and steer it from your phone with [Remote Control](remote-control.md).
 
@@ -68,15 +68,15 @@ You can leave. The logbook keeps the state, so a later session on the same Mac c
 
 The implementer opens PR 41. Fresh agents review it: a code reviewer, and QA, which runs the app, walks each changed flow as a person and tries to break it. A medium or high finding goes back to an implementer for a repair.
 
-One full set of fresh reviews and QA on one commit is a cycle, and a new commit starts again from cycle 1. T1 needs 1 clean cycle, so its step line shows "Review 1 of 1".
+One full set of fresh reviews and QA on one commit is a cycle, and a new commit starts again from cycle 1. T1 needs 1 clean cycle, so the board shows "1 of 1 cycle clean" when it passes.
 
 A small task or a fix needs 1 clean cycle; a large task, or a task with a risk flag, needs 2 before autopilot merges it. A tiny task without a risk flag or an arena has no review and no QA, so it has no cycle: it is clean when its checks pass. A pull request that changes only documentation has no cycle either, whatever its size.
 
 ### 6. The result comes to you
 
-The reviews are clean on the final commit, so the chief reports to you. You get the result, the evidence (the commands that ran, and screenshots), what was not checked, and the pull request. T1's task page shows that it is at its last step, Merge:
+The reviews are clean on the final commit, so the chief reports to you. You get the result, the evidence (the commands that ran, and screenshots), what was not checked, and the pull request. The board shows T1 at the end of the column Review, with the question to merge it:
 
-<img alt="The task page of T1 on a laptop screen, with SAMPLE DATA: T1 is ready to merge at the step Merge, with build, reviews and QA done. Autopilot is off, so it needs you to review and merge PR 41." src="../assets/learn-ready.png" width="100%">
+<img alt="The board on a laptop screen, with T1 open beside it and SAMPLE DATA: T1 is in the column Review, with its reviews and QA done. Autopilot is off, so it needs you to review and merge PR 41." src="../assets/learn-ready.png" width="100%">
 
 PR 41 waits for your merge. You look at the result, not the code. Autopilot is off by default, so you merge.
 
@@ -84,7 +84,7 @@ PR 41 waits for your merge. You look at the result, not the code. Autopilot is o
 
 You merge PR 41 on GitHub. The chief does not watch GitHub, so tell it in the chat that you merged the pull request. The chief then records the merge in the logbook, and the board shows T1 as done:
 
-<img alt="The task page of T1 on a laptop screen, with SAMPLE DATA: T1 done, with PR 41 merged. What changed for you shows the part of the PR's description for users: an empty search no longer crashes the app." src="../assets/learn-merged.png" width="100%">
+<img alt="The board on a laptop screen, with T1 open beside it and SAMPLE DATA: T1 is done, with PR 41 merged. What changed for you shows the part of the PR's description for users: an empty search no longer crashes the app." src="../assets/learn-merged.png" width="100%">
 
 To let verified pull requests merge by themselves, send `autopilot on` alone while sage mode is on. The chief then merges each task after its clean cycles, and tells you in one line.
 

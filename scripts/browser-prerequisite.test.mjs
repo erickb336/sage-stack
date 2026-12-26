@@ -22,9 +22,10 @@ function fixture(t) {
 test("every browser test checks the shared prerequisite before launching Chromium or starting a board", () => {
   const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
   const files = browserFiles();
-  assert.ok(files.length >= 16, files.join(", "));
+  assert.ok(files.length >= 15, files.join(", "));
   for (const file of files) {
-    const source = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
+    const text = readFileSync(new URL(`../${file}`, import.meta.url), "utf8"), shared = /from "\.(\/fixtures\/now-page\.mjs)"/.exec(text);
+    const source = shared ? readFileSync(new URL(`.${shared[1]}`, import.meta.url), "utf8") : text;
     const check = source.indexOf("const chromium = requireBrowser();");
     const start = source.indexOf(".start(");
     assert.ok(check >= 0 && check < source.indexOf(".launch("), file);

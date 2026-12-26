@@ -207,9 +207,12 @@ test("F-T1631-43: the archive banner and its Restore belong to the project of th
   assert.deepEqual([await banner.count(), await page.getByText("harbor is archived.").count()], [0, 1], "the question of lantern takes an answer under no banner, and the Undo of harbor stays");
 
   await open(`#now?p=${basename(w.dirs.lantern)}`);
-  for (const [name, hash] of [["task", `#task?key=${key}`], ["run", `#run?key=${key}&run=R1`], ["milestone", `#milestone?project=${harbor}`]]) for (const [how, go] of [["by link", () => open(hash)], ["after a reload", () => page.reload()]]) {
+  await open(`#task?key=${key}`);
+  await page.locator(".side").getByRole("button", { name: "Restore harbor" }).waitFor();
+  assert.equal(await banner.count(), 0, "the panel of the task says it, and the page beside it is not of that project");
+  for (const [name, hash] of [["run", `#run?key=${key}&run=R1`], ["milestone", `#milestone?project=${harbor}`]]) for (const [how, go] of [["by link", () => open(hash)], ["after a reload", () => page.reload()]]) {
     await go();
-    await page.locator(".crumb", { hasText: "harbor" }).waitFor();
+    await page.locator(name === "run" ? ".crumb" : ".scope [aria-current]", { hasText: "harbor" }).waitFor();
     assert.deepEqual(await banner.evaluateAll(all => all.map(item => item.dataset.archived)), [harbor], `${name} ${how}`);
   }
   await banner.getByRole("button", { name: "Restore harbor" }).click();

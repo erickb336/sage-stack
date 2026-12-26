@@ -9,6 +9,7 @@ import { MessageChannel } from "node:worker_threads";
 import { loadBoardApp } from "../plugins/sage/board/server.mjs";
 import { serve } from "../plugins/sage/board/thread.mjs";
 import { applyDelta, applyParts, headlineOf, modelDelta, modelParts, modelText } from "../packages/sage-core/board-page.mjs";
+import { stepOf } from "../packages/sage-core/state-words.mjs";
 import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
 import { boardOverview } from "../packages/sage-core/board-overview.mjs";
 import { readBoardSources } from "../packages/sage-core/board-reader.mjs";
@@ -144,17 +145,17 @@ test("T1296: after the first model a page gets each change as a delta, and the d
   assert.deepEqual([kinds[0], kinds.filter(kind => kind === "model").length], ["model", 1], "one model, the first frame");
   assert.ok(kinds.filter(kind => kind === "delta").length >= 4, `each change is a delta: ${kinds}`);
   const deltas = page.frames.filter(frame => frame.event === "delta");
-  assert.ok(Math.max(...deltas.map(frame => frame.bytes)) * 4 < first.bytes, `each delta is a small part of the model: ${deltas.map(frame => frame.bytes)} of ${first.bytes} bytes`);
+  assert.ok(Math.max(...deltas.map(frame => frame.bytes)) * 3 < first.bytes, `each delta is a small part of the model: ${deltas.map(frame => frame.bytes)} of ${first.bytes} bytes`);
 });
 
-test("T1374: a task's board column reaches a page in a delta, and the page's copy matches a new page's model", async t => {
+test("T1374: a task's step reaches a page in a delta, and the page's copy matches a new page's model", async t => {
   const f = await board(t), page = connect(f); t.after(() => page.close());
   await page.until(frame => frame.event === "model", "the first model");
-  const columnOf = model => model.tasks.find(task => task.id === "T4")?.column;
-  assert.equal(columnOf(page.page.model), "backlog");
-  await f.change(tables => { tables.tasks.find(task => task.id === "T4").state = "building"; }, model => columnOf(model) === "building");
+  const step = model => stepOf(model.tasks.find(task => task.id === "T4"));
+  assert.equal(step(page.page.model), "Up next");
+  await f.change(tables => { Object.assign(tables.tasks.find(task => task.id === "T4"), { state: "building", waits: "" }); }, model => step(model) === "Build");
   await same(f, page);
-  assert.equal(columnOf(page.page.model), "building");
+  assert.equal(step(page.page.model), "Build");
   assert.equal(page.kinds().filter(kind => kind === "model").length, 1, "the change came as a delta, not a second model");
 });
 

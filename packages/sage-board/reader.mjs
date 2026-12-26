@@ -22,6 +22,7 @@ export const gateTitle = gate => { const first = String(gate.question ?? "").spl
 const questionHref = (task, gate) => `/app/#question?key=${encodeURIComponent(`${task.project}/${gate}`)}`;
 
 export function readBrief(dir, taskId, run) {
+  if (!RUN.test(run.id)) return {};
   const codex = /^[a-z-]+$/.test(run.role) ? `sage_${run.role.replaceAll("-", "_")}_${taskId.toLowerCase()}_${run.id.toLowerCase()}.json` : null;
   let text, problem, from = `${run.id}.md`;
   try {
@@ -33,6 +34,7 @@ export function readBrief(dir, taskId, run) {
 }
 
 export function readRunReport(dir, folder, task, run) {
+  if (!RUN.test(run.id)) return {};
   let text = dir ? readText(join(dir, "reports", `${run.id}.md`)) : undefined, from = "reports";
   if (text === undefined && folder && pageFile(folder, `${run.id}-report.md`)) { text = pageFile(folder, `${run.id}-report.md`, true).bytes.toString("utf8"); from = "page"; }
   const raw = text === undefined && dir ? readText(join(dir, "kept", `${run.id}.json`)) : undefined;

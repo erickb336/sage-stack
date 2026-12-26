@@ -25,9 +25,20 @@ export function writePrLogbook(dir, now, { worktrees = join(dir, "worktrees"), .
 }
 
 const GOT = { T1: "Each install gets the same files.", T9: "Two people can edit one list. The board keeps both changes." };
+const BRIEF = `ROLE        Lead
+GOAL        Two projects share one limit, so no project takes all the agents.
+ACCEPTANCE
+- A project that waits gets the next free agent
+- The board shows who waits
+- A change of the limit works at once
+BUDGET      2 hours of agent time and 3 M tokens
+REPORT      The report.
+`;
 export function writeShowcaseLogbook(dir, now, worktrees) {
   const book = writePrLogbook(dir, now, { worktrees, agents: true, about: true, documents: true, failedRuns: false });
   mkdirSync(join(book, USERS_FOLDER));
   for (const [task, text] of Object.entries(GOT)) writeFileSync(join(book, USERS_FOLDER, `${task}.md`), `${text}\n`);
+  mkdirSync(join(book, "briefs"), { recursive: true });
+  writeFileSync(join(book, "briefs", "R30.md"), BRIEF);
   return book;
 }

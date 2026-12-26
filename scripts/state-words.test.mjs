@@ -60,61 +60,60 @@ const CASES = [
 const cardOf = fixture => model(fixture).tasks.find(card => card.id === "T1");
 
 const SENTENCES = {
-  "framed: no agent works on it": ["○", "not started", null],
-  "framed with an unmet wait": ["⧗", "waits for T2", null],
-  "framed with a wait that is never met: it cannot start": ["⊘", "cannot start, because T2 was abandoned", null],
-  "designing": ["⧗", "in design", null],
-  "PE: designing with an unmet wait": ["⧗", "in design", null],
-  "awaiting-you with no gate": ["?", "in design", "Needs your answer on the design."],
-  "awaiting-you with an open gate": ["?", "in design", "Needs your answer."],
-  "F2: awaiting-you after the owner answered": ["⧗", "you answered; the chief moves it on", null],
-  "briefed": ["⧗", "the build starts next", null],
-  "F3: briefed with an unmet wait": ["⧗", "waits for T2", null],
-  "building": ["⧗", "in the build", null],
-  "F4: held by the chief, no open gate": ["⧗", "held by the chief", null],
-  "F4: held after repair rounds, no open gate yet": ["⧗", "held by the chief", null],
-  "F4: held after repair rounds, with an open gate": ["?", "held by the chief", "Needs your answer."],
-  "reviewing": ["⧗", "built, in review", null],
-  "repairing": ["⧗", "built, in repair round 1 of 3", null],
-  "replan with no open gate": ["⧗", "the chief makes a new plan", null],
-  "replan with an open gate": ["?", "the chief makes a new plan", "Needs your answer."],
-  "verifying": ["⧗", "the last checks before the merge", null],
-  "verified, autopilot on": ["⧗", "ready to merge", null],
-  "PE: verified, autopilot off": ["?", "ready to merge", "Needs you to merge it: autopilot is off."],
-  "PE: verified, autopilot unknown": ["?", "ready to merge", "Needs you to merge it: the board cannot tell if autopilot is on."],
-  "pr-ready, autopilot on": ["⧗", "ready to merge", null],
-  "PE: pr-ready, autopilot off": ["?", "ready to merge", "Needs you to merge it: autopilot is off."],
-  "F5: verified, the merge check refuses the head": ["!", "ready to merge", null],
-  "F5: pr-ready, the merge check refuses the head": ["!", "ready to merge", null],
-  "F5: verified, refused, QA failed, autopilot on": ["!", "ready to merge", null],
-  "F5: verified, refused, QA failed, autopilot off": ["!", "ready to merge", null],
-  "F5: pr-ready, refused, checks failed, autopilot on": ["!", "ready to merge", null],
-  "F5: pr-ready, refused, checks failed, autopilot off": ["!", "ready to merge", null],
-  "verified with no build: the chief concludes it": ["⧗", "ready to conclude", null],
-  "merged": ["✓", "merged", null],
-  "concluded": ["✓", "concluded", null],
-  "abandoned": ["■", "stopped for good", null],
-  "an open gate on any state that has not ended": ["?", "in the build", "Needs your answer."],
-  "a done task with an open gate keeps its word": ["?", `merged ${new Date(now).getDate()} Oct`, "Needs your answer."],
-  "a stopped task with an open gate keeps its word": ["■", "stopped for good", null],
+  "framed: no agent works on it": ["○", "not started"],
+  "framed with an unmet wait": ["⧗", "waits for T2"],
+  "framed with a wait that is never met: it cannot start": ["⊘", "cannot start, because T2 was stopped"],
+  "designing": ["⧗", "in design"],
+  "PE: designing with an unmet wait": ["⧗", "in design"],
+  "awaiting-you with no gate": ["⧗", "in design"],
+  "awaiting-you with an open gate": ["⧗", "in design"],
+  "F2: awaiting-you after the owner answered": ["⧗", "you answered; the chief moves it on"],
+  "briefed": ["⧗", "the build starts next"],
+  "F3: briefed with an unmet wait": ["⧗", "waits for T2"],
+  "building": ["⧗", "in the build"],
+  "F4: held by the chief, no open gate": ["⧗", "held by the chief"],
+  "F4: held after repair rounds, no open gate yet": ["⧗", "held by the chief"],
+  "F4: held after repair rounds, with an open gate": ["⧗", "held by the chief"],
+  "reviewing": ["⧗", "built, in review"],
+  "repairing": ["⧗", "built, in repair round 1 of 3"],
+  "replan with no open gate": ["⧗", "the chief makes a new plan"],
+  "replan with an open gate": ["⧗", "the chief makes a new plan"],
+  "verifying": ["⧗", "the last checks before the merge"],
+  "verified, autopilot on": ["⧗", "ready to merge"],
+  "PE: verified, autopilot off": ["⧗", "ready to merge"],
+  "PE: verified, autopilot unknown": ["⧗", "ready to merge"],
+  "pr-ready, autopilot on": ["⧗", "ready to merge"],
+  "PE: pr-ready, autopilot off": ["⧗", "ready to merge"],
+  "F5: verified, the merge check refuses the head": ["!", "checks passed"],
+  "F5: pr-ready, the merge check refuses the head": ["!", "checks passed"],
+  "F5: verified, refused, QA failed, autopilot on": ["!", "checks passed"],
+  "F5: verified, refused, QA failed, autopilot off": ["!", "checks passed"],
+  "F5: pr-ready, refused, checks failed, autopilot on": ["!", "checks passed"],
+  "F5: pr-ready, refused, checks failed, autopilot off": ["!", "checks passed"],
+  "verified with no build: the chief concludes it": ["⧗", "ready to conclude"],
+  "merged": ["✓", "merged"],
+  "concluded": ["✓", "concluded"],
+  "abandoned": ["■", "stopped for good"],
+  "an open gate on any state that has not ended": ["⧗", "in the build"],
+  "a done task with an open gate keeps its word": ["✓", `merged ${new Date(now).getDate()} Oct`],
+  "a stopped task with an open gate keeps its word": ["■", "stopped for good"],
 };
-const sentenceOf = fixture => { const built = model(fixture), names = new Map(built.tasks.map(card => [card.id, card.name])), card = built.tasks.find(item => item.id === "T1"); return taskSentence(card, id => names.get(id) ?? id, card.state !== "abandoned"); };
+const sentenceOf = fixture => { const built = model(fixture), names = new Map(built.tasks.map(card => [card.id, card.name])), card = built.tasks.find(item => item.id === "T1"); return taskSentence(card, id => names.get(id) ?? id); };
 
-test("T1257, T1002: each recorded state and edge case gives the design's word and reads as one phrase of the one table, with a mark and a need line only when the owner acts", () => {
-  assert.deepEqual(CASES.map(([name, fixture]) => { const said = sentenceOf(fixture); return [name, taskWord(cardOf(fixture)).word, [said.mark, said.says, said.need]]; }), CASES.map(([name, , word]) => [name, word, SENTENCES[name]]));
-  assert.equal(sentenceOf(CASES.find(([name]) => name === "F5: verified, the merge check refuses the head")[1]).flag, "The merge check refuses aaaaaaa. T1 has open findings: F-T1-1. Fix them.", "a problem shows as its flag line");
+test("T1257, T1002: each recorded state and edge case gives the design's word and reads as one phrase of the one table, with a mark", () => {
+  assert.deepEqual(CASES.map(([name, fixture]) => { const said = sentenceOf(fixture); return [name, taskWord(cardOf(fixture)).word, [said.mark, said.says]]; }), CASES.map(([name, , word]) => [name, word, SENTENCES[name]]));
 });
 
 test("T1263: ▶ shows only while an agent works on the task; an open task with no agent at work waits; the At work row counts its agents, also for a framed task or one that waits", () => {
   const run = (role, status = "running") => ({ id: `R${role.length}`, task: "T1", role, round: "0", status, started: now, ...(status !== "running" && { ended: now }) });
   const said = (fixture, runs = []) => { const built = buildBoardModel([{ id: "one", label: "one", diagnostics: [], config: {}, projects: [{ key: "one/sample-abcdef", name: "sample-abcdef", diagnostics: [], tables: { tasks: [fixture.row, ...fixture.others ?? []], runs }, observations: { version: 1, records: [] } }] }], { now });
-    const names = new Map(built.tasks.map(card => [card.id, card.name])), card = built.tasks.find(item => item.id === "T1"), { mark, says, tone } = taskSentence(card, id => names.get(id) ?? id); return [mark, says, tone]; };
-  assert.deepEqual(said({ row: task("T1", "building") }, [run("implementer")]), ["▶", "in the build, 1 agent at work", "run"]);
-  assert.deepEqual(said({ row: task("T1", "building") }, [run("implementer", "done")]), ["⧗", "in the build", ""], "the agent ended: the task waits for its next step");
-  assert.deepEqual(said({ row: task("T1", "reviewing") }), ["⧗", "built, in review", ""]);
-  assert.deepEqual(said({ row: task("T1", "framed") }, [run("pe")]), ["▶", "in the plan, 1 agent at work", "run"], "a framed task with a running agent is not 'not started'");
-  assert.deepEqual(said({ row: task("T1", "framed", { waits: "T2" }), others: [task("T2", "building", { name: "Chief records" })] }, [run("designer")]), ["▶", "waits for Chief records, 1 agent at work", "run"]);
-  assert.deepEqual(said({ row: task("T1", "framed") }), ["○", "not started", ""]);
+    const names = new Map(built.tasks.map(card => [card.id, card.name])), card = built.tasks.find(item => item.id === "T1"), { mark, says } = taskSentence(card, id => names.get(id) ?? id); return [mark, says]; };
+  assert.deepEqual(said({ row: task("T1", "building") }, [run("implementer")]), ["▶", "in the build, 1 agent at work"]);
+  assert.deepEqual(said({ row: task("T1", "building") }, [run("implementer", "done")]), ["⧗", "in the build"], "the agent ended: the task waits for its next step");
+  assert.deepEqual(said({ row: task("T1", "reviewing") }), ["⧗", "built, in review"]);
+  assert.deepEqual(said({ row: task("T1", "framed") }, [run("pe")]), ["▶", "in the plan, 1 agent at work"], "a framed task with a running agent is not 'not started'");
+  assert.deepEqual(said({ row: task("T1", "framed", { waits: "T2" }), others: [task("T2", "building", { name: "Chief records" })] }, [run("designer")]), ["▶", "waits for Chief records, 1 agent at work"]);
+  assert.deepEqual(said({ row: task("T1", "framed") }), ["○", "not started"]);
 });
 
 test("T1263: a route with only a design step has no evidence review, so in review it says neither built nor report written", () => {
@@ -142,15 +141,15 @@ test("T1257: a route with no build step never says built or build; a build route
   assert.equal(taskSentence(agents.tasks[0]).says, "in the build, 2 agents at work");
 });
 
-test("T1257: a milestone reads as its counts, with a need line that names the tasks that need you, or its breakdown question", () => {
+test("T1257: a milestone reads as its counts, and says if it needs you", () => {
   const base = { state: "active", merged: 1, total: 5, abandoned: [], moving: 2, waiting: 2, cannotStart: [] };
-  assert.deepEqual(milestoneSentence(base), { says: "1 of 5 tasks merged, 2 at work, 2 waiting", need: null, mark: "◫", tone: "run" });
-  assert.deepEqual(milestoneSentence({ ...base, moving: 0, waiting: 1, cannotStart: ["T9"] }, ["Sync design"]), { says: "1 of 5 tasks merged, 1 waiting, 1 cannot start", need: "Sync design needs you.", mark: "◫", tone: "need" });
+  assert.deepEqual(milestoneSentence(base), { says: "1 of 5 tasks merged, 2 at work, 2 waiting", needsYou: false });
+  assert.deepEqual(milestoneSentence({ ...base, moving: 0, waiting: 1, cannotStart: ["T9"] }), { says: "1 of 5 tasks merged, 1 waiting, 1 cannot start", needsYou: false });
   assert.equal(milestoneSentence({ ...base, state: "done", merged: 2, total: 2, moving: 0, waiting: 0, doneAt: null }).says, "done, all 2 tasks merged");
   assert.equal(milestoneSentence({ ...base, state: "done", merged: 2, total: 3, abandoned: ["T3"], moving: 0, waiting: 0 }).says, "done, 2 of 3 tasks merged, 1 abandoned");
-  assert.deepEqual(milestoneSentence({ ...base, state: "proposed", merged: 0, moving: 0, waiting: 0 }), { says: "0 of 5 tasks merged", need: "Its breakdown waits for your answer.", mark: "◫", tone: "need" });
+  assert.deepEqual(milestoneSentence({ ...base, state: "proposed", merged: 0, moving: 0, waiting: 0 }), { says: "0 of 5 tasks merged", needsYou: true });
   assert.equal(milestoneSentence({ ...base, state: "changing" }).says, "you asked for changes. The chief revises the breakdown");
-  assert.deepEqual(milestoneSentence({ ...base, state: "stuck", merged: 0, total: 2, abandoned: ["T1", "T2"], moving: 0, waiting: 0 }), { says: "0 of 2 tasks merged", need: "Its pilot stopped. Choose a new pilot, or drop the milestone.", mark: "◫", tone: "need" },
+  assert.deepEqual(milestoneSentence({ ...base, state: "stuck", merged: 0, total: 2, abandoned: ["T1", "T2"], moving: 0, waiting: 0 }), { says: "0 of 2 tasks merged", needsYou: true },
     "T1263: only the milestone's state says done; a stuck milestone whose tasks are all abandoned is not done");
 });
 

@@ -18,7 +18,7 @@ let browser;
 before(async () => { browser = await chromium.launch(); });
 after(async () => { await browser?.close(); });
 
-async function open(t, options = {}, { path = "/app/#overview", theme = "dark", width = 1440, failed = [], twin = false, limits = null } = {}) {
+async function open(t, options = {}, { path = "/app/#overview", theme = "dark", width = 1440, failed = [], twin = false, limits = null, motion = "reduce" } = {}) {
   const dir = tempDir("sage-board-agents-page-"), saved = process.env.SAGE_WORKTREES, now = Date.now();
   process.env.SAGE_WORKTREES = join(dir, "worktrees");
   const logbook = writeTasksLogbook(join(dir, "logbooks"), join(dir, "worktrees"), new Date(now).toISOString(), { agents: true, chiefCases: true, ...options });
@@ -38,7 +38,7 @@ async function open(t, options = {}, { path = "/app/#overview", theme = "dark", 
   const { port } = await server.start();
   await server.ready();
   const base = `http://127.0.0.1:${port}`;
-  const context = await browser.newContext({ viewport: { width, height: 1000 }, colorScheme: theme, reducedMotion: "reduce" });
+  const context = await browser.newContext({ viewport: { width, height: 1000 }, colorScheme: theme, reducedMotion: motion });
   t.after(async () => { await context.close(); await server.close(); if (saved === undefined) delete process.env.SAGE_WORKTREES; else process.env.SAGE_WORKTREES = saved; rmSync(dir, { recursive: true, force: true }); });
   const requests = [], problems = [];
   await context.route("**/*", route => { requests.push(route.request().url()); return route.request().url().startsWith(`${base}/`) ? route.continue() : route.abort(); });
@@ -84,13 +84,13 @@ test("T1062: J4 is one click from Now: Agents in the bar opens the Agents page, 
   assert.deepEqual(problems, [], "no script error and no CSP refusal");
 });
 
-test("T1083: a click on an agent opens its task's page, and Back returns to the Agents page", async t => {
+test("T1083: a click on an agent opens its task beside the page, and Back returns to the agent", async t => {
   const { page, problems } = await open(t, {}, { path: "/app/#agents" });
   await page.locator('a.ag[data-run="R31"]').click();
-  await page.locator("main h1", { hasText: "Sample sync build" }).waitFor();
-  assert.match(page.url(), /#task\?key=shared%2Fsample-app-abc123%2FT11$/);
+  await page.locator(".side h2", { hasText: "Sample sync build" }).waitFor();
+  assert.match(page.url(), /#agents\?open=shared%2Fsample-app-abc123%2FT11$/);
   await page.goBack();
-  await page.locator("main h1", { hasText: "Agents" }).waitFor();
+  await page.locator(".side").waitFor({ state: "detached" });
   await page.waitForFunction(() => document.activeElement?.dataset.run === "R31");
   assert.deepEqual(problems, []);
 });
@@ -210,4 +210,49 @@ test("T1159 (F-T1159-1): a screen reader names each lead card by its task's word
   const names = await page.locator("section.acard:not(.own):not(.arena)").evaluateAll(cards => cards.map(card => card.getAttribute("aria-label")));
   assert.ok(names.length > 0);
   for (const name of names) assert.match(name, /^Sample [^:]+: lead R\d+ on T\d+$/, `words before ids: ${name}`);
+});
+
+test("T1083: only a running agent's outline moves, and reduced motion stops it", async t => {
+  const moving = page => page.locator(".av .ar").evaluateAll(list => list.filter(ring => getComputedStyle(ring).animationName !== "none").map(ring => ring.closest(".av").className));
+  const { page } = await open(t, {}, { path: "/app/#agents", motion: "no-preference" });
+  await page.locator(".chief-box").first().waitFor();
+  const moves = await moving(page);
+  assert.ok(moves.length > 0 && moves.every(name => /\bs-run\b/.test(name)), `only running outlines move, saw ${[...new Set(moves)]}`);
+  const still = await open(t, {}, { path: "/app/#agents", motion: "reduce" });
+  await still.page.locator(".chief-box").first().waitFor();
+  assert.deepEqual(await moving(still.page), [], "with reduced motion, no outline moves");
+});
+
+test("T1083: the arena card shows the candidates, then the judge, and says when its scores come", async t => {
+  const { page } = await open(t, { about: true, prs: true }, { path: "/app/#agents" });
+  const arena = page.locator(`section.acard.arena[aria-label="Arena of Sample sync build, T11"]`);
+  await arena.waitFor();
+  assert.deepEqual(await arena.locator(".squad > *").evaluateAll(list => list.map(item => item.dataset.run ?? item.className)), ["R50", "R51", "ar-arrow", "ag ended wait"], "the candidates in order, the arrow, then the judge that waits");
+  assert.equal(await arena.locator(".tot b").textContent(), "1 of 2 ended");
+  assert.match(await arena.locator(".ar-res").textContent(), /^The scores, the base and the grafts show when the judge ends\./);
+  assert.equal(await arena.locator('a.ag[data-run="R51"] .bd').count(), 0);
+  assert.equal(await arena.locator('a.ag[data-run="R50"] .bd').textContent(), "✓");
+});
+
+test("T1083, T1644: the title and About of a card open its task beside the page; Back returns to the same scroll and focus; a modifier click opens a new tab", async t => {
+  const { page, problems } = await open(t, { about: true, prs: true }, { path: "/app/#agents", width: 1024 });
+  await page.locator(".chief-box").first().waitFor();
+  const cards = await page.locator("section.acard").evaluateAll(list => list.filter(card => card.querySelector(".acard-h .ttl")).map(card => [card.querySelector(".acard-h .ttl").getAttribute("href"), card.querySelector(".acard-h .about").getAttribute("href")]));
+  assert.ok(cards.length >= 4, "the lead and arena cards");
+  assert.deepEqual(cards.filter(([title, about]) => title !== about), [], "each title and its About open the same task");
+  const about = page.locator(`section.acard .acard-h .about[data-task="${KEY("T11")}"]`);
+  await about.scrollIntoViewIfNeeded();
+  const scroll = await page.evaluate(() => { scrollBy(0, 40); return scrollY; });
+  assert.ok(scroll > 200, `the arena card is down the page, at ${scroll}`);
+  await about.click();
+  await page.locator(".side h2", { hasText: "Sample sync build" }).waitFor();
+  await page.goBack();
+  await page.waitForFunction(key => document.activeElement?.matches(`.acard-h .about[data-task="${key}"]`), KEY("T11"));
+  assert.equal(await page.evaluate(() => scrollY), scroll, "Back returns to the same scroll");
+  const opened = page.context().waitForEvent("page");
+  await page.locator(`section.acard .acard-h .ttl[data-task="${KEY("T2")}"]`).click({ modifiers: [process.platform === "darwin" ? "Meta" : "Control"] });
+  const tab = await opened;
+  await tab.locator(".side h2", { hasText: "Sample chief records" }).waitFor();
+  assert.deepEqual([await tab.locator("main h1").textContent(), new URL(page.url()).hash], ["Work", "#agents"], "a new tab opens the task on Work, and the first tab stays");
+  assert.deepEqual(problems, []);
 });

@@ -4,7 +4,7 @@ import { taskLink } from "./address.js";
 import { Name, chiefState, chiefSub, controlsShown, ofChief, readLink } from "./task.jsx";
 import { atLeast, clock, plural } from "./time.js";
 import { unseen } from "../../sage-core/board-page.mjs";
-import { CANNOT_TELL, FLAGGED, LOOK_AT_IT, MARKS, STOPPED_NO_REPORT, chiefName, pickupNotes, runWord } from "../../sage-core/state-words.mjs";
+import { CANNOT_TELL, FLAGGED, LOOK_AT_IT, MARKS, STOPPED_NO_REPORT, chiefName, pickupNotes, runWord, stepOf } from "../../sage-core/state-words.mjs";
 
 const MIN = 60_000, SEATS_MAX = 30;
 const BAR = { red: "failed", amber: "question" };
@@ -132,7 +132,7 @@ function ChiefBox({ chief, runs, noRuns, failedMore, tasks, now }) {
   const running = runs.filter(run => run.status === "running").length;
   const stopped = chief.stopped === true, ring = stopped ? "stop" : chief.waits ? "need" : chief.stopped === false ? "live" : "wait";
   const owned = stopped ? tasks.filter(task => !task.ended && ofChief(task, chief)) : [];
-  const stepOf = key => tasks.find(task => task.key === key)?.step?.label ?? null;
+  const stepOfLead = ({ task: { key } }) => { const task = tasks.find(row => row.key === key); return task && stepOf(task); };
   return (
     <section className={`card chief-box${stopped ? " stopped" : ""}`} data-chief={chief.key} aria-labelledby={`chief-${chief.key}`}>
       <div className="card-h chief-h">
@@ -156,7 +156,7 @@ function ChiefBox({ chief, runs, noRuns, failedMore, tasks, now }) {
       {!stopped && !running && !queued.length && <p className="empty">{noRuns ? CANNOT_TELL : "No agent is running now."}</p>}
       {(leads.length > 0 || arenas.length > 0 || own.length > 0 || failed.length > 0) && (
         <div className="acards">
-          {leads.map(lead => <LeadCard key={lead.id} lead={lead} step={stepOf(lead.task.key)} helpers={rest.filter(run => run.lead === lead.id && run.status !== "queued")} queued={rest.filter(run => run.lead === lead.id && run.status === "queued").length} more={more(lead.id)} now={now} />)}
+          {leads.map(lead => <LeadCard key={lead.id} lead={lead} step={stepOfLead(lead)} helpers={rest.filter(run => run.lead === lead.id && run.status !== "queued")} queued={rest.filter(run => run.lead === lead.id && run.status === "queued").length} more={more(lead.id)} now={now} />)}
           {arenas.filter(list => list.length).map(list => <Arena key={list[0].task.key} runs={list} now={now} />)}
           <OwnRuns label={`${chief.id ?? "Chief"} own runs`} note="Steps that the chief runs with no lead, such as design and PE. One row for each task." runs={own} now={now} />
           <OwnRuns label="Failed in the last 24 hours" note="Runs with no running lead." runs={failed} more={more(null)} now={now} failed />

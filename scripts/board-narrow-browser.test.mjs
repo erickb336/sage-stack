@@ -37,12 +37,12 @@ async function board(t, { question = false } = {}) {
 
 const PAGES = [
   ["now", "/app/#now", "[data-part=work] .nrow", ".hero .q, .nrow b, .plist b, .got b"],
-  ["tasks", "/app/#tasks", ".row", ".row .text"],
-  ["pull-requests", "/app/#pull-requests", ".prow", ".prow .ttl"],
+  ["work", "/app/#work", ".kan [data-task]:visible", ".kcol.on [data-task] b"],
+  ["work-list", "/app/#work?view=list", ".wr", ".wr b"],
   ["agents", "/app/#agents", ".chief-box", ".acard .ttl, .queue .ttl, .lane-l > span:last-child"],
   ["stats", "/app/#stats", ".chart", ".chart h2, .stat-tiles .l"],
-  ["task", `/app/#task?key=${encodeURIComponent(KEY("T2"))}`, ".about-card", ".taskpage h1"],
-  ["milestone", "/app/#milestone?key=" + encodeURIComponent(KEY("M1")), "[data-part=lines]", ".lv-row .tt, .lv .meta"],
+  ["task", `/app/#task?key=${encodeURIComponent(KEY("T3"))}`, ".side .folds", ".side h2, .side b"],
+  ["milestone", "/app/#milestone?key=" + encodeURIComponent(KEY("M1")), ".side ul", ".side h2, .side li a > span:first-child"],
   ["run", `/app/#run?key=${encodeURIComponent(KEY("T3"))}&run=R30`, "[data-part=facts]", ".lv h1, .lv-facts p"],
 ];
 
@@ -69,11 +69,13 @@ test("T1099 F-T1099-46, F-T1099-36, F-T1099-44, F-T1099-65, F-T1099-69: every ap
           const lines = Math.round(box.height / parseFloat(getComputedStyle(element).lineHeight));
           return { text: element.textContent.trim().slice(0, 20), width: Math.round(box.width), cut: element.scrollWidth > element.clientWidth + 1, lines };
         });
-        return { wide: document.documentElement.scrollWidth - view, cut: [...new Set(cut)].slice(0, 8), shown };
+        const panel = document.querySelector(".side");
+        return { panel: panel ? panel.scrollWidth - panel.clientWidth : 0, wide: document.documentElement.scrollWidth - view, cut: [...new Set(cut)].slice(0, 8), shown };
       }, titles);
       const where = `${name} at ${width} px`, room = Math.min(120, width / 4);
       const narrow = seen.shown.filter(title => title.width < 1 || (title.cut && (width <= 760 || title.width < room)) || (title.lines > 1 && title.width < room));
       if (seen.wide > 0) wrong.push(`${where}: scrolls sideways by ${seen.wide} px`);
+      if (seen.panel > 0) wrong.push(`${where}: the open panel scrolls sideways by ${seen.panel} px`);
       if (seen.cut.length) wrong.push(`${where}: cut at the right edge: ${seen.cut.join(", ")}`);
       if (!seen.shown.length) wrong.push(`${where}: shows no task title`);
       if (narrow.length) wrong.push(`${where}: titles with no room: ${narrow.map(title => `${title.text} (${title.width} px)`).join(", ")}`);
@@ -109,28 +111,12 @@ test("T1099 F-T1099-49: a run that ended on a product question reads needs you, 
   assert.equal(await tile.evaluate(element => getComputedStyle(element).color), need, "in the question colour, not red");
 });
 
-test("T1099 F-T1099-54: in the Tasks rows, a step that needs you carries ? and a step with a problem carries !, so it reads without colour", async t => {
-  const base = await board(t);
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: "dark", reducedMotion: "reduce" });
-  t.after(() => context.close());
-  await context.route("**/*", route => route.request().url().startsWith(`${base}/`) ? route.continue() : route.abort());
-  const page = await context.newPage();
-  await page.goto(`${base}/app/#tasks`);
-  await page.locator(".row").first().waitFor();
-  const steps = await page.locator(".row .step").evaluateAll(list => list.map(step => ({ status: step.className.replace("step", "").trim(), shown: step.querySelector('[aria-hidden="true"]')?.textContent.trim() ?? "", heard: step.querySelector(".sr")?.textContent ?? "" })));
-  const of = status => steps.filter(step => step.status === status);
-  assert.ok(of("need").length && of("fail").length && of("run").length, `the sample has each kind of step: ${JSON.stringify(steps)}`);
-  assert.deepEqual([...new Set(of("need").map(step => step.shown + step.heard))], ["?needs you: "]);
-  assert.deepEqual([...new Set(of("fail").map(step => step.shown + step.heard))], ["!done · failed: "]);
-  assert.deepEqual([...new Set(of("run").map(step => step.shown))], [""], "a step in progress needs no mark");
-});
-
 test("T1159 (F-T1159-50): on a phone the board's shell is compact and never covers the page: the header ends in the top third of the screen (283 of 844 px before on macOS), scrolls away with the page, and keeps 44 px targets", async t => {
   const base = await board(t);
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "dark" });
   t.after(() => context.close());
   const page = await context.newPage();
-  for (const [name, path] of [["now", "/app/#now"], ["tasks", "/app/#tasks"], ["question", `/app/#question?key=${encodeURIComponent(KEY("G4"))}`], ["stats", "/app/#stats"]]) {
+  for (const [name, path] of [["now", "/app/#now"], ["work", "/app/#work"], ["question", `/app/#question?key=${encodeURIComponent(KEY("G4"))}`], ["stats", "/app/#stats"]]) {
     await page.goto(`${base}${path}`);
     await page.locator("main h1").waitFor();
     const shell = await page.evaluate(() => {
@@ -143,12 +129,12 @@ test("T1159 (F-T1159-50): on a phone the board's shell is compact and never cove
   }
 });
 
-test("F-T1168-7: at 390 px each control on Now, Tasks and a task page is a 44 px touch target: chips, filters, tabs and buttons", async t => {
+test("F-T1168-7: at 390 px each control on Now, Work and an open task is a 44 px touch target: chips, filters, tabs and buttons", async t => {
   const base = await board(t);
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "dark" });
   t.after(() => context.close());
   const page = await context.newPage();
-  for (const [name, path, ready] of [["now", "/app/#now", ".hero .q"], ["tasks", "/app/#tasks", ".row"], ["task", `/app/#task?key=${encodeURIComponent(KEY("T2"))}`, ".about-card"]]) {
+  for (const [name, path, ready] of [["now", "/app/#now", ".hero .q"], ["work", "/app/#work", ".ktabs"], ["work-list", "/app/#work?view=list", ".wr"], ["files", `/app/#task?key=${encodeURIComponent(KEY("T2"))}&tab=log`, ".log"], ["task", `/app/#task?key=${encodeURIComponent(KEY("T2"))}`, ".side .folds"]]) {
     await page.goto(`${base}${path}`);
     await page.locator(ready).first().waitFor();
     const small = await page.evaluate(() => [...document.querySelectorAll("button, select, input:not([type=radio], [type=checkbox]), summary, [role=tab], .chip")]

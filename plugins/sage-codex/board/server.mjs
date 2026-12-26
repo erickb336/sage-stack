@@ -59,15 +59,15 @@ function securityHeaders(response) {
 
 const ANSWER_TO_THE_BOARD_PROBE_OF_ANY_PLUGIN = [200, { "Content-Type": "text/html; charset=utf-8" }], SEND_THE_BROWSER_TO_THE_APP = [302, { Location: "/app/" }];
 const APP_DIR = fileURLToPath(new URL("./app/", import.meta.url));
-const APP_FILE = /^(?:app|vendor|graph)-[A-Z0-9]{8}\.(?:js|css)$/;
+const APP_FILE = /^(?:app|vendor)-[A-Z0-9]{8}\.(?:js|css)$/;
 const APP_TYPES = { js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8" };
 const NO_APP = "The board app is not built in this copy of the board. npm run build writes it only into the plugins, so start the board from the sage plugin's board/cli.mjs.";
 
 export function loadBoardApp(dir = APP_DIR) {
   let manifest;
   try { manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8")); } catch { return null; }
-  const names = [manifest?.script, manifest?.style, manifest?.vendor, manifest?.graph];
-  if (!names.every(name => typeof name === "string" && APP_FILE.test(name)) || !manifest.script.endsWith(".js") || !manifest.style.endsWith(".css") || !manifest.vendor.endsWith(".js") || !manifest.graph.endsWith(".js")) return null;
+  const names = [manifest?.script, manifest?.style, manifest?.vendor];
+  if (!names.every(name => typeof name === "string" && APP_FILE.test(name)) || !manifest.script.endsWith(".js") || !manifest.style.endsWith(".css") || !manifest.vendor.endsWith(".js")) return null;
   let files;
   try { files = new Map(names.map(name => [name, { type: APP_TYPES[name.split(".").pop()], body: readFileSync(join(dir, name)) }])); } catch { return null; }
   const shell = (writes = "off", pair = null) => `<!doctype html><html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="sage-writes" content="${writes}">${pair ? `<meta name="sage-pair" content="${pair.replace(/[&"<>]/g, c => `&#${c.charCodeAt(0)};`)}">` : ""}<title>Sage board</title><link rel="stylesheet" href="/app/${manifest.style}"><link rel="modulepreload" href="/app/${manifest.vendor}"><script type="module" src="/app/${manifest.script}"></script></head><body><div id="root"></div><noscript><p>This board needs scripts. The board in the chat needs none: send a message that starts with "show board".</p></noscript></body></html>`;

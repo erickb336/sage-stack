@@ -138,9 +138,8 @@ test("T1121: one click on Needs you in the bar opens the question with its mater
   w.as("C2", "run", "add", "T2", "--role", "pe");
   w.as("C2", "run", "done", "R2", "--status", "failed", "--why", "Sample: the budget ran out");
   await page.goto(`${w.origin}/app/#task?key=${encodeURIComponent(`shared/${basename(w.dir)}/T2`)}`);
-  const failed = page.locator(".failed-run");
-  assert.match(await failed.textContent(), /^Failed runpe R2 failed\. "Sample: the budget ran out"From the run's failure line, /, "T1121 S7: the task page shows the failed run's reason and where it comes from");
-  assert.equal(await failed.locator("a").count(), 0, "T1126 S16: R2 kept no report, so no report link");
+  const failed = page.locator(".side [data-run=R2]");
+  assert.match(await failed.textContent(), /Sample: the budget ran out/, "T1121 S7: the panel of the task shows why the run stopped");
 });
 
 const DESIGN = "Approve design v1 of the share sheet?";

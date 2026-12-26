@@ -27,19 +27,19 @@ function Work({ page, shown, project }) {
   if (still) counts.unshift(["No agent", atLeast(still, noRuns)]);
   return (
     <section className="nc work" aria-labelledby="work-h" data-part="work">
-      <div className="nh"><h2 id="work-h">Your work now</h2><a className="pill" href={listLink("tasks", project)}>{rows.length > ROWS ? `all ${rows.length}` : "all work"}</a></div>
+      <div className="nh"><h2 id="work-h">Your work now</h2><a className="pill" href={listLink("work", project)}>{rows.length > ROWS ? `all ${rows.length}` : "all work"}</a></div>
       <div className="nrows">{rows.length ? shownRows(rows).map(row => <Row key={row.key} taskKey={row.key} name={row.name} kind={row.kind} text={row.text} step={row.step} />) : <p className="muted">{unseen(shown) ? CANNOT_TELL : project ? "Nothing moves in this project." : "Nothing moves."}</p>}</div>
       <dl className="counts"><div><dt>Tasks moving</dt><dd className="big">{atLeast(moving, noRuns)}</dd></div>{counts.map(([label, count, tone]) => <div key={label}><dt>{label}</dt><dd className={tone}>{count}</dd></div>)}</dl>
     </section>
   );
 }
 
-function Asked({ item, task, onSent }) {
+export function Asked({ item, task, archived, onSent }) {
   const { need } = item, writes = useAccess(), next = nextStep(need);
   const full = need.gate && <a className="lnk" href={questionLink(need.key)}>{writes === "paired" && !next ? "See the costs first" : "Read the full question"}</a>;
-  if (need.gate && isDesign(need)) return <div className="btns"><a className="b first" href={task ? taskLink(task.key) : questionLink(need.key)}>Open the design to answer</a></div>;
+  if (need.gate && isDesign(need)) return <div className="btns"><a className="b first" href={questionLink(need.key, "design")}>Open the design to answer</a></div>;
   if (next) return <div className="btns"><b>{next}</b>{full || task && <a className="lnk" href={taskLink(task.key)}>{task.pr ? "See the checks first" : "Open the task"}</a>}</div>;
-  return <AnswerButtons key={need.key} need={need} onSent={onSent}>{full}</AnswerButtons>;
+  return <AnswerButtons key={need.key} need={need} archived={archived} onSent={onSent}>{full}</AnswerButtons>;
 }
 
 function Question({ item, count, rows, now, onSent }) {
@@ -52,13 +52,13 @@ function Question({ item, count, rows, now, onSent }) {
   </div>;
 }
 
-function Problem({ problem, count }) {
-  const { say, more, copy } = problem, task = problem.task?.key ?? problem.need?.task?.key, milestone = problem.need?.milestone, next = problem.need && nextStep(problem.need);
+function Problem({ problem, count, rows }) {
+  const { say, more, copy, next, about } = problem;
   return <>
     <div className="nh"><h2 className="rd">A problem</h2><span className="pill">1 of {count}</span></div>
     <p className="q">{controlsShown(say)}</p>
     {more && <p className="muted">{controlsShown(more)}</p>}
-    <div className="btns">{next && <b>{next}</b>}{copy && <CopyButton text={copy} className="b calm">Copy a request for the chief</CopyButton>}{task ? <a className="lnk" href={taskLink(task)}>Open the task</a> : milestone && <a className="lnk" href={milestoneLink(milestone)}>Open the milestone</a>}</div>
+    <div className="btns">{next && <b>{next}</b>}{copy && <CopyButton text={copy} className="b calm">Copy a request for the chief</CopyButton>}{about && (rows.has(about) ? <a className="lnk" href={taskLink(about)}>Open the task</a> : <a className="lnk" href={milestoneLink(about)}>Open the milestone</a>)}</div>
   </>;
 }
 
@@ -80,7 +80,7 @@ export function Hero({ page, all, rows, project, now }) {
   return (
     <section className={`nc hero ${kind}`} ref={box} tabIndex={-1} aria-label={kind === "bad" ? "A problem" : "Needs you"} data-part="needs">
       {kind === "need" ? <Question key={questions[0].need.key} item={questions[0]} count={questions.length} rows={rows} now={now} onSent={() => box.current.focus({ preventScroll: true })} />
-        : kind === "bad" ? <Problem problem={problems[0]} count={problems.length} /> : <Calm moving={page.moving} still={page.still} blind={page.blind} />}
+        : kind === "bad" ? <Problem problem={problems[0]} count={problems.length} rows={rows} /> : <Calm moving={page.moving} still={page.still} blind={page.blind} />}
       <Unsent answers={all.unsent} />
       {sent.map(item => <SentLine key={item.key} item={item} />)}
       {kind === "need" && problems.length > 0 && <p className="rd then">Also: {controlsShown(problems[0].say)}</p>}

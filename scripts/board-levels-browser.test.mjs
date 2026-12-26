@@ -81,7 +81,7 @@ async function answering(t, { crashRecommend = "yes", design = true, more = 0 } 
     await page.getByRole("button", { name: "Pair", exact: true }).click();
     await page.getByText("This browser is paired.").waitFor();
     await page.keyboard.press("Escape");
-    await page.locator("dialog").waitFor({ state: "detached" });
+    await page.locator("dialog:not(:has(.side))").waitFor({ state: "detached" });
   };
   const answered = id => JSON.parse(claude.read(dir, "gates").find(row => row.id === id).answered || "null");
   const key = id => `shared/${basename(dir)}/${id}`;
@@ -138,7 +138,7 @@ test("T1631: an answer that the logbook refuses stays on Now with its words, say
   await unsent.waitFor({ state: "detached" });
 });
 
-test("F-T1631-29: when the chat answered first, the refused answer stays on Now and on the task page with the answer that counts, until you close it", async t => {
+test("F-T1631-29: when the chat answered first, the refused answer stays on Now and in the panel of the task with the answer that counts, until you close it", async t => {
   const w = await answering(t, { design: false }), { page } = await newPage(t, 1440);
   await page.goto(`${w.origin}/app/`);
   await w.pair(page);
@@ -201,41 +201,25 @@ test("F-T1398-10: when the link to the server is lost, no answer can be clicked 
   }
 });
 
-for (const width of WIDTHS) {
-  test(`T1216 J1 at ${width} px: a design question has no choice on Now; its row opens the task, where the decision comes first and one more click approves`, async t => {
-    const w = await answering(t), { page } = await newPage(t, width);
-    await page.goto(`${w.origin}/app/`);
-    await w.pair(page);
-    await choices(page).first().click();
-    await hero(page).locator(".q", { hasText: "Approve the design of" }).waitFor();
-    assert.equal(await choices(page).count(), 0, "no answer on Now for a design question");
-    let clicks = 0;
-    clicks++; await hero(page).getByRole("link", { name: "Open the design to answer" }).click();
-    const decide = page.locator(`.lv-decide[data-decide="${w.key("G2")}"]`);
-    await decide.getByRole("heading", { name: "Approve design v1 of the receipt mail?" }).waitFor();
-    assert.deepEqual(await decide.getByRole("button").allTextContents(), ["Approve", "Approve with your words", "New version"]);
-    assert.ok(await page.locator(".taskpage h1").boundingBox().then(box => box.y) < (await decide.boundingBox()).y, "the decision comes right under the title and the steps");
-    const preview = decide.locator(".viewer");
-    await preview.locator("iframe").waitFor();
-    assert.equal(await preview.locator("h2").textContent(), "Design · 1 version", "F-T1216-16: the decision shows the task's design");
-    assert.equal(await decide.evaluate(block => !!(block.querySelector(".viewer").compareDocumentPosition([...block.querySelectorAll("button")].find(button => button.textContent.startsWith("Approve"))) & Node.DOCUMENT_POSITION_FOLLOWING)), true, "F-T1216-16: the design comes before Approve");
-    const [seen, approve] = [await preview.boundingBox(), await decide.getByRole("button", { name: "Approve", exact: true }).boundingBox()];
-    assert.ok(width < 760 ? seen.y + seen.height <= approve.y : seen.x + seen.width <= approve.x, "the design is above the choices on a phone, and on their left on a wide screen");
-    await shot(page, `design-ask-${width}`);
-    await decide.getByRole("button", { name: "Approve with your words" }).click();
-    await decide.getByRole("textbox").waitFor();
-    await decide.getByRole("button", { name: "Back" }).click();
-    clicks++; await decide.getByRole("button", { name: "Approve", exact: true }).click();
-    await decide.locator("[data-answered]", { hasText: "Sent: Approve for" }).waitFor();
-    await until(page, () => w.answered("G2"));
-    assert.equal(clicks, 2, "J1: a design question takes two clicks");
-    assert.deepEqual([w.answered("G2").via, w.answered("G2").answer], ["board", "Approve"]);
-    assert.equal(await decide.getByRole("button", { name: "Undo" }).count(), 1);
-    await decide.locator(".viewer iframe").waitFor();
-    assert.equal(await decide.getByRole("link", { name: "Open the design and the full question" }).getAttribute("href"), `#question?key=${encodeURIComponent(w.key("G2"))}`, "F-T1216-29: the answered decision keeps the design and its link");
-    await shot(page, `design-${width}`);
-  });
-}
+for (const width of WIDTHS) test(`T1216 J1 at ${width} px: a design question has no choice on Now or in the panel of its task; its link opens the design beside the choices`, async t => {
+  const w = await answering(t), { page } = await newPage(t, width);
+  await page.goto(`${w.origin}/app/`);
+  await w.pair(page);
+  await choices(page).first().click();
+  await hero(page).locator(".q", { hasText: "Approve the design of" }).waitFor();
+  assert.equal(await choices(page).count(), 0, "no answer on Now for a design question");
+  await page.goto(`${w.origin}/app/#work?open=${encodeURIComponent(w.key("T2"))}`);
+  const link = page.locator(".side").getByRole("link", { name: "Open the design to answer" });
+  await link.waitFor();
+  assert.equal(await choices(page).count(), 0);
+  await link.click();
+  await page.locator(".viewer iframe").waitFor();
+  await page.getByRole("radio", { name: /^Approve/ }).first().check();
+  await page.getByRole("button", { name: "Send answer" }).click();
+  await page.locator("#said").waitFor();
+  assert.deepEqual([w.answered("G2").via, w.answered("G2").answer], ["board", "Approve"]);
+  await shot(page, `design-${width}`);
+});
 
 async function fixture(t, { maxModel, empty = false, damaged = false } = {}) {
   const dir = tempDir("sage-board-levels-fx-"), saved = process.env.SAGE_WORKTREES, logbooks = join(dir, "logbooks");
@@ -263,7 +247,7 @@ test("T1216: each level shows its loading state while the board reads", async t 
   await context.route(`${origin}/app/task/**`, () => {});
   for (const [level, hash] of Object.entries(LEVELS)) {
     await page.goto(`${origin}/app/${hash}`);
-    await page.locator("main", { hasText: { l3: "Reading the task", l4: "Reading the run" }[level] ?? "The board reads your projects." }).waitFor();
+    await page.locator("main", { hasText: { l4: "Reading the run" }[level] ?? "The board reads your projects." }).waitFor();
     await shot(page, `${level}-loading-1440`);
   }
 });
@@ -275,12 +259,9 @@ test("T1216: each level shows its empty state in one line, not empty cards", asy
   assert.deepEqual([await hero(page).locator(".muted").textContent(), await page.locator("[data-part=work] .nrows").textContent(), await page.locator("[data-part=got] p").textContent()], ["Nothing is started.", "Nothing moves in this project.", "Nothing yet today."]);
   await shot(page, "l1-empty-1440");
   await page.goto(`${origin}/app/#milestone?key=${KEY("M3")}`);
-  await page.locator("main h1", { hasText: "Sign-in rework" }).waitFor();
-  assert.equal(await page.locator("[data-part=lines] .lv-row").count(), 2, "both merged tasks stay on the milestone page");
+  await page.locator(".side h2", { hasText: "Sign-in rework" }).waitFor();
+  assert.equal(await page.locator(".side section li").count(), 2, "both merged tasks stay in the panel of the milestone");
   await shot(page, "l2-empty-1440");
-  await page.goto(`${origin}/app/#task?key=${KEY("T4")}`);
-  await page.getByText("No agent works on this task now.").waitFor();
-  await shot(page, "l3-empty-1440");
   await page.goto(`${origin}/app/${LEVELS.l4}`);
   await page.getByText("The log shows here when the agent writes its first note.").waitFor();
   await shot(page, "l4-empty-1440");
@@ -290,11 +271,11 @@ test("T1216: each level shows its failure and keeps the rest of the page", async
   const origin = await fixture(t, { damaged: true }), { page, context } = await newPage(t, 1440);
   await page.goto(`${origin}/app/${LEVELS.l2}`);
   await page.locator(".banner", { hasText: "This page leaves out its agents." }).waitFor();
-  assert.equal(await page.locator("[data-part=lines]").count(), 1, "the milestone keeps its tasks");
+  assert.ok(await page.locator(".side section li").count() > 1, "the milestone keeps its tasks");
   await shot(page, "l2-failure-1440");
   await context.route(`${origin}/app/task/**`, route => route.fulfill({ status: 503, contentType: "text/plain", body: "The board is reading again. Try again in a moment.\n" }));
   await page.goto(`${origin}/app/${LEVELS.l3}`);
-  await page.locator("main h1", { hasText: "The board cannot read this task now" }).waitFor();
+  await page.locator(".side", { hasText: "The board cannot read the rest of this task now. The board is reading again. Try again in a moment." }).locator("h2", { hasText: "Sample shared limits" }).waitFor();
   await shot(page, "l3-failure-1440");
   const healthy = await fixture(t);
   await context.route(`${healthy}/api/actions/**`, route => route.fulfill({ status: 503, contentType: "text/plain", body: "The board cannot read this run's actions now. Try again.\n" }));
@@ -317,26 +298,6 @@ test("T1216: when the model is too big to send, each level shows the red note an
   }
 });
 
-test("F-T1216-24, F-T1216-33: a task page that a link opened names its milestone in the line above; a page that led to it gets a back link", async t => {
-  const origin = await fixture(t), { page } = await newPage(t, 1440);
-  await page.goto(`${origin}/app/${LEVELS.l3}`);
-  const up = page.locator(".crumb a").last(), back = page.locator(".taskpage a.back");
-  await page.locator(".taskpage h1", { hasText: "T3" }).waitFor();
-  assert.deepEqual([await up.textContent(), await up.getAttribute("href"), await back.count()], ["Board redesign", `#milestone?key=${KEY("M1")}`, 0]);
-  await up.click();
-  await page.locator("main h1", { hasText: "Board redesign" }).waitFor();
-  await page.locator(`[data-part=lines] a[data-task$="/T3"]`).click();
-  await back.click();
-  await page.locator("main h1", { hasText: "Board redesign" }).waitFor();
-  await page.goto("about:blank");
-  await page.goto(`${origin}/app/#task?key=${KEY("T30")}`);
-  await page.locator(".taskpage h1", { hasText: "T30" }).waitFor();
-  assert.deepEqual([await up.textContent(), await up.getAttribute("href")], ["No milestone", "#milestone?project=sample-app-abc123"]);
-  await up.click();
-  await page.locator("main h1", { hasText: "No milestone" }).waitFor();
-  assert.equal(await page.locator('.lv-part a[data-task$="/T30"]').count(), 1);
-});
-
 test("F-T1216-31, F-T1216-32: a run link says when the board cannot read the runs table, and a link with no run says so", async t => {
   const origin = await fixture(t, { damaged: true }), { page } = await newPage(t, 1440);
   await page.goto(`${origin}/app/${LEVELS.l4}`);
@@ -347,7 +308,7 @@ test("F-T1216-31, F-T1216-32: a run link says when the board cannot read the run
   const healthy = await fixture(t);
   await page.goto(`${healthy}/app/#run?key=${KEY("T3")}`);
   await page.locator("main h1", { hasText: "The link names no run" }).waitFor();
-  assert.equal(await page.locator("main").getByRole("link", { name: "Open the task" }).getAttribute("href"), `#task?key=${KEY("T3")}`);
+  assert.equal(await page.locator("main").getByRole("link", { name: "Open the task" }).getAttribute("href"), `#work?open=${KEY("T3")}`);
   assert.equal(await page.locator(".crumb [aria-current=page]").textContent(), "Run");
   await shot(page, "run-no-id-1440");
 });
@@ -391,7 +352,7 @@ test("F-T1216-22: a merge that waits for its check names its pull request, its n
   assert.match(text, /waits for this\. Its pull request is PR 41\./);
   assert.match(text, /Merge it in the chief's chat\. The chief runs the merge check first/);
   assert.doesNotMatch(text, /asked/, "no ask time for a row that is not a question");
-  assert.equal(await hero(page).getByRole("link", { name: "See the checks first" }).getAttribute("href"), `#task?key=${encodeURIComponent(task)}`);
+  assert.equal(await hero(page).getByRole("link", { name: "See the checks first" }).getAttribute("href"), `#work?open=${encodeURIComponent(task)}`);
   await shot(page, "merge-row-1440");
 });
 
@@ -408,43 +369,6 @@ test("F-T1216-18, F-T1395-9: Now leaves out an archived project's question: not 
   assert.equal(await page.locator(`[data-part=projects] [data-project="${archived[0].key}"]`).count(), 0);
   await shot(page, "archived-1440");
 });
-
-async function named(t) {
-  const dir = tempDir("sage-board-levels-names-"), saved = process.env.SAGE_WORKTREES, logbooks = join(dir, "logbooks"), book = join(logbooks, "sample-app-abc123");
-  process.env.SAGE_WORKTREES = join(dir, "worktrees");
-  writeTasksLogbook(logbooks, join(dir, "worktrees"), new Date().toISOString(), {});
-  const row = (table, values) => { const file = join(book, `${table}.tsv`); appendFileSync(file, `${readFileSync(file, "utf8").split("\n")[0].split("\t").map(column => values[column] ?? "").join("\t")}\n`); };
-  row("tasks", { id: "T15", title: "Sample lone task of a milestone with a long name", size: "small", route: "build,code-review,qa", state: "building", round: "0", milestone: "M4" });
-  row("gates", { id: "G9", task: "T15", question: "Approve milestone M4? No task builds before you approve.", options: "approve|change|drop", recommendation: "approve", answer: "approve", at: new Date(Date.now() - 3_600_000).toISOString() });
-  row("milestones", { id: "M4", name: "A milestone whose name runs on and on past the width of a phone", goal: "Sample goal.", pilot: "T15", gate: "G9", at: new Date(Date.now() - 3_600_000).toISOString() });
-  const server = quietBoard({ sources: [{ id: "shared", path: logbooks, label: "Shared" }], port: await boardCommandPort(), app: APP });
-  const { port } = await server.start();
-  await server.ready();
-  t.after(async () => { await server.close(); if (saved === undefined) delete process.env.SAGE_WORKTREES; else process.env.SAGE_WORKTREES = saved; rmSync(dir, { recursive: true, force: true }); });
-  return `http://127.0.0.1:${port}`;
-}
-
-for (const width of WIDTHS) {
-  test(`T1257 at ${width} px: rows read "name: where it stands", a milestone lists its tasks in waits-for lines and a task page names its milestone`, async t => {
-    const origin = await named(t), { page } = await newPage(t, width);
-    await page.goto(`${origin}/app/${LEVELS.l2}`);
-    await page.locator("main h1", { hasText: "Board redesign" }).waitFor();
-    const lines = page.locator("[data-part=lines]");
-    assert.deepEqual(await lines.locator(".lv-line .ln").allTextContents(), ["First", "Then", "Last"]);
-    assert.deepEqual(await lines.locator(".lv-line").evaluateAll(list => list.map(line => [...line.querySelectorAll("[data-task]")].map(row => row.dataset.task.split("/").at(-1)))), [["T1"], ["T2", "T3"], ["T4"]]);
-    assert.equal(await lines.locator(`[data-task$="/T4"] .tt`).textContent(), "Sample queue: waits for Sample chief records.");
-    assert.equal(await lines.locator(`[data-task$="/T4"] .tn.fb`).evaluate(name => getComputedStyle(name).fontStyle), "italic", "a name from the title shows in italics");
-    await page.goto(`${origin}/app/#milestone?key=${KEY("M4")}`);
-    await page.locator("main h1", { hasText: "A milestone whose name" }).waitFor();
-    assert.equal(await page.locator("[data-part=lines] .ln").count(), 0, "a milestone with one line has no First, Then or Last");
-    await page.goto(`${origin}/app/${LEVELS.l3}`);
-    await page.locator(".tp-head .kind", { hasText: "Task in" }).waitFor();
-    assert.match(await page.locator(".tp-head .kind").textContent(), /^Task in . Board redesign name from the title$/);
-    assert.match(await page.locator(".taskpage h1").textContent(), /^Sample shared limits T3$/);
-    assert.equal(await page.locator(".tp-head .tp-what").textContent(), "What it is: Sample shared limits");
-    await shot(page, `names-task-${width}`);
-  });
-}
 
 const selected = page => page.evaluate(() => { const row = document.activeElement?.closest(".main [data-nav]"); return row && (row.dataset.need ?? row.dataset.answered ?? row.dataset.decide ?? row.getAttribute("href")); });
 test("T1250 keys: j and k move the selection, the question on Now first, and no key acts in a text field or with Ctrl, Cmd or Alt held", async t => {
@@ -550,12 +474,12 @@ test("F-T1631-9 Archive: while the confirm works and when it closes, 1, 2 and 3 
   await quiet("the confirm closed");
 });
 
-test("F-T1631-9, F-T1631-32 task page and question page: the keys and their numbers wait until the question is selected; a design question and the question page take no key", async t => {
+test("F-T1631-9, F-T1631-32 panel and question page: the keys and their numbers wait until the question has the focus; a design question and the question page take no key", async t => {
   const { w, page, quiet } = await keyboard(t), show = (path, id) => page.goto(`${w.origin}/app/#${path}?key=${encodeURIComponent(w.key(id))}`);
   await show("task", "T3");
   await choices(page).first().waitFor();
-  await quiet("a task page with nothing selected");
-  await page.keyboard.press("j");
+  await quiet("the panel opens at the name of the task");
+  await page.keyboard.press("Tab");
   assert.deepEqual(await hints(page), ["1", "2"]);
   await page.keyboard.press("1");
   assert.equal((await until(page, () => w.answered("G3")))?.answer, "yes");
@@ -567,9 +491,8 @@ test("F-T1631-9, F-T1631-32 task page and question page: the keys and their numb
   assert.equal(await answer.isChecked(), false);
 
   await show("task", "T2");
-  await page.getByRole("button", { name: "Approve", exact: true }).and(page.locator(":enabled")).waitFor();
-  await page.keyboard.press("j");
-  await quiet("a selected design question on its task page");
+  await page.locator(".side").getByRole("link", { name: "Open the design to answer" }).focus();
+  await quiet("a design question in the panel");
   w.inChat("G1", "1");
   await page.goto(`${w.origin}/app/#now`);
   await hero(page).getByRole("link", { name: "Open the design to answer" }).waitFor();
@@ -577,10 +500,10 @@ test("F-T1631-9, F-T1631-32 task page and question page: the keys and their numb
   await page.keyboard.press("j");
   await quiet("a selected design question on Now");
   await page.keyboard.press("Enter");
-  await page.getByRole("heading", { name: "Approve design v1 of the receipt mail?" }).waitFor();
+  await page.locator(".viewer iframe").waitFor();
 });
 
-test("F-T1398-18, F-T1398-19, T1397: a double click or a double press of 1 answers only the question on screen at the first press, on Now and on the task page, also when the next question takes its place before the second press (the page clock stands still, so the gap is exact in the page's time); a held 1 answers once", async t => {
+test("F-T1398-18, F-T1398-19, T1397: a double click or a double press of 1 answers only the question on screen at the first press, on Now and in the panel, also when the next question takes its place before the second press (the page clock stands still, so the gap is exact in the page's time); a held 1 answers once", async t => {
   const PRESSES = [["click", 60], ["click", 300], ["key", 60], ["key", 300]], LONGER_THAN_ANY_SETTLE = 2000, seen = [], wanted = [];
   for (const level of ["now", "task"]) {
     const w = await answering(t, { design: false, more: PRESSES.length + 2 }), { page } = await newPage(t, 1440), gates = Array.from({ length: PRESSES.length + 4 }, (_, i) => `G${i + 1}`);
@@ -595,9 +518,9 @@ test("F-T1398-18, F-T1398-19, T1397: a double click or a double press of 1 answe
     await page.goto(`${w.origin}/app/${level === "task" ? `#task?key=${encodeURIComponent(w.key("T1"))}` : ""}`);
     await w.pair(page);
     await page.clock.pauseAt(Date.now() + LONGER_THAN_ANY_SETTLE);
-    const question = level === "now" ? hero(page) : page.locator(".lv-decide[data-need]").first(), choice = question.locator("button[data-key]:not([disabled])").first();
-    const select = async () => { await page.evaluate(() => document.activeElement.blur()); await page.keyboard.press("j"); };
-    const words = () => question.locator(level === "now" ? ".q" : "h2").textContent();
+    const question = level === "now" ? hero(page) : page.locator(".side [data-need]").first(), choice = question.locator("button[data-key]:not([disabled])").first();
+    const select = async () => { await page.evaluate(() => document.activeElement.blur()); if (level === "now") await page.keyboard.press("j"); else await choice.focus(); };
+    const words = () => question.locator(level === "now" ? ".q" : ".askq").textContent();
     const next = async shown => { for (let i = 0; i < 50 && await words() === shown; i++) await page.waitForTimeout(100); };
     const settle = async () => { for (let i = 0; i < 50 && !await choice.count(); i++) { await page.clock.runFor(LONGER_THAN_ANY_SETTLE); await page.waitForTimeout(100); } await choice.waitFor(); };
     const gateOf = text => text === "Can a viewer copy a shared list?" ? "G1" : text === "Send crash reports on their own?" ? "G2" : `G${Number(/number (\d+)/.exec(text)[1]) + 2}`;
@@ -630,7 +553,7 @@ test("F-T1398-18, F-T1398-19, T1397: a double click or a double press of 1 answe
   assert.deepEqual(seen, wanted, "each double press answers only the question on screen at its first press");
 });
 
-test("F-T1395-29 keys: when the recommended choice is not first in the logbook, it shows first on Now and on the task page, key 1 records it and key 2 the other choice", async t => {
+test("F-T1395-29 keys: when the recommended choice is not first in the logbook, it shows first on Now and in the panel, key 1 records it and key 2 the other choice", async t => {
   const w = await answering(t, { crashRecommend: "no", design: false }), { page } = await newPage(t, 1440);
   await page.goto(`${w.origin}/app/`);
   await w.pair(page);
@@ -645,20 +568,20 @@ test("F-T1395-29 keys: when the recommended choice is not first in the logbook, 
   assert.equal(await until(page, () => w.answered("G2") === null), true, "Undo takes the answer back");
   await page.goto(`${w.origin}/app/#task?key=${encodeURIComponent(w.key("T3"))}`);
   await choices(page).first().waitFor();
-  assert.deepEqual(await choices(page).allTextContents(), ["no1", "yes2"], "the task page shows the same order");
-  await page.keyboard.press("j");
+  assert.deepEqual(await choices(page).allTextContents(), ["no1", "yes2"], "the panel shows the same order");
+  await choices(page).first().focus();
   await page.keyboard.press("2");
   assert.equal((await until(page, () => w.answered("G2")))?.answer, "yes", "2 records the second button that shows: option 1 in the logbook");
 });
 
-test("T1250 keys: ? lists the keys and Esc closes the list; o opens the row; u goes up and marks the row; g then i opens what needs you; g then p opens the projects", async t => {
+test("T1250 keys: ? lists the keys and Esc closes the list; o opens the row; g then i opens what needs you; g then p opens the projects", async t => {
   const origin = await fixture(t), { page } = await newPage(t, 1440);
   await page.goto(`${origin}/app/#now`);
   await hero(page).waitFor();
   await page.keyboard.press("?");
   const list = page.getByRole("dialog", { name: "Keys" });
   await list.waitFor();
-  assert.deepEqual(await list.locator("dt").allTextContents(), ["123", "jk", "Entero", "u", "g then i", "g then p", "?", "Esc"]);
+  assert.deepEqual(await list.locator("dt").allTextContents(), ["123", "jk", "← ↑ ↓ →".replaceAll(" ", ""), "Entero", "u", "g then i", "g then p", "?", "Esc"]);
   await shot(page, "keys-list-1440");
   await page.keyboard.press("Escape");
   await page.locator("dialog").waitFor({ state: "detached" });
@@ -666,19 +589,11 @@ test("T1250 keys: ? lists the keys and Esc closes the list; o opens the row; u g
   await page.keyboard.press("j"); await page.keyboard.press("j");
   const first = await selected(page);
   await page.keyboard.press("o");
-  await page.waitForFunction(hash => location.hash === hash, first);
-  await page.goBack();
-  await hero(page).waitFor();
-
-  await page.goto(`${origin}/app/${LEVELS.l2}`);
-  const t3 = page.locator('[data-part=lines] a[data-task$="/T3"]');
-  await t3.focus();
-  await page.keyboard.press("Enter");
-  await page.locator(".taskpage h1", { hasText: "T3" }).waitFor();
+  await page.locator(".side").waitFor();
+  assert.equal(await page.evaluate(() => location.hash), first.replace("#work", "#now"));
   await page.keyboard.press("u");
-  await page.locator("main h1", { hasText: "Board redesign" }).waitFor();
-  assert.equal(await selected(page), LEVELS.l3, "u returns to the milestone and selects the task you came from");
-  assert.equal(await t3.evaluate(row => row.classList.contains("came")), true, "and marks it");
+  await page.locator(".side").waitFor({ state: "detached" });
+  assert.equal(await selected(page), first, "u closes the task and the row keeps the focus");
 
   await page.keyboard.press("g"); await page.keyboard.press("i");
   await page.locator("#question-h").waitFor();
@@ -686,22 +601,20 @@ test("T1250 keys: ? lists the keys and Esc closes the list; o opens the row; u g
   await page.getByRole("dialog", { name: "Projects" }).locator("[data-project]", { hasText: "sample-app" }).waitFor();
 });
 
-test("T1250 keep place: Back and u return to the same scroll place and mark the row you came from", async t => {
+test("T1250 keep place: Back from the files of a task returns to the same scroll place on Now, with the focus on the row you opened", async t => {
   const origin = await fixture(t), { page } = await newPage(t, 1440);
   await page.setViewportSize({ width: 1440, height: 420 });
-  await page.goto(`${origin}/app/${LEVELS.l2}`);
-  await page.locator("main h1", { hasText: "Board redesign" }).waitFor();
-  const row = page.locator("[data-part=lines] a[data-task]").last();
-  for (const [name, back] of [["Back", () => page.goBack()], ["u", () => page.keyboard.press("u")]]) {
-    await row.evaluate(item => item.scrollIntoView({ block: "center" }));
-    const y = await page.evaluate(() => scrollY), href = await row.getAttribute("href");
-    assert.ok(y > 0, `the page scrolls: ${y}`);
-    await row.click();
-    await page.locator(".taskpage h1").waitFor();
-    await back();
-    await page.locator("main h1", { hasText: "Board redesign" }).waitFor();
-    await page.waitForFunction(at => scrollY === at, y);
-    assert.equal(await selected(page), href, `${name} selects the row you opened`);
-    assert.equal(await row.evaluate(item => item.classList.contains("came")), true, "and marks it");
-  }
+  await page.goto(`${origin}/app/#now`);
+  const row = page.locator("[data-part=work] .nrow").last();
+  await row.waitFor();
+  await row.evaluate(item => item.scrollIntoView({ block: "center" }));
+  const y = await page.evaluate(() => scrollY), href = await row.getAttribute("href");
+  assert.ok(y > 0, `the page scrolls: ${y}`);
+  await row.click();
+  await page.locator(".side").getByRole("link", { name: /^Files and history/ }).click();
+  await page.locator(".taskpage").waitFor();
+  await page.goBack(); await page.goBack();
+  await hero(page).waitFor();
+  await page.waitForFunction(at => scrollY === at, y);
+  assert.equal(await selected(page), href, "Back selects the row you opened");
 });

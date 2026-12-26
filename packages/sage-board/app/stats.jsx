@@ -94,7 +94,7 @@ export function Stats({ all, project }) {
   const { stats, problem } = useStats(project?.key ?? null, all.stats), scope = project ? [project] : all.projects, books = scope.reduce((n, item) => n + item.books.length, 0);
   return <>
     {problem ? <div className="banner fail" role="alert"><AlertIcon /><div><b>The board cannot give the numbers now.</b> {problem}</div></div>
-      : !stats ? <div role="status"><p className="loading">Reading {plural(books, "logbook")}.</p><div className="card about-skel"><i /><i /></div></div>
+      : !stats ? <div role="status"><p className="loading">Reading {plural(books, "logbook")}.</p><div className="card"><i /><i /></div></div>
       : <>
         {all.oldRead && stats.gaps.length > 0 && <div className="banner fail" role="alert"><AlertIcon /><div><b>The numbers below are not complete.</b> The board cannot read every logbook file, so they leave out:
           <ul>{stats.gaps.map(gap => <li key={gap.what}>{gap.what}</li>)}</ul></div></div>}

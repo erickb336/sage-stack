@@ -34,12 +34,16 @@ const open = async (origin, width = 1440, slow = 1) => {
   await page.waitForFunction(() => window.boardUseful !== null);
   return page;
 };
-const click = (page, selector) => page.evaluate(selector => new Promise(done => {
-  const from = performance.now(), commits = window.boardCommits.length;
-  document.querySelector(selector).click();
+const act = (page, selector, type = null) => page.evaluate(([selector, type]) => new Promise(done => {
+  const target = [...document.querySelectorAll(selector)].find(item => item.getClientRects().length), from = performance.now(), commits = window.boardCommits.length;
+  if (type === null) target.click();
+  else if (type === "Escape") target.dispatchEvent(new KeyboardEvent("keydown", { key: type, bubbles: true }));
+  else { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(target, type); target.dispatchEvent(new Event("input", { bubbles: true })); }
   const look = () => { if (window.boardCommits.length === commits) return requestAnimationFrame(look); const channel = new MessageChannel(); channel.port1.onmessage = () => done(performance.now() - from); channel.port2.postMessage(null); };
   requestAnimationFrame(look);
-}), selector);
+}), [selector, type]);
+const FILTER = ".find input", ON_WORK = [["the task that a card opens", ".kan a[data-task]"], ["Esc on an open task", "body", "Escape"], ["the first letter in the filter of the board", FILTER, "a"], ["the second letter", FILTER, "ap"], ["the filter cleared", FILTER, ""],
+  ["the list", ".tools a[href*=list]"], ["the task that a row opens", ".wr"], ["Esc on an open task of the list", "body", "Escape"], ["the first letter in the filter of the list", FILTER, "a"], ["the filter of the list cleared", FILTER, ""], ["the board from the list", ".tools a:not([href*=list])"]];
 try {
   let { server, origin } = await start();
   await server.ready();
@@ -60,10 +64,18 @@ try {
     await page.waitForTimeout(1500);
     const bar = await page.locator(".nav a[data-bar]").evaluateAll(links => links.map(link => link.dataset.bar)), times = new Map(bar.map(name => [name, []]));
     for (let i = 0; i < TIMES; i++) for (const name of [...bar.slice(1), bar[0]]) {
-      times.get(name).push(await click(page, `.nav a[data-bar=${name}]`));
+      times.get(name).push(await act(page, `.nav a[data-bar=${name}]`));
       await page.waitForTimeout(60);
     }
-    for (const [name, list] of times) result[`${width} px${slow > 1 ? `, processor ${slow} times slower` : ""}: a click to ${name}`] = ms(list);
+    const where = `${width} px${slow > 1 ? `, processor ${slow} times slower` : ""}`;
+    for (const [name, list] of times) result[`${where}: a click to ${name}`] = ms(list);
+    await act(page, ".nav a[data-bar=work]");
+    await page.waitForTimeout(500);
+    if (await page.locator(FILTER).count()) {
+      const work = new Map(ON_WORK.map(([name]) => [name, []]));
+      for (let i = 0; i < TIMES; i++) for (const [name, ...how] of ON_WORK) { work.get(name).push(await act(page, ...how)); await page.waitForTimeout(120); }
+      for (const [name, list] of work) result[`${where}, Work: ${name}`] = ms(list);
+    }
     await page.context().close();
   }
   const page = await open(origin), changes = [], rows = [], [, folder, id] = (await page.locator("main a[data-task]").first().getAttribute("data-task")).split("/");
