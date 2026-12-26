@@ -177,23 +177,49 @@ test("F-T1374-76: a task's repair reaches a page in a delta, so the page's headl
   assert.equal(headlineOf(page.page.model, String).say, "sample-app asks: Sample: one limit for both providers?", "T1396: a new question turns the headline");
 });
 
-test("T1631 what you got: a merged task has the first line of its text for users, a concluded one the first line of its result, and a text that comes later reaches the page", async t => {
-  const f = await board(t), page = connect(f), got = id => page.page.model.got.find(item => item.key.endsWith(`/${id}`))?.text; t.after(() => page.close());
-  await page.until(frame => frame.event === "model", "the first model");
-  assert.deepEqual([got("T1"), got("T20")], ["", undefined], "T1 merged 2 hours ago with no text; T20 merged 50 hours ago");
-  mkdirSync(join(f.project, "for-users"));
-  writeFileSync(join(f.project, "for-users", "T1.md"), "\n- Each install gets the **same** files, see [the guide](docs/guide.md).\n- A second line.\n");
+const gotOf = page => id => page.page.model.got.find(item => item.key.endsWith(`/${id}`))?.text;
+function forUsers(f, text) {
+  mkdirSync(join(f.project, "for-users"), { recursive: true });
+  writeFileSync(join(f.project, "for-users", "T1.md"), text);
   f.notify(f.project, "rename", "for-users");
-  await page.until(frame => frame.model && got("T1") === "Each install gets the same files, see the guide.", "the text for users");
+}
+function conclude(f, result) {
   mkdirSync(join(f.project, "reports"), { recursive: true });
-  writeFileSync(join(f.project, "reports", "R9.md"), "STATUS      done\nRESULT      The upload waits for a lock.\n            More detail.\nEVIDENCE    none\n");
-  await f.change(tables => {
+  writeFileSync(join(f.project, "reports", "R9.md"), `STATUS      done\nRESULT      ${result}\nEVIDENCE    none\n`);
+  return f.change(tables => {
     Object.assign(tables.tasks.find(task => task.id === "T2"), { state: "concluded", route: "investigate" });
     tables.runs.push({ ...tables.runs[0], id: "R9", task: "T2", role: "investigate", status: "done", report: "reports/R9.md", started: new Date().toISOString(), ended: new Date().toISOString() });
     tables.decisions.push({ at: new Date().toISOString(), task: "T2", decision: "state concluded", why: "sample" });
   }, model => model.got.some(item => item.key.endsWith("/T2")));
+}
+
+test("T1631 what you got: a merged task has the first line of its text for users, a concluded one the first line of its result, and a text that comes later reaches the page", async t => {
+  const f = await board(t), page = connect(f), got = gotOf(page); t.after(() => page.close());
+  await page.until(frame => frame.event === "model", "the first model");
+  assert.deepEqual([got("T1"), got("T20")], ["", undefined], "T1 merged 2 hours ago with no text; T20 merged 50 hours ago");
+  forUsers(f, "\n- Each install gets the **same** files, see [the guide](docs/guide.md).\n- A second line.\n");
+  await page.until(frame => frame.model && got("T1") === "Each install gets the same files, see the guide.", "the text for users");
+  await conclude(f, "The upload waits for a lock.\n            More detail.");
   await same(f, page);
   assert.equal(got("T2"), "The upload waits for a lock.");
+});
+
+test("F-T1631-5 what you got: an introduction that ends in a colon gives way to the first line that says what changed; alone, it stays", async t => {
+  const f = await board(t), page = connect(f), got = gotOf(page); t.after(() => page.close());
+  await page.until(frame => frame.event === "model", "the first model");
+  forUsers(f, "The new page shows:\n");
+  await page.until(frame => frame.model && got("T1") === "The new page shows:", "the introduction alone");
+  forUsers(f, "**When you open a list:**\n\n- On a phone:\n  - The list fits the screen.\n");
+  await page.until(frame => frame.model && got("T1") === "The list fits the screen.", "the line that says what changed");
+});
+
+test("F-T1631-8 what you got: a line of 900,000 brackets shows short, and a change after it still reaches the page", async t => {
+  const f = await board(t), page = connect(f); t.after(() => page.close());
+  await page.until(frame => frame.event === "model", "the first model");
+  await conclude(f, `The upload waits for ${"[".repeat(900_000)}`);
+  await f.change(...titled("Sample title after the long line", "T3"));
+  await same(f, page);
+  assert.equal(gotOf(page)("T2"), "The upload waits for…");
 });
 
 test("T1631: the model of 1,500 tasks stays under 1,100 bytes a task, and the change of one task under 5,000 bytes", t => {

@@ -60,10 +60,11 @@ export function changeText(dir, folder, task, runs) {
   return said ? { from: "lead", run: lead.id, text: said } : null;
 }
 
-const GOT_MAX = 200;
+const GOT_MAX = 200, LINE_READ = 500;
 export function gotLine(dir, folder, task) {
   const text = changeText(dir, folder, task, task.runs)?.text ?? (task.state === "concluded" ? resultOf(dir, folder, task, lastRun(task.runs, "investigate")) : "");
-  const line = text.split(/\r?\n/).find(item => item.trim())?.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[`*]+/g, "").trim() ?? "";
+  const lines = text.split(/\r?\n/).map(item => item.trim().slice(0, LINE_READ).replace(/^(?:[-*+]|\d+[.)])\s+/, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[`*]+/g, "").trim()).filter(Boolean);
+  const line = lines.find(item => !item.endsWith(":")) ?? lines[0] ?? "";
   return line.length > GOT_MAX ? `${line.slice(0, GOT_MAX).replace(/\s+\S*$/, "")}…` : line;
 }
 
