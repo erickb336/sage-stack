@@ -126,7 +126,7 @@ export function Start({ archived, bar }) {
     <section className="nc" aria-labelledby="start-h" data-part="start">
       <h2 id="start-h">Start</h2>
       <p className="q">{archived ? "Every project is archived. Restore one, or start a new one in a chat." : "No project yet. Start one in a chat."}</p>
-      {archived && <button type="button" className="b" onClick={() => openPanel("projects")}>See the archived projects</button>}
+      {archived && <div className="btns"><button type="button" className="b" onClick={() => openPanel("projects")}>See the archived projects</button></div>}
       <ol className="start">
         <li><b>Send this as the whole message</b><p className="muted">In Claude Code or Codex, in your project's folder.</p><CopyCommand text={START_PHRASE} /></li>
         <li><b>Ask for a change in your words</b><p className="muted">“Add a share button to a list.”</p></li>

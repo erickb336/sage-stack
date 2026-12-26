@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { CopyButton } from "./actions.jsx";
 import { listLink, needsLink } from "./address.js";
 import { RestoreButton } from "./archive.jsx";
-import { Ask, SentLine, UndoButton, Unsent, subjectOf } from "./answers.jsx";
+import { Ask, SentLine, UndoButton, Unsent, bare, subjectOf } from "./answers.jsx";
 import { FilePanel, Material, designOf } from "./material.jsx";
 import { Calm, Waits } from "./now.jsx";
 import { controlsShown, encodeKey, readLink } from "./task.jsx";
@@ -56,10 +56,10 @@ function Blocks({ blocks }) {
 
 function Answered({ gate, archived }) {
   const onBoard = gate.answered?.via === "board";
-  if (onBoard && !gate.answer) return <div className="sent"><span>You answered on the board at {clock(gate.answered.at)}: <b>{gate.answered.answer}</b>. {archived ? "The project is archived, so the answer waits until you restore it." : "The chief picks it up at its next step."}</span>{!archived && <UndoButton logbook={gate.logbook} gate={gate.id} />}</div>;
-  if (onBoard && gate.picked?.chief) return <p>You answered on the board: <b>{gate.answer}</b>. {gate.picked.chief} picked it up at {clock(gate.picked.at)}, so it has no Undo now. To change it, tell the chief in its chat.</p>;
+  if (onBoard && !gate.answer) return <div className="sent"><span>You answered on the board at {clock(gate.answered.at)}: <b>{bare(gate.answered.answer)}</b>. {archived ? "The project is archived, so the answer waits until you restore it." : "The chief picks it up at its next step."}</span>{!archived && <UndoButton logbook={gate.logbook} gate={gate.id} />}</div>;
+  if (onBoard && gate.picked?.chief) return <p>You answered on the board: <b>{bare(gate.answer)}</b>. {gate.picked.chief} picked it up at {clock(gate.picked.at)}, so it has no Undo now. To change it, tell the chief in its chat.</p>;
   const where = gate.answered?.via === "chat" ? `in ${gate.owner ?? "the chief"}'s chat` : ANSWERED_ON[gate.answered?.via] ?? "in a place that sage did not record";
-  return <p>Answered first {where} at {clock(gate.answered?.at)}: <b>{gate.answer}</b>. The first answer wins. To change it, tell the chief in its chat.</p>;
+  return <p>Answered first {where} at {clock(gate.answered?.at)}: <b>{bare(gate.answer)}</b>. The first answer wins. To change it, tell the chief in its chat.</p>;
 }
 
 const Head = ({ from, pill }) => <div className="nh"><span className="muted">{from.filter(Boolean).join(" · ")}</span>{pill && <span className="pill">{pill}</span>}</div>;

@@ -47,9 +47,10 @@ export function useAnswers(model) {
 const orderOf = need => need.options.map((option, i) => [option, i]).sort(([a], [b]) => (b === need.recommendation) - (a === need.recommendation));
 export const hasPick = need => !!need.options?.includes(need.recommendation);
 
+export const bare = text => text.replace(/\.$/, "");
 function NotSent({ answer, name, children }) {
   const { text, refused } = answer;
-  return <div className="unsent" role="alert"><p><b>{refused.pending ? "Maybe not sent" : "Not sent"}: {text}{name && ` for ${name}`}.</b> {refused.text}</p>{children}</div>;
+  return <div className="unsent" role="alert"><p><b>{refused.pending ? "Maybe not sent" : "Not sent"}: {bare(text)}{name && ` for ${name}`}.</b> {refused.text}</p>{children}</div>;
 }
 
 export const Unsent = ({ all, answers = all.unsent }) => answers.map(answer => <NotSent key={answer.need.key} answer={answer} name={subjectOf(all, answer.need)}>

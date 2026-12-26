@@ -446,11 +446,11 @@ test("F-T1644-34: a milestone that waits for your approval asks in its panel: yo
   const f = await board(t, "each", { edit: asksAgain }), page = await openPaired(t, f, SHOP, M2), ask = panel(page).locator("[data-need]");
   await ask.getByText("Approve milestone M2?").waitFor();
   await ask.getByRole("button", { name: "approve" }).click();
-  await panel(page).getByText("Sent: approve for Shared lists").waitFor();
+  await panel(page).getByText("Sent: approve for Sharing").waitFor();
   assert.deepEqual([await ask.count(), await focused(page)], [0, "Sharing"]);
   await f.server.idle();
   await page.reload();
-  await panel(page).getByText("Sent: approve for Shared lists").waitFor();
+  await panel(page).getByText("Sent: approve for Sharing").waitFor();
   await panel(page).getByRole("button", { name: "Undo" }).click();
   await ask.getByRole("button", { name: "approve" }).waitFor();
   const reader = await open(t, f, { hash: M2 });
@@ -458,7 +458,7 @@ test("F-T1644-34: a milestone that waits for your approval asks in its panel: yo
   assert.deepEqual([await panel(reader).getByRole("button", { name: "approve" }).count(), await panel(reader).getByText("Pair it once, then answer here.").count()], [0, 1]);
   const put = await openPaired(t, await board(t, "each", { edit: logbooks => { asksAgain(logbooks); archive(logbooks); } }), SHOP, M2);
   await panel(put).getByText("Restore the project to answer.").waitFor();
-  assert.equal(await panel(put).getByRole("button", { name: "approve" }).isDisabled(), true);
+  assert.equal(await panel(put).getByRole("button", { name: "approve" }).count(), 0);
 });
 
 const asks = (question, more) => ({ asks: { question, options: "yes|no", recommendation: "yes", ...more }, asked: 1 }), SILENT = { state: "building", agents: ["implementer"], chief: "C3" };

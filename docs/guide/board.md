@@ -99,7 +99,7 @@ The page shows one question in full, and the list of all that waits for you. The
 
 ### Jump to anything
 
-<img alt="The jump box over the page Work, with SAMPLE DATA: the word shared in the field, then the tasks, the milestones and the agents at work that match it." src="../assets/board-jump.png" width="100%">
+<img alt="The jump box over the page Work, with SAMPLE DATA: the word shared in the field, then the task and the two agents at work that match it." src="../assets/board-jump.png" width="100%">
 
 Type a part of a name or a number. The box finds each task, each milestone and each agent at work, in all projects.
 

@@ -572,7 +572,7 @@ test("T1250 keys: ? lists the keys and Esc closes the list; o opens the row; g t
   await page.keyboard.press("?");
   const list = page.getByRole("dialog", { name: "Keys" });
   await list.waitFor();
-  assert.deepEqual(await list.locator("dt").allTextContents(), [`${process.platform === "darwin" ? "⌘" : "Ctrl "}K or /`, "123", "jk", "←↑↓→", "Enter or o", "Esc or u", "g then niwar", "g then p", "?"]);
+  assert.deepEqual(await list.locator("dt").allTextContents(), [`${process.platform === "darwin" ? "⌘" : "Ctrl"}K or /`, "123", "jk", "←↑↓→", "Enter or o", "Esc or u", "g then niwar", "g then p", "?"]);
   await shot(page, "keys-list-1440");
   await page.keyboard.press("Escape");
   await page.locator("dialog").waitFor({ state: "detached" });

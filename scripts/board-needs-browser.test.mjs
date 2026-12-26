@@ -77,19 +77,21 @@ test("T1639 keyboard only: each answer brings the focus to the next question, a 
   await shows(page, DESIGN);
   await ready(page);
   await page.keyboard.press("2");
-  await page.keyboard.type("With a bigger map. 1 / j");
+  await page.keyboard.type("1 / j, with a bigger map.");
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   await shows(page, "Nothing needs you.");
   assert.equal(await focus(page), "ask");
-  await list(page).getByText("Sent: Approve with your words: With a bigger map. 1 / j for Start page").waitFor();
-  assert.deepEqual([answerOf(f, SHOP, "G1"), answerOf(f, NOTES, "G1"), answerOf(f, MAPS, "G1")], [PICK, "On their own", "Approve with your words: With a bigger map. 1 / j"]);
+  await list(page).getByText("Sent: Approve with your words: 1 / j, with a bigger map. for Start page").waitFor();
+  assert.deepEqual([answerOf(f, SHOP, "G1"), answerOf(f, NOTES, "G1"), answerOf(f, MAPS, "G1")], [PICK, "On their own", "Approve with your words: 1 / j, with a bigger map."]);
   const undo = list(page).locator("li", { hasText: "Crash reports" }).getByRole("button", { name: "Undo" });
   await undo.focus();
   await page.keyboard.press("Enter");
   await shows(page, CRASH);
   assert.equal(await focus(page), "ask", "the question that came back has the focus");
   assert.equal(answerOf(f, NOTES, "G1"), null);
+  await page.goto(`${f.origin}/app/#needs?q=${q(key(MAPS, "G1"))}`);
+  await ask(page).getByText("1 / j, with a bigger map. The chief picks it up at its next step.").waitFor();
 });
 
 test("T1639 on a phone: a thumb answers each question from the first screen, and the next one starts at the top", async t => {
@@ -131,6 +133,7 @@ test("T1639, F-T1639-6, -7, -8: an answer is on its way until the server has it,
   release();
   await side(page).getByText("Your answer is sent. The chief goes on when it picks it up.").waitFor();
   assert.match(await page.locator(`.kc[data-task="${key(SHOP, "T5")}"]`).innerText(), /answer sent/);
+  await side(page).locator("[data-answered]", { hasText: "On its way" }).waitFor({ state: "detached" });
   const both = ["Sent: approve for Sharing Undo", `Sent: ${PICK} for Shared lists Undo`].sort();
   assert.deepEqual((await said(side(page))).sort(), both);
   await page.goto(`${f.origin}/app/${milestone}`);
