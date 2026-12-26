@@ -135,6 +135,17 @@ function queueNote(input, state, out, slots) {
   return context(event, [given, ...notes].filter(Boolean).join("\n\n---\n\n"));
 }
 
+function startMode(input, state) {
+  if (CHIEF.test(input.agent_type ?? "") && !(state.sage === false && ["owner", "damaged"].includes(state.off))) state.sage = true;
+  if ("start" in state) return;
+  try { state.start = core.startsInSageMode(stateTool.storeDir(input.cwd ?? process.cwd())); } catch { state.start = false; }
+  if (state.start === true && state.sage === undefined) state.sage = true;
+}
+function modeAfterDamage(input, state) {
+  startMode(input, state);
+  return { sage: false, off: state.sage || state.off === "damaged" ? "damaged" : "owner", autopilot: false };
+}
+const refusalState = (input, state) => (input.hook_event_name === "PreToolUse" && state.off === "damaged" ? { ...state, sage: true, autopilot: false } : state);
 function handleEvent(input, state, slots) {
   const event = input.hook_event_name;
   const stoppedSessions = () => {
@@ -142,11 +153,7 @@ function handleEvent(input, state, slots) {
   };
   if (modePolicy.error) state.autopilot = false;
   const main = !agentEvent(input);
-  if (main && CHIEF.test(input.agent_type ?? "") && !(state.sage === false && state.off === "owner")) state.sage = true;
-  if (main && !("start" in state)) {
-    try { state.start = core.startsInSageMode(stateTool.storeDir(input.cwd ?? process.cwd())); } catch { state.start = false; }
-    if (state.start === true && state.sage === undefined) state.sage = true;
-  }
+  if (main) startMode(input, state);
 
   if (event === "UserPromptSubmit") {
     if (!main) return undefined;
@@ -1269,12 +1276,12 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     const before = JSON.stringify(state);
     let output;
     if (said && (state.damaged || modePolicy.readModeFile(() => state).damaged)) {
-      state = { sage: false, off: "owner", autopilot: false };
+      state = modeAfterDamage(input, state);
       keep();
       output = { systemMessage: modePolicy.MODE_DAMAGED, ...context(input.hook_event_name, modePolicy.MODE_DAMAGED_NOTE) };
     } else {
       doing = "save";
-      output = handle(input, state, slotsFor(join(stateDir(), "slots"), session, Date.now(), input.session_id ?? null));
+      output = handle(input, refusalState(input, state), slotsFor(join(stateDir(), "slots"), session, Date.now(), input.session_id ?? null));
       if (JSON.stringify(state) !== before) keep();
     }
     doing = undefined;
@@ -1284,7 +1291,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     beat(input, state, session);
   } catch (e) {
     if (input?.hook_event_name === "PreToolUse") {
-      const refused = state && !state.sage && !OURS.test(input.agent_type ?? "") ? undefined : fault(input, e);
+      const refused = state && !refusalState(input, state).sage && !OURS.test(input.agent_type ?? "") ? undefined : fault(input, e);
       if (refused) process.stdout.write(JSON.stringify(refused));
     } else if (input && ["SubagentStart", "SubagentStop", "PostToolUse", "PostToolUseFailure", "Stop"].includes(input.hook_event_name)) {
       process.stderr.write(`sage: agent slots could not be updated (${e?.message ?? e}); reserved capacity stays charged.\n`);

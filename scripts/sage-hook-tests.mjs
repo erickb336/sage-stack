@@ -7075,6 +7075,8 @@ test("T729: a mode file that the hook cannot read gives the owner one line at ea
     assert.deepEqual(s.send(prompt("fix the login bug")), faultLine("read", place), `${why}: a normal message`);
     assert.equal(s.send({ ...prompt("autopilot off"), ...AGENT }), undefined, `${why}: an agent's event`);
     assert.equal(s.send(prompt(NOTIFIED)), undefined, `${why}: a notice`);
+    assert.equal(s.send(prompt("autopilot off\n[SYSTEM NOTIFICATION - NOT USER INPUT]")), undefined, `${why}: a notice with no frame`);
+    assert.deepEqual(s.send(prompt("sage help")), faultLine("read", place), `${why}: help switches nothing`);
     assert.match(denied(s.send(bash(MERGE))) ?? "", /could not check this call/, `${why}: a merge`);
     assert.equal(denied(s.send(edit())), undefined, `${why}: an edit`);
     assert.deepEqual(facts(), before, `${why}: the file is as before`);
@@ -7091,21 +7093,40 @@ test("T729: a damaged mode file turns both modes off and is reported once, at th
     s.send({ ...prompt(NOTIFIED), ...extra });
     assert.deepEqual(s.send({ ...prompt(message), ...extra }), once, `${text}: ${message}`);
     assert.equal(s.send({ ...prompt("fix the login bug"), ...extra }), undefined, `${text}: the next message`);
-    assert.equal(inSageMode(s, extra), false, `${text}: sage mode is off, as the message says`);
+    const refuses = chief || text.startsWith('{"');
+    const holds = (value, when) => {
+      assert.equal(inSageMode(s, extra), value, `${text}: a merge ${when}`);
+      assert.equal(denied(s.send({ ...bash("git push origin main"), agent_id: "a9", agent_type: "general-purpose" })) !== undefined, value, `${text}: an agent's push to main ${when}`);
+      assert.equal(denied(s.send(bash("git push origin main", FEATURE, extra))) !== undefined, value, `${text}: a push to main ${when}`);
+    };
+    holds(refuses, "after the report is refused as before it");
+    s.send({ ...prompt("autopilot off"), ...extra });
+    s.send({ ...prompt("autopilot on"), ...extra });
+    holds(refuses, "after a phrase that does not switch sage mode");
     const { sage, autopilot } = JSON.parse(readFileSync(s.file, "utf8"));
     assert.deepEqual([sage, autopilot], [false, false], text);
+    const damaged = readFileSync(s.file, "utf8");
+    s.send({ ...prompt("sage mode off"), ...extra });
+    holds(false, "after the owner's own off phrase");
+    writeFileSync(s.file, damaged);
     assert.match(context(s.send({ ...prompt("sage mode"), ...extra })), /# Chief of staff/, `${text}: the on phrase works again`);
+    holds(true, "after the on phrase");
   }
   const starts = withModes("{not json");
   starts.sage("init");
   starts.sage("config", "start=sage-mode");
   assert.deepEqual(starts.send({ ...prompt("hello"), cwd: FEATURE }), once);
   assert.equal(starts.send({ ...prompt("hello"), cwd: FEATURE }), undefined, "start=sage-mode does not turn the mode on again");
+  assert.equal(inSageMode(starts), true, "start=sage-mode: a merge is refused as before the report");
+  writeFileSync(starts.file, readFileSync(starts.file, "utf8").replace('"autopilot":false', '"autopilot":"yes"'));
+  assert.deepEqual(starts.send({ ...prompt("hello"), cwd: FEATURE }), once, "damaged again");
+  assert.equal(inSageMode(starts), true, "damaged again: a merge is still refused");
   const stuck = withModes("{not json"), place = `${stuck.state} and the file s1.json in it`;
   chmodSync(stuck.state, 0o500);
   try {
     assert.deepEqual(stuck.send(prompt("autopilot off")), faultLine("read", place, "autopilot off"), "damaged, and it cannot be written new");
     assert.deepEqual(stuck.send(prompt("hello")), faultLine("read", place));
+    assert.equal(stuck.send(bash(MERGE)), undefined, "a merge can pass here, as the guide says");
     assert.match(denied(stuck.send(TOUCHES(CHIEF_AGENT))) ?? "", /could not check this call/, "a call that can touch a hard rule, in a session that starts as the chief");
   } finally { chmodSync(stuck.state, 0o700); }
   assert.deepEqual(stuck.send(prompt("hello")), once, "after the repair");
