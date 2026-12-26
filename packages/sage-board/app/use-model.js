@@ -1,4 +1,4 @@
-import { createContext, startTransition, useEffect, useState } from "react";
+import { createContext, startTransition, useEffect, useState, useSyncExternalStore } from "react";
 import { when } from "./time.js";
 import { applyDelta } from "../../sage-core/board-page.mjs";
 
@@ -8,14 +8,12 @@ export const PROJECT = /^(?:[A-Za-z0-9_-]{1,80}\/)?[a-z0-9-]+-[0-9a-f]{6}$/;
 export const LinkLost = createContext(false);
 const localName = chief => chief.named || !chief.startedAt ? chief : { ...chief, name: chief.name.replace(/\d{4}-\d\d-\d\d \d\d:\d\d UTC/, when(chief.startedAt)) };
 
-export function useNow() {
-  const [now, setNow] = useState(() => new Date().toISOString());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(new Date().toISOString()), TICK_MS);
-    return () => clearInterval(timer);
-  }, []);
-  return now;
-}
+let now = new Date().toISOString();
+const clocks = new Set(), listen = fn => { clocks.add(fn); return () => clocks.delete(fn); };
+setInterval(() => { now = new Date().toISOString(); for (const fn of clocks) fn(); }, TICK_MS);
+export const useNow = () => useSyncExternalStore(listen, () => now);
+export const useHour = () => useSyncExternalStore(listen, () => new Date(now).setMinutes(0, 0, 0));
+export const Timed = ({ children }) => children(useNow());
 
 export const answerOf = async response => response.ok ? response.json() : Promise.reject(response.status === 503 ? (await response.text()).trim() || 503 : response.status);
 let liveRead = false;

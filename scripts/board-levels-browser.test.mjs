@@ -256,7 +256,7 @@ test("T1216: each level shows its empty state in one line, not empty cards", asy
   const origin = await fixture(t), { page } = await newPage(t, 1440);
   await page.goto(`${origin}/app/#project?key=quiet-app-def456`);
   await hero(page).locator(".q", { hasText: "Nothing needs you." }).waitFor();
-  assert.deepEqual([await hero(page).locator(".muted").textContent(), await page.locator("[data-part=work] .nrows").textContent(), await page.locator("[data-part=got] p").textContent()], ["Nothing is started.", "Nothing moves in this project.", "Nothing yet today."]);
+  assert.deepEqual([await hero(page).locator(".muted").textContent(), await page.locator("[data-part=work] > .muted").textContent(), await page.locator("[data-part=got] p").textContent()], ["Nothing is started.", "Nothing moves in this project.", "Nothing yet today."]);
   await shot(page, "l1-empty-1440");
   await page.goto(`${origin}/app/#milestone?key=${KEY("M3")}`);
   await page.locator(".side h2", { hasText: "Sign-in rework" }).waitFor();
@@ -425,7 +425,7 @@ test("F-T1631-9 Now: 1, 2 and 3 answer only the question that is selected or has
   await choices(page).first().waitFor();
   const before = await places();
   await quiet("nothing selected");
-  await page.locator("[data-part=work] .nrow").nth(1).focus();
+  await page.locator("[data-part=work] .trow").nth(1).focus();
   await quiet("another task selected");
   await hero(page).getByRole("link", { name: "See the costs first" }).focus();
   assert.deepEqual(await hints(page), ["1", "2"], "the focus is in the card");
@@ -605,7 +605,7 @@ test("T1250 keep place: Back from the files of a task returns to the same scroll
   const origin = await fixture(t), { page } = await newPage(t, 1440);
   await page.setViewportSize({ width: 1440, height: 420 });
   await page.goto(`${origin}/app/#now`);
-  const row = page.locator("[data-part=work] .nrow").last();
+  const row = page.locator("[data-part=work] .trow").last();
   await row.waitFor();
   await row.evaluate(item => item.scrollIntoView({ block: "center" }));
   const y = await page.evaluate(() => scrollY), href = await row.getAttribute("href");

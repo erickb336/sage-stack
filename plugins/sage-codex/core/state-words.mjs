@@ -173,10 +173,19 @@ export const answerNames = (label, answer, batch = false) => {
 
 export const WHAT_IS_THIS = "sage runs AI agents on code projects. In each project a chief (an AI session) plans the tasks, agents build and review them, and you answer questions and approve merges.";
 const STEP = { __proto__: null, designing: "Plan", "awaiting-you": "Plan", replan: "Plan", briefed: "Build", building: "Build", repairing: "Build", held: "Build", reviewing: "Review", verifying: "Review", verified: "Review", "pr-ready": "Review", merged: "Done", concluded: "Done" };
-export const UP_NEXT = "Up next";
+export const UP_NEXT = "Up next", FREE = "free to start";
 export const stepOf = task => STEP[task.state] === "Done" || task.state === "abandoned" ? "Done" : !task.agents && (task.state === "framed" || task.waits) ? UP_NEXT : task.state === "framed" ? "Plan" : STEP[task.state] ?? UP_NEXT;
 export const NO_AGENT = "no agent works on it now";
 export const isKnown = state => state === "framed" || !!STEP[state];
+export const STEP_OF_ROLE = { __proto__: null, designer: "Plan", pe: "Plan", "arena-judge": "Plan", implementer: "Build", investigate: "Build", "code-reviewer": "Review", "security-reviewer": "Review", "ux-reviewer": "Review", qa: "Review", "evidence-review": "Review" };
+const inUnit = (minutes, high) => minutes < 60 || high <= 60 ? [minutes, "min"] : minutes < 2880 ? [Math.round(minutes / 6) / 10, "h"] : [Math.round(minutes / 144) / 10, "days"];
+export const rangeOf = ({ low, high }) => [inUnit(low, high), inUnit(high, high)];
+export function rangeWords(finish) {
+  const [[low, unit], [high, last]] = rangeOf(finish);
+  return `${low}${unit === last ? "" : ` ${unit}`} to ${high} ${last}`;
+}
+export const finishWords = finish => finish?.high ? `${rangeWords(finish)} left` : finish?.longer ? "longer than usual" : "no estimate yet";
+export const FINISH_FROM = "From finished tasks of the same size in the same project.";
 const DOES = { __proto__: null, repairing: task => task.agents ? "fixing a problem" : "a problem to fix", held: () => "on hold by the chief", verified: checked, "pr-ready": checked };
 export const doesMore = task => DOES[task.state]?.(task) ?? null;
 export const doesNow = task => doesMore(task) ?? `in ${stepOf(task)}`;

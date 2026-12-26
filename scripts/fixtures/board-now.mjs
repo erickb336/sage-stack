@@ -56,6 +56,25 @@ const each = [
   { name: "Badges", state: "abandoned", last: 5 },
   { name: "Photo upload", state: "building", failed: 0.4 },
 ];
+const past = Array.from({ length: 14 }, (_, i) => { const hours = [0.3, 0.5, 0.8, 1, 1.3, 1.6, 2, 2.4, 2.8, 3.2, 3.6, 4, 4.5, 6][i], end = 30 + i * 9; return { name: `Past work ${i + 1}`, state: "merged", last: end, runs: [["designer", end + hours, end + hours * 0.85], ["implementer", end + hours * 0.8, end + hours * 0.3], ["code-reviewer", end + hours * 0.3, end]] }; });
+const timed = [
+  { name: "Shared lists", state: "awaiting-you", asks: LISTS, asked: 2.8, milestone: "M2", runs: [["lead", 3, null], ["designer", 2.95, 2.8]] },
+  { name: "Checkout fix", state: "reviewing", milestone: "M1", runs: [["lead", 1.4, null], ["designer", 1.4, 1.15], ["implementer", 1.15, 0.5], ["code-reviewer", 0.5, null]] },
+  { name: "Slow uploads", state: "building", route: "investigate,evidence-review", runs: [["investigate", 0.35, null]] },
+  { name: "Price alerts", state: "repairing", milestone: "M1", runs: [["lead", 2.2, null], ["designer", 2.2, 1.9], ["implementer", 1.9, 0.8], ["code-reviewer", 0.8, 0.3], ["implementer", 0.3, null]] },
+  { name: "Photo upload", state: "building", runs: [["lead", 0.45, null]] },
+  { name: "Offline maps", state: "designing", size: "large", runs: [["designer", 0.25, null]] },
+  { name: "Old import", state: "building", runs: [["implementer", 9, null]] },
+  { name: "Map colours", state: "verifying", last: 3 * DAY },
+  { name: "Gift notes", state: "building", runs: [["lead", 2, 0.6], ["designer", 2, 1.7], ["implementer", 1.7, 0.6]] },
+  { name: "Share by link", state: "framed", milestone: "M2", waits: "T1" },
+  { name: "Trip notes", state: "framed", milestone: "M2", waits: "T6,T1" },
+  { name: "Order history", state: "framed", milestone: "M1", waits: "T2" },
+  { name: "A page for orders", state: "framed" },
+  { name: "Login page", state: "framed", priority: "P2" },
+  { name: "Order emails", state: "merged", last: 1.5, got: "Buyers get one email for each order. Before, some got two.", runs: [["lead", 3.6, 1.5], ["implementer", 3.5, 2], ["qa", 2, 1.5]] },
+  ...past,
+];
 const answered = tasks => tasks.map(({ asks, asked, ...task }) => asks ? { ...task, state: "building", agents: ["implementer"] } : task);
 const quiet = tasks => answered(tasks).map(({ agents, ...task }) => ({ ...task, last: task.last ?? 0.5 }));
 const fail = tasks => tasks.map(task => task.name === "Slow uploads" ? { ...task, agents: [], failed: 0.4 } : task);
@@ -72,6 +91,7 @@ export const NOW_STATES = {
   archived: [book("sample-shop-5a0b1c", "Sample shop", quiet(shop), { chief: "none", archived: true })],
   first: [],
   each: [book("sample-shop-5a0b1c", "Sample shop", each, { milestones: MILESTONES })],
+  time: [book("sample-shop-5a0b1c", "Sample shop", timed, { milestones: [{ ...MILESTONES[0], pilot: "T2" }, { ...MILESTONES[1], pilot: "T1" }] })],
 };
 
 function writeBook(root, now, { id: folder, name, tasks, provider = "claude", chief = "live", damaged = false, archived = false, milestones = [] }) {
@@ -84,11 +104,12 @@ function writeBook(root, now, { id: folder, name, tasks, provider = "claude", ch
     tables.milestones.push({ pilot, gate, at: at(48), ...milestone });
     tables.gates.push({ id: gate, task: pilot, question: `Approve milestone ${milestone.id}?`, options: "approve|change|drop", recommendation: "approve", answer: "approve", at: at(48) });
   }
-  for (const [i, { state, asks, asked, agents = [], last, failed, got, brief, waits = "", route = "build,code-review", ...task }] of tasks.entries()) {
+  for (const [i, { state, asks, asked, agents = [], runs = [], last, failed, got, brief, waits = "", route = "build,code-review", ...task }] of tasks.entries()) {
     const id = `T${i + 1}`, pr = ["framed", "designing", "awaiting-you", "building"].includes(state) ? "" : String(20 + i);
     tables.tasks.push({ id, title: `${task.name} for each user`, name: task.name, size: "small", route, state, branch: pr && `sage/t${i + 1}-sample`, pr, round: "0", priority: "P1", kind: "ui", chief: "C1", waits, ...task });
     if (asks) tables.gates.push({ id: `G${i + 1}`, task: id, answer: "", at: at(asked), ...asks });
-    if (last !== undefined) run(id, "implementer", "done", last + 1, last);
+    if (last !== undefined && !runs.length) run(id, "implementer", "done", last + 1, last);
+    for (const [role, from, to] of runs) run(id, role, to === null ? "running" : "done", from, to);
     if (failed !== undefined) run(id, "implementer", "failed", failed + 1, failed);
     for (const role of agents) run(id, role, "running", 0.3);
     if (DONE.includes(state)) tables.decisions.push({ at: at(last), task: id, decision: `state ${state}`, why: "sample" });

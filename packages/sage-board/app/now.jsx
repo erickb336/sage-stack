@@ -1,19 +1,16 @@
-import { memo, useRef } from "react";
+import { useRef } from "react";
 import { CopyButton, CopyCommand, useAccess, useSeen } from "./actions.jsx";
 import { listLink, milestoneLink, nowLink, questionLink, taskLink } from "./address.js";
 import { AnswerButtons, SentLine, Unsent, hasPick } from "./answers.jsx";
 import { openPanel } from "./panel.js";
 import { controlsShown } from "./task.jsx";
 import { ago, atLeast, clock, plural } from "./time.js";
+import { Timeline, useAxis } from "./timeline.jsx";
+import { Timed } from "./use-model.js";
 import { unseen } from "../../sage-core/board-page.mjs";
-import { CANNOT_TELL, START_PHRASE, isDesign, nextStep, prName, questionText } from "../../sage-core/state-words.mjs";
+import { CANNOT_TELL, FINISH_FROM, START_PHRASE, finishWords, isDesign, nextStep, prName, questionText, rangeOf, rangeWords } from "../../sage-core/state-words.mjs";
 
-const ROWS = 8, PROJECTS = 4, GOT = 3;
-const TONE = { asks: "am", problem: "rd" };
-
-const Row = memo(function Row({ taskKey, name, kind, text, step }) {
-  return <a className="nrow" href={taskLink(taskKey)} data-task={taskKey} data-nav><b>{controlsShown(name)}</b><span className={TONE[kind] ?? "muted"}>{text}</span><span className="sr">, now in {step}</span></a>;
-});
+const ROWS = 8, PROJECTS = 4, GOT = 3, SOON = 2;
 
 function shownRows(rows) {
   const still = rows.filter(row => row.kind === "still"), rest = rows.filter(row => row.kind !== "still");
@@ -22,14 +19,32 @@ function shownRows(rows) {
 }
 
 function Work({ page, shown, project }) {
-  const { rows, moving, still, next, done } = page, noRuns = unseen(shown, "runs");
+  const { rows, moving, still, next, done } = page, noRuns = unseen(shown, "runs"), axis = useAxis(false);
   const counts = [["Not started", atLeast(next, unseen(shown))], ["Done today", atLeast(done.length, unseen(shown, "decisions")), "gd"]];
   if (still) counts.unshift(["No agent", atLeast(still, noRuns)]);
   return (
     <section className="nc work" aria-labelledby="work-h" data-part="work">
       <div className="nh"><h2 id="work-h">Your work now</h2><a className="pill" href={listLink("work", project)}>{rows.length > ROWS ? `all ${rows.length}` : "all work"}</a></div>
-      <div className="nrows">{rows.length ? shownRows(rows).map(row => <Row key={row.key} taskKey={row.key} name={row.name} kind={row.kind} text={row.text} step={row.step} />) : <p className="muted">{unseen(shown) ? CANNOT_TELL : project ? "Nothing moves in this project." : "Nothing moves."}</p>}</div>
+      {rows.length ? <Timeline cards={shownRows(rows)} axis={axis} /> : <p className="muted">{unseen(shown) ? CANNOT_TELL : project ? "Nothing moves in this project." : "Nothing moves."}</p>}
       <dl className="counts"><div><dt>Tasks moving</dt><dd className="big">{atLeast(moving, noRuns)}</dd></div>{counts.map(([label, count, tone]) => <div key={label}><dt>{label}</dt><dd className={tone}>{count}</dd></div>)}</dl>
+    </section>
+  );
+}
+
+const Big = ({ finish }) => { const [[low, unit], [high, last]] = rangeOf(finish); return <>{low}{unit !== last && <small> {unit} </small>}–{high} <small>{last}</small></>; };
+function Next({ page: { rows, soon: [first, ...more], moving, still }, blind, project }) {
+  const last = Math.max(...rows.filter(row => row.kind === "still").map(row => row.at)), going = rows.filter(row => row.kind === "moves");
+  const why = !moving ? "It shows when an agent starts." : !going.length ? "Each task that moves needs something first." : going.every(row => row.finish) ? "Each one takes longer than the finished tasks of its size." : "There are too few finished tasks to compare with.";
+  return (
+    <section className="nc next" aria-labelledby="next-h" data-part="next">
+      <h2 id="next-h">Next to finish</h2>
+      {first ? <>
+        <a href={taskLink(first.task.key)} data-task={first.task.key} data-nav><span className="big" aria-hidden="true"><Big finish={first.finish} /></span><span className="sr">{finishWords(first.finish)}: </span><span className="muted">{controlsShown(first.task.name)}, now in {first.step.toLowerCase()}</span></a>
+        {more.slice(0, SOON).map(({ task, finish }) => <a key={task.key} className="hp" href={taskLink(task.key)} data-task={task.key} data-nav><span>{controlsShown(task.name)}</span><span className="muted">{rangeWords(finish)}</span></a>)}
+        <p className="muted from">{FINISH_FROM}</p>
+      </> : blind ? <p className="muted">{CANNOT_TELL}</p>
+        : moving || !still ? <><p className="stand">No likely finish yet.</p><p className="muted">{why}</p></>
+        : <><p className="stand">No agent works now.</p><p className="muted">So no task has a likely finish. {plural(still, "started task waits", "started tasks wait")} for an agent.{Number.isFinite(last) && <> The last activity was <Timed>{now => ago(new Date(last).toISOString(), now)}</Timed>.</>}</p><a className="lnk" href={listLink("work", project, "list")}>See these tasks</a></>}
     </section>
   );
 }
@@ -42,10 +57,10 @@ export function Asked({ item, task, archived, onSent }) {
   return <AnswerButtons key={need.key} need={need} archived={archived} onSent={onSent}>{full}</AnswerButtons>;
 }
 
-function Question({ item, count, rows, now, onSent }) {
+function Question({ item, count, rows, onSent }) {
   const { need } = item, task = need.task && rows.get(need.task.key), paired = useAccess() === "paired", text = questionText(need, item.task);
   return <div data-nav tabIndex={-1}>
-    <div className="nh"><h2 className="am">Needs you</h2><span className="pill">{[`1 of ${count}`, need.askedAt && `asked ${ago(need.askedAt, now)}`].filter(Boolean).join(" · ")}</span></div>
+    <div className="nh"><h2 className="am">Needs you</h2><span className="pill">1 of {count}{need.askedAt && <> · asked <Timed>{now => ago(need.askedAt, now)}</Timed></>}</span></div>
     <p className="q">{controlsShown(text)}</p>
     <p className="muted">{(task || item.name) && `${controlsShown(task?.name ?? item.name)} waits for this.`}{task?.pr && !need.gate && <> Its pull request is {task.prUrl ? <a href={task.prUrl} target="_blank" rel="noopener noreferrer">{prName(task.pr)}</a> : prName(task.pr)}.</>}{paired && need.gate && !isDesign(need) && hasPick(need) && " The first answer is the chief's pick."}</p>
     <Asked item={item} task={task} onSent={onSent} />
@@ -74,12 +89,12 @@ function Calm({ moving, still, blind }) {
   </>;
 }
 
-export function Hero({ page, all, rows, project, now }) {
+export function Hero({ page, all, rows, project }) {
   const box = useRef(null), { questions, problems } = page, sent = all.answered.filter(item => !project || item.project === project);
   const kind = questions.length ? "need" : problems.length ? "bad" : "calm";
   return (
     <section className={`nc hero ${kind}`} ref={box} tabIndex={-1} aria-label={kind === "bad" ? "A problem" : "Needs you"} data-part="needs">
-      {kind === "need" ? <Question key={questions[0].need.key} item={questions[0]} count={questions.length} rows={rows} now={now} onSent={() => box.current.focus({ preventScroll: true })} />
+      {kind === "need" ? <Question key={questions[0].need.key} item={questions[0]} count={questions.length} rows={rows} onSent={() => box.current.focus({ preventScroll: true })} />
         : kind === "bad" ? <Problem problem={problems[0]} count={problems.length} rows={rows} /> : <Calm moving={page.moving} still={page.still} blind={page.blind} />}
       <Unsent answers={all.unsent} />
       {sent.map(item => <SentLine key={item.key} item={item} />)}
@@ -122,7 +137,7 @@ function Got({ page, all, shown: scope, project, now }) {
 
 export function Now({ page, all, rows, project, now }) {
   const shown = all.projects.filter(item => project ? item.key === project : !item.archived);
-  return <div className="nowpage"><Hero page={page} all={all} rows={rows} project={project} now={now} /><Work page={page} shown={shown} project={project} /><Projects projects={page.projects} all={all} /><Got page={page} all={all} shown={shown} project={project} now={now} /></div>;
+  return <div className="nowpage"><Hero page={page} all={all} rows={rows} project={project} /><Work page={page} shown={shown} project={project} /><Next page={page} blind={unseen(shown, "runs")} project={project} /><Projects projects={page.projects} all={all} /><Got page={page} all={all} shown={shown} project={project} now={now} /></div>;
 }
 
 export function Start({ archived, bar }) {
@@ -142,16 +157,21 @@ export function Start({ archived, bar }) {
 }
 
 const EXAMPLES = {
-  work: { title: "Your work now", rows: [["Shared lists", "waits for you", "am"], ["Faster search", "in Build"], ["Price labels", "in Review"]] },
+  work: { title: "Your work now", tasks: [
+    { task: { name: "Shared lists" }, kind: "asks", step: "Plan", text: "waits for you", bars: [["Plan", 155, 140], ["Lead", 155, null], ["Wait", 140, null]] },
+    { task: { name: "Faster search" }, kind: "moves", step: "Review", text: "15 to 45 min left", finish: { low: 15, high: 45 }, bars: [["Plan", 95, 80], ["Build", 80, 35], ["Review", 35, null], ["Lead", 95, null]] },
+    { task: { name: "Search filters" }, kind: "moves", step: "Build", text: "45 min to 2.5 h left", finish: { low: 45, high: 150 }, bars: [["Plan", 45, 30], ["Build", 30, null], ["Lead", 45, null]] },
+  ] },
   needs: { title: "Needs you", text: "Can a viewer copy a shared list into their own lists?", more: "When a task needs a decision, it asks you here. You answer with one click." },
   agents: { title: "Agents at work", rows: [["Faster search", "implementer, 18 min"], ["Price labels", "code-reviewer, 6 min"]] },
   results: { title: "What you got today", rows: [["Order emails", "Buyers get one email for each order."], ["Dark mode", "The app follows the setting of the phone."]] },
 };
 function Example({ name }) {
-  const { title, rows = [], text, more } = EXAMPLES[name];
+  const { title, tasks, rows = [], text, more } = EXAMPLES[name], axis = useAxis(false), ago = minutes => minutes && Math.round(Date.now() / 60_000) - minutes;
   return (
     <section className="nc" aria-labelledby={`ex-${name}`} data-example={name}>
       <div className="nh"><h2 id={`ex-${name}`} className={text && "am"}>{title}</h2><span className="ex">EXAMPLE</span></div>
+      {tasks && <Timeline axis={axis} cards={tasks.map(card => ({ ...card, bars: card.bars.map(([mark, from, to]) => [mark, ago(from), ago(to)]) }))} />}
       {rows.length > 0 && <div className="nrows">{rows.map(([task, says, tone = "muted"]) => <div className="nrow" key={task}><b>{task}</b><span className={tone}>{says}</span></div>)}</div>}
       {text && <><p className="q">{text}</p><p className="muted">{more}</p></>}
     </section>

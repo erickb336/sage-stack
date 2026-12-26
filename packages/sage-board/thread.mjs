@@ -3,7 +3,7 @@ import { lstatSync, readFileSync, readdirSync, writeSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMainThread, parentPort, workerData } from "node:worker_threads";
-import { AGENT_QUIET_MS, DAY, DONE_MS, applyParts, boardRead, readActions, readCache, readChange, readHookNotes, readBoardSources, readOutside, outsideRound, gitInOutsideReader, buildBoardModel, cardCache, boardOverview, boardStats, logbookBytes, modelDelta, modelParts, modelText, taskPanel, landingRule, optionsOf, pageTaskFolder } from "../sage-core/index.mjs";
+import { AGENT_QUIET_MS, DAY, DONE_MS, applyParts, boardRead, readActions, readCache, readChange, readHookNotes, readBoardSources, readOutside, outsideRound, gitInOutsideReader, buildBoardModel, cardCache, boardOverview, jsonCell, boardStats, logbookBytes, modelDelta, modelParts, modelText, taskPanel, landingRule, optionsOf, pageTaskFolder } from "../sage-core/index.mjs";
 import { readJson } from "./access.mjs";
 import { gateMaterial } from "./material.mjs";
 import { failureOf, taskFiles } from "./pages.mjs";
@@ -15,7 +15,6 @@ const UNAVAILABLE = [{ source: "board", board: true, message: "The board snapsho
 const JSON_TYPE = "application/json; charset=utf-8", PLAIN = "text/plain; charset=utf-8";
 const digest = text => createHash("sha256").update(text).digest("base64");
 const bytes = text => new TextEncoder().encode(text).buffer;
-const jsonCell = text => { try { const value = JSON.parse(text || "null"); return value && typeof value === "object" && !Array.isArray(value) ? value : null; } catch { return null; } };
 const agentRows = model => {
   const all = [], walk = agent => { all.push(agent); for (const child of agent.children ?? []) walk(child); };
   for (const project of model?.agents?.projects ?? []) for (const agent of project.agents) walk(agent);

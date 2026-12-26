@@ -23,6 +23,7 @@ export const HOLD_OPTIONS = ["merge as it is", "one more round", "keep held"];
 export const HOLD_GATE = "hold";
 export const heldByRound = (task) => task?.state === "held" && task.hold === "round";
 export const asksHold = (g, task) => g.kind === HOLD_GATE && heldByRound(task) && g.task === task.id && !(task.approvals ?? "").split(",").includes(g.id);
+export const jsonCell = text => { try { const value = JSON.parse(text || "null"); return value && typeof value === "object" && !Array.isArray(value) ? value : null; } catch { return null; } };
 export const openGate = (gate, task) => !gate.answer && !boardAnswer(gate) && (gate.kind !== HOLD_GATE || asksHold(gate, task));
 export function boardAnswer(gate) {
   if (!gate || gate.answer) return null;

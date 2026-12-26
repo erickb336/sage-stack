@@ -101,6 +101,7 @@ export { hardRule } from "./hard-rules.mjs";
 export { hardText } from "./hard-rules.mjs";
 export { hasPhrase } from "./mode-policy.mjs";
 export { headingId } from "./state-words.mjs";
+export { jsonCell } from "./logbook-fields.mjs";
 export { keepStartAnswers } from "./start-cache.mjs";
 export { keptUsersText } from "./pull-request.mjs";
 export { kindOf } from "./message-checks.mjs";
