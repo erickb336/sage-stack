@@ -313,7 +313,7 @@ input:not([type]), input[type="text"], textarea { font: inherit; color: inherit;
 .question.reading { grid-template-columns: minmax(0, 1fr) 340px; }
 .q-main { display: grid; gap: 8px; min-width: 0; max-width: 860px; }
 .reading .q-main { max-width: none; }
-.q-side { display: grid; gap: 8px; min-width: 0; position: sticky; top: 64px; max-height: calc(100vh - 76px); overflow: auto; }
+.q-side { display: grid; gap: 8px; min-width: 0; position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; }
 .reading .q-side { display: flex; flex-direction: column; overflow: hidden; }
 .reading .q-side .material { flex: 1; min-height: 0; overflow: auto; }
 .q-form { display: grid; gap: 8px; }
@@ -673,7 +673,7 @@ table.sr { left: 0; top: 0; white-space: normal; }
 .hbars i { display: block; height: 10px; min-width: 1px; background: var(--bar); border-radius: 0 4px 4px 0; }
 @media (max-width: 899px) { .charts { grid-template-columns: minmax(0, 1fr); } .stat-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .stat-tiles .kpi:nth-child(2n) { border-right: 0; } .stat-tiles .kpi:nth-child(n+3) { border-top: 1px solid var(--line); } .cols, .xs, .u { gap: 3px; margin-inline: 12px; } }
 
-.main [data-nav] { scroll-margin: 64px 0 88px; }
+.main [data-nav] { scroll-margin: 16px 0 88px; }
 .main [data-nav]:focus, .came { background: var(--hover); box-shadow: inset 2px 0 0 var(--focus); }
 .came { animation: came 1.6s ease-out; }
 @keyframes came { from { background: var(--line-2); } }

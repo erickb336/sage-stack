@@ -106,13 +106,14 @@ test("F-T1158-7, T1159 F-T1159-55, F-T1159-56: a project whose runs or tasks tab
 });
 
 test("F-T1158-2 and F-T1158-10: an unreadable runs, decisions or gates table names exactly what the numbers leave out", () => {
-  const lose = (...names) => {
+  const statsWithout = (...names) => {
     const tables = { ...ALPHA };
     for (const name of names) tables[name] = undefined;
-    return boardStats(model(source("claude", [book("claude", "alpha-aaaaaa", "alpha", tables, names.map(name => `${name}: EACCES`))]))).gaps.map(gap => gap.what);
-  };
+    return boardStats(model(source("claude", [book("claude", "alpha-aaaaaa", "alpha", tables, names.map(name => `${name}: EACCES`))])));
+  }, lose = (...names) => statsWithout(...names).gaps.map(gap => gap.what);
   assert.deepEqual(lose("runs"), ["the agent time and tokens of alpha (Claude logbook)"], "only the runs are left out; the tasks still count");
   assert.deepEqual(lose("decisions"), ["the merges of alpha (Claude logbook)"]);
+  assert.equal(statsWithout("decisions").total.undated, 0, "T1634: a done time that the board cannot read is left out, and is not a merge with no date");
   assert.deepEqual(lose("gates"), ["the questions of alpha (Claude logbook)"]);
   assert.deepEqual(lose("runs", "decisions", "gates"), ["the agent time and tokens, the merges and the questions of alpha (Claude logbook)"]);
   assert.deepEqual(lose("findings"), [], "the numbers do not use the findings");

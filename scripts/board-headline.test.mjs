@@ -419,7 +419,7 @@ test("F-T1374-19: when a shared logbook's chiefs file cannot be read, the board 
 test("F-T1374-28, F-T1374-29: a problem with no project shows what the board saw; a logbook too large to read asks the chief to raise the limit", () => {
   const folder = { key: "claude/source", kind: "source", question: "The Claude logbooks cannot be read", more: ["Its folder has no read permission."], project: null, task: null, askedAt: null };
   assert.deepEqual(problem({ ...shown([book(calm())]), needs: [folder] }), { say: "The Claude logbooks cannot be read, so the board cannot say what needs you.", more: "Its folder has no read permission.", copy: null });
-  const { copy } = problem(shown([{ ...book(calm()), overLimit: 4 * 1048576 }]));
+  const { copy } = problem(shown([{ ...book(calm()), overLimit: [{ name: "proof.txt", size: 1048576 }] }]));
   assert.match(copy, /^The logbook of sample app is larger than the board's read limit/);
   assert.ok(!/Repair the logbook/.test(copy), copy);
 });

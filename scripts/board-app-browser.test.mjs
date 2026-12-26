@@ -176,7 +176,7 @@ test("T1054: the keyboard reaches the skip link, each page link, the menu and th
       return { name: element.getAttribute("aria-label") ?? element.textContent.trim(), ring: `${style.outlineStyle} ${style.outlineWidth}` };
     }));
   }
-  assert.deepEqual(reached.map(item => item.name), ["Go to the page", "sage, go to Now", "Now", "Needs you2 wait for you", "Work", "Agents", "Results", "Board menu", "All", "sample-app, needs you", "all work"]);
+  assert.deepEqual(reached.map(item => item.name), ["Go to the page", "sage, go to Now", "Now", "Needs you2 questions", "Work", "Agents", "Results", "Board menu", "All", "sample-app, needs you", "all work"]);
   for (const item of reached) assert.equal(item.ring, "solid 2px", item.name);
 });
 

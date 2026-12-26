@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { basename, isAbsolute } from "node:path";
-import { githubRepository, hookProvider, outsideCounts } from "./board-reader.mjs";
+import { READ_LIMIT, githubRepository, hookProvider, outsideCounts } from "./board-reader.mjs";
 import { HOLD_OPTIONS, LINE, PRIORITIES, TASK_ADDED, TASK_KINDS, boardAnswer, findingMoveOf, gateDigest, openGate, maxAgents, mayRun, optionsOf, proposalOf, queueOrder } from "./logbook-fields.mjs";
 import { ENDED, MET, breakdownGate, dead, gateLines, lostWhy, milestoneName, milestoneWordOf, namedText, progressOf, progressText, releasesOf, shownGraph, shownMilestoneState, shownWaits, waitGraph, waitsOf } from "./milestone-rules.mjs";
 import { MOVED_COPY, chiefName, taskWord } from "./state-words.mjs";
@@ -725,7 +725,8 @@ function sourceNeeds(source) {
     key: `${source.id}/source`, source: source.id, sourceLabel: source.label, projectName: "every project", group: null, archived: false }] : [];
 }
 
-const TABLE_NAMES = ["tasks", "runs", "findings", "ledger", "gates", "decisions", "milestones"];
+const TABLE_FACTS = { tasks: "its tasks", runs: "the agent runs", findings: "the findings", ledger: "the review results", gates: "the questions", decisions: "the done times and decisions of its tasks", milestones: "the milestones" };
+const TABLE_NAMES = Object.keys(TABLE_FACTS);
 const TABLE_FILE = new RegExp(`^(${[...TABLE_NAMES, "releases", "programs"].join("|")}): (.*)$`);
 const unreadable = project => project.diagnostics.filter(message => !/^(milestones|programs|releases|observations|checkout|bindings|chiefs|sources|artifact [^:]*): /.test(message));
 function reasonOf(message) {
@@ -758,13 +759,15 @@ function logbookNeeds(source, project, group) {
     ...(milestones.length && !noTasks ? [item("milestones", "The milestones table cannot be read", `${milestones.map(reasonOf).join(". ")}. The board shows the tasks without their milestones. Ask the chief to repair the logbook.`, hides)] : []),
     ...(releases && !noTasks ? [item("releases", "The releases table cannot be read", `${reasonOf(releases)}. The board shows the tasks without their releases. Ask the chief to repair the logbook.`, hides)] : []),
     ...(lost.length ? [item("logbook", `The ${title(source.label)} logbook cannot be read`, `${folder ?? why.map(reasonOf).join(". ")}. ${shows} Ask the chief to repair the logbook.`, hides && why.some(message => /^(tasks|programs|milestones): /.test(message)))] : []),
-    ...(project.overLimit ? [item("limit", `The ${bookName(source, project)} logbook of ${group.name} is too large to read`, `The logbook is ${overLimitText(project)} The other projects stay current.`, hides)] : []),
+    ...(project.overLimit ? [item("limit", `The ${bookName(source, project)} logbook of ${group.name} is too large to read`, `The logbook ${overLimitText(project)} The other projects stay current.`, hides)] : []),
   ];
 }
 const bookName = (source, project) => project.old ? `old ${title(project.old.provider)}` : title(source.label);
+const mib = bytes => `${Math.ceil(bytes / 1048576 * 10) / 10} MiB`;
 function overLimitText(project) {
-  const left = TABLE_NAMES.filter(name => cannotRead(project, name)).map(name => `${name}.tsv`);
-  return `larger than the board's read limit of ${project.overLimit / 1048576} MiB for one logbook, so the board shows only the part that fits${left.length ? `, without ${left.join(", ")}` : ""}. Ask the chief to open a task that raises the limit.`;
+  const files = project.overLimit.filter(file => file.size > READ_LIMIT.file), left = TABLE_NAMES.filter(name => cannotRead(project, name));
+  const over = files.length ? `holds ${and(files.map(file => `${file.name} (${mib(file.size)})`))}, over the board's read limit of ${mib(READ_LIMIT.file)} for one file` : `is larger than the board's read limit of ${mib(READ_LIMIT.logbook)} for one logbook`;
+  return `${over}, so the board ${left.length ? `does not show ${and(left.map(name => TABLE_FACTS[name]))}` : "shows only the part that fits"}. Ask the chief to open a task that raises the limit.`;
 }
 const withoutMilestones = project => !cannotRead(project, "milestones") || !project.tables.tasks ? project : { ...project, tables: { ...project.tables, milestones: undefined, tasks: project.tables.tasks.map(task => ({ ...task, milestone: "" })) } };
 
@@ -798,7 +801,7 @@ export function buildBoardModel(input, { now = new Date().toISOString(), landing
     const shared = group.books.filter(book => book.project.shared && !book.project.old);
     const pickups = shared.flatMap(({ project }) => pickupsIn(project.tables.decisions ?? NONE).filter(item => at - Date.parse(item.at) <= 7 * 86400000).map(item => ({ ...item, logbook: project.key })));
     const chiefs = shared.flatMap(({ project }) => boardChiefs({ pickups: pickups.filter(item => item.logbook === project.key), rows: project.chiefs ?? NONE, live: fresh.get(project.key).chiefLive, names: fresh.get(project.key).chiefNames, runs: own.filter(task => task.project === project.key).flatMap(task => runningIn(task.runs)), waits: own.filter(task => task.project === project.key && !ENDED.includes(task.state)).flatMap(task => [...task.reasons, ...task.boardAnswers].filter(item => item.owner).map(item => item.owner)), owners: own.filter(task => task.project === project.key && isOpen(task) && task.owner).map(task => task.owner.id), now: at }).map(chief => ({ key: `${project.key}/${chief.id}`, ...chief })));
-    return { key: group.key, name: group.name, sub: group.sub, pathSub: group.pathSub ?? null, terms: group.terms, paths: group.paths, books: group.books.map(book => book.project.key), providers: group.providers, chiefs, archived: group.archived, mixed: group.mixed, problem: group.problem, unread: group.books.map(book => ({ logbook: bookName(book.source, book.project), tables: TABLE_NAMES.filter(name => cannotRead(book.project, name)), ...(book.project.overLimit && { overLimit: `its ${bookName(book.source, book.project)} logbook is ${overLimitText(book.project)}` }) })).filter(book => book.tables.length || book.overLimit), tasks: own.length, needsOwner, problems: extra.filter(need => PROBLEM_NEEDS.includes(need.kind)).length, agents: live.reduce((n, task) => n + task.agents.filter(agent => !agent.stale).length, 0), lastActivity: last ? new Date(last).toISOString() : null,
+    return { key: group.key, name: group.name, sub: group.sub, pathSub: group.pathSub ?? null, terms: group.terms, paths: group.paths, books: group.books.map(book => book.project.key), providers: group.providers, chiefs, archived: group.archived, mixed: group.mixed, problem: group.problem, unread: group.books.map(book => ({ logbook: bookName(book.source, book.project), tables: TABLE_NAMES.filter(name => cannotRead(book.project, name)), ...(book.project.overLimit && { overLimit: `its ${bookName(book.source, book.project)} logbook ${overLimitText(book.project)}` }) })).filter(book => book.tables.length || book.overLimit), tasks: own.length, needsOwner, problems: extra.filter(need => PROBLEM_NEEDS.includes(need.kind)).length, agents: live.reduce((n, task) => n + task.agents.filter(agent => !agent.stale).length, 0), lastActivity: last ? new Date(last).toISOString() : null,
       list: listOf(group.archived, needsOwner, last, at), ...archiveFacts(group.books.filter(book => !book.project.old)) };
   }).sort((a, b) => LISTS.indexOf(a.list) - LISTS.indexOf(b.list) || (a.list === "needs" ? b.needsOwner - a.needsOwner : 0) || (Date.parse(b.lastActivity ?? 0) || 0) - (Date.parse(a.lastActivity ?? 0) || 0) || a.name.localeCompare(b.name));
   const archived = projects.filter(project => project.archived).map(project => ({ key: project.key, name: project.name, tasks: project.tasks, needsOwner: project.needsOwner }));

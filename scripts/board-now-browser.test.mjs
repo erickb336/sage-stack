@@ -1,8 +1,10 @@
 import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { requireBrowser } from "./browser-prerequisite.mjs";
+import { startLink } from "../plugins/sage/board/access.mjs";
 import { createBoardServer, loadBoardApp } from "../plugins/sage/board/server.mjs";
 import { largeFolder, writeLargeLogbooks } from "./fixtures/board-large.mjs";
 import { PICK, writeNowState } from "./fixtures/board-now.mjs";
@@ -19,15 +21,17 @@ let browser;
 before(async () => { browser = await chromium.launch(); });
 after(async () => { await browser?.close(); });
 
-async function board(t, state, { writes = true } = {}) {
+async function board(t, state, { writes = true, damage } = {}) {
   const dir = tempDir("sage-board-now-", t), logbooks = join(dir, "logbooks"), saved = process.env.SAGE_WORKTREES, now = new Date(new Date().setHours(12, 0, 0, 0));
   process.env.SAGE_WORKTREES = join(dir, "worktrees");
+  const stateDir = join(dir, "state");
   state === "large" ? writeLargeLogbooks(logbooks, now.toISOString()) : writeNowState(logbooks, now.toISOString(), state);
-  const server = quietBoard({ sources: [{ id: "shared", path: logbooks, label: "Shared" }], port: await boardCommandPort(), app: APP, clock: () => now.toISOString(), ...writes && { stateDir: join(dir, "state"), pairCommand: "node /sample/board/cli.mjs board --pair" } }, { create: createBoardServer });
+  if (damage) writeFileSync(join(logbooks, damage), "not a header\n");
+  const server = quietBoard({ sources: [{ id: "shared", path: logbooks, label: "Shared" }], port: await boardCommandPort(), app: APP, clock: () => now.toISOString(), ...writes && { stateDir, pairCommand: "node /sample/board/cli.mjs board --pair" } }, { create: createBoardServer });
   const { port } = await server.start();
   await server.ready();
   t.after(async () => { await server.close(); if (saved === undefined) delete process.env.SAGE_WORKTREES; else process.env.SAGE_WORKTREES = saved; });
-  return { origin: `http://127.0.0.1:${port}`, now, logbooks, server };
+  return { origin: `http://127.0.0.1:${port}`, now, logbooks, server, stateDir };
 }
 
 async function open(t, { origin, now }, { hash = "", width = 1440, height = 900, theme = "dark", hold = false, seen = 0 } = {}) {
@@ -88,7 +92,7 @@ test("T1631 states: calm, no agent at work, a stopped agent, an unread logbook, 
   const stopped = await page("stopped");
   assert.equal(await hero(stopped).locator(".q").textContent(), "Sample maps: the implementer agent of Slow uploads failed, and no live chief starts it again.");
   assert.match((await lines(rowsOf(stopped)))[0], /^Slow uploads \| stopped \d\d:\d\d/);
-  assert.equal(await stopped.locator(".nav .ct.bad").textContent(), "1 problems");
+  assert.equal(await stopped.locator(".nav .ct.bad").textContent(), "1 problem");
   const damaged = await page("damaged");
   assert.equal(await hero(damaged).locator(".q").textContent(), "The board cannot read Sample notes, so it cannot say if Sample notes needs you.");
   const first = await page("first");
@@ -98,6 +102,12 @@ test("T1631 states: calm, no agent at work, a stopped agent, an unread logbook, 
   assert.match(await archived.locator("[data-part=start] .q").textContent(), /^Every project is archived\./);
   await archived.getByRole("button", { name: "See the archived projects" }).click();
   assert.equal(await archived.getByRole("dialog", { name: "Projects" }).locator(`[data-project="${SHOP}"]`).count(), 1);
+});
+
+test("T1631, T1634: when the board cannot read the done times of a project, What you got names the project and never says that nothing is done", async t => {
+  const page = await open(t, await board(t, "question", { damage: join(NOTES, "decisions.tsv") }), { hash: `#now?p=${NOTES}` }), got = page.locator("[data-part=got]");
+  await got.getByText("The board cannot read the done times of Sample notes.").waitFor();
+  assert.equal(await got.getByText("Nothing yet today.").count(), 0);
 });
 
 test("T1125: What you got says where you looked last in this browser; a first visit has no such line, and a visit that ends keeps its time here only", async t => {
@@ -207,6 +217,14 @@ test("F-T1398-1: a merge question names its pull request, and says where to merg
   await hero(page).locator(".q", { hasText: "Merge Checkout fix into main?" }).waitFor();
   assert.match(await hero(page).innerText(), /Its pull request is PR 21\.\s+Merge it in the chief's chat\s+See the checks first/);
   assert.equal(await hero(page).getByRole("link", { name: "See the checks first" }).getAttribute("href"), `#task?key=${q(task)}`);
+});
+
+test("T1126 S14: on a phone the question and all its answers show on the first screen, above the bar", async t => {
+  const at = await board(t, "question"), page = await open(t, at, { hash: `#pair=${startLink(at.stateDir)}`, width: 390, height: 844 }), answers = hero(page).locator("button[data-key]");
+  await page.getByRole("button", { name: "Close" }).click();
+  await answers.first().waitFor();
+  const last = await answers.last().boundingBox(), bar = await page.locator(".nav").boundingBox();
+  assert.ok(last.y + last.height <= bar.y, `the answers end at ${last.y + last.height} px, the bar starts at ${bar.y} px`);
 });
 
 test("T1631 widths and themes: nothing is wider than the screen, each text meets AA contrast, and on a phone each control is at least 44 px tall", async t => {

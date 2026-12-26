@@ -107,6 +107,7 @@ function Projects({ projects }) {
 
 function Got({ page, all, project, now }) {
   const seen = useSeen(), texts = new Map(all.got.map(item => [item.key, item.text])), names = new Map(page.projects.map(item => [item.key, item.name]));
+  const blind = all.projects.filter(item => (project ? item.key === project : !item.archived) && item.unread.some(book => book.tables.includes("decisions")));
   const shown = page.done.slice(0, GOT), fresh = seen === null ? 0 : page.done.filter(task => Date.parse(task.doneAt) > Date.parse(seen)).length;
   const row = task => (
     <li key={task.key}><a href={taskLink(task.key)} data-task={task.key} data-nav><b>{controlsShown(task.name)}</b><time dateTime={task.doneAt}>{clock(task.doneAt, now)}</time>
@@ -115,7 +116,8 @@ function Got({ page, all, project, now }) {
   return (
     <section className="nc got" aria-labelledby="got-h" data-part="got">
       <div className="nh"><h2 id="got-h">What you got today</h2><a className="pill" href={listLink("stats", project)}>all results</a></div>
-      {shown.length ? <ul>{shown.slice(0, fresh).map(row)}{fresh > 0 && fresh < shown.length && <li className="seen">you looked here at {clock(seen, now)}</li>}{shown.slice(fresh).map(row)}</ul> : <p className="muted">Nothing yet today.</p>}
+      {shown.length ? <ul>{shown.slice(0, fresh).map(row)}{fresh > 0 && fresh < shown.length && <li className="seen">you looked here at {clock(seen, now)}</li>}{shown.slice(fresh).map(row)}</ul> : !blind.length && <p className="muted">Nothing yet today.</p>}
+      {blind.length > 0 && <p className="rd">The board cannot read the done times of {blind.map(item => controlsShown(item.name)).join(", ")}.</p>}
     </section>
   );
 }

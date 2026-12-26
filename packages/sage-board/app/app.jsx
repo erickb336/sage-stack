@@ -132,7 +132,7 @@ function Bar({ page, scope, asked, problems, first }) {
     <nav className="nav" aria-label="Pages">{BAR.map(([id, name, path]) => (
       <a key={id} href={id === "needs" && first ? first : listLink(path, scope)} data-bar={id} aria-current={id === page.bar ? "page" : undefined}>
         <Icon name={id} />{name}
-        {id === "needs" && asked + problems > 0 && <span className={asked ? "ct" : "ct bad"}>{asked || problems}<span className="sr">{asked ? " wait for you" : " problems"}</span></span>}
+        {id === "needs" && asked + problems > 0 && <span className={asked ? "ct" : "ct bad"}>{asked || problems}<span className="sr">{asked ? " question" : " problem"}{(asked || problems) !== 1 && "s"}</span></span>}
       </a>
     ))}</nav>
   );

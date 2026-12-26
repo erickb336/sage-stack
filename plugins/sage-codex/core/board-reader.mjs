@@ -13,9 +13,8 @@ import { CHECKOUT_FACTS } from "./checkout-facts.mjs";
 import { USERS_FOLDER } from "./pull-request.mjs";
 
 const parseJson = text => { try { return JSON.parse(text); } catch { throw new Error("invalid JSON"); } };
-const MAX_FILE = 4 * 1024 * 1024;
-const MAX_LOGBOOK_READ = 16 * 1024 * 1024;
-const OVER_LIMIT = "logbook read limit exceeded";
+export const READ_LIMIT = { file: 32 * 1024 * 1024, logbook: 64 * 1024 * 1024 };
+const OVER_LIMIT = "over the board's read limit";
 const TASK_STATES = new Set("framed designing awaiting-you briefed building held reviewing repairing replan verifying verified pr-ready merged concluded abandoned".split(" "));
 const TABLES = {
   tasks: "id title size risk route state branch pr round keys",
@@ -69,15 +68,14 @@ function regularBytes(file, budget) {
   const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const before = fstatSync(fd);
-    if (!before.isFile() || before.size > MAX_FILE) throw new Error("not a bounded regular file");
-    if (budget && before.size > budget.remaining) { budget.over = true; throw new Error(OVER_LIMIT); }
+    if (!before.isFile()) throw new Error("not a regular file");
+    if (before.size > Math.min(READ_LIMIT.file, budget?.remaining ?? Infinity)) { budget?.over.push({ name: basename(file), size: before.size }); throw new Error(OVER_LIMIT); }
     if (budget) budget.remaining -= before.size;
     const id = `${before.dev}:${before.ino}:${before.size}:${before.mtimeMs}`, old = round?.cache.kept.get(file);
     if (old?.id === id) return touch(file, old, old);
-    const buffer = Buffer.alloc(Math.min(MAX_FILE + 1, before.size + 1));
+    const buffer = Buffer.alloc(before.size + 1);
     let bytes = 0, count;
     while (bytes < buffer.length && (count = readSync(fd, buffer, bytes, buffer.length - bytes, null)) > 0) bytes += count;
-    if (bytes > MAX_FILE) throw new Error("file exceeds the read limit");
     const data = buffer.subarray(0, bytes);
     const after = fstatSync(fd);
     if (bytes !== before.size || before.size !== after.size || before.mtimeMs !== after.mtimeMs) throw new Error("file changed during the read");
@@ -284,7 +282,7 @@ function fingerprint(directory) {
 }
 const CHANGED = /changed during the read$/;
 export function readChange(cache, before, after) {
-  const problems = read => JSON.stringify(read.map(source => [source.id, source.diagnostics, source.projects.map(project => [project.key, project.diagnostics, !!project.changing])]));
+  const problems = read => JSON.stringify(read.map(source => [source.id, source.diagnostics, source.projects.map(project => [project.key, project.diagnostics, project.overLimit, !!project.changing])]));
   if (cache.changed.has("cards") || problems(before) !== problems(after)) return "cards";
   return cache.changed.has("live") ? "live" : "same";
 }
@@ -407,11 +405,11 @@ function approvedDesigns(directory, budget, project) {
 function consistentRead(directory, base, options) {
   for (let attempt = 1; ; attempt++) {
     goOn();
-    const budget = { remaining: MAX_LOGBOOK_READ, over: false }, before = fingerprint(directory);
+    const budget = { remaining: READ_LIMIT.logbook, over: [] }, before = fingerprint(directory);
     const project = readLogbook(directory, { ...base, tables: {}, diagnostics: [], warnings: [] }, budget, { ...options, attempt });
-    if (budget.over) {
+    if (budget.over.length) {
       const fits = message => !message.endsWith(OVER_LIMIT);
-      Object.assign(project, { overLimit: MAX_LOGBOOK_READ, diagnostics: project.diagnostics.filter(fits), warnings: project.warnings.filter(fits) });
+      Object.assign(project, { overLimit: budget.over, diagnostics: project.diagnostics.filter(fits), warnings: project.warnings.filter(fits) });
     }
     const changed = project.diagnostics.filter(message => CHANGED.test(message)).map(changedPart);
     const dropped = changed.includes("the whole logbook") ? ["the whole logbook"] : [...new Set(changed)];
