@@ -13,7 +13,7 @@ import { leadProblem as leadPolicy, leadRequest } from "../packages/sage-core/le
 import { instructionExposure } from "../packages/sage-core/instruction-inputs.mjs";
 import { reportDigest } from "../packages/sage-core/instruction-proof.mjs";
 
-const test = splitTest(10, globalThis.LEAD_AGENT_PART);
+const test = splitTest();
 
 const at = (path) => fileURLToPath(new URL(path, import.meta.url));
 const LAUNCHER = [at("../plugins/sage/hooks/launcher.mjs"), "sage-hook.mjs"];

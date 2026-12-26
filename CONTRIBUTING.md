@@ -68,14 +68,14 @@ To export a name from core, add one line to `packages/sage-core/index.mjs`, at i
    3. Run `node scripts/comment-proof.mjs`. For each file that the strip changed, it checks that the code tokens and the minified code (for YAML, the parsed value) did not change. It must report 0 failed.
    4. Put a reason that a reader needs in a name, a test name or a doc, never in a comment.
 
-6. Run the tests. CI runs the check and the tests on each pull request. It runs `npm test` in 10 parts at the same time: `node --test` sorts the test files by path and gives each file to exactly one part. CI runs on Ubuntu 24.04, not on `ubuntu-latest`, because Playwright 1.55.1 has no headless shell for Ubuntu 26.04 (`ubuntu-latest` since 2026-10-19). The last job of the workflow, `check`, passes only when every other job passed. The protection of `main` requires that job by its name, so keep the name.
+6. Run the tests. CI runs the check and the tests on each pull request. It runs `npm test` in 10 parts at the same time: each part runs a tenth of the tests of each long test file, and each other file runs in exactly one part. CI runs on Ubuntu 24.04, not on `ubuntu-latest`, because Playwright 1.55.1 has no headless shell for Ubuntu 26.04 (`ubuntu-latest` since 2026-10-19). The last job of the workflow, `check`, passes only when every other job passed. The protection of `main` requires that job by its name, so keep the name.
 
    Before each push, run the build, the check and each test file that tests or reads your changed files, each file alone. To find most of these files, run `git grep -l <file name> -- scripts`, also with a phrase that you changed in a text. You need no full `npm test` on your computer: CI runs it on each push to a pull request. When CI fails, repair the failure on the same branch.
 
    ```sh
    npm test
    TEST_SHARD=2/10 npm test                  # one CI part
-   node --test scripts/lead-agent-2.test.mjs # one numbered file of a large test file
+   node --test scripts/lead-agent.test.mjs   # one test file, with all its tests
    node scripts/test-commands.mjs --list     # the files of npm test; add browser for npm run test:browser
    ```
 
@@ -85,8 +85,8 @@ To export a name from core, add one line to `packages/sage-core/index.mjs`, at i
    | --- | --- |
    | `browser` | Use the files of `npm run test:browser`. |
    | `--list` | Print the files, and run nothing. |
-   | `--shard <n>/<m>` | Use only CI part n of m: the same files that `node --test --test-shard` gives that part. `TEST_SHARD=<n>/<m>` does the same for `npm test`. |
-   | `<file filter>` | Use only the files whose path contains one of the filters, for example `sage-hook-1.`. A filter that matches no file runs nothing and exits with 1. |
+   | `--shard <n>/<m>` | Run only CI part n of m, also the part's share of each long file. `TEST_SHARD=<n>/<m>` does the same for `npm test`, and for a long file alone: `TEST_SHARD=2/10 node --test scripts/sage.test.mjs`. |
+   | `<file filter>` | Use only the files whose path contains one of the filters, for example `sage-hook.`. A filter that matches no file runs nothing and exits with 1. |
    | `--all` | Use every file. Give it with a `--test-<option>` that runs every file, for example `npm test -- --all --test-name-pattern=board`. |
    | `--test-<option>` | Give the option to `node --test`, for example `--test-name-pattern=board` or `--test-concurrency 1`. The word after an option that takes a value goes to node, and is not a filter. For `--test-shard`, use `--shard`. |
    | `--help` | Print the usage, and run nothing. |
@@ -95,14 +95,7 @@ To export a name from core, add one line to `packages/sage-core/index.mjs`, at i
 
    To add a test file, add `scripts/<name>.test.mjs`. There is no list of test files to edit: `npm test` runs each `scripts/*.test.mjs` file, and `npm run test:browser` runs each one with `browser` in its name instead. `scripts/test-commands.mjs` holds this rule, and its `BROWSER_JOB` names each other file of `npm run test:browser`, with its reason. `npm run check` fails on a test file in another folder, because no test command runs it.
 
-   The three largest test files each run as numbered files: `scripts/sage-tests.mjs` as 10 (`scripts/sage-1.test.mjs` to `scripts/sage-10.test.mjs`), `scripts/lead-agent-tests.mjs` as 10 and `scripts/sage-hook-tests.mjs` as 20. Each numbered file sets its number and imports the large file. The large file takes `test` from `splitTest` in `scripts/test-split.mjs`, so numbered file k of n runs tests k, k + n, k + 2n and on. Because the count of numbered files is a multiple of the 10 CI parts, each CI part runs the same share of each large file. `scripts/test-split.test.mjs` proves that the numbered files run each test exactly once, and that each CI part gets the same count of them.
-
-   To split another large test file `scripts/<name>.test.mjs`:
-
-   1. Rename it to `scripts/<name>-tests.mjs`.
-   2. In it, replace the import of `test` from `node:test` with `const test = splitTest(10, globalThis.<NAME>_PART);`, with `splitTest` from `./test-split.mjs`. Use a multiple of 10.
-   3. Add `scripts/<name>-1.test.mjs` to `scripts/<name>-10.test.mjs`. File k has two lines: `globalThis.<NAME>_PART = k;` and `await import("./<name>-tests.mjs");`.
-   4. Run `node --test scripts/test-split.test.mjs`. Its message names the cause and the fix of a wrong count or number.
+   A long test file takes `test` from `splitTest` in place of `node:test`: `import { splitTest } from "./test-split.mjs";`, then `const test = splitTest();`. Each CI part then runs a share of its tests, and `scripts/test-split.test.mjs` proves that the parts together run each test exactly once.
 
 7. Run the browser tests of the board. They are not in `npm test`, so that it stays fast. They use the Chromium headless shell of the pinned `playwright` devDependency. `npm ci` downloads no browser, so install it once:
 

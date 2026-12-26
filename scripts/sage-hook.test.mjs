@@ -18,7 +18,6 @@ import { readReport } from "../packages/sage-core/report-reader.mjs";
 import { ROLE_PRINCIPLES } from "../packages/sage-core/roles.mjs";
 import { QUESTION } from "./fixtures/question-message.mjs";
 import { splitTest } from "./test-split.mjs";
-import { testFiles } from "./test-commands.mjs";
 
 const { keepReport } = stateTool;
 const CALL_MS = 60_000;
@@ -53,8 +52,7 @@ function appendRows(dir, table, rows) {
 const SHA = fixtureHead;
 const BRIEF = ["GOAL fix it", "SCOPE src/", "CONTEXT none", "DECISIONS none", "ACCEPTANCE it works", "VERIFY npm test", "BUDGET 20 turns", "FORBIDDEN no merge", "REPORT the usual", "STANDING 1. work in your worktree"].join("\n");
 
-const PARTS = 20;
-const test = splitTest(PARTS, globalThis.SAGE_HOOK_PART, { timeout: 300_000 });
+const test = splitTest({ timeout: 300_000 });
 const HARD = (n) => new RegExp(`^sage: hard rule ${n} \\(${["your settings and credentials", "main and the merge", "no destroyed work", "your yes"][n - 1]}\\): `);
 function session(env = {}) {
   const dir = tempDir("sage-hook-");
@@ -2026,7 +2024,7 @@ const SHELL_WRITES = ["sed -i '' 's/a/b/' README.md", "sed -i.bak s/a/b/ src/app
   "echo x > $OUTDIR/out.txt",
   `node -e "require('fs').writeFileSync('a.txt', 'x')"`, "python3 -c \"open('a.txt', 'w').write('x')\"", "tar -xf a.tar", "git diff --output=out.patch", "printf x > .git/info/exclude"];
 const SCRATCH_WRITES = [`cp README.md ${SCRATCH}/copy.md`, `sed -i '' s/a/b/ ${SCRATCH}/copy.md`, `D=${SCRATCH}/d; mkdir -p $D && echo x > "$D/out.txt"`, `tar -xf a.tar -C ${SCRATCH}`];
-const SHELL_READS = ["npm test", "node --test scripts/sage-hook-1.test.mjs", `npm test > ${SCRATCH}/out.txt 2>&1`,
+const SHELL_READS = ["npm test", "node --test scripts/sage-hook.test.mjs", `npm test > ${SCRATCH}/out.txt 2>&1`,
   `cat > ${SCRATCH}/probe.mjs <<'EOF'\nconsole.log(1)\nEOF`, `node ${SCRATCH}/probe.mjs`, `cd ${SCRATCH} && echo x > out.txt`,
   `git show HEAD:README.md | sed 's/a/b/' > ${SCRATCH}/copy.md`, "npm test > /dev/null 2>&1", "cat README.md", "grep -n sage README.md",
   "git diff main...HEAD", "git log --oneline -5", "mkdir -p /tmp/sage-t933-probe", `git worktree add --detach ${SCRATCH}/old HEAD`];
@@ -5454,13 +5452,6 @@ test("T956, T970: in Claude, core's gap rule holds the lead's next run add of th
   assert.equal(denied(stateRun(s, "run add T1 --role qa")), undefined, "a run of another role goes on");
   leadFind(s, "code-reviewer", "medium");
   for (const step of steps) assert.equal(denied(stateRun(s, step)), undefined, `${step}, after K1's row`);
-});
-
-test("F-T289-53: npm test runs each part of the hook tests once, so node runs them in parallel", () => {
-  const listed = testFiles(fileURLToPath(new URL("..", import.meta.url))).test.filter((file) => file.startsWith("scripts/sage-hook"));
-  const parts = Array.from({ length: PARTS }, (_, k) => k + 1);
-  assert.deepEqual(listed, parts.map((k) => `scripts/sage-hook-${k}.test.mjs`).sort(), "the parts, each once, and not this file itself");
-  for (const k of parts) assert.match(readFileSync(new URL(`./sage-hook-${k}.test.mjs`, import.meta.url), "utf8"), new RegExp(`^globalThis\\.SAGE_HOOK_PART = ${k};\\nawait import\\("\\./sage-hook-tests\\.mjs"\\);$`, "m"), `part ${k}`);
 });
 
 const WAIT_CMD = fileURLToPath(new URL("../plugins/sage/hooks/wait.mjs", import.meta.url));

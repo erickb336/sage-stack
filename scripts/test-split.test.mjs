@@ -1,85 +1,53 @@
 import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { pathToFileURL } from "node:url";
-import { testFiles } from "./test-commands.mjs";
+import { runsInEachShard, testFiles } from "./test-commands.mjs";
 
-const SCRIPTS = import.meta.dirname;
-const scratch = tempDir("test-split-");
-const env = { ...process.env, HOME: join(scratch, "home"), SAGE_HOME: join(scratch, "sage") };
-let lists = 0;
-function registered(file) {
-  const out = join(scratch, `list-${lists++}.json`);
-  const run = spawnSync(process.execPath, [join(SCRIPTS, "test-list.mjs"), file, out], { encoding: "utf8", env });
+const SCRIPTS = import.meta.dirname, scratch = tempDir("test-split-");
+const { TEST_SHARD, ...env } = { ...process.env, HOME: join(scratch, "home"), SAGE_HOME: join(scratch, "sage"), TEST_LIST_OUT: join(scratch, "list.json") };
+const load = (file, shard) => spawnSync(process.execPath, ["--import", join(SCRIPTS, "test-list.mjs"), file], { encoding: "utf8", env: { ...env, ...(shard !== undefined && { TEST_SHARD: shard }) } });
+function registered(file, shard) {
+  const run = load(file, shard);
   assert.equal(run.status, 0, `${file} loads with a recorder in place of node:test:\n${run.stderr}`);
-  return JSON.parse(readFileSync(out, "utf8"));
+  return JSON.parse(readFileSync(env.TEST_LIST_OUT, "utf8"));
 }
-const tally = (calls) => calls.reduce((counts, { name }) => counts.set(name, (counts.get(name) ?? 0) + 1), new Map());
-const bodies = readdirSync(SCRIPTS).filter((file) => file.endsWith("-tests.mjs"));
+function longFile(name, ...lines) {
+  for (const file of ["test-split.mjs", "test-commands.mjs"]) copyFileSync(join(SCRIPTS, file), join(scratch, file));
+  writeFileSync(join(scratch, name), ['import { splitTest } from "./test-split.mjs";', ...lines].join("\n"));
+  return join(scratch, name);
+}
 
-test("the part files of each split body together register each test of the body exactly once, with its function", () => {
-  assert.ok(bodies.length >= 3, `the split bodies: ${bodies}`);
-  for (const body of bodies) {
-    const all = registered(join(SCRIPTS, body)), part = new RegExp(`^${body.replace(/-tests\.mjs$/, "")}-(\\d+)\\.test\\.mjs$`);
-    const files = readdirSync(SCRIPTS).filter((file) => part.test(file)).sort((a, b) => a.match(part)[1] - b.match(part)[1]);
-    assert.ok(all.length > 0, `${body} registers its tests`);
-    assert.deepEqual(all.filter((call) => !call.fn).map((call) => call.name), [], `${body}: each test gets its function`);
-    assert.ok(files.length >= 2, `${body} runs as part files scripts/${body.replace(/-tests\.mjs$/, "")}-1.test.mjs and on`);
-    assert.deepEqual(files.map((file) => Number(file.match(part)[1])), files.map((_, k) => k + 1), `${body}: its part files are numbered 1 to ${files.length}`);
-    const parts = files.map((file) => registered(join(SCRIPTS, file)));
-    parts.forEach((calls, k) => assert.ok(calls.length > 0, `${files[k]} registers no test of ${body}. Likely cause: the file sets a number above the part count of the splitTest call in ${body}, or that count is below its ${files.length} part files. Fix: give splitTest the count ${files.length}, and let part file k set k.`));
-    const want = tally(all), got = tally(parts.flat());
-    const nowhere = [...want.keys()].filter((name) => !got.has(name)), twice = [...got].filter(([name, n]) => n > (want.get(name) ?? 0)).map(([name]) => name);
-    assert.deepEqual([
-      ...(nowhere.length ? [`Tests that run in no part file: ${nowhere.length} of ${all.length}, for example ${JSON.stringify(nowhere[0])}. Likely cause: the part count of the splitTest call in ${body} is above its ${files.length} part files, or a part file sets a wrong number. Fix: give splitTest the count ${files.length}, and let part file k set k.`] : []),
-      ...(twice.length ? [`Tests that run in more than one part file: ${twice.length}, for example ${JSON.stringify(twice[0])}. Likely cause: ${body} calls node:test directly, or two part files set the same number. Fix: take test only from splitTest in ${body}, and let part file k set k.`] : []),
-    ], [], `${body}: its ${files.length} part files must run each of its ${all.length} tests once`);
+test("the test jobs of check.yml together run each test of each long file exactly once", () => {
+  const workflow = readFileSync(join(SCRIPTS, "../.github/workflows/check.yml"), "utf8");
+  const count = workflow.match(/TEST_SHARD: \$\{\{ matrix\.shard \}\}\/(\d+)$/m)[1];
+  const shards = workflow.match(/^ +shard: \[([\d, ]+)\]$/m)[1].split(", ").map((n) => `${n}/${count}`);
+  const root = join(SCRIPTS, ".."), long = testFiles(root).test.filter((file) => runsInEachShard(join(root, file)));
+  assert.ok(long.length, "npm test has long files");
+  for (const file of long) {
+    const names = (shard) => registered(join(root, file), shard).map((call) => call.name);
+    const extra = shards.flatMap(names), missing = names().filter((name) => !extra.includes(name) || !extra.splice(extra.indexOf(name), 1));
+    assert.deepEqual(missing, [], `${file}: these tests run in no test job. Register the same tests in the same order in each job, and keep every shard from 1 to ${count} in check.yml`);
+    assert.deepEqual([...new Set(extra)], [], `${file}: these tests run in more than one test job. Take test from splitTest, not from node:test`);
   }
 });
 
-test("npm test runs the part files of a split body, never the body itself, which would run all its tests a second time", () => {
-  const { test: files, browser } = testFiles(join(SCRIPTS, ".."));
-  assert.deepEqual([...files, ...browser].filter((file) => bodies.some((body) => file.endsWith(body))), []);
-  for (const body of bodies) {
-    const parts = readdirSync(SCRIPTS).filter((file) => file.startsWith(body.replace(/tests\.mjs$/, "")) && /-\d+\.test\.mjs$/.test(file)).map((file) => `scripts/${file}`);
-    assert.deepEqual(parts.filter((file) => !files.includes(file)), [], `npm test runs each part file of ${body}`);
-  }
+test("splitTest gives node:test each test's name, options and function, runs share n of m for TEST_SHARD=n/m, and runs every test with no TEST_SHARD", () => {
+  const file = longFile("long.test.mjs", "const test = splitTest({ timeout: 5 });", 'test("one", () => {});', 'test("two", { timeout: 9 }, () => {});', 'test("three", { skip: true }, () => {});');
+  const [one, two, three] = [["one", { timeout: 5 }], ["two", { timeout: 9 }], ["three", { timeout: 5, skip: true }]].map(([name, options]) => ({ name, options, fn: true }));
+  assert.deepEqual([registered(file), registered(file, "1/2"), registered(file, "2/2")], [[one, two, three], [one, three], [two]]);
 });
 
-test("each CI shard runs the same number of part files of each split body, so that no shard runs two long parts while another runs none", () => {
-  const workflow = readFileSync(join(SCRIPTS, "..", ".github", "workflows", "check.yml"), "utf8");
-  const shards = Number(workflow.match(/TEST_SHARD: \$\{\{ matrix\.shard \}\}\/(\d+)$/m)?.[1]);
-  assert.deepEqual(workflow.match(/^ +shard: \[([\d, ]+)\]$/m)?.[1].split(", ").map(Number), Array.from({ length: shards }, (_, k) => k + 1), `the test matrix of check.yml runs shards 1 to ${shards}, the N of its TEST_SHARD`);
-  const files = testFiles(join(SCRIPTS, "..")).test;
-  for (const body of bodies) {
-    const part = new RegExp(`^scripts/${body.replace(/-tests\.mjs$/, "")}-\\d+\\.test\\.mjs$`), per = Array(shards).fill(0);
-    files.forEach((file, k) => part.test(file) && per[k % shards]++);
-    assert.ok(per.every((n) => n === per[0]), `${body}: node --test --test-shard sorts the test files and gives file k to shard (k mod ${shards}) + 1, so the ${shards} CI shards run ${per.join(", ")} of its part files. Fix: make its part count a multiple of ${shards}, the shard count in .github/workflows/check.yml.`);
+test("a long file fails, and runs no share, for a malformed TEST_SHARD, or when the runner cannot see that the file uses splitTest", () => {
+  const file = longFile("long.test.mjs", "splitTest();");
+  for (const shard of ["", "1", "0/3", "4/3", "a/b"]) {
+    const run = load(file, shard);
+    assert.deepEqual([run.status, run.stderr.includes(`TEST_SHARD takes <n>/<m> with 1 <= n <= m, not "${shard}"`)], [1, true], run.stderr);
   }
-});
-
-test("the shared selector gives node:test each test's name, options and function, also through test.skip, test.only and test.todo", () => {
-  const body = join(scratch, "sample-tests.mjs");
-  writeFileSync(body, [
-    `import { splitTest } from ${JSON.stringify(pathToFileURL(join(SCRIPTS, "test-split.mjs")).href)};`,
-    "const test = splitTest(2, undefined, { timeout: 5 });",
-    "const fn = () => {};",
-    'test("two arguments", fn);',
-    'test("three arguments", { timeout: 9 }, fn);',
-    'test.skip("skipped", fn);',
-    'test.only("only", { timeout: 9 }, fn);',
-    'test.todo("todo", fn);',
-    'test.todo("todo with options", { timeout: 9 }, fn);',
-  ].join("\n"));
-  assert.deepEqual(registered(body), [
-    { name: "two arguments", options: { timeout: 5 }, fn: true },
-    { name: "three arguments", options: { timeout: 9 }, fn: true },
-    { name: "skipped", options: { timeout: 5, skip: true }, fn: true },
-    { name: "only", options: { timeout: 9, only: true }, fn: true },
-    { name: "todo", options: { timeout: 5, todo: true }, fn: true },
-    { name: "todo with options", options: { timeout: 9, todo: true }, fn: true },
-  ]);
+  const hidden = join(scratch, "hidden.test.mjs");
+  writeFileSync(hidden, 'await import("./long.test.mjs");');
+  assert.equal(load(hidden).status, 0);
+  assert.match(load(hidden, "1/2").stderr, /hidden\.test\.mjs uses splitTest, but the runner gives this file to one shard only/);
 });
