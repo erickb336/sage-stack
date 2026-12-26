@@ -3,11 +3,10 @@ import { lstatSync, readFileSync, readdirSync, writeSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMainThread, parentPort, workerData } from "node:worker_threads";
-import { AGENT_QUIET_MS, DAY, DONE_MS, applyParts, boardRead, readCache, readChange, readHookNotes, readBoardSources, readOutside, outsideRound, gitInOutsideReader, buildBoardModel, cardCache, boardOverview, jsonCell, boardStats, logbookBytes, modelDelta, modelParts, modelText, taskPanel, landingRule, pageTaskFolder } from "../core/index.mjs";
-import { readJson } from "./access.mjs";
+import { AGENT_QUIET_MS, DAY, DONE_MS, applyParts, boardRead, readCache, readChange, readHookNotes, readBoardSources, readOutside, outsideRound, gitInOutsideReader, buildBoardModel, cardCache, boardOverview, jsonCell, boardStats, logbookBytes, modelDelta, modelParts, modelText, taskPanel, landingRule, pageTaskFolder, agentWord, cap, find, placeOf } from "../core/index.mjs";
 import { gateMaterial } from "./material.mjs";
-import { failureOf, taskFiles } from "./pages.mjs";
-import { briefAbout, changeText, designSummary, gateTitle, gotLine, logbookDir, notFoundPage, readerPage, recordedPages, runFiles } from "./reader.mjs";
+import { failureOf, listPages, taskFiles } from "./pages.mjs";
+import { briefAbout, changeText, designsOf, gateTitle, gotLine, logbookDir, notFoundPage, readJson, readerPage, recordedPages, runAbout, runFiles } from "./reader.mjs";
 
 const MARKDOWN = await import("./markdown.mjs").then(module => module.renderMarkdown, () => null);
 export const GATE = /^G[1-9]\d*$/, LOGBOOK = /^([A-Za-z0-9_-]{1,80})\/([a-z0-9-]+-[0-9a-f]{6})$/;
@@ -24,7 +23,7 @@ const hookShape = notes => JSON.stringify([notes.present, notes.problem, notes.s
 const json = (status, value) => ({ status, type: JSON_TYPE, body: JSON.stringify(value) });
 const text = (status, words) => ({ status, type: PLAIN, body: `${words}\n` });
 
-const DISK_REMEASURE_MS = 60_000;
+const DISK_REMEASURE_MS = 60_000, FILES_MS = 20_000;
 
 export const folderIdentity = info => `${info.dev}:${info.ino}:${info.birthtimeMs}`;
 
@@ -67,6 +66,7 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
   let read = null, built = null, model = null, shown = null, counted = null, readAt = null, checkable = false, behind = false;
   const cache = readCache(), cards = cardCache(), outside = { known: new Map(), read: new Map(), model: new Map() };
   let rows = null, hooks = {};
+  let files = { at: 0 };
   const disk = new Map();
   function diskOf(sources) {
     const at = Date.now(), sizes = new Map();
@@ -188,10 +188,34 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
     const panel = model && taskPanel(model, key);
     if (!panel) return text(404, "This task is not on the board.");
     const task = model.tasks.find(item => item.key === key), dir = logbookDir(configured, task);
-    const folder = pageTaskFolder(panel.logbook, task.id), files = { ...taskFiles({ dir, logbook: panel.logbook, task: task.id, runs: panel.runs }), designs: designSummary(panel.logbook, task.id), recorded: recordedPages(task, folder) };
+    const folder = pageTaskFolder(panel.logbook, task.id), files = { ...taskFiles({ dir, logbook: panel.logbook, task: task.id, runs: panel.runs }), designs: designsOf(folder), recorded: recordedPages(task, folder) };
     const runs = panel.runs.map(run => ({ ...run, ...runFiles(dir, folder, task, run), ...(run.status === "failed" && { failure: failureOf({ dir, task, run: task.runs.find(item => item.id === run.id) }) }) }));
     const change = task.state === "merged" ? changeText(dir, folder, task, panel.runs) : undefined;
     return json(200, { ...panel, runs, files, brief: briefAbout(dir, task, panel.runs), ...(change !== undefined && { change }) });
+  }
+
+  function runAnswer(key, id) {
+    const panel = model && taskPanel(model, key), run = panel?.runs.find(item => item.id === id);
+    if (!run) return text(404, "This agent is not on the board.");
+    const task = model.tasks.find(item => item.key === key), dir = logbookDir(configured, task), folder = pageTaskFolder(panel.logbook, task.id);
+    return json(200, { at: panel.at, task: { key, name: panel.name, project: panel.project }, run: { ...run, ...runFiles(dir, folder, task, run), ...(run.status === "failed" && { failure: failureOf({ dir, task, run: task.runs.find(item => item.id === id) }) }) }, ...runAbout(dir, folder, task, run), log: panel.log.filter(event => event.who === id) });
+  }
+
+  function filesFound() {
+    if (files.at > Date.now() - FILES_MS) return files.places;
+    const places = [];
+    for (const task of model.tasks.filter(task => !task.moved)) {
+      const from = [task.name, task.projectName].filter(Boolean).join(" · "), folder = pageTaskFolder(task.project.slice(task.project.indexOf("/") + 1), task.id);
+      for (const page of folder ? listPages(folder).pages : []) places.push(placeOf({ group: "Files", key: `${task.key}/${page.name}`, name: page.name, from, at: page.at }));
+      for (const run of task.runs) if (run.status !== "running") places.push(placeOf({ group: "Earlier agents", key: `${task.key}/${run.id}`, name: `${cap(agentWord(run.role))}, ${run.id}`, from, id: run.id.toLowerCase(), at: Date.parse(run.started) || 0 }));
+    }
+    places.sort((a, b) => b.at - a.at);
+    files = { at: Date.now(), places };
+    return places;
+  }
+  function findAnswer(words) {
+    if (!model) return text(503, "The board snapshot is unavailable.");
+    return json(200, find(filesFound(), words)[0].map(({ group, key, name, from }) => ({ group, key, name, from })));
   }
 
   function gateAnswer(key) {
@@ -199,8 +223,7 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
     const task = GATE.test(id) && model?.tasks.find(item => item.project === logbook && item.gateRows?.some(gate => gate.id === id));
     if (!task) return text(404, "This question is not on the board.");
     const gate = task.gateRows.find(row => row.id === id), source = configured.find(item => item.id === task.source);
-    let kept = null;
-    try { kept = source && LOGBOOK.test(logbook) ? readJson(join(source.path, logbook.slice(logbook.indexOf("/") + 1), "gates"), `${id}.json`, 1 << 20) : null; } catch {}
+    const kept = source && LOGBOOK.test(logbook) ? readJson(join(source.path, logbook.slice(logbook.indexOf("/") + 1)), "gates", `${id}.json`) : null;
     const answered = jsonCell(gate.answered), picked = jsonCell(gate.picked), need = model.needsOwner.flatMap(item => item.reasons).find(reason => reason.key === key);
     return json(200, { key, id, logbook, task: { key: task.key, id: task.id, title: task.title }, project: task.projectName, default: gate.default || null, answer: gate.answer || null, answered: answered && { at: String(answered.at ?? ""), via: String(answered.via ?? ""), answer: answered.answer == null ? null : String(answered.answer) },
       picked: picked && { at: String(picked.at ?? ""), chief: String(picked.chief ?? "") }, owner: (gate.kind === "replace" && gate.chief) || task.owner?.id || gate.chief || null, text: need?.text ?? gateTitle(gate),
@@ -215,10 +238,11 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
     return { status: page.status, type: "text/html; charset=utf-8", body: page.top + page.rest, policy: page.policy };
   }
 
-  function ask({ id, kind, key, url, origin }) {
+  const answers = { task: ({ key }) => taskAnswer(key), run: ({ key, run }) => runAnswer(key, run), gate: ({ key }) => gateAnswer(key), find: ({ words }) => findAnswer(words), read: ({ url, origin }) => readerAnswer(url, origin) };
+  function ask({ id, kind, ...question }) {
     stop(2);
     let answer;
-    try { answer = kind === "task" ? taskAnswer(key) : kind === "gate" ? gateAnswer(key) : readerAnswer(url, origin); }
+    try { answer = answers[kind](question); }
     catch { answer = text(503, "The board snapshot is unavailable."); }
     const body = bytes(answer.body);
     post({ type: "answer", id, status: answer.status, kind: answer.type, body, policy: answer.policy ?? null }, [body]);

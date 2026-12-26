@@ -1,21 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { listLink, movedTo, pageOf, withOpen, workLink } from "./address.js";
+import { listLink, movedTo, opened, pageOf, taskLink, withOpen, workLink } from "./address.js";
 import { rowOf, selectRow } from "./keys.jsx";
 
 const note = more => history.replaceState({ ...history.state, ...more }, "");
 function pageHere() {
   const moved = movedTo(location.hash);
   if (moved) history.replaceState(history.state, "", moved);
-  const page = pageOf(location.hash);
-  return page.list ? page : { ...page, project: history.state?.project ?? null };
+  return pageOf(location.hash);
 }
 const PLACE = "board-place";
 const keepPlace = () => { try { sessionStorage.setItem(PLACE, JSON.stringify([location.hash, scrollY])); } catch {} };
 function placeBeforeReload() { try { const [hash, place] = JSON.parse(sessionStorage.getItem(PLACE)); return hash === location.hash ? place : undefined; } catch { return undefined; } }
-const baseOf = hash => { const { path, list, project, view } = pageOf(hash); return list ? listLink(path, project, view) : hash; };
+const baseOf = hash => { const { path, project, view } = pageOf(hash); return listLink(path, project, view); };
 const linksTo = href => [...document.querySelectorAll("a[href]")].filter(link => link.getAttribute("href") === href);
 const plainClick = event => !event.button && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
-const PANEL_LINK = 'a[href^="#work?open="]:not(.pillopt)', FILE_LINK = 'a[href^="#needs?"][href*="&file="]';
+const opensOver = (link, here) => { const to = pageOf(link.getAttribute("href")); return !!to.open && (link.matches('[href^="#work?open="]:not(.pillopt)') || here.path === "needs" && to.path === "needs"); };
+const trail = () => history.state?.trail ?? [];
+export const openedBefore = () => trail().at(-1);
+const samePlace = (one, other) => opened(one).task === opened(other).task;
 
 const rowLeadingTo = from => rowOf([...document.querySelectorAll(".main [data-nav][href]")].filter(row => [from, from.split("&")[0]].includes(row.getAttribute("href"))).sort((a, b) => b.getAttribute("href").length - a.getAttribute("href").length)[0]);
 
@@ -31,14 +33,14 @@ export function usePage(ready) {
   const [page, setPage] = useState(pageHere), places = useRef(new Map()), shown = useRef(null), last = useRef(null);
   const side = useMemo(() => {
     const go = (hash, state = history.state) => { history.replaceState(state, "", hash); setPage(pageHere); };
-    const over = hash => { history.pushState({ depth: (history.state?.depth ?? 0) + 1 }, "", hash); setPage(pageHere); };
-    return { over, open: key => over(withOpen(location.hash, key)), swap: key => go(withOpen(location.hash, key)), move: hash => go(hash, null), close: () => history.state?.depth ? history.go(-history.state.depth) : go(withOpen(location.hash)) };
+    const over = hash => { history.pushState({ trail: [...trail(), pageOf(location.hash).open] }, "", hash); setPage(pageHere); };
+    const swap = open => go(withOpen(location.hash, open), { ...history.state, panel: undefined });
+    return { over, open: key => over(withOpen(location.hash, key)), swap, up: key => openedBefore() === key ? history.back() : swap(key), move: hash => go(hash, null), close: () => trail().length ? history.go(-trail().length) : go(withOpen(location.hash)) };
   }, []);
   useEffect(() => {
     history.scrollRestoration = "manual";
     const changed = () => {
       const from = pageOf(shown.current ?? location.hash), next = pageOf(movedTo(location.hash) ?? location.hash);
-      if (!next.list && history.state?.project === undefined) note({ project: from.project });
       if (next.path !== from.path && typeof history.state?.focus !== "string") scrollTo(0, 0);
       setPage(pageHere);
     };
@@ -46,12 +48,12 @@ export function usePage(ready) {
     const follow = event => {
       const link = event.target.closest?.('a[href^="#"], a[href^="/read/"]');
       if (!link || !plainClick(event) || link.target === "_blank") return;
-      const href = link.getAttribute("href"), here = pageOf(location.hash), beside = !!link.closest("dialog");
-      note({ scroll: scrollY, ...!beside && { focus: href, nth: linksTo(href).indexOf(link) } });
-      if (here.path === "needs" && link.matches(FILE_LINK)) { event.preventDefault(); return side.over(href); }
-      if (!here.list || !link.matches(PANEL_LINK)) return;
+      const href = link.getAttribute("href"), here = pageOf(location.hash), panel = link.closest("dialog"), nth = linksTo(href).indexOf(link);
+      note({ scroll: scrollY, ...!panel ? { focus: href, nth } : panel.matches(".jump") ? {} : { panel: { scroll: panel.scrollTop, focus: href, nth } } });
+      if (!opensOver(link, here)) return;
       event.preventDefault();
-      side[here.open && !beside ? "swap" : "open"](pageOf(href).open);
+      const { open } = pageOf(href);
+      if (open !== here.open) side[here.open && !panel ? "swap" : "open"](open);
     };
     const opens = ["click", "auxclick", "contextmenu"];
     addEventListener("hashchange", changed); addEventListener("scroll", placeOfShownPage, { passive: true }); addEventListener("pagehide", keepPlace); document.addEventListener("click", follow, true);
@@ -65,13 +67,12 @@ export function usePage(ready) {
     const kept = history.state, from = last.current, base = baseOf(location.hash), place = from ? kept?.scroll : placeBeforeReload() ?? kept?.scroll;
     shown.current = location.hash;
     if (!ready) return;
-    last.current = { base, hash: location.hash, open: page.open };
+    last.current = { base, hash: location.hash, open: trail()[1] ?? page.open };
     if (from?.base === base) {
       if (!from.open || page.open) return;
-      const href = workLink({ open: from.open }), links = linksTo(href);
-      ((kept?.focus === href && links[kept.nth]) || links.find(link => link.getClientRects().length))?.focus({ preventScroll: true });
-    } else if (page.path === "task") return;
-    else if (typeof kept?.focus === "string") {
+      const came = kept?.focus && pageOf(kept.focus).open, back = came && samePlace(came, from.open) && linksTo(kept.focus)[kept.nth];
+      (back || [workLink({ open: from.open }), taskLink(opened(from.open).task)].flatMap(linksTo).find(link => link.getClientRects().length))?.focus({ preventScroll: true });
+    } else if (typeof kept?.focus === "string") {
       scrollTo(0, place);
       if (page.open) return;
       const link = linksTo(kept.focus)[kept.nth];

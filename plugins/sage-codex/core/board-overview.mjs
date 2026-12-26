@@ -4,7 +4,7 @@ import { isOpen, rowState } from "./board-model.mjs";
 import { isSilent, needsLook } from "./agent-flag.mjs";
 import { TEAM } from "./role-policy.mjs";
 import { STOP_STATES } from "./routes.mjs";
-import { cap, isKnown, milestoneSentence, runWord, taskSentence, waitText } from "./state-words.mjs";
+import { cap, isKnown, milestoneSentence, refusedBy, runWord, taskSentence, waitText } from "./state-words.mjs";
 import { measureTotals, runMeasure } from "./usage.mjs";
 import { DAY, time } from "./board-page.mjs";
 import { timesOf } from "./board-time.mjs";
@@ -106,7 +106,7 @@ function taskRow(task, chiefs, names) {
   const value = {
     ...named(task), project: task.group, state: task.state, row, ended: !open, moved: task.moved || undefined, chiefMayAct, says,
     priority: task.priority || null, kind: task.kind || null, investigates: task.route.split(",").includes("investigate") || undefined, parts: open ? partsOf(task) : undefined, pr: task.pr || null,
-    ready: open && task.mergeCheck?.ok || undefined, merge: open && task.mergeCheck?.ok === false ? task.mergeCheck.text : undefined,
+    ready: open && task.mergeCheck?.ok || undefined, refused: open && refusedBy(task) || undefined, merge: open && task.mergeCheck?.ok === false ? task.mergeCheck.text : undefined,
     chief, needsYou: row === "needs", waits: task.waitLine ? waitText(task.waitLine, nameRead) : null, cannotStart: !!task.waitLine?.never,
     waitsFor: task.waits.filter(wait => wait.id).map(wait => ({ key: `${task.project}/${wait.id}`, id: wait.id, met: wait.met })),
     repairs: (task.problems ?? []).map(({ kind, text }) => ({ kind, text })),
@@ -190,6 +190,8 @@ export function boardOverview(model) {
 
   const milestones = model.milestones.map(milestone => ({ key: milestone.key, id: milestone.id, name: milestone.name || milestoneName({ id: milestone.id }), goal: milestone.goal || null, project: milestone.group, need: milestone.need && milestoneNeed(milestone.need) }));
 
+  const releases = (model.releases ?? []).flatMap(book => book.releases.map(({ name, goal, milestones, singles }) => ({ key: `${book.key}/${name}`, name, goal: goal || null, project: book.group, milestones, singles })));
+
   const merged = tasks.filter(task => task.state === "merged" && recent(task.completedAt));
   const chiefs = (model.projects ?? []).flatMap(project => (project.chiefs ?? []).map(chief => ({ ...chief, project: project.key, logbook: chief.key.slice(0, chief.key.lastIndexOf("/")) })));
   const { books, look } = agentsOf(model, recent, everyAgent(model.agents), chiefs);
@@ -213,6 +215,7 @@ export function boardOverview(model) {
     times,
     finishes,
     milestones,
+    releases,
     agents: books,
     next: leaving.length ? Math.min(...leaving) : null,
   };

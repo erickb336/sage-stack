@@ -1,22 +1,21 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChiefChips, CopyButton, PairNote, Stopped, useStopped } from "./actions.jsx";
-import { BAR, listLink, nowLink } from "./address.js";
+import { BAR, isWide, listLink, nowLink } from "./address.js";
 import { Agents } from "./agents.jsx";
 import { useAnswers } from "./answers.jsx";
 import { ArchiveLayer } from "./archive.jsx";
-import { Crumb, crumbParts } from "./crumb.jsx";
+import { useReadAhead } from "./gate.jsx";
 import { AlertIcon, Icon } from "./icons.jsx";
 import { JumpButton } from "./jump.jsx";
 import { useKeys } from "./keys.jsx";
 import { Panel } from "./menu.jsx";
-import { Needs, useReadAhead } from "./needs.jsx";
+import { Needs } from "./needs.jsx";
 import { Loading, Now, Start } from "./now.jsx";
 import { openPanel } from "./panel.js";
-import { ProjectFilter, projectNamed, projectOfKey, projectView } from "./projects.jsx";
-import { RunPage } from "./run.jsx";
+import { ProjectFilter, projectNamed, projectView } from "./projects.jsx";
 import { Side } from "./side.jsx";
 import { Stats } from "./stats.jsx";
-import { FilesPage, controlsShown } from "./task.jsx";
+import { controlsShown } from "./task.jsx";
 import { clock } from "./time.js";
 import { Filter, LinkLost, mediaHook, useHour, useModel } from "./use-model.js";
 import { usePage } from "./use-page.js";
@@ -89,30 +88,27 @@ const useWide = mediaHook("(min-width: 1240px)");
 export function App() {
   const read = useModel("/app/events"), { link, notice } = read, hour = useHour(), all = useAnswers(read.model), [page, side] = usePage(!!all), wide = useWide();
   const [theme, flip] = useTheme(), [chosen, setChief] = useChiefFilter(), stopped = useStopped(), held = useHeld(!all && !notice && link === "connecting");
-  const { path, params, project: asked, open } = page, project = all && projectNamed(all.projects, asked), scope = all ? project?.key : asked;
+  const { path, project: asked, open } = page, project = all && projectNamed(all.projects, asked), scope = all ? project?.key : asked;
   const now = useMemo(() => new Date().toISOString(), [all, hour]), facts = useMemo(() => all && boardFacts(all, { now: Date.parse(now), clock: at => clock(at, now) }), [all, now]);
   const everywhere = useMemo(() => facts && nowOf(facts), [facts]), here = useMemo(() => project ? nowOf(facts, project.key) : everywhere, [everywhere, project?.key]);
-  const rows = facts?.tasks, key = params.get("key") ?? "", itsProject = all && !page.list ? projectOfKey(all.projects, key) : project, parts = all && !page.list ? crumbParts(all, page) : null;
   const questions = everywhere?.questions.length ?? 0, problems = everywhere?.problems.length ?? 0;
   useReadAhead(everywhere?.questions);
-  useKeys(parts?.at(-2)[1], open && all ? { ...side, key: open } : null);
+  useKeys(open && all && path !== "needs" ? { ...side, key: open } : null);
   useEffect(() => { document.title = `${questions ? `(${questions}) ` : ""}${page.name} · sage board`; }, [questions, page.name]);
   if (stopped) return <Stopped at={stopped} />;
   if (held) return null;
-  const start = here?.start && !project && !page.q && !all.refused.length, beside = open && all && path === "work" && !start && wide;
+  const start = here?.start && !project && !page.q && !all.refused.length, beside = open && all && path === "work" && !start && wide && !isWide(open);
   const onAgents = () => {
     const model = projectView(all, project), chief = project && model.chiefs.find(item => item.key === chosen) || null;
     return <>{project && <ChiefChips chiefs={model.chiefs} filter={chief?.key ?? null} setFilter={setChief} />}<Agents model={model} chief={chief} /></>;
   };
-  const body = path === "task" ? <FilesPage key={`${key} ${params.get("tab")}`} taskKey={key} tab={params.get("tab")} at={all?.at} project={itsProject} />
-    : path === "run" ? <RunPage key={`${key} ${params.get("run")}`} taskKey={key} runId={params.get("run") ?? ""} all={all} project={itsProject} />
-    : !all ? link === "connecting" && !notice && (path === "work" ? <WorkLoading view={page.view} /> : <Loading />)
+  const body = !all ? link === "connecting" && !notice && (path === "work" ? <WorkLoading view={page.view} /> : <Loading />)
     : start ? <Start archived={all.projects.length > 0} bar={page.bar} />
     : path === "work" ? <Work facts={facts} page={page} project={project} />
     : path === "agents" ? onAgents()
     : path === "stats" ? <Stats all={all} project={project} />
-    : path === "needs" ? <Needs key={project?.key} page={here} facts={facts} all={all} project={project?.key} q={page.q} file={page.file} elsewhere={questions - here.questions.length} theme={theme} side={side} />
-    : <Now page={here} all={all} rows={rows} project={project?.key} now={now} />;
+    : path === "needs" ? <Needs key={project?.key} page={here} facts={facts} all={all} project={project?.key} q={page.q} open={open} elsewhere={questions - here.questions.length} theme={theme} side={side} now={now} />
+    : <Now page={here} all={all} rows={facts.tasks} project={project?.key} now={now} />;
   return (
     <LinkLost.Provider value={link === "lost"}><Filter.Provider value={scope}>
       <a className="skip" href="#main" onClick={event => { event.preventDefault(); document.getElementById("main").focus(); }}>Go to the page</a>
@@ -126,18 +122,18 @@ export function App() {
         </header>
         <main className={link === "lost" ? "main old" : "main"} id="main" tabIndex={-1}>
           <div className="under">
-            {page.list ? <h1>{page.name}</h1> : parts && <Crumb parts={parts} />}
-            {page.list && everywhere?.projects.length > 0 && <ProjectFilter projects={everywhere.projects} chosen={project} page={page} />}
+            <h1>{page.name}</h1>
+            {everywhere?.projects.length > 0 && <ProjectFilter projects={everywhere.projects} chosen={project} page={page} />}
           </div>
-          <Banner read={read} page={page} project={itsProject} now={now} />
+          <Banner read={read} page={page} project={project} now={now} />
           <PairNote />
-          {all && asked && !project && page.list && <p className="banner" role="status">This board shows no project {asked.slice(0, 80)}, so it shows all projects.</p>}
-          {all && <ArchiveLayer all={all} current={itsProject} now={now} />}
+          {all && asked && !project && <p className="banner" role="status">This board shows no project {asked.slice(0, 80)}, so it shows all projects.</p>}
+          {all && <ArchiveLayer all={all} current={project} now={now} />}
           {body}
         </main>
       </div>
-      {open && all && <Side open={open} beside={beside} facts={facts} all={all} side={side} now={now} />}
-      <Panel all={all} facts={facts} page={everywhere} path={page.list ? path : "now"} view={page.view} theme={theme} flip={flip} now={now} />
+      {open && all && path !== "needs" && <Side open={open} beside={beside} facts={facts} all={all} side={side} now={now} theme={theme} />}
+      <Panel all={all} facts={facts} page={everywhere} path={path} view={page.view} theme={theme} flip={flip} now={now} />
     </Filter.Provider></LinkLost.Provider>
   );
 }

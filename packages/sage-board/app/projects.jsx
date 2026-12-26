@@ -6,7 +6,6 @@ import { PROJECT } from "./use-model.js";
 
 export const projectNamed = (projects, name) => !PROJECT.test(name ?? "") ? null
   : projects.find(project => project.key === name) ?? projects.find(project => project.books.some(book => book.endsWith(`/${name}`))) ?? null;
-export const projectOfKey = (projects, key) => projects.find(project => project.books.includes(String(key ?? "").slice(0, String(key ?? "").lastIndexOf("/")))) ?? null;
 
 export function projectView(model, project) {
   const live = new Set(model.projects.filter(item => !item.archived).map(item => item.key)), own = row => project ? row.project === project.key : live.has(row.project);

@@ -25,13 +25,13 @@ export function plainFile(want, max, read = false) {
   try {
     fd = openSync(want, OPEN);
     const opened = () => { const info = fstatSync(fd, { bigint: true }); return info.isFile() && info.nlink === 1n && info.size <= BigInt(max) ? info : null; };
-    const first = opened(), at = first && realpathSync(want) === want ? statSync(want, { bigint: true }) : null, last = at && opened();
-    if (!last || at.dev !== last.dev || at.ino !== last.ino || last.ctimeNs !== first.ctimeNs) return null;
-    const size = Number(last.size);
-    if (!read) return { size };
+    const first = opened(), now = first && realpathSync(want) === want ? statSync(want, { bigint: true }) : null, last = now && opened();
+    if (!last || now.dev !== last.dev || now.ino !== last.ino || last.ctimeNs !== first.ctimeNs) return null;
+    const size = Number(last.size), at = Number(last.mtimeMs);
+    if (!read) return { size, at };
     const bytes = Buffer.alloc(size);
     let got = 0, n;
     while (got < size && (n = readSync(fd, bytes, got, size - got, got)) > 0) got += n;
-    return { size, bytes: bytes.subarray(0, got) };
+    return { size, at, bytes: bytes.subarray(0, got) };
   } catch { return null; } finally { if (fd !== undefined) closeSync(fd); }
 }

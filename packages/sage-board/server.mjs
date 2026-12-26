@@ -86,6 +86,7 @@ const forwarded = name => name === "forwarded" || name.startsWith("x-forwarded-"
 const BODY_MAX = 16 * 1024;
 const PAIR_AGAIN = "To pair it, type show board in a chief's chat, and click the link that it sends; or choose This browser in the board's menu, for a code from Terminal.";
 const HEADERS_MAX = 64 * 1024;
+const RUN = /^R[1-9]\d*$/, FIND_MAX = 120;
 const CHIEF = /^C[1-9]\d*$/;
 const JOBS = {
   answer: body => GATE.test(body.gate) && Number.isInteger(body.option) && body.option >= 1 && body.option <= 99 && /^[0-9a-f]{16}$/.test(body.digest ?? "") && (body.words === undefined || typeof body.words === "string" && [...body.words].length <= WORDS_MAX)
@@ -612,6 +613,15 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     if (name.startsWith("task/")) {
       const key = taskKey(name.slice("task/".length));
       return key ? answer(request, response, fail, { kind: "task", key }) : fail(404, "This task is not on the board.");
+    }
+    if (name.startsWith("run/")) {
+      const [task, run, ...more] = name.slice("run/".length).split("/"), key = taskKey(task);
+      return key && RUN.test(run ?? "") && !more.length ? answer(request, response, fail, { kind: "run", key, run }) : fail(404, "This agent is not on the board.");
+    }
+    if (name.startsWith("find?")) {
+      const query = new URLSearchParams(name.slice("find?".length)), words = query.get("q");
+      if ([...query.keys()].join() !== "q" || words.length > FIND_MAX) return fail(400, `Find takes the words to find, at most ${FIND_MAX} letters.`);
+      return answer(request, response, fail, { kind: "find", words });
     }
     if (name === "stats" || name.startsWith("stats?")) {
       const query = new URLSearchParams(name.slice("stats?".length)), asked = query.get("project");

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { join, posix } from "node:path";
-import { BRIEF_FIELDS, LONG_WIDTH, answerNames, boardAnswer, chiefName, headingId, markKept, prName, runWord, PAGE_MAX, REPORT_FIELDS, WIDTH, briefSections, fieldsOf, frameLines, keptUsersText, optionsOf, pageFile, pageTaskFolder, pageType, plainFile, readReport, taskPanel } from "../sage-core/index.mjs";
+import { BRIEF_FIELDS, LONG_WIDTH, answerNames, boardAnswer, chiefName, headingId, markKept, prName, runWord, PAGE_MAX, REPORT_FIELDS, WIDTH, briefSections, fieldsOf, frameLines, keptUsersText, optionsOf, pageFile, pageTaskFolder, pageType, plainFile, plainWords, readReport, taskPanel } from "../sage-core/index.mjs";
 
 const marksShown = text => String(text ?? "").replace(/\p{Cf}/gu, (c, at, all) => markKept(c, all.slice(Math.max(0, at - 40), at), all.slice(at + c.length, at + c.length + 2)) ? c : `[U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}]`);
 const TEXT_MAX = 1 << 20, MD_MAX = 2 << 20, VERSIONS_MAX = 30, SHOTS_MAX = 8, PICTURES_MAX = 500;
@@ -26,8 +26,8 @@ export function readBrief(dir, taskId, run) {
   const codex = /^[a-z-]+$/.test(run.role) ? `sage_${run.role.replaceAll("-", "_")}_${taskId.toLowerCase()}_${run.id.toLowerCase()}.json` : null;
   let text, problem, from = `${run.id}.md`;
   try {
-    text = dir ? readText(join(dir, "briefs", from)) : undefined;
-    const kept = text === undefined && dir && codex ? readText(join(dir, "briefs", codex)) : undefined;
+    text = dir ? readText(dir, "briefs", from) : undefined;
+    const kept = text === undefined && dir && codex ? readText(dir, "briefs", codex) : undefined;
     if (kept !== undefined) { text = JSON.parse(kept)?.text; from = codex; if (typeof text !== "string") throw unread("The file has no brief text."); }
   } catch (error) { problem = whyUnread(error); text = undefined; }
   return { text, problem, from };
@@ -35,9 +35,9 @@ export function readBrief(dir, taskId, run) {
 
 export function readRunReport(dir, folder, task, run) {
   if (!RUN.test(run.id)) return {};
-  let text = dir ? readText(join(dir, "reports", `${run.id}.md`)) : undefined, from = "reports";
+  let text = dir ? readText(dir, "reports", `${run.id}.md`) : undefined, from = "reports";
   if (text === undefined && folder && pageFile(folder, `${run.id}-report.md`)) { text = pageFile(folder, `${run.id}-report.md`, true).bytes.toString("utf8"); from = "page"; }
-  const raw = text === undefined && dir ? readText(join(dir, "kept", `${run.id}.json`)) : undefined;
+  const raw = text === undefined && dir ? readText(dir, "kept", `${run.id}.json`) : undefined;
   if (raw !== undefined) {
     let kept;
     try { kept = JSON.parse(raw); } catch { throw unread("Its kept file is not valid JSON."); }
@@ -49,11 +49,15 @@ const shown = read => { try { return read(); } catch { return true; } };
 export const runFiles = (dir, folder, task, run) => ({ brief: shown(() => { const { text, problem } = readBrief(dir, task.id, run); return text !== undefined || !!problem; }), report: shown(() => readRunReport(dir, folder, task, run).text !== undefined) });
 
 const lastRun = (runs, role) => runs.filter(item => item.role === role).sort((a, b) => (Date.parse(b.started) || 0) - (Date.parse(a.started) || 0))[0];
-function resultOf(dir, folder, task, run) {
+function reportFields(dir, folder, task, run) {
   let text;
   try { text = run && readRunReport(dir, folder, task, run).text; } catch {}
-  const result = text && fieldsOf(text, REPORT_FIELDS).find(field => field.name === "RESULT");
-  return result ? dedent([result.rest, ...result.lines].join("\n")).trim() : "";
+  return Object.fromEntries((text ? fieldsOf(text, REPORT_FIELDS) : []).map(({ name, rest, lines }) => [name, dedent([rest, ...lines].join("\n"))]));
+}
+const resultOf = (...of) => reportFields(...of).RESULT ?? "";
+export function runAbout(dir, folder, task, run) {
+  const { text, problem } = readBrief(dir, task.id, run), { STATUS, RESULT } = reportFields(dir, folder, task, run);
+  return { goal: text === undefined ? null : dedent(briefSections(text).GOAL) || null, unread: problem ?? null, status: STATUS || null, result: RESULT || null, design: designVersions(folder).some(version => version.run === run.id) };
 }
 export function changeText(dir, folder, task, runs) {
   const users = keptUsersText(dir, task.id);
@@ -62,10 +66,10 @@ export function changeText(dir, folder, task, runs) {
   return said ? { from: "lead", run: lead.id, text: said } : null;
 }
 
-const GOT_MAX = 200, LINE_READ = 500;
+const GOT_MAX = 200;
 export function gotLine(dir, folder, task) {
   const text = changeText(dir, folder, task, task.runs)?.text ?? (task.state === "concluded" ? resultOf(dir, folder, task, lastRun(task.runs, "investigate")) : "");
-  const lines = text.split(/\r?\n/).map(item => item.trim().slice(0, LINE_READ).replace(/^(?:[-*+]|\d+[.)])\s+/, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[`*]+/g, "").trim()).filter(Boolean);
+  const lines = plainWords(text).split("\n").map(item => item.trim().replace(/^(?:[-*+]|\d+[.)])\s+/, "").trim()).filter(Boolean);
   const line = lines.find(item => !item.endsWith(":")) ?? lines[0] ?? "";
   return line.length > GOT_MAX ? `${line.slice(0, GOT_MAX).replace(/\s+\S*$/, "")}…` : line;
 }
@@ -103,7 +107,7 @@ export function briefAbout(dir, task, runs) {
 function keptChecks(dir, taskId, runs) {
   if (!dir) return [];
   return runs.filter(run => CHECKERS.includes(run.role) && RUN.test(run.id)).flatMap(run => {
-    const data = readJson(join(dir, "kept", `${run.id}.json`));
+    const data = readJson(dir, "kept", `${run.id}.json`);
     if (data?.task !== taskId || data.run !== run.id || typeof data.text !== "string") return [];
     if (!["PASS", "CLEAN"].includes(readReport(data.text).result)) return [];
     const said = fieldsOf(data.text, REPORT_FIELDS).filter(field => ["RESULT", "EVIDENCE"].includes(field.name)).flatMap(field => [field.rest, ...field.lines]);
@@ -119,10 +123,11 @@ export function logbookDir(configured, task) {
 const LINK = "The file is a link, and the board does not open links.";
 const unread = why => Object.assign(new Error(why), { why });
 const whyUnread = error => error.why ?? (error instanceof SyntaxError ? "The file is not valid JSON." : "The board cannot read the file now. Reload this page to read it again.");
-function readText(file, max = TEXT_MAX) {
-  let stat;
-  try { stat = lstatSync(file); } catch (error) { if (["ENOENT", "ENOTDIR"].includes(error.code)) return undefined; throw error; }
-  if (stat.isSymbolicLink()) throw unread(LINK);
+function readText(dir, sub, name, max = TEXT_MAX) {
+  const file = join(dir, sub, name);
+  let folder, stat;
+  try { folder = lstatSync(join(dir, sub)); stat = lstatSync(file); } catch (error) { if (["ENOENT", "ENOTDIR"].includes(error.code)) return undefined; throw error; }
+  if (!folder.isDirectory() || stat.isSymbolicLink()) throw unread(LINK);
   if (stat.isDirectory()) throw unread("It is a folder, not a file.");
   if (!stat.isFile()) throw unread("It is not a regular file.");
   if (stat.size > max) throw unread(`The file is over ${max >> 20} MiB, so the reader does not show it.`);
@@ -131,8 +136,8 @@ function readText(file, max = TEXT_MAX) {
 function notOpened(file) {
   try { return lstatSync(file).isSymbolicLink() || realpathSync(file) !== file ? LINK : `The board opens only a regular file of at most ${PAGE_MAX >> 20} MiB, with one name.`; } catch { return null; }
 }
-function readJson(file, max = TEXT_MAX) {
-  try { const text = readText(file, max); return text === undefined ? undefined : JSON.parse(text); } catch { return null; }
+export function readJson(dir, sub, name, max = TEXT_MAX) {
+  try { const text = readText(dir, sub, name, max); return text === undefined ? undefined : JSON.parse(text); } catch { return null; }
 }
 const jsonOf = bytes => { try { return bytes && JSON.parse(bytes.toString("utf8")); } catch { return null; } };
 const folderNames = dir => { try { return lstatSync(dir).isDirectory() ? readdirSync(dir).sort((a, b) => a.localeCompare(b, "en", { numeric: true })) : []; } catch { return []; } };
@@ -208,9 +213,15 @@ export function pageBlockFile(block, logbook, taskId) {
 }
 
 const plainVersion = version => !version.candidate && !version.final;
-export function designSummary(logbook, taskId) {
-  const versions = designVersions(pageTaskFolder(logbook, taskId));
-  return { versions: versions.filter(plainVersion).length, arena: versions.some(version => !plainVersion(version)) };
+const versionName = ({ name, title, candidate, final }) => final ? "Final" : candidate ? `Candidate ${candidate}` : /^v\d+$/.test(name) ? `Version ${name.slice(1)}` : title ?? name;
+export function designsOf(folder) {
+  const all = designVersions(folder), plain = all.filter(plainVersion).reverse(), newest = plain.find(version => version.today) ?? plain[0];
+  const arena = all.filter(version => !plainVersion(version)).sort((a, b) => !!b.final - !!a.final || String(a.candidate).localeCompare(String(b.candidate)));
+  return [...plain, ...arena].map(version => {
+    const { name, title, about, angle, strong, weak, final, at, prototype, notes, shots } = version, label = versionName(version), file = own => own && `designs/${name}/${own}`;
+    return { name, label, arena: !plainVersion(version), newest: version === newest, at, prototype: file(prototype), notes: file(notes), shots: shots.slice(0, SHOTS_MAX).map(shot => ({ ...shot, file: file(shot.file) })),
+      text: [![name, label].includes(title) && title, about, angle, final?.why, strong && `Strong: ${strong}`, weak && `Weak: ${weak}`].filter(Boolean) };
+  });
 }
 
 export function recordedPages(task, folder, only = null) {
@@ -294,15 +305,16 @@ export function readerPage({ model, configured, url, origin, render }) {
   const dir = logbookDir(configured, task), folder = pageTaskFolder(panel.logbook, task.id);
   const pagesBase = `/pages/${panel.logbook}/${task.id}/`;
   const question = view.back.startsWith("q-") ? view.back.slice(2) : null;
+  const taskHref = `/app/#work?open=${encodeURIComponent(view.key)}`;
   const back = question ? { href: readerUrl(view.key, "question", question, { theme: view.theme }), text: `Back to ${question}`, where: `Needs you / ${question}` }
     : view.kind === "question" ? { href: questionHref(task, view.arg), text: "Back to the question", where: `Needs you / ${view.arg}` }
-    : { href: `/app/#task?key=${encodeURIComponent(view.key)}&tab=artifacts`, text: `Back to ${task.id}`, where: `${task.id} · ${task.title} / Artifacts` };
+    : { href: taskHref, text: `Back to ${task.id}`, where: `${task.id} · ${task.title} / Files` };
   const link = (kind, arg, extra = {}) => readerUrl(view.key, kind, arg, { theme: view.theme, back: view.back, ...(view.in && { in: view.in }), ...extra });
   const staleNote = model.stale ? note(`<b>The board cannot read the logbook now.</b> This is the copy that it read at ${esc(when(model.at, model.at))}.`, "fail") : "";
   const state = model.stale ? `Not updated since ${when(model.at, model.at)}` : `Read ${when(model.at, model.at)} · reload to read again`;
   const run = RUN.test(view.arg ?? "") ? task.runs.find(item => item.id === view.arg) : null;
   const chief = item => item?.chief ? esc(chiefName(item.chief, item.provider)) : panel.chief ? esc(chiefName(panel.chief.id, panel.chief.provider)) : "not recorded";
-  const taskHref = `/app/#task?key=${encodeURIComponent(view.key)}`, taskA = (label = task.id) => `<a href="${esc(taskHref)}">${esc(label)}</a>`, taskLink = taskA();
+  const taskA = (label = task.id) => `<a href="${esc(taskHref)}">${esc(label)}</a>`, taskLink = taskA();
   const picture = (file, alt, n, src = pagesBase + file) => `<span class="zoom" id="p${n}"><a id="o${n}" href="#p${n}" aria-label="Enlarge the picture ${esc(alt || file)}"><img src="${esc(src)}" alt="${esc(alt)}" loading="lazy"></a><a class="x" href="#o${n}">Close the picture</a></span>`;
   let pictures = 0;
   const markdown = (text, base = "") => { const out = render(text, {
@@ -471,7 +483,7 @@ ${decisions.length ? decisions.map(gate => `<div class="decision"><p><b>${esc(ga
     question() {
       const gate = (task.gateRows ?? []).find(row => row.id === view.arg);
       if (!gate) return { crumb: view.arg, title: view.arg, body: note(`The logbook has no question ${esc(view.arg)} on ${esc(task.id)}. It may have moved to another task.`, "fail"), missing: true };
-      const kept = dir ? readJson(join(dir, "gates", `${gate.id}.json`)) : undefined, message = kept?.message?.kind === "question" && Array.isArray(kept.message.blocks) ? kept.message : null;
+      const kept = dir ? readJson(dir, "gates", `${gate.id}.json`) : undefined, message = kept?.message?.kind === "question" && Array.isArray(kept.message.blocks) ? kept.message : null;
       const options = optionsOf(gate), owner = panel.chief ? chiefName(panel.chief.id, panel.chief.provider) : "The chief";
       const ownerId = panel.chief?.id ?? "The chief";
       const blocks = [], pagesOf = [];
@@ -511,9 +523,9 @@ ${decisions.length ? decisions.map(gate => `<div class="decision"><p><b>${esc(ga
         const title = text(block.title) || esc(block.file);
         return `<li>${where ? `<a href="${esc(where)}">${title}</a>` : `${title} <span class="faint">(in ${text(block.task)}'s pages folder)</span>`}</li>`;
       })];
-      const summary = designSummary(panel.logbook, task.id);
-      if (summary.versions) readMore.push(`<li><a href="${esc(link("design", null, { back: `q-${gate.id}` }))}">Design · ${summary.versions} ${summary.versions === 1 ? "version" : "versions"}</a></li>`);
-      if (summary.arena) readMore.push(`<li><a href="${esc(link("arena", null, { back: `q-${gate.id}` }))}">Arena · the candidates, the scores and the judge's final</a></li>`);
+      const designs = designsOf(folder), versions = designs.filter(item => !item.arena).length;
+      if (versions) readMore.push(`<li><a href="${esc(link("design", null, { back: `q-${gate.id}` }))}">Design · ${plural(versions, "version")}</a></li>`);
+      if (designs.length > versions) readMore.push(`<li><a href="${esc(link("arena", null, { back: `q-${gate.id}` }))}">Arena · the candidates, the scores and the judge's final</a></li>`);
       const shelved = model.projects?.some(project => project.archived && project.books?.includes(task.project));
       const status = gate.answer ? note(`<b>Answered: ${esc(gate.answer)}.</b> The first answer wins; to change it, tell the chief in its chat.`)
         : board ? note(`<b>You answered ${esc(board.answer)} on the board at ${esc(when(board.at, model.at))}.</b> It waits for ${esc(owner)} to pick it up. Until then, Undo on the board takes it back. <a class="btn" href="${esc(questionHref(task, gate.id))}">Open it on the board</a>`) : "";

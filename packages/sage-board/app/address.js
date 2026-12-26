@@ -1,24 +1,31 @@
 const q = encodeURIComponent;
 const hashOf = (path, params) => { const text = Object.entries(params).filter(([, value]) => value).map(([name, value]) => `${name}=${q(value)}`).join("&"); return `#${path}${text ? `?${text}` : ""}`; };
 export const nowLink = project => hashOf("now", { p: project });
-export const needsLink = ({ project, q, file } = {}) => hashOf("needs", { p: project, q, file });
-export const runLink = (task, run) => hashOf("run", { key: task, run });
+export const needsLink = ({ project, q, open } = {}) => hashOf("needs", { p: project, q, open });
 export const workLink = ({ view, project, open } = {}) => hashOf("work", { view, p: project, open });
-const MILESTONE = "m.";
-export const taskLink = key => workLink({ open: key });
+// open=<task key> | <task key>/R<n> | <task key>/design | <task key>/brief/R<n> | <task key>/report/R<n> | <task key>/<file of its pages folder>[#part] | m.<milestone key> | r.<project key>/<release>
+const MILESTONE = "m.", RELEASE = "r.", IN_TASK = /^(.+?\/T[1-9]\d*)(?:\/(.+))?$/;
+export const DESIGN = "design";
+export const taskLink = (key, thing) => workLink({ open: thing ? `${key}/${thing}` : key }), runLink = taskLink;
 export const milestoneLink = key => workLink({ open: MILESTONE + key });
-export const openedMilestone = open => open.startsWith(MILESTONE) ? open.slice(MILESTONE.length) : null;
+export const releaseLink = key => workLink({ open: RELEASE + key });
+export function opened(open) {
+  if (open.startsWith(MILESTONE)) return { milestone: open.slice(MILESTONE.length) };
+  if (open.startsWith(RELEASE)) return { release: open.slice(RELEASE.length) };
+  const [, task = open, thing = null] = IN_TASK.exec(open) ?? [];
+  return { task, thing, run: /^R[1-9]\d*$/.test(thing) ? thing : null };
+}
+export const isWide = open => opened(open).thing === DESIGN;
 const VIEWS = ["list", "time", "week", "order"];
-export const FILE_TABS = ["artifacts", "log"];
-export const filesLink = (key, tab = FILE_TABS[0]) => hashOf("task", { key, tab });
+const ofQuestion = (q, file) => q && file && file !== DESIGN ? `${q.slice(0, q.lastIndexOf("/"))}/${file.replace(/\/arena$/, `/${DESIGN}`)}` : q && file;
 
 const ADDRESSES = {
   now: { bar: "now", list: "p" },
-  needs: { bar: "needs", list: "p" },
-  question: { to: params => needsLink({ q: params.get("key"), file: params.get("open") }) },
+  needs: { bar: "needs", list: "p", to: params => params.get("file") && needsLink({ project: params.get("p"), q: params.get("q"), open: ofQuestion(params.get("q"), params.get("file")) }) },
+  question: { to: params => needsLink({ q: params.get("key"), open: ofQuestion(params.get("key"), params.get("open")) }) },
   work: { bar: "work", list: "p" },
-  task: { bar: "work", to: params => FILE_TABS.includes(params.get("tab")) ? null : taskLink(params.get("key")) },
-  run: { bar: "work" },
+  task: { to: params => taskLink(params.get("key")) },
+  run: { to: params => taskLink(params.get("key"), params.get("run")) },
   agents: { bar: "agents", list: "project" },
   stats: { bar: "results", list: "project", to: params => params.get("show") && listLink("stats", params.get("show")) },
   "": { to: params => nowLink(params.get("project")) },
@@ -41,9 +48,9 @@ function read(hash) {
 export const movedTo = hash => { const [path, params] = read(hash); return ADDRESSES[path].to?.(params) || null; };
 export function pageOf(hash) {
   const [path, params] = read(movedTo(hash) ?? hash), { bar, list } = ADDRESSES[path];
-  return { path, params, bar, name: BAR.find(([id]) => id === bar)[1], list: !!list, project: list ? params.get(list) : null, view: VIEWS.find(view => view === params.get("view")), q: params.get("q"), file: params.get("file"), open: list ? params.get("open") : null };
+  return { path, params, bar, name: BAR.find(([id]) => id === bar)[1], project: params.get(list), view: VIEWS.find(view => view === params.get("view")), q: params.get("q"), open: params.get("open") };
 }
 export function withOpen(hash, open) {
-  const { path, list, project, view, q } = pageOf(hash);
-  return list ? hashOf(path, { view, [ADDRESSES[path].list]: project, q, open }) : hash;
+  const { path, project, view, q } = pageOf(hash);
+  return hashOf(path, { view, [ADDRESSES[path].list]: project, q, open });
 }

@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
-import { lstatSync, readFileSync, readdirSync } from "node:fs";
+import { lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { KEPT_FILE_MAX, PAGE_POLICY, PAGE_TYPES, REPORT_FIELDS, SCRIPT_PAGE_NOTE, SWITCH_SCRIPT, runFailure, fieldsOf, pageFile, pageTaskFolder, pageType } from "../sage-core/index.mjs";
-import { readerUrl } from "./reader.mjs";
+import { readJson, readerUrl } from "./reader.mjs";
 
 const SCAN = 2000, LIST = 200;
 const SWITCH = `'sha256-${createHash("sha256").update(SWITCH_SCRIPT).digest("base64")}'`;
@@ -63,7 +63,7 @@ export function listPages(folder) {
       if (++seen > SCAN || pages.length === LIST) { more = true; break; }
       const name = dir ? `${dir}/${entry.name}` : entry.name;
       if (entry.isDirectory() && pageType(`${name}/x.txt`)) queue.push(name);
-      else if (entry.isFile()) { const page = pageFile(folder, name); if (page) pages.push({ name, size: page.size }); }
+      else if (entry.isFile()) { const page = pageFile(folder, name); if (page) pages.push({ name, ...page }); }
     }
   }
   return { pages, more };
@@ -125,24 +125,20 @@ export function servePages(request, response, { onMac, facts, reader = true }) {
 }
 
 const NAMES_MAX = 100;
-const realFolder = dir => { try { return lstatSync(dir).isDirectory(); } catch { return false; } };
-const folderNames = dir => { try { return realFolder(dir) ? readdirSync(dir) : []; } catch { return []; } };
-function keptReport(file) {
-  try { const stat = lstatSync(file); return stat.isFile() && stat.size <= KEPT_FILE_MAX ? JSON.parse(readFileSync(file, "utf8")) : null; } catch { return null; }
-}
+const folderNames = dir => { try { return lstatSync(dir).isDirectory() ? readdirSync(dir) : []; } catch { return []; } };
 const RUN = /(?:^|[^a-z0-9])(r[1-9]\d*)(?![0-9])/gi;
 const resultOf = data => fieldsOf(data.text, REPORT_FIELDS).find(item => item.name === "RESULT")?.rest.slice(0, 300) || null;
 
 export const failureOf = ({ dir, task, run }) => runFailure(task, run, () => {
-  const data = dir && /^R[1-9]\d*$/.test(run.id) ? keptReport(join(dir, "kept", `${run.id}.json`)) : null;
+  const data = dir && /^R[1-9]\d*$/.test(run.id) ? readJson(dir, "kept", `${run.id}.json`, KEPT_FILE_MAX) : null;
   return data?.task === task.id && data.run === run.id && typeof data.text === "string" ? resultOf(data) : null;
 });
 
 export function taskFiles({ dir, logbook, task, runs }) {
   const folder = pageTaskFolder(logbook, task), ids = new Set(runs.map(run => run.id));
   const { pages, more } = folder ? listPages(folder) : { pages: [], more: false };
-  const kept = dir && realFolder(join(dir, "kept")) ? runs.flatMap(run => {
-    const data = /^R[1-9]\d*$/.test(run.id) ? keptReport(join(dir, "kept", `${run.id}.json`)) : null;
+  const kept = dir ? runs.flatMap(run => {
+    const data = /^R[1-9]\d*$/.test(run.id) ? readJson(dir, "kept", `${run.id}.json`, KEPT_FILE_MAX) : null;
     if (data?.task !== task || data.run !== run.id || typeof data.text !== "string") return [];
     const fields = fieldsOf(data.text, REPORT_FIELDS), field = name => fields.find(item => item.name === name)?.rest.slice(0, 300) || null;
     return [{ run: run.id, role: run.role, sha: /^[0-9a-f]{40}$/.test(data.sha) ? data.sha : null, at: typeof data.at === "string" ? data.at : null, status: field("STATUS"), result: field("RESULT") }];

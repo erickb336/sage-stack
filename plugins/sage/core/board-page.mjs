@@ -116,8 +116,10 @@ export function boardFacts(model, { now = Date.now(), clock }) {
   }).sort(byCard);
   const byMilestone = new Map();
   for (const card of cards) { const key = card.task.milestone?.key; if (key) (byMilestone.get(key) ?? byMilestone.set(key, []).get(key)).push(card); }
-  const progress = key => { const own = byMilestone.get(key) ?? [], count = end => own.filter(card => card.end === end).length, stopped = count("stopped"), moved = count("moved"); return { own, stopped, moved, total: own.length - stopped - moved, done: count("done") }; };
-  return { ...facts, cards, byKey: new Map(cards.map(card => [card.task.key, card])), progress, clock };
+  const byRelease = new Map((model.releases ?? []).map(({ key, milestones, singles }) => [key, cards.filter(({ task }) => milestones.includes(task.milestone?.key) || singles.includes(task.key))]));
+  const progress = key => { const own = byMilestone.get(key) ?? byRelease.get(key) ?? [], count = end => own.filter(card => card.end === end).length, stopped = count("stopped"), moved = count("moved"); return { own, stopped, moved, total: own.length - stopped - moved, done: count("done") }; };
+  const releaseOf = ({ key, milestone }) => (model.releases ?? []).find(({ milestones, singles }) => milestones.includes(milestone?.key) || singles.includes(key)) ?? null;
+  return { ...facts, cards, releaseOf, byKey: new Map(cards.map(card => [card.task.key, card])), progress, clock };
 }
 
 const TIME_ORDER = ["problem", "asks", "moves", "unseen", "still"], placeInTime = card => TIME_ORDER.indexOf(card.kind) + 1 || TIME_ORDER.length + 1;
@@ -189,4 +191,22 @@ export function applyDelta(model, delta) {
     } else next[name] = value;
   }
   return next;
+}
+
+const SHOWN = 9, WORDS = 8;
+const wordsOf = text => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+export function placeOf({ name, from, id = "", exact = [id], ...rest }) {
+  const words = ` ${wordsOf(name).join(" ")} `, own = `${words}${id} ${id.slice(1)} `;
+  return { ...rest, name, from, exact, words, own, all: `${own}${wordsOf(from ?? "").join(" ")} ` };
+}
+
+export function find(places, text) {
+  const words = wordsOf(text).slice(0, WORDS), one = words.join(""), start = ` ${words.join(" ")}`;
+  if (!one) return [text.trim() ? [] : places.slice(0, SHOWN), 0];
+  const parts = text => words.filter(word => !text.includes(` ${word} `)).length;
+  const rank = ({ exact, pr, words: name, own, all }) => exact.includes(one) ? 0 : pr === one ? 1 : !words.every(word => all.includes(word)) ? null
+    : 2 + [all, own, name].reduce((sum, text) => sum * 10 + parts(text), 0) * 10 + (name.startsWith(start) ? 0 : words.every(word => name.includes(` ${word}`)) ? 1 : 2);
+  const matches = places.map(place => [rank(place), place]).filter(([at]) => at !== null).sort(([a], [b]) => a - b).map(([, place]) => place), found = matches.slice(0, SHOWN), groups = [...new Set(found.map(({ group }) => group))];
+  return [groups.flatMap(group => found.filter(place => place.group === group)), matches.length];
 }

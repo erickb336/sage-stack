@@ -1,7 +1,7 @@
 import { useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { PairLine, paired, post, useAccess } from "./actions.jsx";
-import { needsLink, taskLink } from "./address.js";
-import { controlsShown } from "./task.jsx";
+import { DESIGN, needsLink, taskLink } from "./address.js";
+import { controlsShown, inWords } from "./task.jsx";
 import { Filter, LinkLost } from "./use-model.js";
 import { DESIGN_OPTIONS, WORDS_MAX, answerNames, answerState, isDesign, nextStep, withWords } from "../../sage-core/state-words.mjs";
 
@@ -69,8 +69,8 @@ function Leads({ need, option, rows, gate }) {
   const row = rows?.rows.find(([name]) => answerNames(name, option)), letter = String.fromCharCode(65 + need.options.indexOf(option)), same = name => [option, letter].some(text => text.trim().toLowerCase() === name.trim().toLowerCase());
   const link = useNeedsLink(), drawn = gate?.material.items.find(item => item.answer && same(item.answer));
   return <>
-    {rows ? row && <dl>{row.slice(1).map((cell, i) => <div key={i}><dt>{controlsShown(rows.head[i + 1])}</dt><dd>{controlsShown(cell)}</dd></div>)}</dl> : <><i className="sk" /><i className="sk" /></>}
-    {drawn && <a className="lnk" href={link({ q: need.key, file: drawn.id })}>See it in {controlsShown(drawn.title)}</a>}
+    {rows ? row && <dl>{row.slice(1).map((cell, i) => <div key={i}><dt>{inWords(rows.head[i + 1])}</dt><dd>{inWords(cell)}</dd></div>)}</dl> : <><i className="sk" /><i className="sk" /></>}
+    {drawn && <a className="lnk" href={taskLink(`${need.logbook}/${drawn.task}`, drawn.file)}>See it in {controlsShown(drawn.title)}</a>}
   </>;
 }
 
@@ -104,7 +104,7 @@ function Choices({ need, archived, full, children }) {
 export function Ask({ need, task, archived = false, full }) {
   const writes = useAccess(), next = nextStep(need), link = useNeedsLink();
   const design = need.gate && isDesign(need) && !full;
-  const more = design ? <a className="b first" href={link({ q: need.key, file: "design" })}>Open the design to answer</a>
+  const more = design ? <a className="b first" href={link({ q: need.key, open: DESIGN })}>Open the design to answer</a>
     : need.gate && !full && <a className="lnk" href={link({ q: need.key })}>{writes === "paired" && !next ? "See the costs first" : "Read the full question"}</a>;
   if (next && !design) return <div className="btns"><b>{next}</b>{more || !full && task && <a className="lnk" href={taskLink(task.key)}>{task.pr ? "See the checks first" : "Open the task"}</a>}</div>;
   return <Choices key={need.key} need={need} archived={archived} full={full}>{more}</Choices>;

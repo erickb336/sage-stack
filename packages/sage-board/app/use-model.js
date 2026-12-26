@@ -20,9 +20,27 @@ export const useHour = () => useSyncExternalStore(listen, () => new Date(now).se
 export const Timed = ({ children }) => children(useNow());
 export const Asked = ({ at }) => askedText(at, useNow());
 
-export const answerOf = async response => response.ok ? response.json() : Promise.reject(response.status === 503 ? (await response.text()).trim() || 503 : response.status);
+const answerOf = async response => response.ok ? response.json() : Promise.reject(response.status === 503 ? (await response.text()).trim() || 503 : response.status);
 let liveRead = false;
-export const problemOf = error => error === 404 ? "gone" : !liveRead && (error === 503 || typeof error === "string") ? null : typeof error === "string" ? error : "read";
+const problemOf = error => error === 404 ? "gone" : !liveRead && (error === 503 || typeof error === "string") ? null : typeof error === "string" ? error : "read";
+
+export const encodeKey = key => btoa(String.fromCharCode(...new TextEncoder().encode(key))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+export const pathOf = (kind, key, rest) => [kind, encodeKey(key), rest].filter(Boolean).join("/");
+const KEPT = 60, kept = new Map();
+export function readAnswer(path, signal) {
+  return fetch(`/app/${path}`, { signal }).then(answerOf).then(data => { kept.delete(path); kept.set(path, data); if (kept.size > KEPT) kept.delete(kept.keys().next().value); return data; });
+}
+export const readAhead = path => { if (!kept.has(path)) readAnswer(path).catch(() => {}); };
+export function useAnswer(path, at) {
+  const [state, setState] = useState({});
+  useEffect(() => {
+    if (!path) return;
+    const controller = new AbortController();
+    readAnswer(path, controller.signal).then(data => setState({ path, data, problem: null }), error => controller.signal.aborted || setState({ path, data: kept.get(path) ?? null, problem: problemOf(error) }));
+    return () => controller.abort();
+  }, [path, at]);
+  return state.path === path ? state : { data: kept.get(path) ?? null, problem: null };
+}
 
 const shownOf = held => ({ ...held, chiefs: held.chiefs.map(localName) });
 const keyOf = item => typeof item?.key === "string" ? item.key : null;
