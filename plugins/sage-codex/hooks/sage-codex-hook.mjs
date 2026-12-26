@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { readdirSync, readFileSync, realpathSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { boardNote, exactPhrase, MODE_DAMAGED, MODE_DAMAGED_NOTE, modeFault, parseBoardIntent, PHRASES, protectionNote, readModeFile, renderChiefInstructions, ROLE_PRINCIPLES, sessionsLine, switchModes } from "../core/index.mjs";
 import { hookOn, NEW_ON, onAgain, readRecord } from "./owner-record.mjs";
@@ -43,7 +43,11 @@ function activation(input, state, env, phrase) {
   if (record.refused) return { why: record };
   let mark;
   try { mark = readState(markFile(modeDirectory(env), input.session_id)); } catch { mark = undefined; }
-  return hookOn(record, input.turn_id, mark, { session: input.session_id, pid: process.ppid, previous: state.key, phrase });
+  const result = hookOn(record, input.turn_id, mark, { session: input.session_id, pid: process.ppid, previous: state.key, phrase });
+  if (result.key && record.main && !record.fork && mark.session === input.session_id && mark.pid === process.ppid && typeof input.cwd === "string" && isAbsolute(input.cwd)) {
+    result.reminder = { cwd: input.cwd, lines: mark.lines, sage: mark.sage === true };
+  }
+  return result;
 }
 
 export function chiefText() {
@@ -89,14 +93,16 @@ export function handle(input, state, env = process.env) {
     return input.source === "compact" && state.sage ? context(event, chiefText()) : undefined;
   }
   const phrase = exactPhrase(input.prompt), change = PHRASES[phrase];
-  const { why, key, steer } = change?.autopilot && (state.sage || change.sage) ? activation(input, state, env, phrase) : {};
+  const { why, key, steer, reminder } = change?.autopilot && (state.sage || change.sage) ? activation(input, state, env, phrase) : {};
   if (why) return context(event, switchedNone(state.autopilot, why, phrase));
   const notes = switchModes({ owner: true, text: input.prompt, all: input.prompt }, state, { autopilotOn: () => AUTOPILOT_ON + protectionNote(state, input.cwd, env), host: CODEX_HOST });
   const asked = parseBoardIntent(input.prompt);
   if (asked) notes.push(boardNote(asked, input.cwd, CODEX_BOARD));
+  if (change?.autopilot === false) delete state.reminder;
   if (key && state.autopilot) {
     state.key = key;
     state.transcript = input.transcript_path;
+    state.reminder = reminder;
     if (steer) notes.push(STEER);
   }
   if (state.sage && !state.given) {
@@ -122,6 +128,7 @@ function switchOff(file, text) {
   const { state, damaged } = readModeFile(readState, file);
   if (damaged || (state.sage !== true && state.autopilot !== true)) return;
   switchModes({ owner: true, text, all: text }, state, { autopilotOn: () => "" });
+  delete state.reminder;
   saveState(file, state);
 }
 

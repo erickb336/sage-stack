@@ -170,6 +170,7 @@ export function readRecord(path, { pause = sleep, read = readSync, now = () => p
       if (entry.type === "session_meta") {
         const failed = retain(p.id); if (failed) return failed;
         record.session = detached(p.id);
+        record.fork = p.forked_from_id != null;
         record.root = !(isObject(p.source) && (Object.hasOwn(p.source, "subagent") || Object.hasOwn(p.source, "internal")));
         record.start = i + 1;
         record.capacity = record.capacityFault = record.asked = asked = undefined;
