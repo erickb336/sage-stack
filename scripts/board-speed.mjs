@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { requireBrowser } from "./browser-prerequisite.mjs";
-import { largeFolder, writeLargeLogbooks } from "./fixtures/board-large.mjs";
+import { writeLargeLogbooks } from "./fixtures/board-large.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
 import { editTable } from "./fixtures/logbook-edit.mjs";
 import { quietBoard } from "./fixtures/quiet-board.mjs";
@@ -14,7 +14,7 @@ const board = resolve(process.argv[2] ?? new URL("../plugins/sage/board", import
 const { createBoardServer, loadBoardApp } = await import(pathToFileURL(join(board, "server.mjs")));
 const ms = list => { const sorted = [...list].sort((a, b) => a - b); return { middle: Math.round(sorted[Math.floor(sorted.length / 2)]), worst: Math.round(sorted.at(-1)) }; };
 const chromium = requireBrowser(), dir = mkdtempSync(join(tmpdir(), "sage-board-speed-")), logbooks = join(dir, "logbooks"), result = {};
-const USEFUL = "main :is([data-rung=question], [data-rung=behind], [data-part=needs])";
+const USEFUL = "main [data-part=needs]";
 process.env.SAGE_WORKTREES = join(dir, "worktrees");
 writeLargeLogbooks(logbooks, new Date().toISOString());
 const start = async () => { const server = quietBoard({ sources: [{ id: "shared", path: logbooks, label: "Shared" }], port: await boardCommandPort(), app: loadBoardApp(join(board, "app")), stateDir: join(dir, "state"), pairCommand: "node /sample/board/cli.mjs board --pair" }, { create: createBoardServer }); return { server, origin: `http://127.0.0.1:${(await server.start()).port}` }; };
@@ -58,25 +58,21 @@ try {
   for (const [width, slow] of [[1440, 1], [390, 4]]) {
     const page = await open(origin, width, slow);
     await page.waitForTimeout(1500);
-    for (const hash of await page.evaluate(() => [...document.querySelectorAll(".nav a[href^='#']")].map(link => link.getAttribute("href")))) {
-      const times = [], home = await page.evaluate(() => location.hash);
-      for (let i = 0; i < TIMES; i++) {
-        if (!await page.evaluate(href => { const link = [...document.querySelectorAll("a[href]")].find(item => item.getAttribute("href") === href); if (!link) return false; document.querySelectorAll("[data-speed]").forEach(item => item.removeAttribute("data-speed")); link.dataset.speed = ""; return true; }, hash)) break;
-        times.push(await click(page, "[data-speed]"));
-        await page.evaluate(home => { history.replaceState(null, "", home || "#"); dispatchEvent(new HashChangeEvent("hashchange")); }, home);
-        await page.waitForTimeout(60);
-      }
-      if (times.length) result[`${width} px${slow > 1 ? `, processor ${slow} times slower` : ""}: the first page to ${hash.split("?")[0]}`] = ms(times);
+    const bar = await page.locator(".nav a[data-bar]").evaluateAll(links => links.map(link => link.dataset.bar)), times = new Map(bar.map(name => [name, []]));
+    for (let i = 0; i < TIMES; i++) for (const name of [...bar.slice(1), bar[0]]) {
+      times.get(name).push(await click(page, `.nav a[data-bar=${name}]`));
+      await page.waitForTimeout(60);
     }
+    for (const [name, list] of times) result[`${width} px${slow > 1 ? `, processor ${slow} times slower` : ""}: a click to ${name}`] = ms(list);
     await page.context().close();
   }
-  const page = await open(origin), changes = [], rows = [];
+  const page = await open(origin), changes = [], rows = [], [, folder, id] = (await page.locator("main a[data-task]").first().getAttribute("data-task")).split("/");
   for (let i = 0; i < TIMES; i++) {
-    const book = join(logbooks, largeFolder(8)), name = `Changed ${i}`;
+    const name = `Changed ${i}`;
     await page.evaluate(() => { window.boardCommits.length = 0; window.boardDelta = null; });
     const at = Date.now();
-    editTable(book, "tasks", list => { const task = list.find(item => item.state === "awaiting-you"); task.name = name; return list; });
-    await page.waitForFunction(name => document.querySelector("main")?.textContent.includes(name) && window.boardDelta, name, { timeout: 20_000 }).catch(() => {});
+    editTable(join(logbooks, folder), "tasks", list => { list.find(item => item.id === id).name = name; return list; });
+    await page.waitForFunction(name => document.querySelector("main")?.textContent.includes(name) && window.boardDelta, name);
     changes.push(Date.now() - at);
     rows.push(await page.evaluate(() => window.boardCommits.reduce((n, commit) => n + commit.rendered.length, 0)));
   }
