@@ -1,11 +1,11 @@
 import { folderProblems, isOpen } from "./board-model.mjs";
 import { projectNames } from "./board-overview.mjs";
+import { DAY, time } from "./board-page.mjs";
 import { WORDS } from "./state-words.mjs";
 import { runMeasure } from "./usage.mjs";
 
 const STATS_WEEKS = 8;
-const DAY = 86400000, WEEK = 7 * DAY;
-const time = value => typeof value === "number" ? value : Number.isFinite(Date.parse(value)) ? Date.parse(value) : null;
+const WEEK = 7 * DAY;
 const title = text => text.charAt(0).toUpperCase() + text.slice(1);
 const mondayOf = at => { const day = new Date(at); day.setUTCHours(0, 0, 0, 0); return day.getTime() - ((day.getUTCDay() + 6) % 7) * DAY; };
 const hours = ms => Math.round(ms / 360000) / 10;
@@ -15,7 +15,7 @@ const leftOut = tables => tables.includes("tasks") ? "every task" : and(Object.k
 
 const zero = () => ({ merged: 0, undated: 0, open: 0, ms: 0, runs: 0, noTime: 0, words: new Map(), rounds: new Map(),
   perWeek: { merged: Array(STATS_WEEKS).fill(0), ms: Array(STATS_WEEKS).fill(0), weighted: Array.from({ length: STATS_WEEKS }, () => []) },
-  measure: { weighted: 0, counted: 0, uncounted: 0, peak: null, providers: {} } });
+  measure: { weighted: 0, counted: 0, uncounted: 0, peak: null, providers: { __proto__: null } } });
 const EMPTY = zero();
 const add = (map, key, n = 1) => map.set(key, (map.get(key) ?? 0) + n);
 const addProvider = (providers, name, own) => {

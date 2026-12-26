@@ -36,7 +36,7 @@ export function runMeasure(run) {
   return { weighted: spendCount(run.spend_weighted), peak: recorded, provider: null, own: null };
 }
 export function measureTotals(runs) {
-  const total = { weighted: 0, counted: 0, uncounted: 0, peak: null, providers: {} };
+  const total = { weighted: 0, counted: 0, uncounted: 0, peak: null, providers: { __proto__: null } };
   for (const run of runs) {
     const m = runMeasure(run);
     if (m.provider) {

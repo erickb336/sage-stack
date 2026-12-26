@@ -32,7 +32,7 @@ const rungOf = label => Object.entries(HEADLINE_LABELS).find(([, words]) => labe
 const headline = model => { const { label, say } = headlineOf(model, clock); return { rung: rungOf(label), label, say }; };
 const page = (model, project = null, now = Date.parse(model.at)) => nowOf(boardFacts({ answered: [], ...model }, { now, clock }), project);
 const problem = model => page(model).problems[0];
-const kindOf = (model, id) => page(model).rows.find(row => row.key.endsWith(`/${id}`))?.kind ?? null;
+const kindOf = (model, id) => page(model).rows.find(row => row.task.key.endsWith(`/${id}`))?.kind ?? null;
 const hasProblem = model => page(model).projects[0].problem;
 function calm(edit = () => {}) {
   const tables = appTables(NOW);
@@ -78,7 +78,7 @@ test("T1374 C6, F-T1374-19: an agent that stops while its chief is quiet, stoppe
     assert.equal(more, `Its agent failed at clock ${at(1)}, and ${who}.`);
     assert.match(copy, /^In sample app, the agent run R1 \(designer\) of task T2 "Sample chief records" stopped\./);
     for (const phrase of [...Object.keys(PHRASES), "sage mode", "autopilot"]) assert.ok(!copy.toLowerCase().includes(phrase), `the request names no phrase: ${phrase}`);
-    assert.deepEqual([row.name, row.kind, row.text, hasProblem(model)], ["Sample chief records", "problem", `stopped clock ${at(1)}`, true], "the problem is the first row, with the time that the agent stopped");
+    assert.deepEqual([row.task.name, row.kind, row.text, hasProblem(model)], ["Sample chief records", "problem", `stopped clock ${at(1)}`, true], "the problem is the first row, with the time that the agent stopped");
   }
 });
 
@@ -275,7 +275,7 @@ test("T1393, F-T1393-6, F-T1393-7: the moved text is only for a moved copy: a li
 test("F-T1374-88, owner G439: a delta carries the task row's flag, so the page that applies it says the same as a full read", () => {
   const before = matrixBoard("building", "checks-fail", "ended").model, after = matrixBoard("held", "checks-fail", "ended").model;
   const applied = applyDelta(before, JSON.parse(modelDelta(modelParts(before), modelParts(after), { from: 1, at: after.at }).text));
-  assert.deepEqual([headline(before).rung, headline(applied), page(applied)], ["problem", headline(after), page(after)]);
+  assert.deepEqual([headline(before).rung, headline(applied), JSON.stringify(page(applied))], ["problem", headline(after), JSON.stringify(page(after))]);
 });
 
 test("T1374 C2: no current read is never all is well: a stale read, an old read and an unread logbook each say what the board does not know", () => {
@@ -322,7 +322,7 @@ test("F-T1374-1: a running agent with an amber 'Look at it' flag is not a stoppe
     assert.deepEqual(model.agents.flatMap(item => item.runs).filter(run => run.look).map(run => [run.status, run.flag.level]), [["running", "amber"]], "the sample has one running run with an amber flag");
     assert.deepEqual([headline(model).rung, hasProblem(model)], ["moving", false], String(session));
   }
-  const lost = redFlag(seen(readAt(later(), "2026-11-14T13:00:00.000Z"), [chief("stopped")]), ["R2"]);
+  const lost = seen(redFlag(readAt(later(), "2026-11-14T13:00:00.000Z"), ["R2"]), [chief("stopped")]);
   assert.deepEqual([headline(lost).rung, headline(lost).say], ["problem", "sample app: Sample shared limits stopped."]);
   assert.equal(problem(lost).more, "Its agent ended with no report, and nobody has started it again.");
 });
@@ -389,21 +389,21 @@ test("F-T1374-18: a question with no text gives a fixed sentence that names the 
   }
 });
 
-const redFlag = (model, ids) => ({ ...model, agents: model.agents.map(item => ({ ...item, runs: item.runs.map(run => ids.includes(run.id) ? { ...run, look: true, flag: { level: "red", text: "Stopped without a report" } } : run) })) });
+const redFlag = (raw, ids) => ({ ...raw, tasks: raw.tasks.map(task => ({ ...task, runs: task.runs.map(run => ids.includes(run.id) ? { ...run, flag: { level: "red", text: "Stopped without a report" } } : run) })) });
 
 test("F-T1374-24, F-T1374-34: a running agent with the red flag 'Stopped without a report' is never an agent that works", () => {
-  const read = session => redFlag(seen(readAt(later(), "2026-11-14T13:00:00.000Z"), [chief(session)]), ["R2"]), only = read("live");
+  const read = session => seen(redFlag(readAt(later(), "2026-11-14T13:00:00.000Z"), ["R2"]), [chief(session)]), only = read("live");
   assert.deepEqual(only.agents.flatMap(item => item.runs).filter(run => run.status === "running").map(run => run.id), ["R2"], "R2 is the only running run");
   assert.deepEqual([headline(only).say, kindOf(only, "T3"), page(only).moving], ["Nothing moves and nothing needs you.", "still", 0]);
   assert.deepEqual([headline(read("stopped")).rung, kindOf(read("stopped"), "T3")], ["problem", "problem"]);
-  const helped = redFlag(seen(readAt(later(edit => edit.runs.push(running("R60", "T3"))), "2026-11-14T13:00:00.000Z"), [chief("stopped")]), ["R2"]);
+  const helped = seen(redFlag(readAt(later(edit => edit.runs.push(running("R60", "T3"))), "2026-11-14T13:00:00.000Z"), ["R2"]), [chief("stopped")]);
   assert.deepEqual([kindOf(helped, "T3"), page(helped).moving], ["problem", 1], "F-T1631-63: a task with a problem still moves while another agent works on it");
 });
 
 const running = (id, task) => ({ id, task, role: "implementer", round: "0", candidate: "", branch: "", status: "running", tokens: "", report: "", started: "2026-11-14T12:50:00.000Z", ended: "", chief: "C1" });
 
 test("F-T1374-31: the sentence and the count of Now count only the tasks that have a working agent, so one agent never works on several tasks", () => {
-  const model = seen(readAt(later(edit => edit.runs.push(running("R60", "T2"), running("R61", "T4"))), "2026-11-14T13:00:00.000Z"), [chief("live")]), one = redFlag(model, ["R2", "R61"]);
+  const read = ids => seen(redFlag(readAt(later(edit => edit.runs.push(running("R60", "T2"), running("R61", "T4"))), "2026-11-14T13:00:00.000Z"), ids), [chief("live")]), model = read([]), one = read(["R2", "R61"]);
   assert.deepEqual([headline(model).say, page(model).moving], ["sample app: 3 agents work on Sample chief records and 2 more tasks. Nothing needs you.", 3]);
   assert.deepEqual([headline(one).say, page(one).moving], ["sample app: 1 agent works on Sample chief records. Nothing needs you.", 1]);
 });
@@ -526,7 +526,7 @@ test("T1631 owner words: no kind of problem on Now names a role, a run, a live c
   const need = (kind, question, more = []) => ({ ...shown([book(calm())]), needs: [{ key: `sample/${kind}`, kind, question, more, project: "sample-app-abc123", task: kind === "chief-unknown" ? task : null }] });
   const orphans = shown([book(calm(tables => { tables.gates.push({ id: "G77", task: "T99", question: "Keep the old list?", options: "yes|no", recommendation: "yes", default: "", answer: "", at: at(1) }); tables.runs.push(running("R77", "T99")); }))]);
   const models = {
-    failed: stoppedBy("quiet"), "failed, chief unknown": stoppedBy(null), "no report": redFlag(seen(readAt(later(), "2026-11-14T13:00:00.000Z"), [chief("stopped")]), ["R2"]),
+    failed: stoppedBy("quiet"), "failed, chief unknown": stoppedBy(null), "no report": seen(redFlag(readAt(later(), "2026-11-14T13:00:00.000Z"), ["R2"]), [chief("stopped")]),
     ...Object.fromEntries(Object.keys(REPAIRS).flatMap(kind => [true, false].map(shared => [`${kind}, ${shared}`, repairBoard(kind, "stopped", shared).model]))),
     orphans,
     "chief-unknown": need("chief-unknown", "The owning chief, Claude · C1, may have stopped: R2 shows no change for over 24 h."),
@@ -568,28 +568,28 @@ test("F-T1395-13: only the board's own diagnostics are board problems; a source 
 
 test("T1631 Now: the order of the rows, the words of each, and the counts", () => {
   const model = shown([book(appTables(NOW))], { chiefs: [chief("quiet")] }), now = page(model);
-  assert.deepEqual(now.rows.map(row => [row.name, row.kind, row.text, row.step]), [
+  assert.deepEqual(now.rows.map(row => [row.task.name, row.kind, row.text, row.step]), [
     ["Sample chief records", "problem", `stopped clock ${at(1)}`, "Build"],
     ["Sample sync design", "asks", "waits for you", "Plan"],
     ["Sample crash reports", "asks", "waits for you", "Plan"],
-    ["Sample shared limits", "moves", "in Review", "Review"],
+    ["Sample shared limits", "moves", "no estimate yet", "Review"],
   ]);
   assert.deepEqual([now.moving, now.still, now.next], [1, 3, 2], "a task counts by its agents, also with a question or a problem; one that waits for another and has no agent is not started");
 });
 
 test("T1631 Now: a started task with no agent comes last, says so, and names its last activity after one day", () => {
   const model = shown([book(quiet())]), later = page(model, null, Date.parse(NOW) + 49 * 3_600_000);
-  const textIn = ({ rows }, name) => rows.find(row => row.name === name).text;
+  const textIn = ({ rows }, name) => rows.filter(row => row.task.name === name).map(row => [row.text, row.quiet])[0];
   assert.deepEqual(page(model).rows.map(row => row.kind), ["still", "still", "still", "still"]);
-  assert.equal(textIn(page(model), "Sample shared limits"), "in Review · no agent works on it now");
-  assert.equal(textIn(later, "Sample shared limits"), "in Review · no agent works on it now · last activity 2 days ago");
+  assert.deepEqual(textIn(page(model), "Sample shared limits"), ["no agent works on it now", null]);
+  assert.deepEqual(textIn(later, "Sample shared limits"), ["no agent works on it now", "last activity 2 days ago"]);
   assert.equal(model.tasks.find(task => task.id === "T10").lastActivity, null);
-  assert.equal(textIn(later, "Sample sync design"), "in Build · no agent works on it now", "a task with no recorded activity claims none");
+  assert.deepEqual(textIn(later, "Sample sync design"), ["no agent works on it now", null], "a task with no recorded activity claims none");
 });
 
 test("T1631 Now: a project filter keeps the questions, problems, rows and results of that project, and the list of projects stays whole", () => {
   const model = shown([book(appTables(NOW)), book(quiet(), "sample-shop-def456")], { chiefs: [] }), all = page(model), shop = page(model, "sample-shop-def456");
-  assert.deepEqual([all.questions.length, shop.questions.length, shop.rows.every(row => row.key.includes("shop")), shop.projects.length], [2, 0, true, 2]);
+  assert.deepEqual([all.questions.length, shop.questions.length, shop.rows.every(row => row.task.key.includes("shop")), shop.projects.length], [2, 0, true, 2]);
   assert.deepEqual(shop.projects.map(({ name, questions }) => [name, questions]), [["sample app", 2], ["sample shop", 0]]);
 });
 
@@ -602,7 +602,7 @@ test("T1631 Now: done today starts at midnight, not 24 hours ago, and leaves out
 
 test("T1631 Now: a sent answer leaves the questions and keeps its row, which says that the answer is sent", () => {
   const model = shown([book(appTables(NOW))]), [first, ...rest] = model.needs, sent = { ...model, needs: rest, answered: [{ key: first.key, task: first.task, project: first.project }] };
-  assert.deepEqual([page(sent).questions.length, page(sent).rows.find(row => row.name === "Sample sync design").text], [1, "answer sent"]);
+  assert.deepEqual([page(sent).questions.length, page(sent).rows.find(row => row.task.name === "Sample sync design").text], [1, "answer sent"]);
 });
 
 test("T1631: the words of a question on Now name the task of a merge and of a design", () => {

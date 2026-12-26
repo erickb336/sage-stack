@@ -187,7 +187,7 @@ test("F-T1065-5, -8, -11, T1054: ages count from the time now, not from the last
   await server.close();
   await page.locator(".banner", { hasText: /You see the last read, from .*\d\d:\d\d\. It tries again by itself\./ }).waitFor();
   assert.match(await page.locator("header .live").textContent(), /^not updated since .*\d\d:\d\d$/);
-  assert.equal(await page.locator(".nrow").count(), 4, "the last data stays");
+  assert.equal(await page.locator(".trow").count(), 4, "the last data stays");
 });
 
 test("F-T1065-10: a question and a task name with a word of 400 characters wrap inside their cards", async t => {

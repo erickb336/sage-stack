@@ -3,11 +3,12 @@ const hashOf = (path, params) => { const text = Object.entries(params).filter(([
 export const nowLink = project => hashOf("now", { p: project });
 export const needsLink = ({ project, q, file } = {}) => hashOf("needs", { p: project, q, file });
 export const runLink = (task, run) => hashOf("run", { key: task, run });
-export const workLink = ({ view, project, open } = {}) => hashOf("work", { view: view === "list" && view, p: project, open });
+export const workLink = ({ view, project, open } = {}) => hashOf("work", { view, p: project, open });
 const MILESTONE = "m.";
 export const taskLink = key => workLink({ open: key });
 export const milestoneLink = key => workLink({ open: MILESTONE + key });
 export const openedMilestone = open => open.startsWith(MILESTONE) ? open.slice(MILESTONE.length) : null;
+const VIEWS = ["list", "time", "week", "order"];
 export const FILE_TABS = ["artifacts", "log"];
 export const filesLink = (key, tab = FILE_TABS[0]) => hashOf("task", { key, tab });
 
@@ -40,7 +41,7 @@ function read(hash) {
 export const movedTo = hash => { const [path, params] = read(hash); return ADDRESSES[path].to?.(params) || null; };
 export function pageOf(hash) {
   const [path, params] = read(movedTo(hash) ?? hash), { bar, list } = ADDRESSES[path];
-  return { path, params, bar, name: BAR.find(([id]) => id === bar)[1], list: !!list, project: list ? params.get(list) : null, view: params.get("view") === "list" ? "list" : undefined, q: params.get("q"), file: params.get("file"), open: list ? params.get("open") : null };
+  return { path, params, bar, name: BAR.find(([id]) => id === bar)[1], list: !!list, project: list ? params.get(list) : null, view: VIEWS.find(view => view === params.get("view")), q: params.get("q"), file: params.get("file"), open: list ? params.get("open") : null };
 }
 export function withOpen(hash, open) {
   const { path, list, project, view, q } = pageOf(hash);
