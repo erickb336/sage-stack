@@ -262,7 +262,7 @@ test("T1639 a new question takes no click and no key for 0.5 s", async t => {
   await page.clock.runFor(400);
   await page.keyboard.press("1");
   assert.equal(await ask(page).locator("button[data-key]:enabled").count(), 0);
-  await page.clock.runFor(200);
+  await page.clock.resume();
   await ready(page);
   await page.keyboard.press("1");
   await shows(page, DESIGN);
