@@ -813,7 +813,7 @@ function same(a, b) {
   const keys = Object.keys(a);
   return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && same(a[key], b[key]));
 }
-const contextOf = (source, project, group) => JSON.stringify([source.id, source.label, source.provider, source.config, project.key, project.shared, project.old, project.checkout, project.repository, project.chiefs, project.goneCheckouts, project.uncheckedCheckouts, project.checkouts, project.diagnostics, project.instructionEvidenceVersion, group.key, group.name, group.archived]);
+const contextOf = (source, project, group) => JSON.stringify([source.id, source.label, source.provider, source.config, project.key, project.shared, project.old, project.checkout, project.repository, project.chiefs, project.goneCheckouts, project.uncheckedCheckouts, project.checkouts, project.diagnostics, group.key, group.name, group.archived]);
 const TASK_TABLES = ["runs", "ledger", "decisions", "gates", "findings"];
 function inputsOf(project, task, graph, waits, context, moved) {
   const records = byTask(project.observations?.records ?? NONE).get(task.id) ?? NONE, moves = movesOf(project.tables.decisions ?? NONE), from = moves.from.get(task.id) ?? NONE;

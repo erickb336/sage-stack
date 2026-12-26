@@ -19,10 +19,9 @@ The merge check holds a pull request until all of these are true, on its exact h
 - **No open medium or high finding.** A low finding never blocks a merge.
 - **No note on the task waits for an answer.** When you tell a session to wait with the task, or say something about it in another chat, that session writes your words on the task. The session that has the task must read them and answer them ([One list of work](shared-logbooks.md#one-list-of-work)).
 - **The lint check passes,** when the repository has lint rules. It checks only the lines that the pull request adds.
-- **Evidence for changed agent instructions:** a change to a text that steers agents (a `CLAUDE.md`, `AGENTS.md`, a skill or a rule) needs an independent review of each changed duty. The merge check names each one ([the agents' reference](../../packages/sage-claude/skills/sage/references/merge-check-and-config.md)).
 - **A teammate's approval,** when the project has `team_review=yes` ([Team review on GitHub](team-review.md)).
 
-A **docs-only** pull request needs only its checks, and a review that the chief added later, whatever its size: every file is a page or a picture under a `docs` folder, or a README, CHANGELOG, LICENSE or CONTRIBUTING file. A skill, an agent file or a principle is not documentation. To add paths for one project, ask the chief, for example `sage config docs_paths=guides/**`.
+A **docs-only** pull request needs only its checks, and a review that the chief added later, whatever its size: every file is a page or a picture under a `docs` folder, or a README, CHANGELOG, LICENSE or CONTRIBUTING file. A skill, an agent file, a principle, an `AGENTS.md`, a `CLAUDE.md` or a file that one of them imports with `@` is not documentation. To add paths for one project, ask the chief, for example `sage config docs_paths=guides/**`.
 
 ## Findings and repair rounds
 

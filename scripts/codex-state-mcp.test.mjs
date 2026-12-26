@@ -278,38 +278,6 @@ async function reviewed(w, role, text, record = async () => {}) {
   assert.equal(await w.lead("run_done", { run, status: "done", tokens: 1 }), `${run} done`);
   return run;
 }
-test("the assigned Codex lead records a reviewed duty through the state server on its own task", async t => {
-  const w = await leadWorld(t), { instructionExposure } = await import("../packages/sage-core/instruction-inputs.mjs");
-  const git = (...args) => execFileSync("git",["-C",w.project,"-c","user.name=Test","-c","user.email=test@example.test",...args],{encoding:"utf8"}).trim();
-  const base = installMergeHead(w.project);
-  git("checkout","-qb","sage/t1-a",base);
-  writeFileSync(join(w.project,"AGENTS.md"),"Use the customer's words.\n");
-  git("add","AGENTS.md");
-  git("commit","-qm","Add a judgment duty");
-  const sha = git("rev-parse","HEAD"), duty = instructionExposure(w.project,sha).duties[0];
-  assert.match(await w.lead("task_set",{task:"T1",fields:{state:"building",pr:"41"}}),/T1 building/);
-  const project = basename(w.tool.storeDir(w.project,w.env));
-  const row = {project,task:"T1",pr:"41",base,main:base,head:sha,duty:duty.id,claim:duty.text,type:"judgment",
-    decision:"Choose refund or credit.",consequence:"The customer can expect cash.",reason:"The transaction decides the term."};
-  const keep = async (role,actor,entries) => {
-    const started = await w.lead("run_add",{task:"T1",role,...(role === "implementer" ? {branch:"sage/t1-a"} : {})});
-    assert.equal(typeof started,"string",JSON.stringify(started));
-    const run = started.split(" ")[0];
-    const text = ["STATUS done","RESULT CLEAN","EVIDENCE reviewed the customer wording",...entries,"FINDINGS none","QUESTIONS none","NOT VERIFIED none","BRANCH sage/t1-a head "+sha].join("\n");
-    w.tool.keepRunActor(w.project,{task:"T1",run,role,sha,actor},w.env);
-    w.tool.keepReport(w.project,{task:"T1",run,role,sha,text},w.env);
-    assert.equal(await w.lead("run_done",{run,status:"done",tokens:1}),run + " done");
-    return {run,digest:createHash("sha256").update(text).digest("hex")};
-  };
-  const author = await keep("implementer","assigned-implementer",[]);
-  assert.match(await w.lead("task_set",{task:"T1",fields:{state:"reviewing"}}),/T1 reviewing/);
-  const review = await keep("code-reviewer","assigned-reviewer",["Instruction " + JSON.stringify(row)]);
-  await w.lead("verdict",{task:"T1",sha,kind:"review-clean",pr:41,cycle:1,run:review.run});
-  const evidence = {task:"T1",pr:41,sha,duty:duty.id,type:"judgment",...review,author:author.run};
-  assert.match(await w.lead("evidence",evidence),/judgment recorded for AGENTS.md:1/);
-  assert.match((await w.lead("evidence",{...evidence,task:"T2"})).denied,/only its own task/);
-});
-
 const CLEAN = `STATUS done\nRESULT CLEAN\nEVIDENCE npm test passed\nFINDINGS none\nQUESTIONS none\nNOT VERIFIED none\nBRANCH sage/t1-a head ${SHA}`;
 const FOUND = CLEAN.replace("RESULT CLEAN", "RESULT FINDINGS").replace("FINDINGS none", "FINDINGS\n- K1 medium a.js:1 a bad value\n  proof: npm test\n  saw: not ok 1 a bad value");
 const proofCheck = (w, outcomes) => reviewed(w, "qa", CLEAN.replace("RESULT CLEAN", "RESULT PASS").replace("EVIDENCE npm test passed", `EVIDENCE\n${Object.entries(outcomes).map(([key, outcome]) => `- ${key} ${outcome}`).join("\n")}`));

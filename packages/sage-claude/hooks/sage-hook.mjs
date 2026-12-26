@@ -210,14 +210,10 @@ function handleEvent(input, state, slots) {
     if (reason) return { decision: "block", reason };
   }
   if (event === "SubagentStop") {
-    const helper = slots.helperFor(input.agent_id), { run, task, folder = input.cwd } = helper ?? slots.runOf(input.agent_id) ?? {}, text = input.last_assistant_message?.trim?.();
+    const helper = slots.helperFor(input.agent_id), { run, folder = input.cwd } = helper ?? slots.runOf(input.agent_id) ?? {}, text = input.last_assistant_message?.trim?.();
     if (ours) keepRunText(folder, "reports", run, text);
-    if (input.agent_type === "sage:lead" && typeof text === "string" && core.missingFields(REPORT_FIELDS, text).length) {
-      try { if (logbookOf(folder).builder(task)) keepActor(input, folder, { run, task, role: "lead" }, headOf(folder, task)); } catch {}
-      return void keepSpend(input, undefined, run);
-    }
+    if (input.agent_type === "sage:lead" && typeof text === "string" && core.missingFields(REPORT_FIELDS, text).length) return void keepSpend(input, undefined, run);
     const head = helper && headOf(helper.folder, helper.task);
-    if (helper) try { keepActor(input, helper.folder, helper, head); } catch {}
     let changed = [];
     try { if (helper?.checkouts) changed = core.changedCheckouts(helper.checkouts); } catch {}
     const watch = changed.length ? { changed } : {};
@@ -226,7 +222,7 @@ function handleEvent(input, state, slots) {
     const release = (notKept) => slots.release(input.agent_id, helper && { ...(review ? core.readReport(text) : { result: core.readReport(text).result, severities: [] }), sha, ...watch, ...(notKept && { notKept }) }, helper?.key);
     let stop, problem = "";
     try {
-      stop = !helper ? ours && directStop(input, slots) : typeof text === "string" && (review || text.includes("Instruction {") || logbookOf(helper.folder).row(helper.run)?.status !== "running") && { ...helper, sha, record: review && !changed.length };
+      stop = !helper ? ours && directStop(input, slots) : typeof text === "string" && (review || logbookOf(helper.folder).row(helper.run)?.status !== "running") && { ...helper, sha, record: review && !changed.length };
     } catch (error) { problem = `sage: the report of this ${input.agent_type} is not kept: ${error?.message ?? error}`; }
     if (stop) problem = stateTool.stopReport(stop.folder, { ...stop, text }, process.env, release);
     else release(problem);
@@ -353,19 +349,6 @@ const LEAD_READ_MAX = 4 * 1024 * 1024;
 const digest = (text) => createHash("sha256").update(text).digest("hex");
 const leadKey = (lead) => digest(`${lead.logbook}:${lead.run}`);
 const helperOf = (lead, run) => `${leadKey(lead)}.${run}`;
-function keepActor(input, folder, { role, task, run }, sha) {
-  let outputs = [];
-  if (role === "qa" && input.last_assistant_message?.includes("Instruction {")) {
-    const records = transcriptRecords(input.agent_transcript_path);
-    const commands = new Map(records.flatMap(record => recordParts(record)
-      .filter(part => part.type === "tool_use" && part.name === "Bash").map(part => [part.id, { command: part.input?.command, started: Date.parse(record.timestamp) }])));
-    outputs = records.flatMap(record => record.type !== "user" ? [] : recordParts(record)
-      .filter(part => part.type === "tool_result" && !part.is_error && commands.has(part.tool_use_id))
-      .map(part => ({ ...commands.get(part.tool_use_id), cwd: record.cwd, stdout: record.toolUseResult?.stdout })));
-  }
-  stateTool.keepRunActor(folder, { run, task, role, sha, actor: "claude/" + input.agent_id, outputs });
-}
-
 const keptText = (folder, run) => { try { return JSON.parse(readFileSync(join(logbookOf(folder).dir, "kept", `${run}.json`), "utf8")).text; } catch { return undefined; } };
 const stopText = (input) => digest(`${input.agent_id} ${input.last_assistant_message?.trim?.()}`);
 function directStop(input, slots) {
@@ -377,8 +360,7 @@ function directStop(input, slots) {
   const folder = mark.folder ?? realpathSync.native(input.cwd), view = logbookOf(folder), run = view.row(mark.run);
   if (run?.role !== role || run.task !== mark.task) return;
   const head = headOf(folder, run.task);
-  try { keepActor(input, folder, { run: run.id, task: run.task, role }, head); } catch {}
-  if (run.status === "running" && !REVIEWERS.includes(role) && !input.last_assistant_message.includes("Instruction {")) return;
+  if (run.status === "running" && !REVIEWERS.includes(role)) return;
   const lead = view.leadRun(run.task);
   if (lead && slots.helper(helperOf({ logbook: digest(view.dir), run: lead.id }, mark.run)).owned) return;
   return { folder, task: run.task, run: run.id, role, sha: mark.tip === head ? head : "", record: true };

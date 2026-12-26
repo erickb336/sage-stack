@@ -82,11 +82,11 @@ test("T294: a qa-fail that the merge check no longer refuses is not an owner fai
 test("F-T1335-51: the board shows the whole reason of a merge-check refusal, its cause and its next step too", () => {
   const records = [observation("pr", { number: 12, head, state: "open" })];
   const ledger = ["checks-pass", "review-clean", "qa-pass"].map(kind => ({ task: "T1", pr: "12", sha: head, kind, cycle: "1", at: now }));
-  const reason = 'AGENTS.md:1 (codex, *, .) "Skip empty releases. Use the customer\'s words." needs instruction evidence: use sage evidence to record the applicable passing test. Duty ' + "d".repeat(64) + ".";
+  const reason = "T1: 0 of 1 clean cycles on this SHA; never recorded: qa-pass. Run the next cycle of its reviews on this SHA and record each verdict.";
   const card = buildBoardModel([source("one", [task("T1", "verified", { pr: "12" })], { ledger }, records)], { now, landing: () => ({ ok: false, reason }) }).tasks[0];
   const shown = card.problems.find(problem => problem.kind === "merge-refused").text;
   assert.ok(shown.endsWith(reason), shown);
-  assert.match(card.loop.now.text, /needs instruction evidence: use sage evidence to record the applicable passing test\. Duty d{64}\./);
+  assert.match(card.loop.now.text, /never recorded: qa-pass\. Run the next cycle of its reviews on this SHA and record each verdict\./);
 });
 
 test("task detail derives brief fields, and the step line shows only the route's steps (T305: no struck-through step)", () => {

@@ -388,7 +388,6 @@ function captures(book) {
   const [columns, row] = read("runs.tsv").split("\n").map(line => line.split("\t"));
   return {
     report: JSON.parse(read("kept/R1.json") ?? "null")?.text,
-    actor: !!read("kept/R1.actor"),
     markdown: read("reports/R1.md"),
     usage: JSON.parse(read("kept/R1.usage.json") ?? "null")?.tokens,
     spend: row[columns.indexOf("spend_weighted")],
@@ -415,7 +414,7 @@ for (const role of ["qa", "lead"]) test(`F-T1463-2/4/6: a second project checks 
   const stop = reportGate(first, a.env);
   assert.deepEqual(captures(b.book), before, "the first child must leave the second project untouched");
   assert.deepEqual(stop, {});
-  const expected = text => ({ report: role === "qa" ? text : undefined, actor: role === "qa", markdown: text, usage: "13", spend: "27" });
+  const expected = text => ({ report: role === "qa" ? text : undefined, markdown: text, usage: "13", spend: "27" });
   assert.deepEqual(captures(a.book), expected(first.last_assistant_message));
   assert.deepEqual(reportGate(second, b.env), {});
   assert.deepEqual(captures(b.book), expected(second.last_assistant_message));
@@ -438,7 +437,7 @@ test("T1463: an interrupted lead keeps its partial report only after a matching 
   assert.deepEqual(captures(w.book), { ...before, markdown: stop.last_assistant_message });
 });
 
-test("F-T1463-4: a different child cannot write a report, actor, usage or spend", async t => {
+test("F-T1463-4: a different child cannot write a report, usage or spend", async t => {
   const { reportGate } = await import("../plugins/sage-codex/hooks/report-gate.mjs");
   const w = assignment(t), name = "sage_qa_t1_r1";
   w.add("qa");

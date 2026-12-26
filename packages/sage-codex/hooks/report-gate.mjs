@@ -80,29 +80,6 @@ function branchHead(cwd, run, env, view = tool.logbookView(cwd, env)) {
   const sha = String(r.stdout ?? "").trim();
   return r.status === 0 && /^[0-9a-f]{40}$/.test(sha) ? sha : "";
 }
-function caseOutputs(path, thread) {
-  const fd = openSync(path, "r");
-  try {
-    const stat = fstatSync(fd);
-    if (!stat.isFile()) return [];
-    const size = Math.min(TAIL_BYTES,stat.size), start = stat.size - size;
-    const bytes = Buffer.alloc(size);
-    const lines = bytes.subarray(0,readSync(fd,bytes,0,size,start)).toString("utf8").split("\n");
-    if (start) lines.shift();
-    return lines.flatMap(line => {
-      try {
-        const record = JSON.parse(line), payload = record.payload, item = payload?.item;
-        if (record.type !== "event_msg" || payload.type !== "item_completed" || payload.thread_id !== thread ||
-          item?.type !== "CommandExecution" || item.status !== "completed" || item.exit_code !== 0) return [];
-        const argv = item.command, took = item.duration?.secs * 1000 + item.duration?.nanos / 1e6;
-        if (!Array.isArray(argv) || argv.length !== 3 || !["-lc", "-c"].includes(argv[1])) return [];
-        return [{ command: argv[2], cwd: item.cwd?.startsWith("file://") ? fileURLToPath(item.cwd) : item.cwd, stdout: item.aggregated_output,
-          started: Date.parse(record.timestamp) - took }];
-      } catch { return []; }
-    });
-  } finally { closeSync(fd); }
-}
-
 function keep(meta, name, text, env, input) {
   const child = reviewChild(meta, CHILD_ROLES);
   if (!child) return;
@@ -121,8 +98,6 @@ function keep(meta, name, text, env, input) {
     if (proof.valid && (proof.head !== bound.tip || proof.head !== head))
       return "sage: the proof head no longer matches the assigned branch. This report backs no triage.";
     const sha = WRITERS.includes(child.role) || bound.tip === head ? head : "";
-    const outputs = child.role === "qa" && text.includes("Instruction {") ? caseOutputs(transcript, child.thread) : [];
-    tool.keepRunActor(project, { ...child, sha, actor: "codex/" + child.thread, outputs }, env);
     return [proof.warning, tool.stopReport(project, { role: child.role, task: child.task, run: child.run, sha, text, record: true }, env)].filter(Boolean).join(" ");
   } catch (error) {
     if (child.role === "lead" && error?.code === "ENOENT") return;
