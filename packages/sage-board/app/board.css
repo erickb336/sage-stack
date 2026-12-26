@@ -535,7 +535,7 @@ a.file:hover { background: var(--hover); }
 }
 .inbox.stacked { grid-template-columns: minmax(0, 1fr); }
 .stacked > :is(div:nth-child(n), section) { grid-column: 1; grid-row: auto; }
-@media (max-width: 820px) { .last { bottom: 88px; } .vers { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 820px) { .last { bottom: 88px; } .vers { grid-template-columns: minmax(0, 1fr); } .all li a { display: inline-flex; align-items: center; min-height: 44px; } }
 @container (max-width: 640px) {
   .opts li { grid-template-columns: minmax(0, 1fr); }
   .opts .b { width: 100%; }

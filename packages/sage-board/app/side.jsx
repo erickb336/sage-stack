@@ -8,7 +8,7 @@ import { Archived } from "./archive.jsx";
 import { Dialog } from "./dialog.jsx";
 import { Frame, Problems, Section, Skeleton, Text } from "./frame.jsx";
 import { DesignPanel, FileLine, FilePanel } from "./material.jsx";
-import { chiefName, controlsShown, inWords } from "./task.jsx";
+import { chiefName, controlsShown, inWords, readLink } from "./task.jsx";
 import { clock, plural } from "./time.js";
 import { TaskTime } from "./timeline.jsx";
 import { Asked, Timed, pathOf, useAnswer } from "./use-model.js";
@@ -113,8 +113,9 @@ function Files({ detail }) {
 }
 
 const RECORD = { changed: "changed after it was recorded", gone: "the file is gone", same: "recorded" };
+const Group = ({ name, children }) => <><h3 className="lab">{name}</h3><ul>{children}</ul></>;
 function Everything({ detail, now, blind }) {
-  const { files, runs, artifacts, log, logMore } = detail, pages = files.pages ?? [], gone = files.recorded.filter(page => page.state === "gone"), Group = ({ name, children }) => <><h3 className="lab">{name}</h3><ul>{children}</ul></>;
+  const { files, runs, artifacts, log, logMore } = detail, pages = files.pages ?? [], gone = files.recorded.filter(page => page.state === "gone");
   return <details><summary>All files and history</summary><div className="all">
     {pages.length > 0 && <Group name="Files">{pages.map(({ name, at }) => { const record = recordOf(detail, name); return <li key={name}><a href={taskLink(detail.key, name)}>{controlsShown(name)}</a> <span className="muted">{clock(at, now)}{record && `, ${RECORD[record.state]}`}</span></li>; })}</Group>}
     {gone.length > 0 && <Group name="Recorded, now gone">{gone.map(({ file, at }) => <li key={file}>{controlsShown(file)} <span className="muted">recorded {clock(at, now)}</span></li>)}</Group>}
@@ -122,6 +123,7 @@ function Everything({ detail, now, blind }) {
     {pages.length > 0 && <p><a className="lnk" href={`/pages/${detail.logbook}/${detail.id}/`} target="_blank" rel="noopener noreferrer">Open the folder in its own tab ↗</a></p>}
     {artifacts.length > 0 && <Group name="Kept by the chief">{artifacts.map(({ id, url, label, path, at }) => <li key={id}>{url ? <a href={url} target="_blank" rel="noopener noreferrer">{controlsShown(label)} ↗</a> : controlsShown(label)} <span className="muted">{clock(at, now)}</span>{path && <span className="paths">{controlsShown(path)}</span>}</li>)}</Group>}
     {runs.length > 0 && <Group name="Agents">{runs.map(run => <li key={run.id}><a href={runLink(detail.key, run.id)}>{cap(agentWord(run.role))} {run.id}</a> <span className="muted">{clock(run.started, now)}{run.status === "failed" && ", failed"}</span></li>)}</Group>}
+    {runs.some(run => run.role === "arena-judge") && <p><a className="lnk" href={readLink(detail.key, "arena")} target="_blank" rel="noopener noreferrer">The scores of the candidates ↗</a></p>}
     <h3 className="lab">History</h3>
     {log.length ? <History log={log} now={now} /> : <p className="muted">{blind ? CANNOT_TELL : "Nothing is recorded yet."}</p>}
     {logMore > 0 && <p className="muted">{plural(logMore, "older event is", "older events are")} not shown.</p>}

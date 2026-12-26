@@ -70,7 +70,7 @@ function Leads({ need, option, rows, gate }) {
   const link = useNeedsLink(), drawn = gate?.material.items.find(item => item.answer && same(item.answer));
   return <>
     {rows ? row && <dl>{row.slice(1).map((cell, i) => <div key={i}><dt>{inWords(rows.head[i + 1])}</dt><dd>{inWords(cell)}</dd></div>)}</dl> : <><i className="sk" /><i className="sk" /></>}
-    {drawn && <a className="lnk" href={taskLink(`${need.logbook}/${drawn.task}`, drawn.file)}>See it in {controlsShown(drawn.title)}</a>}
+    {drawn && <a className="lnk" href={link({ q: need.key, open: `${need.logbook}/${drawn.task}/${drawn.file}` })}>See it in {controlsShown(drawn.title)}</a>}
   </>;
 }
 

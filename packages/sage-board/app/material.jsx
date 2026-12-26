@@ -106,7 +106,7 @@ export function DesignPanel({ open, up, card, facts, all, archived, side, childr
           {first?.prototype && <OwnTab href={pagesPath(key) + first.prototype}>Open the prototype</OwnTab>}
         </div>
         <div className={shown.length > 1 ? "vers" : "vers one"}>{shown.map(design => <Version key={design.name} design={design} taskKey={key} every={!!one || designs.length === 1} at={detail.at} />)}</div>
-        <OwnTab href={readLink(key, plain.length ? "design" : "arena")} />
+        <OwnTab href={readLink(key, (one ?? designs[0]).arena ? "arena" : "design")} />
       </>}
     {children ?? (asked && <AskInPanel item={asked} at={all.at} archived={archived} />)}
   </Frame>;

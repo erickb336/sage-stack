@@ -128,10 +128,10 @@ test("F-T1631-56, F-T1631-63: before an answer, just after it and after its Undo
 });
 
 const FILTER = `?project=${NOTES}`, TASK = key(NOTES, "T1");
-const ADDRESSES = { Now: `#now?p=${NOTES}`, "Needs you": `#needs${FILTER}`, Work: `#work?p=${NOTES}`, "The list": `#work?view=list&p=${NOTES}`, Agents: `#agents${FILTER}`, Results: `#stats${FILTER}`, Task: `#work?p=${NOTES}&open=${q(TASK)}`, "Its files": `#task?key=${q(TASK)}&tab=artifacts`, Run: `#run?key=${q(TASK)}&run=R1` };
+const ADDRESSES = { Now: `#now?p=${NOTES}`, "Needs you": `#needs${FILTER}`, Work: `#work?p=${NOTES}`, "The list": `#work?view=list&p=${NOTES}`, Agents: `#agents${FILTER}`, Results: `#stats${FILTER}`, Task: `#work?p=${NOTES}&open=${q(TASK)}`, "Its design": `#work?p=${NOTES}&open=${q(`${TASK}/design`)}`, Agent: `#work?p=${NOTES}&open=${q(`${TASK}/R1`)}` };
 const FALSE_WITHOUT = {
   decisions: /Nothing yet today|Sample notes\n[^\n]*done today|\b0\s+pull requests merged/i,
-  runs: /No agent is running|No agent works|\b0 of \d+|This run is not in|No agent has run|(?:Artifacts|Log|Reports ·) 0|Brief · none|\b0 h\b|\b0 runs/i,
+  runs: /No agent is running|No agent works|\b0 of \d+|has no agent|No agent has run|(?:Artifacts|Log|Reports ·) 0|Brief · none|\b0 h\b|\b0 runs/i,
   gates: /Nothing needs you|No question was asked|Decisions 0|\b0\s+need you/i,
   findings: /\b0 open(?! PR)/i,
   ledger: /\b0 of \d+ clean|CI (?:passes|fails)|\b0 of \d+ review/i,
@@ -145,12 +145,12 @@ for (const [how, as, tables] of [["damaged", DAMAGED, Object.keys(LEFT_OUT)], ["
   for (const table of tables) {
     const f = await board(t, "calm", { damage: join(NOTES, `${table}.tsv`), as }), page = await open(t, f);
     for (const [name, hash] of Object.entries(ADDRESSES)) {
-      if (table === "tasks" && ["Task", "Its files", "Run"].includes(name)) continue;
+      if (table === "tasks" && ["Task", "Its design", "Agent"].includes(name)) continue;
       const at = `${name} without ${table}`;
       await page.goto("about:blank");
       await page.goto(`${f.origin}/app/${hash}`);
       await page.locator(".banner").waitFor();
-      await page.locator("[aria-busy], .loading, .about-skel").first().waitFor({ state: "detached" });
+      await page.locator("[aria-busy], .loading, .sk").first().waitFor({ state: "detached" });
       assert.deepEqual(await page.locator(".banner p").allInnerTexts(), [`The board cannot read all of Sample notes. This page leaves out ${LEFT_OUT[table]}.`], at);
       assert.equal(await page.locator("[role=alert]").count(), 1, `${at}: one place`);
       const wrong = FALSE_WITHOUT[table].exec((await page.locator("main, .side").allInnerTexts()).join("\n"));
@@ -190,7 +190,7 @@ test("T1631 addresses: each old address of the board opens its page", async t =>
   const table = [
     ["", "#now", "now"], ["#overview", "#now", "now"], ["#project=sample-shop", "#now?p=sample-shop", "now"], [`#project?key=${SHOP}`, `#now?p=${SHOP}`, "now"], [`#overview?project=${SHOP}`, `#now?p=${SHOP}`, "now"],
     [`#tasks?task=${q(t1)}`, `#work?view=list&open=${q(t1)}`, "work"], [`#tasks?project=${SHOP}`, `#work?view=list&p=${SHOP}`, "work"], ["#pull-requests", "#work?view=list", "work"], ["#agents", "#agents", "agents"], [`#stats?show=${SHOP}`, `#stats?project=${SHOP}`, "results"],
-    [`#question?key=${q(key(SHOP, "G1"))}`, `#needs?q=${q(key(SHOP, "G1"))}`, "needs"], [`#question?key=${q(key(SHOP, "G1"))}&open=${q("T1/plan.md")}`, `#needs?q=${q(key(SHOP, "G1"))}&file=${q("T1/plan.md")}`, "needs"], [`#needs?p=${NOTES}&q=${q(key(NOTES, "G1"))}`, `#needs?p=${NOTES}&q=${q(key(NOTES, "G1"))}`, "needs"], [`#task?key=${q(t1)}`, `#work?open=${q(t1)}`, "work"], [`#run?key=${q(t1)}&run=R1`, `#run?key=${q(t1)}&run=R1`, "work"], [`#milestone?project=${SHOP}`, `#work?view=list&p=${SHOP}`, "work"], ["#not-a-page", "#now", "now"], ["#constructor", "#now", "now"],
+    [`#question?key=${q(key(SHOP, "G1"))}`, `#needs?q=${q(key(SHOP, "G1"))}`, "needs"], [`#question?key=${q(key(SHOP, "G1"))}&open=${q("T1/plan.md")}`, `#needs?q=${q(key(SHOP, "G1"))}&open=${q(key(SHOP, "T1/plan.md"))}`, "needs"], [`#needs?p=${NOTES}&q=${q(key(NOTES, "G1"))}`, `#needs?p=${NOTES}&q=${q(key(NOTES, "G1"))}`, "needs"], [`#task?key=${q(t1)}`, `#work?open=${q(t1)}`, "work"], [`#run?key=${q(t1)}&run=R1`, `#work?open=${q(`${t1}/R1`)}`, "work"], [`#milestone?project=${SHOP}`, `#work?view=list&p=${SHOP}`, "work"], ["#not-a-page", "#now", "now"], ["#constructor", "#now", "now"],
   ], got = [];
   for (const [from, , bar] of table) {
     await page.goto("about:blank");

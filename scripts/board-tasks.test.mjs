@@ -74,7 +74,7 @@ test("T1061: unknown shows as unknown: no clean-cycle count without the PR's las
   assert.equal(boardOverview(model).tasks.find(task => task.id === "T4").chief.id, null, "a logbook with no chiefs names only the provider");
 });
 
-test("T1061: /app/task/<key> sends one task's panel with its pages, its own kept reports and briefs, and nothing of another task", async t => {
+test("T1061: /app/task/<key> sends one task's panel with its pages, and nothing of another task", async t => {
   const w = world(t), base = await serve(t, w.sources);
   const response = await fetch(`${base}/app/task/${b64(KEY("T3"))}`);
   assert.equal(response.status, 200);
@@ -83,10 +83,9 @@ test("T1061: /app/task/<key> sends one task's panel with its pages, its own kept
   const panel = await response.json();
   assert.equal(panel.id, "T3");
   assert.deepEqual(panel.files.pages.map(page => page.name), ["limits-design.html", "notes.md"]);
-  assert.deepEqual(panel.files.kept.map(item => [item.run, item.role, item.status, item.result]), [["R5", "code-reviewer", "done", "CLEAN. The limits change is correct."]], "R7's kept report names T2, so it is left out");
-  assert.deepEqual(panel.files.briefs, [{ name: "sage_qa_t3_r6.json", run: "R6" }], "T30's brief is not T3's");
+  assert.deepEqual(panel.runs.map(run => [run.id, run.report]), [["R5", true], ["R6", false], ["R7", false]], "R7's kept report names T2, so it is left out");
   const other = await (await fetch(`${base}/app/task/${b64(KEY("T40"))}`)).json();
-  assert.deepEqual([other.files.pages, other.files.kept, other.files.briefs], [null, [], []], "T40 has no pages folder and no files");
+  assert.deepEqual([other.files.pages, other.files.designs, other.files.recorded], [null, [], []], "T40 has no pages folder and no files");
 });
 
 test("T1061: the task route refuses a bad key, an unknown task, another site and a write, and follows no link in the logbook", async t => {
@@ -94,8 +93,8 @@ test("T1061: the task route refuses a bad key, an unknown task, another site and
   writeFileSync(outside, JSON.stringify({ task: "T3", run: "R6", role: "qa", sha: "", text: "STATUS done\nRESULT linked in from outside", at: NOW }));
   symlinkSync(outside, join(w.logbook, "kept", "R6.json"));
   const base = await serve(t, w.sources);
-  const panel = await (await fetch(`${base}/app/task/${b64(KEY("T3"))}`)).json();
-  assert.deepEqual(panel.files.kept.map(item => item.run), ["R5"], "a link is not read");
+  const linked = await (await fetch(`${base}/app/run/${b64(KEY("T3"))}/R6`)).text();
+  assert.doesNotMatch(linked, /linked in from outside/, "a link is not read");
   for (const path of [`/app/task/${b64(KEY("T999"))}`, "/app/task/not*base64", `/app/task/${b64(KEY("T3"))}=`, "/app/task/"]) assert.equal((await fetch(`${base}${path}`)).status, 404, path);
   assert.equal((await fetch(`${base}/app/task/${b64(KEY("T3"))}`, { method: "POST" })).status, 405);
   const status = headers => new Promise((accept, reject) => {
@@ -108,7 +107,7 @@ test("T1061: the task route refuses a bad key, an unknown task, another site and
   assert.equal(await status({ "X-Forwarded-For": "10.0.0.1" }), 403);
 });
 
-test("T1061 (F-T1061-4, F-T1061-5): the kept-report reader reads no run id that leaves kept/, and no kept/ that is a link", async t => {
+test("T1061 (F-T1061-4, F-T1061-5): an agent whose id is a path has no read, and a kept/ that is a link is not followed", async t => {
   const w = world(t), outside = join(w.dir, "outside");
   mkdirSync(outside);
   const report = run => JSON.stringify({ task: "T3", run, role: "qa", sha: "", text: "STATUS done\nRESULT read from outside the logbook", at: NOW });
@@ -116,13 +115,14 @@ test("T1061 (F-T1061-4, F-T1061-5): the kept-report reader reads no run id that 
   const runs = join(w.logbook, "runs.tsv"), columns = readFileSync(runs, "utf8").split("\n")[0].split("\t");
   const values = { id: "../../../outside/R9", task: "T3", role: "qa", round: "0", status: "done", chief: "C2" };
   appendFileSync(runs, `${columns.map(column => values[column] ?? "").join("\t")}\n`);
-  const base = await serve(t, w.sources), kept = async () => (await (await fetch(`${base}/app/task/${b64(KEY("T3"))}`)).json()).files.kept.map(item => item.run);
-  assert.deepEqual(await kept(), ["R5"], "a run id with a path in it is not read");
+  const base = await serve(t, w.sources), read = async path => { const reply = await fetch(`${base}${path}`); return [reply.status, /from outside/.test(await reply.text())]; };
+  assert.deepEqual(await read(`/app/task/${b64(KEY("T3"))}`), [200, false], "a run id with a path in it is not read");
+  assert.deepEqual(await read(`/app/run/${b64(KEY("T3"))}/${encodeURIComponent(values.id)}`), [404, false]);
 
   writeFileSync(join(outside, "R5.json"), report("R5"));
   renameSync(join(w.logbook, "kept"), join(w.dir, "kept-real"));
   symlinkSync(outside, join(w.logbook, "kept"));
-  assert.deepEqual(await kept(), [], "a kept/ that is a link is not followed");
+  assert.deepEqual(await read(`/app/run/${b64(KEY("T3"))}/R5`), [200, false]);
 });
 
 test("T1061 (F-T1061-29): a throw while the task route builds its answer is a 503 with the board's headers, and the board answers the next request (T1215: the threads run in this thread, so the fault reaches them)", async t => {
@@ -243,15 +243,13 @@ test("T1080 (F-T1080-11, F-T1080-16): a task of an old logbook is marked old and
   assert.deepEqual(taskPanel(model, "claude/sample-app-abc123/T10").decisions.find(gate => gate.id === "G4").waits, true, "an open gate of a live task waits for the owner");
 });
 
-test("T1080 (F-T1080-10, F-T1080-18): the panel lists a kept report of nearly 1 MiB of text, and says how many brief and report files it leaves out", async t => {
+test("T1080 (F-T1080-10, F-T1080-18): an agent shows the result of a kept report of nearly 1 MiB of text", async t => {
   const w = world(t), text = `STATUS        done\nRESULT        CLEAN. A long report.\nEVIDENCE      ${"\"quoted\" ".repeat(110_000)}\n`;
   assert.ok(Buffer.byteLength(text) < 1 << 20, "the state tool keeps text of at most 1 MiB");
   writeFileSync(join(w.logbook, "kept", "R6.json"), JSON.stringify({ task: "T3", run: "R6", role: "qa", sha: "", text, at: NOW }));
   assert.ok(readFileSync(join(w.logbook, "kept", "R6.json")).length > 1 << 20, "its JSON file is over 1 MiB");
-  for (let i = 0; i < 103; i++) writeFileSync(join(w.logbook, "briefs", `sage_qa_t3_r6_${String(i).padStart(3, "0")}.json`), "{}");
-  const panel = await (await fetch(`${await serve(t, w.sources)}/app/task/${b64(KEY("T3"))}`)).json();
-  assert.deepEqual(panel.files.kept.map(item => [item.run, item.result]), [["R5", "CLEAN. The limits change is correct."], ["R6", "CLEAN. A long report."]]);
-  assert.deepEqual([panel.files.briefs.length, panel.files.unlisted], [100, { briefs: 4, reports: 0 }], "104 brief files: 100 listed, 4 counted");
+  const about = await (await fetch(`${await serve(t, w.sources)}/app/run/${b64(KEY("T3"))}/R6`)).json();
+  assert.deepEqual([about.status, about.result], ["done", "CLEAN. A long report."]);
 });
 
 test("T1083: /app/task/<key> gives the task panel its parts: your request, the brief's goal, criteria and budget, and the cost", async t => {

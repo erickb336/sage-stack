@@ -124,28 +124,9 @@ export function servePages(request, response, { onMac, facts, reader = true }) {
   return send(200, type, bytes, pagePolicy(html && switchOnly(bytes) && SWITCH, own));
 }
 
-const NAMES_MAX = 100;
-const folderNames = dir => { try { return lstatSync(dir).isDirectory() ? readdirSync(dir) : []; } catch { return []; } };
-const RUN = /(?:^|[^a-z0-9])(r[1-9]\d*)(?![0-9])/gi;
 const resultOf = data => fieldsOf(data.text, REPORT_FIELDS).find(item => item.name === "RESULT")?.rest.slice(0, 300) || null;
 
 export const failureOf = ({ dir, task, run }) => runFailure(task, run, () => {
   const data = dir && /^R[1-9]\d*$/.test(run.id) ? readJson(dir, "kept", `${run.id}.json`, KEPT_FILE_MAX) : null;
   return data?.task === task.id && data.run === run.id && typeof data.text === "string" ? resultOf(data) : null;
 });
-
-export function taskFiles({ dir, logbook, task, runs }) {
-  const folder = pageTaskFolder(logbook, task), ids = new Set(runs.map(run => run.id));
-  const { pages, more } = folder ? listPages(folder) : { pages: [], more: false };
-  const kept = dir ? runs.flatMap(run => {
-    const data = /^R[1-9]\d*$/.test(run.id) ? readJson(dir, "kept", `${run.id}.json`, KEPT_FILE_MAX) : null;
-    if (data?.task !== task || data.run !== run.id || typeof data.text !== "string") return [];
-    const fields = fieldsOf(data.text, REPORT_FIELDS), field = name => fields.find(item => item.name === name)?.rest.slice(0, 300) || null;
-    return [{ run: run.id, role: run.role, sha: /^[0-9a-f]{40}$/.test(data.sha) ? data.sha : null, at: typeof data.at === "string" ? data.at : null, status: field("STATUS"), result: field("RESULT") }];
-  }) : [];
-  const own = new RegExp(`(?:^|[^a-z0-9])${task}(?![0-9])`, "i");
-  const named = sub => dir ? folderNames(join(dir, sub)).filter(name => /\.(?:json|md)$/.test(name) && (own.test(name) || [...name.matchAll(RUN)].some(match => ids.has(match[1].toUpperCase())))).sort() : [];
-  const listed = names => names.slice(0, NAMES_MAX).map(name => ({ name, run: [...name.matchAll(RUN)].map(match => match[1].toUpperCase()).find(id => ids.has(id)) ?? null }));
-  const briefs = named("briefs"), reports = named("reports");
-  return { pages: folder ? pages : null, more, kept, briefs: listed(briefs), reports: listed(reports), unlisted: { briefs: Math.max(0, briefs.length - NAMES_MAX), reports: Math.max(0, reports.length - NAMES_MAX) } };
-}

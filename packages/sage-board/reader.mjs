@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { join, posix } from "node:path";
-import { BRIEF_FIELDS, LONG_WIDTH, answerNames, boardAnswer, chiefName, headingId, markKept, prName, runWord, PAGE_MAX, REPORT_FIELDS, WIDTH, briefSections, fieldsOf, frameLines, keptUsersText, optionsOf, pageFile, pageTaskFolder, pageType, plainFile, plainWords, readReport, taskPanel } from "../sage-core/index.mjs";
+import { BRIEF_FIELDS, KEPT_FILE_MAX, LONG_WIDTH, answerNames, boardAnswer, chiefName, headingId, markKept, prName, runWord, PAGE_MAX, REPORT_FIELDS, WIDTH, briefSections, fieldsOf, frameLines, keptUsersText, optionsOf, pageFile, pageTaskFolder, pageType, plainFile, plainWords, readReport, taskPanel } from "../sage-core/index.mjs";
 
 const marksShown = text => String(text ?? "").replace(/\p{Cf}/gu, (c, at, all) => markKept(c, all.slice(Math.max(0, at - 40), at), all.slice(at + c.length, at + c.length + 2)) ? c : `[U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}]`);
 const TEXT_MAX = 1 << 20, MD_MAX = 2 << 20, VERSIONS_MAX = 30, SHOTS_MAX = 8, PICTURES_MAX = 500;
@@ -37,7 +37,7 @@ export function readRunReport(dir, folder, task, run) {
   if (!RUN.test(run.id)) return {};
   let text = dir ? readText(dir, "reports", `${run.id}.md`) : undefined, from = "reports";
   if (text === undefined && folder && pageFile(folder, `${run.id}-report.md`)) { text = pageFile(folder, `${run.id}-report.md`, true).bytes.toString("utf8"); from = "page"; }
-  const raw = text === undefined && dir ? readText(dir, "kept", `${run.id}.json`) : undefined;
+  const raw = text === undefined && dir ? readText(dir, "kept", `${run.id}.json`, KEPT_FILE_MAX) : undefined;
   if (raw !== undefined) {
     let kept;
     try { kept = JSON.parse(raw); } catch { throw unread("Its kept file is not valid JSON."); }

@@ -6,7 +6,7 @@ import { controlsShown, inWords } from "./task.jsx";
 import { plainWords, problemWords } from "../../sage-core/state-words.mjs";
 
 export const Section = ({ label, children }) => <section><h3 className="lab">{label}</h3>{children}</section>;
-export const Skeleton = ({ label }) => <Section label={label}><i className="sk" /><i className="sk" /></Section>;
+export const Skeleton = ({ label }) => <Section label={label}><span className="sr" role="status">Reading…</span><i className="sk" /><i className="sk" /></Section>;
 
 const listed = text => plainWords(text).split(/\n(?=\s*(?:[-*+]|\d+[.)]) )|\n\s*\n/).filter(item => item.trim()).map(item => item.replace(/^\s*[-*+] /, ""));
 export const Text = ({ text }) => listed(text).map((line, i) => <p key={i}>{inWords(line)}</p>);
@@ -24,6 +24,7 @@ export function Problems({ problems, clock, label }) {
 function backToPlace(box) {
   const { scroll = 0, focus, nth } = history.state?.panel ?? {}, link = focus && [...document.querySelectorAll("a[href]")].filter(link => link.getAttribute("href") === focus)[nth];
   if (!box.contains(link ?? null)) return false;
+  link.closest("details")?.setAttribute("open", "");
   link.focus({ preventScroll: true });
   box.scrollTop = scroll;
   return true;

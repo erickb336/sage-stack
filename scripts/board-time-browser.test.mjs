@@ -203,24 +203,25 @@ test("F-T1646-22: Time and Order draw some rows for each click, the click after 
   assert.equal(await rows.count(), 130, "the list from before the filter has its rows again");
 });
 
-test("F-T1646-35, F-T1646-24: in Time, the rows, the place and the focus stay after Files and history, another page, another range and a reload", async t => {
+test("F-T1646-35, F-T1646-24: in Time, the rows, the place and the focus stay after an agent in the panel, another page, another range and a reload", async t => {
   const done = Array.from({ length: 130 }, (_, i) => ({ name: `Done ${i + 1}${i % 3 ? "" : " internationalisation"}`, state: "merged", last: 20 + i / 10, runs: [["implementer", 21 + i / 10, 20 + i / 10]] })), f = await board(t, shop(done));
   for (const [width, height] of [[1440, 900], [390, 844]]) {
-    const page = await open(t, f, { hash: WEEK, width, height }), rows = page.locator(".main .trow"), row = item(page, "T46"), files = panel(page).getByRole("link", { name: "Files and history" });
+    const page = await open(t, f, { hash: WEEK, width, height }), rows = page.locator(".main .trow"), row = item(page, "T46"), agent = panel(page).locator("details .all a[href*='%2FR']").first();
     const top = () => row.evaluate(one => Math.round(one.getBoundingClientRect().top)), near = async (at, why) => { assert.equal(await rows.count(), 60, `${why}, ${width} px`); await nextFrame(page); assert.ok(Math.abs(await top() - at) <= 2, `${why}, ${width} px: ${await top()} and not ${at}`); };
     await page.getByRole("button", { name: "Show 40 more" }).click();
     await row.scrollIntoViewIfNeeded();
     await nextFrame(page);
     const at = await top();
     await row.click();
-    await files.waitFor();
+    await panel(page).getByText("All files and history", { exact: true }).click();
+    await agent.waitFor();
     await nextFrame(page);
     const beside = await top();
-    await files.click();
-    await page.locator("h1").filter({ hasText: "Done 46" }).waitFor();
+    await agent.click();
+    await page.locator(".up").filter({ hasText: "Done 46" }).waitFor();
     await page.goBack();
-    await files.waitFor();
-    await near(beside, "after Files and history");
+    await agent.waitFor();
+    await near(beside, "after the agent");
     await page.keyboard.press("Escape");
     await panel(page).waitFor({ state: "detached" });
     assert.equal(await page.evaluate(() => document.activeElement.dataset.task), key("T46"));

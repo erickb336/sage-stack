@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { isMainThread, parentPort, workerData } from "node:worker_threads";
 import { AGENT_QUIET_MS, DAY, DONE_MS, applyParts, boardRead, readCache, readChange, readHookNotes, readBoardSources, readOutside, outsideRound, gitInOutsideReader, buildBoardModel, cardCache, boardOverview, jsonCell, boardStats, logbookBytes, modelDelta, modelParts, modelText, taskPanel, landingRule, pageTaskFolder, agentWord, cap, find, placeOf } from "../core/index.mjs";
 import { gateMaterial } from "./material.mjs";
-import { failureOf, listPages, taskFiles } from "./pages.mjs";
+import { failureOf, listPages } from "./pages.mjs";
 import { briefAbout, changeText, designsOf, gateTitle, gotLine, logbookDir, notFoundPage, readJson, readerPage, recordedPages, runAbout, runFiles } from "./reader.mjs";
 
 const MARKDOWN = await import("./markdown.mjs").then(module => module.renderMarkdown, () => null);
@@ -188,7 +188,7 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
     const panel = model && taskPanel(model, key);
     if (!panel) return text(404, "This task is not on the board.");
     const task = model.tasks.find(item => item.key === key), dir = logbookDir(configured, task);
-    const folder = pageTaskFolder(panel.logbook, task.id), files = { ...taskFiles({ dir, logbook: panel.logbook, task: task.id, runs: panel.runs }), designs: designsOf(folder), recorded: recordedPages(task, folder) };
+    const folder = pageTaskFolder(panel.logbook, task.id), files = { ...folder ? listPages(folder) : { pages: null, more: false }, designs: designsOf(folder), recorded: recordedPages(task, folder) };
     const runs = panel.runs.map(run => ({ ...run, ...runFiles(dir, folder, task, run), ...(run.status === "failed" && { failure: failureOf({ dir, task, run: task.runs.find(item => item.id === run.id) }) }) }));
     const change = task.state === "merged" ? changeText(dir, folder, task, panel.runs) : undefined;
     return json(200, { ...panel, runs, files, brief: briefAbout(dir, task, panel.runs), ...(change !== undefined && { change }) });

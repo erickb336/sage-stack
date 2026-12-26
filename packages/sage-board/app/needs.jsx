@@ -96,7 +96,7 @@ export function Needs({ page, facts, all, project, q, open: asked, elsewhere, th
   const live = items.find(item => item.key === key) ?? facts.asking.find(item => item.key === key), writes = draft?.item.key === key, item = live ?? (writes ? draft.item : undefined), need = item?.say ? null : item?.need, asks = need?.gate || key && !item;
   const { gate, problem, full } = useGate(asks ? key : null, `${all.at} ${!!live}`, writes ? draft.text : null, text => setDraft(text === null ? null : { item, text })), about = item ? item.about : gate?.task.key, task = facts.tasks.get(about);
   const archived = all.projects.find(entry => entry.archived && entry.key === (item ?? task)?.project);
-  const design = gate && designOf(gate), open = asked === DESIGN ? design && placeOfItem(gate, design) : asked;
+  const design = gate && designOf(gate), open = asked === DESIGN ? gate && (design ? placeOfItem(gate, design) : `${gate.task.key}/${DESIGN}`) : asked;
   const told = !live && gate && (gate.answer || gate.answered) && <Answered gate={gate} archived={archived} />;
   const sent = all.answered.filter(item => !project || item.project === project), unsent = unsentOf(all, live ? [key] : []), under = stacked && !unsent.length && sent.find(item => item.key === last);
   useEffect(() => { if (q && key !== q) side.move(link({ q: key })); }, [q, key]);

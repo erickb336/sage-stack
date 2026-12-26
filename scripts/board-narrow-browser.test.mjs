@@ -43,7 +43,9 @@ const PAGES = [
   ["stats", "/app/#stats", ".chart", ".chart h2, .stat-tiles .l"],
   ["task", `/app/#task?key=${encodeURIComponent(KEY("T3"))}`, ".side .folds", ".side h2, .side b"],
   ["milestone", "/app/#milestone?key=" + encodeURIComponent(KEY("M1")), ".side ul", ".side h2, .side li a > span:first-child"],
-  ["run", `/app/#run?key=${encodeURIComponent(KEY("T3"))}&run=R30`, "[data-part=facts]", ".lv h1, .lv-facts p"],
+  ["run", `/app/#run?key=${encodeURIComponent(KEY("T3"))}&run=R30`, ".side .folds", ".side h2, .side b"],
+  ["files", `/app/#work?open=${encodeURIComponent(`${KEY("T3")}/notes.md`)}`, ".side iframe", ".side h2"],
+  ["design", `/app/#work?open=${encodeURIComponent(`${KEY("T10")}/design`)}`, ".side h2", ".side h2"],
 ];
 
 test("T1099 F-T1099-46, F-T1099-36, F-T1099-44, F-T1099-65, F-T1099-69: every app page reads at 390 and 1440 px with no sideways scroll, nothing cut at the right edge, and a visible task title", async t => {
@@ -134,7 +136,7 @@ test("F-T1168-7: at 390 px each control on Now, Work and an open task is a 44 px
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "dark" });
   t.after(() => context.close());
   const page = await context.newPage();
-  for (const [name, path, ready] of [["now", "/app/#now", ".hero .q"], ["work", "/app/#work", ".ktabs"], ["work-list", "/app/#work?view=list", ".wr"], ["files", `/app/#task?key=${encodeURIComponent(KEY("T2"))}&tab=log`, ".log"], ["task", `/app/#task?key=${encodeURIComponent(KEY("T2"))}`, ".side .folds"]]) {
+  for (const [name, path, ready] of [["now", "/app/#now", ".hero .q"], ["work", "/app/#work", ".ktabs"], ["work-list", "/app/#work?view=list", ".wr"], ["agent", `/app/#run?key=${encodeURIComponent(KEY("T3"))}&run=R30`, ".side .folds"], ["task", `/app/#task?key=${encodeURIComponent(KEY("T2"))}`, ".side .folds"]]) {
     await page.goto(`${base}${path}`);
     await page.locator(ready).first().waitFor();
     const small = await page.evaluate(() => [...document.querySelectorAll("button, select, input:not([type=radio], [type=checkbox]), summary, [role=tab], .chip")]

@@ -1,0 +1,127 @@
+import { tempDir } from "./test-env.mjs";
+import assert from "node:assert/strict";
+import { mkdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import test from "node:test";
+import { DESIGN, movedTo, opened, pageOf, withOpen } from "../packages/sage-board/app/address.js";
+import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
+import { boardOverview } from "../packages/sage-core/board-overview.mjs";
+import { loadBoardApp } from "../packages/sage-board/server.mjs";
+import { boardFacts, find, placeOf } from "../packages/sage-core/board-page.mjs";
+import { plainWords } from "../packages/sage-core/state-words.mjs";
+import { writeTasksLogbook } from "./fixtures/board-app.mjs";
+import { boardCommandPort } from "./fixtures/board-port.mjs";
+import { NOW, releasesSource, releasesTables } from "./fixtures/board-releases.mjs";
+import { quietBoard } from "./fixtures/quiet-board.mjs";
+
+const APP = loadBoardApp(new URL("../plugins/sage/board/app/", import.meta.url).pathname);
+const q = encodeURIComponent, BOOK = "shared/sample-app-abc123", T3 = `${BOOK}/T3`, NOTE = "OUTSIDE-THE-LOGBOOK";
+async function serve(t, edit) {
+  const dir = tempDir("sage-board-panels-", t), before = process.env.SAGE_WORKTREES;
+  process.env.SAGE_WORKTREES = join(dir, "worktrees");
+  t.after(() => { if (before === undefined) delete process.env.SAGE_WORKTREES; else process.env.SAGE_WORKTREES = before; });
+  const book = writeTasksLogbook(join(dir, "logbooks"), join(dir, "worktrees"), NOW, { documents: true });
+  edit?.({ dir, book });
+  const server = quietBoard({ sources: [{ id: "shared", path: join(dir, "logbooks"), label: "Shared" }], port: await boardCommandPort(), app: APP, clock: () => NOW });
+  t.after(() => server.close());
+  const { port } = await server.start();
+  await server.ready();
+  return async (path, options) => { const reply = await fetch(`http://127.0.0.1:${port}${path}`, options), body = await reply.text(); return { status: reply.status, body, data: reply.headers.get("content-type")?.includes("json") ? JSON.parse(body) : null }; };
+}
+const runPath = (key, id) => `/app/run/${Buffer.from(key).toString("base64url")}/${id}`;
+
+test("T1645: each old address opens its new place, also one inside a saved question", () => {
+  const work = open => `#work?open=${q(open)}`;
+  for (const [old, place] of [
+    [`#task?key=${q(T3)}`, work(T3)], [`#task?key=${q(T3)}&tab=artifacts`, work(T3)], [`#run?key=${q(T3)}&run=R5`, work(`${T3}/R5`)],
+    ["#project?key=shop", "#now?p=shop"], ["#overview?project=shop", "#now?p=shop"], ["#project=shop", "#now?p=shop"],
+    ["#tasks?project=shop", "#work?view=list&p=shop"], [`#tasks?project=shop&task=${q(T3)}`, `#work?view=list&p=shop&open=${q(T3)}`], [`#tasks?milestone=${q(`${BOOK}/M2`)}`, `#work?view=list&open=${q(`m.${BOOK}/M2`)}`],
+    ["#tasks?project=shop&since=1", "#stats?project=shop"], ["#pull-requests?project=shop", "#work?view=list&p=shop"], [`#milestone?key=${q(`${BOOK}/M2`)}`, work(`m.${BOOK}/M2`)],
+    [`#question?key=${q(`${BOOK}/G4`)}`, `#needs?q=${q(`${BOOK}/G4`)}`], [`#question?key=${q(`${BOOK}/G4`)}&open=${q("T10/page.md#h-plan")}`, `#needs?q=${q(`${BOOK}/G4`)}&open=${q(`${BOOK}/T10/page.md#h-plan`)}`],
+    [`#needs?q=${q(`${BOOK}/G4`)}&file=design`, `#needs?q=${q(`${BOOK}/G4`)}&open=design`], [`#needs?q=${q(`${BOOK}/G4`)}&file=${q("T10/report/R8")}`, `#needs?q=${q(`${BOOK}/G4`)}&open=${q(`${BOOK}/T10/report/R8`)}`],
+  ]) {
+    assert.equal(movedTo(old), place, old);
+    assert.equal(movedTo(place), null, `${place} is a place of the board, so Back does not leave it again`);
+  }
+});
+
+test("T1645: one address names each thing that a panel opens, over the page where the owner is", () => {
+  for (const [open, expected] of [
+    [T3, { task: T3, thing: null, run: null }], [`${T3}/R5`, { task: T3, thing: "R5", run: "R5" }], [`${T3}/design`, { task: T3, thing: DESIGN, run: null }],
+    [`${T3}/report/R5`, { task: T3, thing: "report/R5", run: null }], [`${T3}/designs/T4/a b.md#h-one`, { task: T3, thing: "designs/T4/a b.md#h-one", run: null }],
+    [`m.${BOOK}/M2`, { milestone: `${BOOK}/M2` }], [`r.${BOOK}/1.0`, { release: `${BOOK}/1.0` }],
+  ]) {
+    assert.deepEqual(opened(open), expected);
+    for (const page of ["#now?p=shop", "#agents?project=shop", "#work?view=time", `#needs?q=${q(`${BOOK}/G4`)}`]) {
+      const place = withOpen(page, open);
+      assert.equal(pageOf(place).open, open);
+      assert.equal(withOpen(place, null), page, "the panel closes on the page that it opened over");
+    }
+  }
+});
+
+test("T1645: an agent's own read gives its task's goal, its result, its files and its history; a run or a task that is not there is a plain 404", async t => {
+  const get = await serve(t), { status, data } = await get(runPath(T3, "R5"));
+  assert.equal(status, 200);
+  assert.deepEqual([data.run.id, data.run.role, data.run.model, data.run.report], ["R5", "code-reviewer", "opus", true]);
+  assert.match(data.result, /The limit change works and its tests pass\./);
+  assert.equal((await get(runPath(T3, "R7"))).data.goal.length > 0, true, "the goal comes from the kept brief");
+  assert.ok(data.log.length > 0 && data.log.every(event => event.at && event.text));
+  for (const path of [runPath(T3, "R999"), runPath(`${BOOK}/T999`, "R5"), runPath(T3, "R5%2F..%2FR7"), `${runPath(T3, "R5")}?x=1`]) assert.equal((await get(path)).status, 404, path);
+  assert.equal((await get(runPath(T3, "R5"), { method: "POST" })).status, 405);
+  assert.equal((await get(runPath(T3, "R5"), { headers: { "sec-fetch-site": "cross-site" } })).status, 403);
+});
+
+test("T1631 finding 5: a reports, briefs or kept folder that is a link shows nothing from outside the logbook", async t => {
+  const get = await serve(t, ({ dir, book }) => {
+    for (const name of ["reports", "kept", "briefs"]) {
+      const outside = join(dir, `outside-${name}`);
+      mkdirSync(join(book, name), { recursive: true });
+      renameSync(join(book, name), outside);
+      for (const [file, text] of [["R5.md", `STATUS done\nRESULT ${NOTE}\nGOAL ${NOTE}\n`], ["R7.md", `GOAL ${NOTE}\n`], ["R5.json", JSON.stringify({ text: `STATUS done\nRESULT ${NOTE}\n` })]]) writeFileSync(join(outside, file), text);
+      symlinkSync(outside, join(book, name));
+    }
+  });
+  for (const id of ["R5", "R7"]) {
+    const { status, body } = await get(runPath(T3, id));
+    assert.deepEqual([status, body.includes(NOTE)], [200, false], id);
+  }
+  for (const page of ["report/R5", "brief/R7"]) assert.doesNotMatch((await get(`/read/${Buffer.from(T3).toString("base64url")}/${page}`)).body, new RegExp(NOTE), page);
+});
+
+test("T1645: the jump box's read finds a file and an earlier agent by its words, and takes no other question", async t => {
+  const get = await serve(t), found = async words => (await get(`/app/find?q=${q(words)}`)).data;
+  assert.deepEqual((await found("retry design"))[0], { group: "Files", key: `${T3}/retry-design.md`, name: "retry-design.md", from: "Sample shared limits · sample-app" });
+  assert.deepEqual((await found("R5"))[0].key, `${T3}/R5`);
+  assert.deepEqual(await found("no such thing at all"), []);
+  for (const query of ["", "?q=a&x=1", "?q=a&q=b", `?q=${"a".repeat(121)}`]) assert.ok((await get(`/app/find${query}`)).status >= 400, query);
+  assert.equal((await get("/app/find?q=a", { headers: { "sec-fetch-site": "cross-site" } })).status, 403);
+});
+
+test("T1645: the jump box shows nine places, the exact ones first, and says how many match", () => {
+  const places = Array.from({ length: 12 }, (_, i) => placeOf({ group: "Tasks", key: `T${i + 1}`, name: `Sample list ${i + 1}`, from: "shop", id: `t${i + 1}`, exact: [`t${i + 1}`, `${i + 1}`] }));
+  const [shown, matches] = find(places, "sample list");
+  assert.deepEqual([shown.length, matches], [9, 12]);
+  assert.equal(find(places, "t11")[0][0].key, "T11");
+  assert.deepEqual(find(places, "nothing"), [[], 0]);
+});
+
+test("T1631 finding 12: a release shows with its milestones and its other tasks, and each task of it names it", () => {
+  const overview = boardOverview(buildBoardModel([releasesSource(releasesTables())], { now: NOW })), facts = boardFacts({ answered: [], ...overview }, { now: Date.parse(NOW), clock: String });
+  assert.ok(overview.releases.length > 1);
+  for (const release of overview.releases) {
+    const { own, total } = facts.progress(release.key);
+    assert.ok(total <= own.length);
+    for (const { task } of own) assert.ok(release.singles.includes(task.key) || release.milestones.includes(task.milestone.key), task.key);
+    for (const key of release.singles) assert.equal(facts.releaseOf(facts.byKey.get(key).task).key, release.key);
+  }
+  assert.ok(overview.releases.some(release => facts.progress(release.key).own.length > 0));
+  assert.equal(facts.releaseOf({ key: `${BOOK}/T999` }), null);
+});
+
+test("T1631 findings 7, 9, 11: a recorded text shows its words, with no Markdown marks and no written line break", () => {
+  for (const [text, words] of [
+    ["**Bold** words and `code`", "Bold words and code"], ["Refused:\\n- F-1 is open\\n- F-2 is open", "Refused:\n- F-1 is open\n- F-2 is open"], ["# A heading\ntext", "A heading\ntext"],
+    ["[the page](https://example.com/a_b)", "the page"], ["snake_case_name and 2 * 3 * 4", "snake_case_name and 2 * 3 * 4"], ["", ""],
+  ]) assert.equal(plainWords(text), words, text);
+});

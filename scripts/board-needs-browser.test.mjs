@@ -271,7 +271,7 @@ test("T1639 a new question takes no click and no key for 0.5 s", async t => {
 
 test("T1639 jump box: from each page one key finds a task by its number, its pull request or a part of its name, a milestone and an agent at work; Esc brings the focus back", async t => {
   const f = await board(t, "each"), page = await open(t, f, { hash: "#now" }), box = page.getByRole("combobox"), found = () => page.getByRole("option").evaluateAll(all => all.map(row => row.firstChild.textContent));
-  const PAGES = ["#now", "#needs", "#work", "#work?view=list", "#agents", "#stats", `#work?open=${q(key(SHOP, "T9"))}`, `#task?key=${q(key(SHOP, "T9"))}&tab=log`, `#run?key=${q(key(SHOP, "T9"))}&run=R1`];
+  const PAGES = ["#now", "#needs", "#work", "#work?view=list", "#agents", "#stats", `#work?open=${q(key(SHOP, "T9"))}`, `#run?key=${q(key(SHOP, "T9"))}&run=R1`];
   for (const hash of PAGES) {
     await page.goto(`${f.origin}/app/${hash}`);
     const from = page.locator(".nav [data-bar=work]");
@@ -294,7 +294,7 @@ test("T1639 jump box: from each page one key finds a task by its number, its pul
   for (const text of ["T9", "9", "#9", "t 9", "28", "PR 28", "check fix", "CHECKOUT F"]) await go(text, "Checkout fix", `open=${q(key(SHOP, "T9"))}`);
   assert.match(await side(page).locator("h2").first().innerText(), /Checkout fix/);
   await go("shari", "Sharing", `open=${q(`m.${key(SHOP, "M2")}`)}`);
-  await go("lead check", "Lead, Checkout fix", `#run?key=${q(key(SHOP, "T9"))}&run=`);
+  await go("lead check", "Lead, Checkout fix", `open=${q(`${key(SHOP, "T9")}/R`)}`);
 });
 
 test("T1639 jump box: the field keeps the focus and names the chosen row; the arrows go round; nothing found says what to try; a moved copy is not in the list", async t => {
@@ -492,7 +492,7 @@ test("F-T1639-11: the links of a question and of an answer keep the project filt
   await side(page).getByRole("link", { name: "See the costs first" }).click();
   await ready(page);
   await kept(at);
-  assert.match(await ask(page).getByRole("link", { name: "See it in The box" }).getAttribute("href"), new RegExp(`^${at.replace(/[?.]/g, "\\$&")}&file=`));
+  assert.match(await ask(page).getByRole("link", { name: "See it in The box" }).getAttribute("href"), new RegExp(`^${at.replace(/[?.]/g, "\\$&")}&open=${q(`${key(NOTES, "T1")}/box.html`)}$`));
   await page.route("**/api/answer", async route => { inChat(f, NOTES, "G1", "On their own"); await route.continue(); });
   await page.keyboard.press("1");
   await late(page).getByRole("link", { name: "See the answer" }).click();

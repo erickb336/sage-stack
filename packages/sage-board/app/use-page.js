@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { listLink, movedTo, opened, pageOf, taskLink, withOpen, workLink } from "./address.js";
+import { DESIGN, listLink, movedTo, opened, pageOf, taskLink, withOpen, workLink } from "./address.js";
 import { rowOf, selectRow } from "./keys.jsx";
 
 const note = more => history.replaceState({ ...history.state, ...more }, "");
@@ -14,7 +14,7 @@ function placeBeforeReload() { try { const [hash, place] = JSON.parse(sessionSto
 const baseOf = hash => { const { path, project, view } = pageOf(hash); return listLink(path, project, view); };
 const linksTo = href => [...document.querySelectorAll("a[href]")].filter(link => link.getAttribute("href") === href);
 const plainClick = event => !event.button && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
-const opensOver = (link, here) => { const to = pageOf(link.getAttribute("href")); return !!to.open && (link.matches('[href^="#work?open="]:not(.pillopt)') || here.path === "needs" && to.path === "needs"); };
+const opensOver = (link, here) => { const to = pageOf(link.getAttribute("href")); return !!to.open && (link.matches('[href^="#work?open="]:not(.pillopt)') || to.path === "needs" && (here.path === "needs" || to.open !== DESIGN)); };
 const trail = () => history.state?.trail ?? [];
 export const openedBefore = () => trail().at(-1);
 const samePlace = (one, other) => opened(one).task === opened(other).task;
@@ -52,8 +52,9 @@ export function usePage(ready) {
       note({ scroll: scrollY, ...!panel ? { focus: href, nth } : panel.matches(".jump") ? {} : { panel: { scroll: panel.scrollTop, focus: href, nth } } });
       if (!opensOver(link, here)) return;
       event.preventDefault();
-      const { open } = pageOf(href);
-      if (open !== here.open) side[here.open && !panel ? "swap" : "open"](open);
+      const { open, q } = pageOf(href);
+      if (open === here.open) return;
+      if (here.open && !panel) side.swap(open); else side.over(q && here.path === "needs" ? href : withOpen(location.hash, open));
     };
     const opens = ["click", "auxclick", "contextmenu"];
     addEventListener("hashchange", changed); addEventListener("scroll", placeOfShownPage, { passive: true }); addEventListener("pagehide", keepPlace); document.addEventListener("click", follow, true);
