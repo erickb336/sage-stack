@@ -72,7 +72,7 @@ const nextFrame = page => page.evaluate(() => new Promise(done => requestAnimati
 test("T1631 Now: the question in full with its choices, then each task in the order of what needs you, the projects and what you got today", async t => {
   const page = await open(t, await board(t, "question"));
   await hero(page).waitFor();
-  assert.deepEqual(await page.locator("main h2").allTextContents(), ["Your work now", "Needs you", "Projects", "What you got today"]);
+  assert.deepEqual(await page.locator("main h2").allTextContents(), ["Needs you", "Your work now", "Projects", "What you got today"]);
   assert.equal(await hero(page).locator(".q").textContent(), "Can a viewer copy a shared list into their own lists?", "the oldest question comes first");
   assert.equal(await hero(page).locator(".pill").textContent(), "1 of 3 · asked 3 h ago");
   assert.deepEqual(await lines(rowsOf(page)), ["Shared lists | waits for you", "Crash reports | waits for you", "Start page | waits for you", "Slow uploads | in Build", "Search filters | in Build", "Checkout fix | in Review", "Tag colours | in Plan", "Map colours | in Review · no agent works on it now · last activity 3 days ago"].map(line => assertedStep(line)));
@@ -342,6 +342,7 @@ test("T1631 widths and themes: nothing is wider than the screen, each text meets
     for (const theme of ["dark", "light"]) for (const width of [1440, 900, 390]) {
       const page = await open(t, f, { width, theme, ...paired && { hash: `#pair=${startLink(f.stateDir)}` } }), at = `${state}${paired ? ", paired" : ""}, ${width} px, ${theme}`;
       await page.locator(paired ? "[data-part=needs] button[data-key]:enabled" : "[data-part]").first().waitFor();
+      if (paired) { await page.getByRole("button", { name: "Close" }).click(); await page.keyboard.press("j"); await page.locator(".b kbd:visible").first().waitFor(); }
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth) <= width, `${at}: no sideways scroll`);
       assert.deepEqual((await page.evaluate(measureContrast)).filter(item => item.ratio < item.need), [], `${at}: AA contrast`);
       if (width === 390) assert.deepEqual(await page.locator("a:visible, button:visible").evaluateAll(all => all.filter(item => !item.closest("p") && item.getBoundingClientRect().height < 43.5 && !item.closest(".skip") && !item.matches(".skip")).map(item => item.textContent)), [], `${at}: touch size`);

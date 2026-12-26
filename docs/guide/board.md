@@ -80,11 +80,17 @@ The word at the top right says how fresh the page is: "live", "from 14:05, updat
 - **Needs you:** the oldest question in full, with its answers in a paired browser, the chief's pick first. A question that you cannot answer here says where to do it, for example "Merge it in the chief's chat." A problem shows here when no question waits, for example "Slow uploads stopped", with what happened and a request to copy for the chief.
 - **Your work now:** each started task that is not done, first those with a problem, then those that wait for you, then those that move. A row says "no agent works on it now" when nothing moves the task, and after one day also when the last activity was.
 - **Projects:** a click on a project filters the board.
-- **What you got today:** each task that was done today, with the text that its pull request has for users. A line shows where you looked last in this browser.
+- **What you got today:** each task that was done today, with the first line of its pull request's text for users that says what changed. A line shows where you looked last in this browser.
 
 ### Keys and small screens
 
-Press `?` for the keys. `1`, `2` and `3` answer the question on Now in a paired browser. `j` and `k` select a row, Enter opens it, and `u` goes up.
+Press `?` for the keys. `j` and `k` select a row or a question, Enter opens it, and `u` goes up.
+
+`1`, `2` and `3` answer a question in a paired browser, only while its card is selected or has the focus:
+
+- **To select it on Now,** press `j`: the question comes first. Tab goes to its answers.
+- **The numbers** show on the answers while the keys work.
+- **A design question** takes no number, because you look at the design first.
 
 The board works down to 390 px wide, with the bar at the bottom. It is for this Mac only: it has no remote access. A link from an older board still opens the right page.
 

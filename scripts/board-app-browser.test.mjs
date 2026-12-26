@@ -166,7 +166,7 @@ test("test oracle: the contrast helper fails grey #777 on white (4.48:1) and pas
   assert.deepEqual((await page.evaluate(measureContrast, [["low", "#low"], ["high", "#high"]])).flat().map(({ ratio, need }) => [ratio, need]), [[4.48, 4.5], [21, 4.5]]);
 });
 
-test("T1054: the keyboard reaches the skip link, each page link, the menu and the filter in order, with a visible focus ring", async t => {
+test("T1054: the keyboard reaches the skip link, each page link, the menu, the filter and the question in order, with a visible focus ring", async t => {
   const { page } = await open(t);
   const reached = [];
   for (let i = 0; i < 11; i++) {
@@ -176,7 +176,7 @@ test("T1054: the keyboard reaches the skip link, each page link, the menu and th
       return { name: element.getAttribute("aria-label") ?? element.textContent.trim(), ring: `${style.outlineStyle} ${style.outlineWidth}` };
     }));
   }
-  assert.deepEqual(reached.map(item => item.name), ["Go to the page", "sage, go to Now", "Now", "Needs you2 questions", "Work", "Agents", "Results", "Board menu", "All", "sample-app, needs you", "all work"]);
+  assert.deepEqual(reached.map(item => item.name), ["Go to the page", "sage, go to Now", "Now", "Needs you2 questions", "Work", "Agents", "Results", "Board menu", "All", "sample-app, needs you", "Read the full question"]);
   for (const item of reached) assert.equal(item.ring, "solid 2px", item.name);
 });
 

@@ -3,8 +3,8 @@ import { useAccess } from "./actions.jsx";
 import { openPanel } from "./panel.js";
 
 const KEYS = [
-  ["1 2 3", "Choose that answer"],
-  ["j k", "Next, previous"],
+  ["1 2 3", "Answer the selected question"],
+  ["j k", "Select the next, the previous"],
   ["Enter o", "Open"],
   ["u", "One step back"],
   ["g then i", "Needs you"],
@@ -31,7 +31,7 @@ export function useKeys(up) {
   now.current.up = up;
   useEffect(() => {
     const press = event => {
-      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || typing(event.target) || event.target.closest?.("dialog")) return;
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || typing(event.target) || document.querySelector("dialog[open]")) return;
       const { key } = event, g = Date.now() - now.current.g < G_WAIT, row = rowOf(document.activeElement);
       now.current.g = key === "g" && !g ? Date.now() : 0;
       if (g && key === "i") return document.querySelector(".nav [data-bar=needs]").click();
@@ -43,7 +43,7 @@ export function useKeys(up) {
       }
       if (key === "u" && now.current.up) { location.hash = now.current.up; return; }
       if (row && (key === "o" || (key === "Enter" && !document.activeElement.matches("a, button")))) { event.preventDefault(); return (row.matches("a, button") ? row : row.querySelector("a"))?.click(); }
-      if (/^[1-3]$/.test(key) && !event.repeat) (row?.querySelector("[data-key]") ? row : document.querySelector("[data-part=needs]"))?.querySelector(`[data-key="${key}"]`)?.click();
+      if (/^[1-3]$/.test(key) && !event.repeat) row?.querySelector(`[data-key="${key}"]`)?.click();
     };
     addEventListener("keydown", press);
     return () => removeEventListener("keydown", press);
@@ -54,6 +54,6 @@ export function KeyList() {
   const writes = useAccess();
   return <>
     <dl className="kv">{KEYS.map(([keys, what]) => <div key={keys}><dt>{keys.split(" ").map(one => one === "then" ? " then " : <kbd key={one}>{one}</kbd>)}</dt><dd>{what}</dd></div>)}</dl>
-    <p className="muted">They work when no text field has the focus.{writes === "unpaired" && " An answer needs a paired browser."}</p>
+    <p className="muted">They work when no text field has the focus. The numbers show on the answers while they work: select the question with j or Tab.{writes === "unpaired" && " An answer needs a paired browser."}</p>
   </>;
 }

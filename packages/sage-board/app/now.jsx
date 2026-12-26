@@ -37,19 +37,19 @@ function Work({ page, shown, project }) {
 function Asked({ item, task, onSent }) {
   const { need } = item, writes = useAccess(), next = nextStep(need);
   const full = need.gate && <a className="lnk" href={questionLink(need.key)}>{writes === "paired" && !next ? "See the costs first" : "Read the full question"}</a>;
-  if (need.gate && isDesign(need)) return <div className="btns"><a className="b first" href={task ? taskLink(task.key) : questionLink(need.key)} data-key="1">Open the design to answer</a></div>;
+  if (need.gate && isDesign(need)) return <div className="btns"><a className="b first" href={task ? taskLink(task.key) : questionLink(need.key)}>Open the design to answer</a></div>;
   if (next) return <div className="btns"><b>{next}</b>{full || task && <a className="lnk" href={taskLink(task.key)}>{task.pr ? "See the checks first" : "Open the task"}</a>}</div>;
   return <AnswerButtons key={need.key} need={need} onSent={onSent}>{full}</AnswerButtons>;
 }
 
 function Question({ item, count, rows, now, onSent }) {
   const { need } = item, task = need.task && rows.get(need.task.key), paired = useAccess() === "paired", text = questionText(need, item.task);
-  return <>
+  return <div data-nav tabIndex={-1}>
     <div className="nh"><h2 className="am">Needs you</h2><span className="pill">{[`1 of ${count}`, need.askedAt && `asked ${ago(need.askedAt, now)}`].filter(Boolean).join(" · ")}</span></div>
     <p className="q">{controlsShown(text)}</p>
     <p className="muted">{(task || item.name) && `${controlsShown(task?.name ?? item.name)} waits for this.`}{task?.pr && !need.gate && <> Its pull request is {task.prUrl ? <a href={task.prUrl} target="_blank" rel="noopener noreferrer">{prName(task.pr)}</a> : prName(task.pr)}.</>}{paired && need.gate && !isDesign(need) && hasPick(need) && " The first answer is the chief's pick."}</p>
     <Asked item={item} task={task} onSent={onSent} />
-  </>;
+  </div>;
 }
 
 function Problem({ problem, count }) {
@@ -122,7 +122,7 @@ function Got({ page, all, shown: scope, project, now }) {
 
 export function Now({ page, all, rows, project, now }) {
   const shown = all.projects.filter(item => project ? item.key === project : !item.archived);
-  return <div className="nowpage"><Work page={page} shown={shown} project={project} /><Hero page={page} all={all} rows={rows} project={project} now={now} /><Projects projects={page.projects} all={all} /><Got page={page} all={all} shown={shown} project={project} now={now} /></div>;
+  return <div className="nowpage"><Hero page={page} all={all} rows={rows} project={project} now={now} /><Work page={page} shown={shown} project={project} /><Projects projects={page.projects} all={all} /><Got page={page} all={all} shown={shown} project={project} now={now} /></div>;
 }
 
 export function Start({ archived, bar }) {
@@ -162,8 +162,8 @@ const Lines = ({ count }) => Array.from({ length: count }, (_, i) => <i classNam
 export const Loading = () => (
   <div role="status"><span className="sr">The board reads your projects. This takes a few seconds.</span>
     <div className="nowpage" aria-hidden="true">
-      <section className="nc work"><h2>Your work now</h2><Lines count={8} /></section>
       <section className="nc hero calm"><h2>Needs you</h2><p className="q muted">The board reads your projects.</p><p className="muted">This takes a few seconds.</p></section>
+      <section className="nc work"><h2>Your work now</h2><Lines count={8} /></section>
       <section className="nc"><h2>Projects</h2><Lines count={3} /></section>
       <section className="nc got"><h2>What you got today</h2><Lines count={2} /></section>
     </div>

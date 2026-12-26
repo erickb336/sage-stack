@@ -65,9 +65,10 @@ export function AnswerButtons({ need, archived = false, onSent, children }) {
       <label><b>{DESIGN_OPTIONS[1]}</b><br /><span className="muted">Your words go with your answer.</span><textarea value={words} maxLength={WORDS_MAX} rows={3} onChange={event => setWords(event.target.value)} /></label>
       <div className="btns"><button type="button" className="b first" disabled={off || !words.trim()} onClick={() => choose(need.options.indexOf(DESIGN_OPTIONS[1]), words)}>Send</button><button type="button" className="b" onClick={() => setWords(null)}>Back</button></div>
     </div>
-    : <div className="btns">{orderOf(need).map(([option, i], place) => (
-      <button type="button" key={option} className={`b${option === need.recommendation ? " first" : ""}`} disabled={off} data-key={place < 3 ? place + 1 : undefined} onClick={() => need.design && option === DESIGN_OPTIONS[1] ? setWords("") : choose(i)}>{option}{place < 3 && <kbd aria-hidden="true">{place + 1}</kbd>}</button>
-    ))}{children}</div>}
+    : <div className="btns">{orderOf(need).map(([option, i], place) => {
+      const digit = !need.design && place < 3 ? place + 1 : undefined;
+      return <button type="button" key={option} className={`b${option === need.recommendation ? " first" : ""}`} disabled={off} data-key={digit} onClick={() => need.design && option === DESIGN_OPTIONS[1] ? setWords("") : choose(i)}>{option}{digit && <kbd aria-hidden="true">{digit}</kbd>}</button>;
+    })}{children}</div>}
     {lost && <p className="muted then">You can answer again when the link is back.</p>}
     {archived && <p className="muted then">Restore the project to answer.</p>}
     {unsent}

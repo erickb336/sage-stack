@@ -213,7 +213,7 @@ for (const width of WIDTHS) {
     clicks++; await hero(page).getByRole("link", { name: "Open the design to answer" }).click();
     const decide = page.locator(`.lv-decide[data-decide="${w.key("G2")}"]`);
     await decide.getByRole("heading", { name: "Approve design v1 of the receipt mail?" }).waitFor();
-    assert.deepEqual(await decide.getByRole("button").allTextContents(), ["Approve1", "Approve with your words2", "New version3"]);
+    assert.deepEqual(await decide.getByRole("button").allTextContents(), ["Approve", "Approve with your words", "New version"]);
     assert.ok(await page.locator(".taskpage h1").boundingBox().then(box => box.y) < (await decide.boundingBox()).y, "the decision comes right under the title and the steps");
     const preview = decide.locator(".viewer");
     await preview.locator("iframe").waitFor();
@@ -447,7 +447,7 @@ for (const width of WIDTHS) {
 }
 
 const selected = page => page.evaluate(() => { const row = document.activeElement?.closest(".main [data-nav]"); return row && (row.dataset.need ?? row.dataset.answered ?? row.dataset.decide ?? row.getAttribute("href")); });
-test("T1250 keys: j and k move the selection, 1 to 3 answer the question on Now, a design question opens its page and never takes a key, and no key acts in a text field or with Ctrl, Cmd or Alt held", async t => {
+test("T1250 keys: j and k move the selection, the question on Now first, and no key acts in a text field or with Ctrl, Cmd or Alt held", async t => {
   const w = await answering(t), { page } = await newPage(t, 1440);
   await page.goto(`${w.origin}/app/`);
   await hero(page).waitFor();
@@ -460,37 +460,124 @@ test("T1250 keys: j and k move the selection, 1 to 3 answer the question on Now,
   await page.keyboard.press("Escape");
   await w.pair(page);
   await page.evaluate(() => document.activeElement?.blur());
-  const row = id => `#task?key=${encodeURIComponent(w.key(id))}`, places = await page.locator(".main [data-nav]").evaluateAll(rows => rows.map(item => item.getAttribute("href")));
+  const places = await page.locator(".main a[data-nav]").evaluateAll(rows => rows.map(item => item.getAttribute("href")));
   await page.keyboard.press("j");
-  assert.equal(await selected(page), places[0], "j selects the first row");
+  assert.equal(await hero(page).locator("[data-nav]:focus").count(), 1, "j selects the question");
+  await choices(page).first().waitFor();
+  for (const key of ["Control+2", "Meta+2", "Alt+2"]) await page.keyboard.press(key);
+  await page.keyboard.press("j");
+  assert.equal(await selected(page), places[0], "then the first task");
   for (let i = 0; i < places.length + 2; i++) await page.keyboard.press("j");
   assert.equal(await selected(page), places.at(-1), "j stops at the last row");
   await page.keyboard.press("k");
   assert.equal(await selected(page), places.at(-2), "k moves up");
-  for (const key of ["Control+2", "Meta+2", "Alt+2", "Control+j", "Meta+j", "Alt+j"]) await page.keyboard.press(key);
+  for (const key of ["Control+j", "Meta+j", "Alt+j"]) await page.keyboard.press(key);
   assert.equal(await selected(page), places.at(-2), "no key acts with Ctrl, Cmd or Alt held");
   await page.waitForTimeout(300);
   assert.equal(w.answered("G1"), null, "Ctrl, Cmd or Alt with a number answers nothing");
-  await choices(page).first().waitFor();
-  await page.keyboard.press("2");
-  assert.equal((await until(page, () => w.answered("G1")))?.answer, "no", "2 answers the question on Now with its second choice");
+});
 
-  await hero(page).locator(".q", { hasText: "Approve the design of" }).waitFor();
-  await page.keyboard.press("1");
-  await page.locator(".lv-decide h2", { hasText: "Approve design v1 of the receipt mail?" }).waitFor();
-  assert.equal(await page.evaluate(() => location.hash), row("T2"), "1 on a design question opens its task page");
-  await choices(page).first().waitFor();
-  await page.keyboard.press("1");
-  await page.waitForTimeout(300);
-  assert.equal(w.answered("G2"), null, "a number with nothing selected answers nothing on a task page");
+const hints = page => page.locator(".b kbd:visible").allTextContents();
+async function keyboard(t, options) {
+  const w = await answering(t, options), { page } = await newPage(t, 1440), sent = [];
+  page.on("request", request => request.url().endsWith("/api/answer") && sent.push(request.postDataJSON().gate));
+  await page.goto(`${w.origin}/app/`);
+  await w.pair(page);
+  await page.evaluate(() => document.activeElement.blur());
+  const quiet = async why => {
+    const before = sent.length;
+    assert.deepEqual(await hints(page), [], `${why}: no number shows`);
+    for (const key of ["1", "2", "3"]) await page.keyboard.press(key);
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    assert.deepEqual(sent.slice(before), [], `${why}: no key answers`);
+  };
+  return { w, page, quiet };
+}
 
-  await page.goto(`${w.origin}/app/#task?key=${encodeURIComponent(w.key("T3"))}`);
-  await page.locator(".lv-decide h2", { hasText: "Send crash reports on their own?" }).waitFor();
+test("F-T1631-9 Now: 1, 2 and 3 answer only the question that is selected or has the focus; the numbers show exactly then, and nothing moves", async t => {
+  const { w, page, quiet } = await keyboard(t, { design: false, more: 1 }), places = () => hero(page).locator(".btns > *").evaluateAll(all => all.map(item => JSON.stringify(item.getBoundingClientRect())));
+  const question = hero(page).locator(".q"), gates = { "Send crash reports on their own?": "G2", "Sample question number 1?": "G3" };
+  const next = async was => { await hero(page).locator(".q", { hasNotText: was }).waitFor(); await choices(page).first().waitFor(); return question.textContent(); };
   await choices(page).first().waitFor();
+  const before = await places();
+  await quiet("nothing selected");
+  await page.locator("[data-part=work] .nrow").nth(1).focus();
+  await quiet("another task selected");
+  await hero(page).getByRole("link", { name: "See the costs first" }).focus();
+  assert.deepEqual(await hints(page), ["1", "2"], "the focus is in the card");
+  await page.evaluate(() => document.activeElement.blur());
   await page.keyboard.press("j");
+  assert.deepEqual([await hints(page), await places()], [["1", "2"], before], "j selects the question, and no answer moves");
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.deepEqual(await hints(page), ["1", "2"], "also in a narrow window");
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  await page.keyboard.press("?");
+  await page.getByRole("dialog", { name: "Keys" }).waitFor();
+  await quiet("a dialog open");
+  await page.keyboard.press("Escape");
+  await page.locator("dialog").waitFor({ state: "detached" });
+  assert.deepEqual(await hints(page), ["1", "2"], "the selection comes back");
+
+  w.inChat("G1", "1");
+  const second = await next("Can a viewer copy a shared list?");
+  await quiet("another question took the place of the selected one");
+  await page.keyboard.press("j");
+  await page.keyboard.press("2");
+  assert.equal((await until(page, () => w.answered(gates[second])))?.answer, "no");
+  const third = await next(second);
+  await quiet("the next question after an answer");
+  await page.getByRole("link", { name: "See the costs first" }).focus();
   await page.keyboard.press("1");
-  assert.equal((await until(page, () => w.answered("G3")))?.answer, "yes", "1 answers the selected decision on a task page");
-  await shot(page, "keys-answered-1440");
+  assert.equal((await until(page, () => w.answered(gates[third])))?.answer, "yes", "1 answers from a link in the card");
+});
+
+test("F-T1631-9 Archive: while the confirm works and when it closes, 1, 2 and 3 answer nothing on the page behind it", async t => {
+  const { page, quiet } = await keyboard(t, { design: false });
+  await choices(page).first().waitFor();
+  let release;
+  const held = new Promise(done => { release = done; });
+  await page.route("**/api/archive", async route => { await held; await route.fulfill({ status: 200, contentType: "application/json", body: '{"ok":true,"text":"Archived"}' }); });
+  await page.keyboard.press("j");
+  await page.keyboard.press("g"); await page.keyboard.press("p");
+  await page.getByRole("button", { name: /^Archive / }).click();
+  await page.getByRole("button", { name: "Archive", exact: true }).click();
+  await page.getByText(/^Archiving /).waitFor();
+  await quiet("the confirm lost its button that had the focus");
+  release();
+  await page.locator("dialog").waitFor({ state: "detached" });
+  await page.getByRole("button", { name: "Undo" }).waitFor();
+  await quiet("the confirm closed");
+});
+
+test("F-T1631-9, F-T1631-32 task page and question page: the keys and their numbers wait until the question is selected; a design question and the question page take no key", async t => {
+  const { w, page, quiet } = await keyboard(t), show = (path, id) => page.goto(`${w.origin}/app/#${path}?key=${encodeURIComponent(w.key(id))}`);
+  await show("task", "T3");
+  await choices(page).first().waitFor();
+  await quiet("a task page with nothing selected");
+  await page.keyboard.press("j");
+  assert.deepEqual(await hints(page), ["1", "2"]);
+  await page.keyboard.press("1");
+  assert.equal((await until(page, () => w.answered("G3")))?.answer, "yes");
+
+  await show("question", "G1");
+  const answer = page.getByRole("radio", { name: /^yes/ });
+  await answer.focus();
+  await quiet("the question page");
+  assert.equal(await answer.isChecked(), false);
+
+  await show("task", "T2");
+  await page.getByRole("button", { name: "Approve", exact: true }).and(page.locator(":enabled")).waitFor();
+  await page.keyboard.press("j");
+  await quiet("a selected design question on its task page");
+  w.inChat("G1", "1");
+  await page.goto(`${w.origin}/app/#now`);
+  await hero(page).getByRole("link", { name: "Open the design to answer" }).waitFor();
+  await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.press("j");
+  await quiet("a selected design question on Now");
+  await page.keyboard.press("Enter");
+  await page.getByRole("heading", { name: "Approve design v1 of the receipt mail?" }).waitFor();
 });
 
 test("F-T1398-18, F-T1398-19, T1397: a double click or a double press of 1 answers only the question on screen at the first press, on Now and on the task page, also when the next question takes its place before the second press (the page clock stands still, so the gap is exact in the page's time); a held 1 answers once", async t => {
@@ -509,6 +596,7 @@ test("F-T1398-18, F-T1398-19, T1397: a double click or a double press of 1 answe
     await w.pair(page);
     await page.clock.pauseAt(Date.now() + LONGER_THAN_ANY_SETTLE);
     const question = level === "now" ? hero(page) : page.locator(".lv-decide[data-need]").first(), choice = question.locator("button[data-key]:not([disabled])").first();
+    const select = async () => { await page.evaluate(() => document.activeElement.blur()); await page.keyboard.press("j"); };
     const words = () => question.locator(level === "now" ? ".q" : "h2").textContent();
     const next = async shown => { for (let i = 0; i < 50 && await words() === shown; i++) await page.waitForTimeout(100); };
     const settle = async () => { for (let i = 0; i < 50 && !await choice.count(); i++) { await page.clock.runFor(LONGER_THAN_ANY_SETTLE); await page.waitForTimeout(100); } await choice.waitFor(); };
@@ -516,7 +604,7 @@ test("F-T1398-18, F-T1398-19, T1397: a double click or a double press of 1 answe
     for (const [how, gap] of PRESSES) {
       await settle();
       const shown = await words(), before = ids(), box = await choice.boundingBox();
-      if (how === "key") await question.focus();
+      if (how === "key") await select();
       const press = () => how === "click" ? page.mouse.click(box.x + box.width / 2, box.y + box.height / 2) : page.keyboard.press("1");
       await press();
       await next(shown);
@@ -529,7 +617,7 @@ test("F-T1398-18, F-T1398-19, T1397: a double click or a double press of 1 answe
     }
     await settle();
     const held = await words(), before = ids();
-    await question.focus();
+    await select();
     await page.keyboard.down("1");
     await next(held);
     await settle();
@@ -550,6 +638,7 @@ test("F-T1395-29 keys: when the recommended choice is not first in the logbook, 
   await hero(page).locator(".q", { hasText: "Send crash reports on their own?" }).waitFor();
   await choices(page).first().waitFor();
   assert.deepEqual(await choices(page).allTextContents(), ["no1", "yes2"], "Now: the recommended choice first, each with its key");
+  await page.keyboard.press("j");
   await page.keyboard.press("1");
   assert.equal((await until(page, () => w.answered("G2")))?.answer, "no", "1 records the first button that shows: option 2 in the logbook");
   await page.locator(`[data-answered="${w.key("G2")}"]`).getByRole("button", { name: "Undo" }).click();
@@ -574,7 +663,7 @@ test("T1250 keys: ? lists the keys and Esc closes the list; o opens the row; u g
   await page.keyboard.press("Escape");
   await page.locator("dialog").waitFor({ state: "detached" });
 
-  await page.keyboard.press("j");
+  await page.keyboard.press("j"); await page.keyboard.press("j");
   const first = await selected(page);
   await page.keyboard.press("o");
   await page.waitForFunction(hash => location.hash === hash, first);
