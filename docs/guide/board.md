@@ -68,14 +68,16 @@ The board opens on **Now**, and shows its last saved read at once, with its age,
 
 The word at the top right says how fresh the page is: "live", "from 14:05, updates now", or "not updated since 14:05" when a new read failed or the board lost its server. The answers wait until the link is back.
 
-**When the board cannot read a part of a logbook,** one note at the top of each page names the project and what is missing: "The board cannot read all of Sample notes. This page leaves out the agent runs."
+**With no project yet,** each page shows how to start one, and an example of what the page will show. The mark `EXAMPLE` says that it is not your work.
+
+**When the board cannot read a part of a logbook,** one note at the top of each page names the project and what is missing: "The board cannot read all of Sample notes. This page leaves out its agents." The note has a request to copy for the chief.
 
 - A count that may be higher shows as "3+", or as "?" when the board knows nothing.
-- **Needs you** shows the problem, with a request to copy for the chief.
+- **Needs you** never says that nothing needs you when the board cannot know it.
 
 ### Now
 
-- **Needs you:** the oldest question in full, with its answers in a paired browser, the chief's pick first. A problem shows here when no question waits, for example "Slow uploads stopped", with what happened and a request to copy for the chief.
+- **Needs you:** the oldest question in full, with its answers in a paired browser, the chief's pick first. A question that you cannot answer here says where to do it, for example "Merge it in the chief's chat." A problem shows here when no question waits, for example "Slow uploads stopped", with what happened and a request to copy for the chief.
 - **Your work now:** each started task that is not done, first those with a problem, then those that wait for you, then those that move. A row says "no agent works on it now" when nothing moves the task, and after one day also when the last activity was.
 - **Projects:** a click on a project filters the board.
 - **What you got today:** each task that was done today, with the text that its pull request has for users. A line shows where you looked last in this browser.
@@ -89,6 +91,8 @@ The board works down to 390 px wide, with the bar at the bottom. It is for this 
 <img alt="The page Now at the width of a phone, 390 pixels, with SAMPLE DATA: the question with its answers in one column, then your work now, and the bar with five pages at the bottom." src="../assets/board-phone.png" width="40%">
 
 ## Work, Agents and Results
+
+With all projects, each row names its project.
 
 - **Tasks:** every task, grouped by milestone, priority, chief or state. "may conflict" shows when another chief's open branch changes the same file. A task page shows its steps, its agents, its log and its decisions.
 - **Pull requests:** the tasks with a PR, grouped by the next action, with their clean cycles, CI and open findings. **Graph** draws which task waits for which.
@@ -135,9 +139,13 @@ With a paired browser, you can:
 | Archive or restore the project | `config archived=yes` or `no` ([Archive a project](#archive-a-project)) |
 | Stop the board | Nothing in a logbook. To open it again, send `show board`. |
 
-After an answer, the buttons wait for half a second, so a double click never answers the next question. When an answer does not arrive, the board says why and offers "Try again".
+After an answer, the buttons are dim for half a second, so a double click never answers the next question.
 
-The first answer wins. When you answered in a chat or on a card first, the board shows where and when, and a later board answer is not recorded. The board never merges: a merge that waits for you says "merge it in the chief's chat".
+When an answer does not arrive, the board says why. It offers "Try again" when a new try can help, and a new try never records a second answer.
+
+The first answer wins. When you answered in a chat or on a card first, the board shows where and when, and a later board answer is not recorded. The line "Not sent" with the answer that counts then stays on Now until you close it.
+
+The board never merges: a merge that waits for you says "merge it in the chief's chat".
 
 The question view and the reader show what the agents made: briefs, reports, Markdown pages and designs. They run no script of their own, and a design prototype runs in a sandbox that cannot act for the board.
 
