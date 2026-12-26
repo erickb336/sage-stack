@@ -3,7 +3,6 @@ const hashOf = (path, params) => { const text = Object.entries(params).filter(([
 export const nowLink = project => hashOf("now", { p: project });
 export const needsLink = ({ project, q, open } = {}) => hashOf("needs", { p: project, q, open });
 export const workLink = ({ view, project, open } = {}) => hashOf("work", { view, p: project, open });
-// open=<task key> | <task key>/R<n> | <task key>/design | <task key>/brief/R<n> | <task key>/report/R<n> | <task key>/<file of its pages folder>[#part] | m.<milestone key> | r.<project key>/<release>
 const MILESTONE = "m.", RELEASE = "r.", IN_TASK = /^(.+?\/T[1-9]\d*)(?:\/(.+))?$/;
 export const DESIGN = "design";
 export const taskLink = (key, thing) => workLink({ open: thing ? `${key}/${thing}` : key }), runLink = taskLink;

@@ -493,7 +493,8 @@ test("T1100: 100 slot renewals cause at most 1 full read of the logbook, and no 
   }
   await wait(900);
   await f.server.idle();
-  assert.ok(f.reads() - reads <= 1, `Expected at most one full read for 100 slot renewals, saw ${f.reads() - reads}`);
+  const full = f.reads() - reads;
+  assert.ok([0, 1].includes(full), `Expected at most one full read for 100 slot renewals, saw ${full}`);
   assert.equal(models(), shown);
 });
 
