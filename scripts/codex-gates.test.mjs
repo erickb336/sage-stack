@@ -5,12 +5,14 @@ import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { chmodSync, cpSync, existsSync, lstatSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { tool as codexTool } from "../plugins/sage-codex/skills/sage/sage.mjs";
 import { backed } from "./verdict-backing.mjs";
 import { QUESTION } from "./fixtures/question-message.mjs";
 import { capacityRequest } from "./fixtures/capacity-request.mjs";
+import { splitTest } from "./test-split.mjs";
+
+const test = splitTest();
 
 const SCRATCH_HOME = tempDir("sage-gates-home-");
 process.env.HOME = SCRATCH_HOME;

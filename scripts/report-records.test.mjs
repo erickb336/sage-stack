@@ -4,12 +4,15 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { after, afterEach, test } from "node:test";
+import { after, afterEach } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chiefFor, keepReport, recordReport, stopReport, storeDir } from "../plugins/sage/skills/sage/sage.mjs";
 import { readReport } from "../packages/sage-core/report-reader.mjs";
 import { QUESTION } from "./fixtures/question-message.mjs";
 import { fixClock } from "./fixed-clock.mjs";
+import { splitTest } from "./test-split.mjs";
+
+const test = splitTest();
 
 const TOOL = fileURLToPath(new URL("../plugins/sage/skills/sage/sage.mjs", import.meta.url));
 const SPY = fileURLToPath(new URL("kill-spy.mjs", import.meta.url));

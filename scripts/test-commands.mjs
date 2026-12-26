@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { readdirSync, realpathSync } from "node:fs";
+import { readFileSync, readdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -30,6 +30,13 @@ export function unrunTestFiles(root) {
   return allTestFiles(root).filter((file) => !/^scripts\/[^/]+$/.test(file)).sort();
 }
 
+export const readShard = (text) => {
+  const [n, m] = (/^(\d+)\/(\d+)$/.exec(text)?.slice(1) ?? []).map(Number);
+  return n >= 1 && n <= m ? [n, m] : undefined;
+};
+
+export const runsInEachShard = (file) => /^import .* from "\.\/test-split\.mjs";$/m.test(readFileSync(file, "utf8"));
+
 const USAGE = "usage: node scripts/test-commands.mjs [browser] [--list] [--all] [--shard <n>/<m>] [--test-<option>[ <value>]]... [<file filter>]...";
 
 const NODE_FLAGS = new Set(["--test-coverage-include-all", "--test-force-exit", "--test-only", "--test-randomize", "--test-update-snapshots"]);
@@ -53,13 +60,13 @@ function parseArgs(args, env = {}) {
   }
   options.shard ??= options.set === "test" ? env.TEST_SHARD : undefined;
   if (options.shard === undefined) return options;
-  const [, n, m] = options.shard.match(/^(\d+)\/(\d+)$/) ?? [];
-  if (!(Number(n) >= 1 && Number(n) <= Number(m))) return { error: `--shard takes <n>/<m> with 1 <= n <= m, not "${options.shard}"` };
-  return { ...options, shard: [Number(n), Number(m)] };
+  const shard = readShard(options.shard);
+  return shard ? { ...options, shard } : { error: `--shard takes <n>/<m> with 1 <= n <= m, not "${options.shard}"` };
 }
 
-function selectFiles(files, { filters, shard }) {
-  const sharded = shard ? files.filter((_, k) => k % shard[1] === shard[0] - 1) : files;
+function selectFiles(files, { filters, shard }, long) {
+  let k = 0;
+  const sharded = shard ? files.filter((file) => long(file) || k++ % shard[1] === shard[0] - 1) : files;
   return filters.length ? sharded.filter((file) => filters.some((filter) => file.includes(filter))) : sharded;
 }
 
@@ -81,7 +88,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realPath(process.argv[1
     console.error(`${options.error}\n${USAGE}`);
     process.exit(2);
   }
-  const set = testFiles(root)[options.set], files = selectFiles(set, options);
+  const long = (file) => runsInEachShard(join(root, file)), set = testFiles(root)[options.set], files = selectFiles(set, options, long);
   if (files.length === set.length && !options.all && !options.shard && (options.filters.length || options.node.length)) {
     console.error(`${options.filters.join(" ") || options.node.join(" ")} picks every test file; to run them all, give no argument or --all\n${USAGE}`);
     process.exit(2);
@@ -96,6 +103,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realPath(process.argv[1
   }
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT;
-  const run = spawnSync(process.execPath, ["--test", ...options.node, ...files], { cwd: root, env, stdio: "inherit" });
+  delete env.TEST_SHARD;
+  if (options.shard) env.TEST_SHARD = options.shard.join("/");
+  const nodeSortsAbsolutePathsFirst = files.map((file) => (long(file) ? join(root, file) : file));
+  const run = spawnSync(process.execPath, ["--test", ...options.node, ...nodeSortsAbsolutePathsFirst], { cwd: root, env, stdio: "inherit" });
   process.exit(run.status ?? 1);
 }
