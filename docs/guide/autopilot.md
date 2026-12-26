@@ -21,7 +21,7 @@ The merge check holds a pull request until all of these are true, on its exact h
 - **The lint check passes,** when the repository has lint rules. It checks only the lines that the pull request adds.
 - **A teammate's approval,** when the project has `team_review=yes` ([Team review on GitHub](team-review.md)).
 
-A **docs-only** pull request needs only its checks, and a review that the chief added later, whatever its size: every file is a page or a picture under a `docs` folder, or a README, CHANGELOG, LICENSE or CONTRIBUTING file. A skill, an agent file, a principle, an `AGENTS.md`, a `CLAUDE.md` or a file that one of them imports with `@` is not documentation. To add paths for one project, ask the chief, for example `sage config docs_paths=guides/**`.
+A **docs-only** pull request needs only its checks, and a review that the chief added later, whatever its size: every file is a page or a picture under a `docs` folder, or a README, CHANGELOG, LICENSE or CONTRIBUTING file. A skill, an agent file, a principle, an instruction file of the agents (`AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`, `CLAUDE.local.md` or a `.claude/rules` file) or a file that one of them imports with `@` is not documentation. To add paths for one project, ask the chief, for example `sage config docs_paths=guides/**`.
 
 ## Findings and repair rounds
 

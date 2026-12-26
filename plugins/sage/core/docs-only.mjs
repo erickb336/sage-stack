@@ -5,9 +5,9 @@ import { defaultBranch, readLocalGit } from "./local-git.mjs";
 const NAMES = ["readme", "changelog", "license", "contributing"];
 const PAGES = ["md", "rst", "adoc", "png", "jpg", "jpeg", "gif", "webp", "svg"], TEXT = ["md", "txt", "rst", "adoc"];
 const WIDE = ["x.mjs", "src/x.py", ".github/workflows/ci.yml"];
-const AGENT_TEXT = /(?:^|\/)(?:agents|claude)\.md$/i, FRONTMATTER = /^---\s*\n([\s\S]*?)---\s*\n?/;
+const AGENT_TEXT = /(?:^|\/)(?:agents(?:\.override)?|claude(?:\.local)?|\.claude\/rules\/.+)\.md$/i, FRONTMATTER = /^---\s*\n([\s\S]*?)---\s*\n?/;
 const NEVER = ["100755", "120000", "160000"];
-export const DOCS_RULE = "a .md, .rst, .adoc or picture file under a docs folder, or a README, CHANGELOG, LICENSE or CONTRIBUTING file with no extension or a .md, .txt, .rst or .adoc one; never an AGENTS.md or CLAUDE.md, a file that one of them imports with @, an executable file, a symlink or a file in a dot folder";
+export const DOCS_RULE = "a .md, .rst, .adoc or picture file under a docs folder, or a README, CHANGELOG, LICENSE or CONTRIBUTING file with no extension or a .md, .txt, .rst or .adoc one; never an instruction file of the agents (AGENTS.md, AGENTS.override.md, CLAUDE.md, CLAUDE.local.md or a .claude/rules file), a file that one of them imports with @, an executable file, a symlink or a file in a dot folder";
 
 function globPattern(glob) {
   let out = "";

@@ -267,7 +267,7 @@ A **docs-only** pull request can omit the usual review cycles after its checks p
 
 Documentation is a Markdown or picture file under a `docs` folder, or a README, CHANGELOG, LICENSE or CONTRIBUTING file, never executable and outside dot folders such as `.github`. Code, config and `.txt` files under `docs`, and skill, agent and principle files, are not documentation: skills, agents and principles steer agents.
 
-An `AGENTS.md`, a `CLAUDE.md` and a file that one of them imports with `@` steer agents too, so they need their review, also in a `docs` folder. See [Docs-only pull requests](autopilot.md#what-a-merge-needs).
+An instruction file of the agents (`AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`, `CLAUDE.local.md` or a `.claude/rules` file) and a file that one of them imports with `@` steer agents too. A pull request that changes one is not docs-only, also in a `docs` folder, so it needs the reviews of its task's route. See [Docs-only pull requests](autopilot.md#what-a-merge-needs).
 
 A risk flag adds the security review, and then a tiny task needs 2 clean cycles too. An arena adds the code review, and then a tiny task needs 1 clean cycle of that review, with no QA.
 
