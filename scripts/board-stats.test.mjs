@@ -7,6 +7,7 @@ import { logbookBytes } from "../packages/sage-core/storage.mjs";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { boardOverview, taskPanel } from "../packages/sage-core/board-overview.mjs";
+import { measureTotals } from "../packages/sage-core/usage.mjs";
 
 const NOW = "2026-11-13T12:00:00.000Z";
 const WEEKS_MONDAY_21_SEP_TO_9_NOV = ["2026-09-21", "2026-09-28", "2026-10-05", "2026-10-12", "2026-10-19", "2026-10-26", "2026-11-02", "2026-11-09"];
@@ -197,4 +198,9 @@ test("F-T1291-2: a week whose runs have no weighted count gives null, not 0; a w
   const runs = weeks.flatMap(([, own], w) => own.map((extra, i) => run(`R${w + 1}${i}`, "T1", `${WEEKS_MONDAY_21_SEP_TO_9_NOV[w]}T10:00:00Z`, `${WEEKS_MONDAY_21_SEP_TO_9_NOV[w]}T11:00:00Z`, "", extra)));
   const { perWeek } = boardStats(model(source("claude", [book("claude", "alpha-aaaaaa", "alpha", table({ tasks: [task("T1", "building")], runs }))])));
   assert.deepEqual(weeks.map(([name], w) => [name, perWeek.tokens[w]]), weeks.map(([name, , tokens]) => [name, tokens]));
+});
+
+test("F-T1646-1: a provider with the name of an object's own property has its own count", () => {
+  const { providers } = measureTotals([{ usage_provider: "constructor", tokens: "5" }, { usage_provider: "constructor" }]);
+  assert.deepEqual(Object.entries(providers), [["constructor", { tokens: 5, counted: 1, uncounted: 1 }]]);
 });

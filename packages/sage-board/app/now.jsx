@@ -8,7 +8,7 @@ import { ago, atLeast, clock, plural } from "./time.js";
 import { Timeline, useAxis } from "./timeline.jsx";
 import { Timed } from "./use-model.js";
 import { unseen } from "../../sage-core/board-page.mjs";
-import { CANNOT_TELL, FINISH_FROM, START_PHRASE, finishWords, isDesign, nextStep, prName, questionText, rangeOf, rangeWords } from "../../sage-core/state-words.mjs";
+import { UP_NEXT, CANNOT_TELL, FINISH_FROM, START_PHRASE, finishWords, isDesign, nextStep, prName, questionText, rangeOf, rangeWords } from "../../sage-core/state-words.mjs";
 
 const ROWS = 8, PROJECTS = 4, GOT = 3, SOON = 2;
 
@@ -20,7 +20,7 @@ function shownRows(rows) {
 
 function Work({ page, shown, project }) {
   const { rows, moving, still, next, done } = page, noRuns = unseen(shown, "runs"), axis = useAxis(false);
-  const counts = [["Not started", atLeast(next, unseen(shown))], ["Done today", atLeast(done.length, unseen(shown, "decisions")), "gd"]];
+  const counts = [[UP_NEXT, atLeast(next, unseen(shown))], ["Done today", atLeast(done.length, unseen(shown, "decisions")), "gd"]];
   if (still) counts.unshift(["No agent", atLeast(still, noRuns)]);
   return (
     <section className="nc work" aria-labelledby="work-h" data-part="work">

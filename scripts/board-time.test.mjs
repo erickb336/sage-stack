@@ -45,9 +45,9 @@ test("T1646: the other cases have no range, and each says its own words", t => {
   assert.deepEqual(says([["lead", 0.5, null]]).slice(0, 2), ["35 min to 1.1 h left", { key: "shared/sample-shop-5a0b1c/T1", low: 35, high: 65 }], "a lead that builds alone has a likely finish");
 });
 
-test("T1646: the bars come from the runs and the questions, one bar for the work of one step without a break", t => {
+test("T1646: the bars come from the runs and the questions, one bar for the work of one step without a break, and no step bar while a task waits for you", t => {
   const { bars } = cardOf(t, alpha([["lead", 5, 3], ["lead", 2, null], ["designer", 5, 4], ["implementer", 4, 3], ["implementer", 3.5, 2.5], ["code-reviewer", 1, null], ["toString", 1, 0.5]], { asks: { question: "Two?", options: "yes|no" }, asked: 0.5 }));
-  assert.deepEqual(bars, [["Plan", minutes(5), minutes(4)], ["Build", minutes(4), minutes(2.5)], ["Review", minutes(1), null], ["Lead", minutes(5), minutes(3)], ["Lead", minutes(2), null], ["Wait", minutes(0.5), null]]);
+  assert.deepEqual(bars, [["Plan", minutes(5), minutes(4)], ["Build", minutes(4), minutes(2.5)], ["Review", minutes(1), minutes(0.5)], ["Lead", minutes(5), minutes(3)], ["Lead", minutes(2), null], ["Wait", minutes(0.5), null]]);
 });
 
 test("T1646: a start in the future, an end before the start, no end and a broken time give no wrong bar and no error", t => {

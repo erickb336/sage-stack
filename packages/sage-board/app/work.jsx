@@ -94,12 +94,13 @@ function milestoneLines(cards) {
   return [...lines.values()].sort((a, b) => b.count - a.count).slice(0, LINES);
 }
 
+const countOf = cards => cards.filter(card => !card.end || card.today).length;
 function Column({ step, tone, cards, shown, all, setAll, context, scope, project, active }) {
   const name = step === "Done" ? DONE_TODAY : step, id = `col-${tone}`, asks = cards.filter(card => card.question).length, rest = cards.slice(shown.length), still = rest.filter(card => card.kind === "still").length;
   const unread = step === "Done" ? unseen(scope, "decisions") : unseen(scope), lines = step === UP_NEXT && cards.length > LONG && !all ? milestoneLines(rest) : [];
   return (
     <section className={`kcol ${tone}${active ? " on" : ""}`} aria-labelledby={id} data-column={step}>
-      <header><h2 id={id}>{name}</h2><span className="lab">{asks > 0 && <span className="am">{asks} for you<span> · </span></span>}{atLeast(cards.length, unread)}</span></header>
+      <header><h2 id={id}>{name}</h2><span className="lab">{asks > 0 && <span className="am">{asks} for you<span> · </span></span>}{atLeast(countOf(cards), unread)}</span></header>
       {cards.length ? <ul>{shown.map(card => <Card key={card.task.key} {...cardProps(card, context)} open={context.open === card.task.key} stop={context.stop === card.task.key} moved={context.moved?.key === card.task.key} />)}</ul>
         : <p className="muted kno">{unread ? CANNOT_TELL : step === "Done" ? "Nothing is done yet today." : "No task here."}</p>}
       {lines.length > 0 && <><p className="lab kthen">then, by milestone</p>{lines.map(({ milestone, project: of, count }) => <a key={milestone.key} className="kms" href={milestoneLink(milestone.key)}><b>{controlsShown(milestone.name)}{context.names.has(of) && <span className="muted">{controlsShown(context.names.get(of))}</span>}</b><span className="lab">{count}</span></a>)}</>}
@@ -127,7 +128,7 @@ function Board({ cards, moved, context, scope, project }) {
   const asks = columns.map(column => column.cards.some(card => card.question)), first = asks.includes(true) ? asks.indexOf(true) : [3, 2, 1, 0, 4].find(i => columns[i].cards.length) ?? 0, active = picked ?? first;
   const shown = columns.flatMap(column => column.shown), stop = shown.find(card => card.task.key === focused) ?? columns[active].shown[0] ?? shown[0];
   return <>
-    <div className="ktabs" role="group" aria-label="Column">{columns.map(({ step, short, cards }, i) => <button type="button" key={step} aria-pressed={active === i} onClick={() => { pick(i); setFocused(null); }} aria-label={`${step === "Done" ? DONE_TODAY : step}, ${plural(cards.length, "task")}${asks[i] ? ", needs you" : ""}`}><b>{cards.length}</b>{short}{asks[i] && <i className="amdot" />}</button>)}</div>
+    <div className="ktabs" role="group" aria-label="Column">{columns.map(({ step, short, cards }, i) => <button type="button" key={step} aria-pressed={active === i} onClick={() => { pick(i); setFocused(null); }} aria-label={`${step === "Done" ? DONE_TODAY : step}, ${plural(countOf(cards), "task")}${asks[i] ? ", needs you" : ""}`}><b>{countOf(cards)}</b>{short}{asks[i] && <i className="amdot" />}</button>)}</div>
     <div className="kan" role="group" aria-label="Task board. The arrow keys move between the cards." onKeyDown={arrow} onFocus={event => { const key = event.target.dataset.task; if (key) setFocused(key); }}>
       {columns.map((column, i) => <Column key={column.step} {...column} active={active === i} setAll={all => setUnfolded(all ? [...unfolded, column.step] : unfolded.filter(step => step !== column.step))} context={{ ...context, moved, stop: stop?.task.key }} scope={scope} project={project} />)}
     </div>
@@ -168,9 +169,9 @@ const STEP_GROUPS = [
   ["In review", "", card => card.step === "Review"],
   ["Building", "", card => card.step === "Build"],
   ["Planning", "", card => card.step === "Plan"],
-  ["Not started", "", () => true],
+  [UP_NEXT, "", () => true],
 ];
-const SHOWN_AS = ["Needs you", "Stopped or cannot start", "Ready to merge", "Fixing a problem", "In review", "Building", "Planning", "No agent works on it now", "Not started", DONE_TODAY, "Done earlier", "Stopped by you", MOVED];
+const SHOWN_AS = ["Needs you", "Stopped or cannot start", "Ready to merge", "Fixing a problem", "In review", "Building", "Planning", "No agent works on it now", UP_NEXT, DONE_TODAY, "Done earlier", "Stopped by you", MOVED];
 const stepGroup = card => STEP_GROUPS.find(([, , fits]) => fits(card))[0];
 const last = (list, value) => list.indexOf(value) + 1 || list.length + 1;
 const GROUPINGS = {
@@ -226,27 +227,27 @@ function chainsOf(cards) {
     if (!depths.has(card.task.key)) { depths.set(card.task.key, 0); depths.set(card.task.key, 1 + Math.max(-1, ...unmet(card).map(wait => depthOf(chain.get(wait.key), chain)))); }
     return depths.get(card.task.key);
   };
-  return [...chains].map(([key, chain]) => { const steps = []; for (const card of chain.values()) (steps[depthOf(card, chain)] ??= []).push(card); return { key, count: chain.size, steps: steps.filter(Boolean) }; });
+  return [...chains].map(([key, chain]) => { const steps = []; for (const card of chain.values()) (steps[depthOf(card, chain)] ??= []).push(card); return { key, count: chain.size, steps: steps.filter(Boolean) }; }).sort((a, b) => b.steps.length - a.steps.length || a.key.localeCompare(b.key, "en", { numeric: true }));
 }
 
 function Order({ cards, facts, context }) {
   const [unfolded, setUnfolded] = useKept("order", []), [most, setMost] = useKept("chains", GROUPS);
-  const free = cards.filter(isFree), alone = free.filter(card => !isLinked(card)), chains = useMemo(() => chainsOf(cards.filter(isLinked)), [cards]);
+  const free = cards.filter(isFree), alone = free.filter(card => !isLinked(card)), first = free.length - alone.length, chains = useMemo(() => chainsOf(cards.filter(isLinked)), [cards]);
   const waiting = useMemo(() => { const found = new Map(); for (const card of facts.cards) if (!card.task.ended) for (const { key } of unmet(card)) (found.get(key) ?? found.set(key, []).get(key)).push(card); return found; }, [facts.cards]);
   const elsewhere = card => [firstOf(unmet(card).map(wait => facts.byKey.get(wait.key)).filter(other => other && groupOf(other) !== groupOf(card)).map(other => `${other.task.name} is in ${placeOf(other)}`)),
     firstOf((waiting.get(card.task.key) ?? []).filter(other => groupOf(other) !== groupOf(card)).map(other => `${other.task.name} in ${placeOf(other)} waits for it`))].filter(Boolean).join(". ");
   const show = (card, more) => <Card key={card.task.key} {...cardProps(card, context)} {...isFree(card) && { tone: "gd", text: "" }} {...more} elsewhere={elsewhere(card)} open={context.open === card.task.key} stop />;
   const fold = (key, own) => unfolded.includes(key) ? own : own.slice(0, foldOf(null, own)), more = (key, hidden) => (hidden > 0 || unfolded.includes(key)) && <button type="button" className="kmore" onClick={() => setUnfolded(hidden ? [...unfolded, key] : unfolded.filter(item => item !== key))}>{hidden ? `Show ${hidden} more` : "Show fewer"}</button>;
-  if (!free.length && !chains.length) return <section className="nc none-found"><h2>No task waits for another one.</h2></section>;
   return <div className="order">
-    {free.length > 0 && <section className="nc wide" aria-label={cap(FREE)}>
-      <div className="nh"><h2 className="gd">{cap(FREE)}<span className="lab">{free.length}</span></h2>{free.length > alone.length && <span className="muted">{alone.length ? `${free.length - alone.length} of them` : "Each one"} {free.length - alone.length === 1 && alone.length ? "starts" : "start"} a chain below</span>}</div>
+    <section className="nc wide" aria-label={cap(FREE)}>
+      <div className="nh"><h2 className="gd">{cap(FREE)}<span className="lab">{free.length}</span></h2>{first > 0 && <span className="muted">{alone.length ? `${first} of them` : "Each one"} {alone.length && first > 1 ? "start" : "starts"} a chain below</span>}</div>
+      {!free.length && <p className="muted">No task is free to start now.</p>}
       {alone.length > 0 && <ul className="free">{fold("free", alone).map(card => show(card))}</ul>}
       {more("free", alone.length - fold("free", alone).length)}
-    </section>}
+    </section>
     {chains.slice(0, most).map(({ key, count, steps }) => {
       const [{ task }] = steps[0], { milestone } = task, place = context.names.get(task.project), shown = steps.map(own => fold(key, own)), hidden = count - shown.flat().length;
-      return <section key={key} className={`nc${steps.length > 2 ? " wide" : ""}`} aria-label={milestone?.name ?? NO_MILESTONE}>
+      return <section key={key} className={`nc ${["", "", "two"][steps.length] ?? "wide"}`} aria-label={milestone?.name ?? NO_MILESTONE}>
         <GroupHead name={milestone?.name ?? NO_MILESTONE} milestone={milestone} place={place} context={context} />
         <div className="chain">{shown.map((own, i) => <ul key={i}>{own.map(card => show(card, { place: "", ...isFree(card) && { tag: cap(FREE) } }))}</ul>)}</div>
         {more(key, hidden)}

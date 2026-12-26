@@ -57,7 +57,8 @@ function totalsOf(tasks) {
 
 function barsOf(task, at) {
   const { spans } = spansOf(task, at), minute = when => when === Infinity ? null : Math.round(when / MINUTE);
-  return KINDS.flatMap(kind => union(spans.get(kind)).map(([from, to]) => [kind, minute(from), minute(to)]));
+  const waits = union(spans.get("Wait"));
+  return KINDS.flatMap(kind => (NEWEST_FIRST.includes(kind) ? without(union(spans.get(kind)), waits) : union(spans.get(kind))).map(([from, to]) => [kind, minute(from), minute(to)]));
 }
 
 export function timesOf(tasks, rows, at) {

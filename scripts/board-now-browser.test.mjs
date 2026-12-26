@@ -27,7 +27,7 @@ test("T1631 Now: the question in full with its choices, then each task in the or
   const heard = await rowsOf(page).locator(".sr").allTextContents();
   assert.match(heard[0], /^, now in Plan\. Waits for you since \d\d:\d\d$/);
   assert.match(heard[3], /^, now in Build\. Build since \d\d:\d\d, Lead since \d\d:\d\d$/);
-  assert.deepEqual(await lines(page.locator("[data-part=work] .counts > div")), ["Tasks moving | 5", "No agent | 6", "Not started | 2", "Done today | 3"]);
+  assert.deepEqual(await lines(page.locator("[data-part=work] .counts > div")), ["Tasks moving | 5", "No agent | 6", "Up next | 2", "Done today | 3"]);
   assert.deepEqual(await lines(page.locator("[data-part=projects] li")), ["Sample maps | 1 moving, 3 with no agent, 0 done today | 1 question", "Sample notes | 2 moving, 1 with no agent, 1 done today | 1 question", "Sample shop | 2 moving, 2 with no agent, 2 done today | 1 question"]);
   assert.match((await lines(page.locator("[data-part=got] li")))[0], /^Order emails \| \d\d:\d\d \| Sample shop · Buyers get one email for each order\. Before, some got two\.$/);
   assert.match(await page.title(), /^\(3\) Now/);
