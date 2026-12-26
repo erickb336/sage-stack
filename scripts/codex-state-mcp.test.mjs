@@ -1335,7 +1335,7 @@ test("each tool writes the Codex logbook in CODEX_HOME/sage, and returns each re
   assert.match((await call("verdict", { task: "T1", kind: "checks-pass", sha: "abc" })).error, /^sage: "abc" is not a full commit SHA/);
   assert.equal(await call("verdict", { task: "T1", kind: "checks-pass", sha: SHA }), "T1 checks-pass · 1111111 · cycle 1");
   assert.match(readFileSync(join(logbook, "ledger.tsv"), "utf8"), new RegExp(`\\nT1\\t\\t${SHA}\\tchecks-pass\\t1\\t`));
-  assert.equal((await call("merge_check", { sha: SHA })).error, "sage: T1 has 2 gaps on this SHA:\n- T1 has open findings: F-T1-2. Triage each one, and repair each fix in a round (sage round T1).\n- T1: 0 of 1 clean cycles on this SHA; never recorded: review-clean, qa-pass. Run the next cycle of its reviews on this SHA and record each verdict.");
+  assert.equal((await call("merge_check", { sha: SHA })).error, "sage: T1 has 2 gaps on this SHA:\n- T1 has open findings: F-T1-2. Triage each one, and repair each fix in a round (commit the repair of round 1, then run sage task T1 set state=reviewing, then run the next cycle on that commit, then sage round T1).\n- T1: 0 of 1 clean cycles on this SHA; never recorded: review-clean, qa-pass. Run the next cycle of its reviews on this SHA and record each verdict.");
 
   assert.equal(await call("log", { task: "T1", decision: "T1 kept", why: "a test" }), "logged");
   assert.match((await call("log", { task: "T1", decision: "the owner said: wait", why: "chat", owner: "yes" })).error, /^sage: --owner takes only yes, on a task of a shared logbook: .* Without --owner, the line is written and holds no merge\. Nothing changed\.$/, "F-T1581-78: a legacy logbook has no session that could answer");

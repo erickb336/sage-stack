@@ -2009,7 +2009,7 @@ test("S4: every store that has verdicts on a SHA must pass, so a second store ca
   decoy.ok("verdict", "T1", "--sha", SHA, "--kind", "checks-pass");
   const [d, r] = [decoy.dir, real.dir];
   const todo = "To merge, make each one pass, or push a new commit and record its verdicts under the live tasks only.";
-  assert.equal(real.no("merge-check", "--sha", SHA), `sage: 2 tasks have verdicts on 6f7d487, and each must pass; 1 fails. ${r} T1 has 2 gaps on this SHA:\n- T1 has open findings: F-T1-1. Triage each one, and repair each fix in a round (sage round T1).\n- T1: 0 of 1 clean cycles on this SHA; never recorded: review-clean, qa-pass. Run the next cycle of its reviews on this SHA and record each verdict. ${todo}`);
+  assert.equal(real.no("merge-check", "--sha", SHA), `sage: 2 tasks have verdicts on 6f7d487, and each must pass; 1 fails. ${r} T1 has 2 gaps on this SHA:\n- T1 has open findings: F-T1-1. Triage each one, and repair each fix in a round (the chief brings T1 from framed to reviewing, then sage round T1).\n- T1: 0 of 1 clean cycles on this SHA; never recorded: review-clean, qa-pass. Run the next cycle of its reviews on this SHA and record each verdict. ${todo}`);
   real.ok("finding", "triage", "T1", "F-T1-1", "fix");
   real.ok("finding", "close", "T1", "F-T1-1");
   for (const kind of ["review-clean", "qa-pass"]) real.ok("verdict", "T1", "--sha", SHA, "--kind", kind);
@@ -2105,7 +2105,7 @@ test("F-R44-2: a refusal lists every failing task, marks an abandoned one, which
   s.ok("verdict", "T3", "--sha", SHA, "--kind", "findings");
   s.ok("finding", "triage", "T3", "F-T3-1", "fix");
   s.ok("finding", "close", "T3", "F-T3-1");
-  assert.equal(s.no("merge-check", "--sha", SHA, "--cycles", "1"), `sage: 3 tasks have verdicts on 6f7d487, and each must pass; 2 fail. ${s.dir} T2: 0 of 1 clean cycles on this SHA; never recorded: review-clean, qa-pass. Run the next cycle of its reviews on this SHA and record each verdict. ${s.dir} T3 has 4 gaps on this SHA:\n- ${closedOnly("F-T3-1", "medium", "T3", "T3 (abandoned)")}\n- T3 (abandoned): cycle 1 found problems on this SHA (findings). Repair, then review the new SHA.\n- T3 (abandoned): 0 of 1 clean cycles on this SHA; never recorded: review-clean, qa-pass. Run the next cycle of its reviews on this SHA and record each verdict.\n- T3 (abandoned): chief's step: checks-pass (no checks-pass on this SHA). The chief runs the checks on it and records checks-pass. To merge, make each one pass, or push a new commit and record its verdicts under the live tasks only.`);
+  assert.equal(s.no("merge-check", "--sha", SHA, "--cycles", "1"), `sage: 3 tasks have verdicts on 6f7d487, and each must pass; 2 fail. ${s.dir} T2: 0 of 1 clean cycles on this SHA; never recorded: review-clean, qa-pass. Run the next cycle of its reviews on this SHA and record each verdict. ${s.dir} T3 has 4 gaps on this SHA:\n- ${closedOnly("F-T3-1", "medium", "T3", "T3 (abandoned)").replace("a round (sage round T3)", "a task that has not ended (T3 is abandoned: push a new commit, and record its verdicts only there)")}\n- T3 (abandoned): cycle 1 found problems on this SHA (findings). Repair, then review the new SHA.\n- T3 (abandoned): 0 of 1 clean cycles on this SHA; never recorded: review-clean, qa-pass. Run the next cycle of its reviews on this SHA and record each verdict.\n- T3 (abandoned): chief's step: checks-pass (no checks-pass on this SHA). The chief runs the checks on it and records checks-pass. To merge, make each one pass, or push a new commit and record its verdicts under the live tasks only.`);
   const next = execFileSync("git",["-C",s.project,"-c","user.name=Test","-c","user.email=test@example.test",
     "commit-tree",`${SHA}^{tree}`,"-p",SHA,"-m","Review the new fixture head"],{encoding:"utf8"}).trim();
   clean("T1", next);
@@ -2415,7 +2415,7 @@ test("clean-rule: a cycle is clean when no medium or high finding is open, and a
   s.ok("finding", "triage", "T2", "F-T2-1", "fix");
   s.ok("finding", "close", "T2", "F-T2-1");
   s.ok("finding", "triage", "T2", "F-T2-2", "dismiss", "--reason", "moved to T9");
-  assert.equal(s.no("merge-check", "--sha", other, "--cycles", "1"), `sage: T2 has 3 gaps on this SHA:\n- ${closedOnly("F-T2-1", "medium", "T2")}\n- T2: cycle 1 found problems on this SHA (findings). Repair, then review the new SHA.\n- T2: 0 of 1 clean cycles on this SHA; never recorded: review-clean. Run the next cycle of its reviews on this SHA and record each verdict.`, "a cycle with a medium finding stays not clean");
+  assert.equal(s.no("merge-check", "--sha", other, "--cycles", "1"), `sage: T2 has 3 gaps on this SHA:\n- ${closedOnly("F-T2-1", "medium", "T2").replace("(sage round", "(the chief brings T2 from framed to reviewing, then sage round")}\n- T2: cycle 1 found problems on this SHA (findings). Repair, then review the new SHA.\n- T2: 0 of 1 clean cycles on this SHA; never recorded: review-clean. Run the next cycle of its reviews on this SHA and record each verdict.`, "a cycle with a medium finding stays not clean");
 });
 
 test("F-R50-1: a table that is not a regular file refuses with its path, never hangs, and a write leaves no temp file", () => {
@@ -2470,7 +2470,7 @@ test("F-R50-2: the merge check reads a logbook that is a link to a folder, as th
   real.ok("verdict", "T1", "--sha", SHA, "--kind", "checks-pass", "--pr", "5");
   finding(real, "T1", "--source", "security-reviewer", "--severity", "high", "--summary", "auth bypass");
   assert.equal(rows(join(moved, "book"), "ledger").length, 1, "the write went through the link");
-  assert.equal(real.no("merge-check", "--sha", SHA, "--cycles", "1"), `sage: 2 tasks have verdicts on 6f7d487, and each must pass; 1 fails. ${real.dir} T1 has 2 gaps on this SHA:\n- T1 has open findings: F-T1-1. Triage each one, and repair each fix in a round (sage round T1).\n- T1: 0 of 1 clean cycles on this SHA; never recorded: review-clean, qa-pass. Run the next cycle of its reviews on this SHA and record each verdict. To merge, make each one pass, or push a new commit and record its verdicts under the live tasks only.`);
+  assert.equal(real.no("merge-check", "--sha", SHA, "--cycles", "1"), `sage: 2 tasks have verdicts on 6f7d487, and each must pass; 1 fails. ${real.dir} T1 has 2 gaps on this SHA:\n- T1 has open findings: F-T1-1. Triage each one, and repair each fix in a round (the chief brings T1 from framed to reviewing, then sage round T1).\n- T1: 0 of 1 clean cycles on this SHA; never recorded: review-clean, qa-pass. Run the next cycle of its reviews on this SHA and record each verdict. To merge, make each one pass, or push a new commit and record its verdicts under the live tasks only.`);
   rmSync(real.dir);
   symlinkSync(real.dir, real.dir);
   assert.equal(real.no("merge-check", "--sha", SHA), `sage: the merge check cannot read ${real.dir} (ELOOP), so it refuses every merge. Ask the user to fix or remove ${real.dir}.`);
@@ -2604,7 +2604,7 @@ test("F-R64-1: a refused findings or qa-fail verdict names the finding first, so
   s.ok("finding", "triage", "T1", "F-T1-1", "dismiss", "--reason", "cosmetic");
   s.ok("finding", "triage", "T1", "F-T1-2", "fix");
   s.ok("finding", "close", "T1", "F-T1-2");
-  assert.equal(s.no("merge-check", "--sha", SHA, "--cycles", "1"), `sage: T1 has 2 gaps on this SHA:\n- ${closedOnly("F-T1-2")}\n- T1: cycle 1 found problems on this SHA (qa-fail). Repair, then review the new SHA.`, "the SHA stays blocked");
+  assert.equal(s.no("merge-check", "--sha", SHA, "--cycles", "1"), `sage: T1 has 2 gaps on this SHA:\n- ${closedOnly("F-T1-2").replace("(sage round", "(the chief brings T1 from framed to reviewing, then sage round")}\n- T1: cycle 1 found problems on this SHA (qa-fail). Repair, then review the new SHA.`, "the SHA stays blocked");
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "large", "--size", "large");
   assert.match(s.no("verdict", "T2", "--sha", SHA, "--kind", "findings"), /its cycle is clean: record this review's clean verdict \(review-clean, security-clean, ux-clean\)\. An open low finding never blocks a merge/);
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "inv", "--size", "investigate");
@@ -2771,7 +2771,7 @@ function openMedium() {
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "t2", "--size", "tiny");
   finding(s, "T1", "--source", "qa", "--severity", "medium", "--summary", "m1");
   for (const kind of ["checks-pass", "review-clean", "qa-pass"]) s.ok("verdict", "T1", "--sha", SHA, "--kind", kind);
-  assert.equal(s.no("merge-check", "--sha", SHA, "--cycles", "1"), "sage: T1 has open findings: F-T1-1. Triage each one, and repair each fix in a round (sage round T1).");
+  assert.equal(s.no("merge-check", "--sha", SHA, "--cycles", "1"), "sage: T1 has open findings: F-T1-1. Triage each one, and repair each fix in a round (the chief brings T1 from framed to reviewing, then sage round T1).");
   return s;
 }
 
@@ -2853,7 +2853,7 @@ test("F-R78-4: a table that cannot be read asks to fix its permissions, never to
   } finally {
     chmodSync(tasks, 0o644);
   }
-  assert.equal(s.no("merge-check", "--sha", SHA, "--cycles", "1"), "sage: T1 has open findings: F-T1-1. Triage each one, and repair each fix in a round (sage round T1).");
+  assert.equal(s.no("merge-check", "--sha", SHA, "--cycles", "1"), "sage: T1 has open findings: F-T1-1. Triage each one, and repair each fix in a round (the chief brings T1 from framed to reviewing, then sage round T1).");
 });
 
 test("F-R87-1: one repair starts two damaged tables again, and a repair that another damaged table refuses names the command with both", () => {

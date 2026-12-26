@@ -19,7 +19,7 @@ When a line says that a report `is kept, but not recorded yet` (the logbook was 
 
 A report with another STATUS or with RESULT INCOMPLETE says that its check did not finish, so it backs no verdict, and the state tool refuses one. A QA PASS is refused in the same way when its EVIDENCE has the line `- <key> could not run`, where the key is one word, such as `3`, `A3` or `dark-mode`. The state tool finds only this form. When a QA PASS says in other words that a check of the acceptance did not run, the state tool records `qa-pass`. Run QA again yourself, and do not report the task as ready before that result.
 
-Run the review or QA again under a new run. When the check cannot run on this machine, the chief takes it out of the acceptance, and the brief of the new run says so.
+Run the review or QA again under a new run. The findings of the first report still count: a medium or high one that you mark fix needs its repair, also when the new run passes. When the check cannot run on this machine, the chief takes it out of the acceptance, and the brief of the new run says so.
 
 In Codex, the tools of the same names do the same (`finding_add`, `run_done`, `verdict`).
 
