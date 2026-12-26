@@ -2586,8 +2586,8 @@ test("an open move gate shows under Needs you on the board, and no longer after 
   const w = moveWorld(t), plan = w.planOf(w.claude("move", "--preview"));
   w.claude("move", "--plan", plan);
   const need = boardOf(w).milestoneNeeds.find((n) => n.kind === "move");
-  assert.deepEqual([need?.title, need?.text], ["The move gate G2 waits for your answer", "Move the project project into one shared logbook? Answer the gate in the chat: the chief puts it to you word for word, with its options and its recommendation."]);
-  assert.match(renderBoardText(boardOf(w)), /The move gate G2 waits for your answer/);
+  assert.deepEqual([need?.title, need?.text], ["Move the project project into one shared logbook?", ""]);
+  assert.match(renderBoardText(boardOf(w)), /Needs you\n- Move the project project into one shared logbook\?\n/);
   w.claude("gate", "answer", "G2", "--option", "2");
   assert.equal(boardOf(w).milestoneNeeds.some((n) => n.kind === "move"), false);
 });
