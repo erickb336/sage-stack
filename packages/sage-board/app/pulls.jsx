@@ -2,9 +2,10 @@ import { Component, Suspense, lazy, useMemo, useState } from "react";
 import { GroupIcon } from "./icons.jsx";
 import { taskLink } from "./address.js";
 import { ChiefDot, chiefName, controlsShown, ofChief } from "./task.jsx";
-import { ago, plural } from "./time.js";
+import { ago, atLeast, plural } from "./time.js";
 import { useNow } from "./use-model.js";
-import { MARKS, UNKNOWN, prName } from "../../sage-core/state-words.mjs";
+import { unseen } from "../../sage-core/board-page.mjs";
+import { CANNOT_TELL, MARKS, UNKNOWN, prName } from "../../sage-core/state-words.mjs";
 
 const RECENT_DAYS = 7, DAY = 86_400_000, VIEW_KEY = "board-pr-view";
 const GROUPS = [
@@ -45,9 +46,9 @@ function cyclesText({ cycles }, group) {
   const carried = cycles.carriedFrom ? ` · carried from ${cycles.carriedFrom.slice(0, 7)}` : "";
   return `${group === "merged" ? plural(cycles.clean, "clean cycle") : `${cycles.clean} of ${cycles.required} clean cycles`}${carried}`;
 }
-const findingsText = ({ findings }) => findings.open ? `${findings.open} open · ${findings.worst}` : `0 open${findings.closed ? ` · ${findings.closed} closed` : ""}`;
+const findingsText = ({ findings }, unknown) => unknown ? `findings ${UNKNOWN}` : findings.open ? `${findings.open} open · ${findings.worst}` : `0 open${findings.closed ? ` · ${findings.closed} closed` : ""}`;
 
-function Row({ task, group, now, prs }) {
+function Row({ task, group, now, prs, noFindings }) {
   const later = Date.parse(task.doneAt) - Date.parse(now) > 60_000;
   const age = group === "merged" ? task.doneAt && (later ? "merge time is in the future" : `merged ${ago(task.doneAt, now)}`) : task.lastActivity && ago(task.lastActivity, now);
   return (
@@ -73,7 +74,7 @@ function Row({ task, group, now, prs }) {
       <div className="facts">
         <span className="cyc">{task.pr && cyclesText(task, group)}</span>
         <span className={`ci ${task.ci ?? UNKNOWN}`}>{task.pr && (CI[task.ci] ?? `CI ${UNKNOWN}`)}</span>
-        <span className={`find${task.findings.open ? " open" : ""}`}>{task.pr && findingsText(task)}</span>
+        <span className={`find${task.findings.open ? " open" : ""}`}>{task.pr && findingsText(task, noFindings)}</span>
         <span className="age">{age || `age ${UNKNOWN}`}</span>
       </div>
     </li>
@@ -125,11 +126,11 @@ export function Pulls({ model, chief = null }) {
             {[["list", "List"], ["graph", "Graph"]].map(([key, name]) => <button type="button" key={key} aria-pressed={view === key} onClick={() => setView(key)}>{name}</button>)}
           </div>
           <span className="grow" />
-          <span className="hint" role="status">{open} open {open === 1 ? "PR" : "PRs"}</span>
+          <span className="hint" role="status">{atLeast(open, unseen(model.scope))} open {open === 1 ? "PR" : "PRs"}</span>
         </div>
       )}
       {!groups.length
-        ? <p className="empty card">No pull request yet. A task opens one when its build starts.</p>
+        ? <p className="empty card">{unseen(model.scope, "decisions") ? CANNOT_TELL : "No pull request yet. A task opens one when its build starts."}</p>
         : view === "graph"
           ? <Contained><Suspense fallback={<p className="loading" role="status">Loading the graph.</p>}><Graph data={graph} /></Suspense></Contained>
           : groups.map(group => (
@@ -141,7 +142,7 @@ export function Pulls({ model, chief = null }) {
                 <span className="grow" />
                 <span className="hint">{group.hint}</span>
               </div>
-              <ul className="rows">{group.tasks.map(task => <Row key={task.key} task={task} group={group.key} now={now} prs={prs} />)}</ul>
+              <ul className="rows">{group.tasks.map(task => <Row key={task.key} task={task} group={group.key} now={now} prs={prs} noFindings={unseen(model.scope.filter(item => item.key === task.project), "findings")} />)}</ul>
             </section>
           ))}
       {view === "list" && groups.length > 0 && <p className="none">Older merged PRs and abandoned tasks are on the <a href="#tasks">Tasks page</a>.</p>}

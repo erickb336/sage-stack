@@ -10,7 +10,7 @@ export const projectOfKey = (projects, key) => projects.find(project => project.
 
 export function projectView(model, project) {
   const live = new Set(model.projects.filter(item => !item.archived).map(item => item.key)), own = row => project ? row.project === project.key : live.has(row.project);
-  return { ...model, tasks: model.tasks.filter(own), needs: model.needs.filter(need => need.project === null || own(need)), milestones: model.milestones.filter(own), chiefs: model.chiefs.filter(own), agents: model.agents.filter(own) };
+  return { ...model, scope: project ? [project] : model.projects.filter(item => live.has(item.key)), tasks: model.tasks.filter(own), needs: model.needs.filter(need => need.project === null || own(need)), milestones: model.milestones.filter(own), chiefs: model.chiefs.filter(own), agents: model.agents.filter(own) };
 }
 
 const MOST = 4, FIRST = 3;

@@ -4,8 +4,9 @@ import { listLink, milestoneLink, nowLink, questionLink, taskLink } from "./addr
 import { AnswerButtons, SentLine, hasPick } from "./answers.jsx";
 import { openPanel } from "./panel.js";
 import { controlsShown } from "./task.jsx";
-import { ago, clock, plural } from "./time.js";
-import { START_PHRASE, isDesign, prName, problemWords, questionText } from "../../sage-core/state-words.mjs";
+import { ago, atLeast, clock, plural } from "./time.js";
+import { unseen } from "../../sage-core/board-page.mjs";
+import { CANNOT_TELL, START_PHRASE, isDesign, prName, questionText } from "../../sage-core/state-words.mjs";
 
 const ROWS = 8, PROJECTS = 4, GOT = 3;
 const TONE = { asks: "am", problem: "rd" };
@@ -20,15 +21,15 @@ function shownRows(rows) {
   return [...first, ...still.slice(0, ROWS - first.length)];
 }
 
-function Work({ page, project }) {
-  const { rows, moving, still, next, done } = page;
-  const counts = [["Not started", next], ["Done today", done.length, "gd"]];
-  if (still) counts.unshift(["No agent", still]);
+function Work({ page, shown, project }) {
+  const { rows, moving, still, next, done } = page, noRuns = unseen(shown, "runs");
+  const counts = [["Not started", atLeast(next, unseen(shown))], ["Done today", atLeast(done.length, unseen(shown, "decisions")), "gd"]];
+  if (still) counts.unshift(["No agent", atLeast(still, noRuns)]);
   return (
     <section className="nc work" aria-labelledby="work-h" data-part="work">
       <div className="nh"><h2 id="work-h">Your work now</h2><a className="pill" href={listLink("tasks", project)}>{rows.length > ROWS ? `all ${rows.length}` : "all work"}</a></div>
-      <div className="nrows">{rows.length ? shownRows(rows).map(row => <Row key={row.key} taskKey={row.key} name={row.name} kind={row.kind} text={row.text} step={row.step} />) : <p className="muted">{project ? "Nothing moves in this project." : "Nothing moves."}</p>}</div>
-      <dl className="counts"><div><dt>Tasks moving</dt><dd className="big">{moving}</dd></div>{counts.map(([label, count, tone]) => <div key={label}><dt>{label}</dt><dd className={tone}>{count}</dd></div>)}</dl>
+      <div className="nrows">{rows.length ? shownRows(rows).map(row => <Row key={row.key} taskKey={row.key} name={row.name} kind={row.kind} text={row.text} step={row.step} />) : <p className="muted">{unseen(shown) ? CANNOT_TELL : project ? "Nothing moves in this project." : "Nothing moves."}</p>}</div>
+      <dl className="counts"><div><dt>Tasks moving</dt><dd className="big">{atLeast(moving, noRuns)}</dd></div>{counts.map(([label, count, tone]) => <div key={label}><dt>{label}</dt><dd className={tone}>{count}</dd></div>)}</dl>
     </section>
   );
 }
@@ -54,7 +55,7 @@ function Question({ item, count, rows, now, onSent }) {
 }
 
 function Problem({ problem, count }) {
-  const { say, more, copy } = problemWords(problem), task = problem.task?.key ?? problem.need?.task?.key, milestone = problem.need?.milestone;
+  const { say, more, copy } = problem, task = problem.task?.key ?? problem.need?.task?.key, milestone = problem.need?.milestone;
   return <>
     <div className="nh"><h2 className="rd">A problem</h2><span className="pill">1 of {count}</span></div>
     <p className="q">{controlsShown(say)}</p>
@@ -83,20 +84,20 @@ export function Hero({ page, all, rows, project, now }) {
       {kind === "need" ? <Question key={questions[0].need.key} item={questions[0]} count={questions.length} rows={rows} now={now} onSent={() => box.current.focus({ preventScroll: true })} />
         : kind === "bad" ? <Problem problem={problems[0]} count={problems.length} /> : <Calm moving={page.moving} still={page.still} />}
       {last && <SentLine key={last.key} item={last} />}
-      {kind === "need" && problems.length > 0 && <p className="rd then">Also: {controlsShown(problemWords(problems[0]).say)}</p>}
+      {kind === "need" && problems.length > 0 && <p className="rd then">Also: {controlsShown(problems[0].say)}</p>}
     </section>
   );
 }
 
 const weight = project => project.questions * 100 + project.problem * 50 + project.moving;
-function Projects({ projects }) {
+function Projects({ projects, all }) {
   const many = projects.length > PROJECTS, shown = many ? [...projects].sort((a, b) => weight(b) - weight(a)).slice(0, PROJECTS) : projects;
   return (
     <section className="nc" aria-labelledby="projects-h" data-part="projects">
       <h2 id="projects-h">Projects</h2>
       <ul className="plist">{shown.map(project => (
         <li key={project.key}><a href={nowLink(project.key)} data-project={project.key}>
-          <span><b>{controlsShown(project.name)}</b><span className="muted">{[project.moving && `${project.moving} moving`, project.still && `${project.still} with no agent`, `${project.done} done today`].filter(Boolean).join(", ")}</span></span>
+          <span><b>{controlsShown(project.name)}</b><span className="muted">{[project.moving && `${project.moving} moving`, project.still && `${project.still} with no agent`, !unseen(all.projects.filter(item => item.key === project.key), "decisions") && `${project.done} done today`].filter(Boolean).join(", ")}</span></span>
           {project.questions > 0 ? <span className="am">{plural(project.questions, "question")}</span> : project.problem && <span className="rd">a problem</span>}
         </a></li>
       ))}</ul>
@@ -105,9 +106,8 @@ function Projects({ projects }) {
   );
 }
 
-function Got({ page, all, project, now }) {
+function Got({ page, all, shown: scope, project, now }) {
   const seen = useSeen(), texts = new Map(all.got.map(item => [item.key, item.text])), names = new Map(page.projects.map(item => [item.key, item.name]));
-  const blind = all.projects.filter(item => (project ? item.key === project : !item.archived) && item.unread.some(book => book.tables.includes("decisions")));
   const shown = page.done.slice(0, GOT), fresh = seen === null ? 0 : page.done.filter(task => Date.parse(task.doneAt) > Date.parse(seen)).length;
   const row = task => (
     <li key={task.key}><a href={taskLink(task.key)} data-task={task.key} data-nav><b>{controlsShown(task.name)}</b><time dateTime={task.doneAt}>{clock(task.doneAt, now)}</time>
@@ -116,14 +116,14 @@ function Got({ page, all, project, now }) {
   return (
     <section className="nc got" aria-labelledby="got-h" data-part="got">
       <div className="nh"><h2 id="got-h">What you got today</h2><a className="pill" href={listLink("stats", project)}>all results</a></div>
-      {shown.length ? <ul>{shown.slice(0, fresh).map(row)}{fresh > 0 && fresh < shown.length && <li className="seen">you looked here at {clock(seen, now)}</li>}{shown.slice(fresh).map(row)}</ul> : !blind.length && <p className="muted">Nothing yet today.</p>}
-      {blind.length > 0 && <p className="rd">The board cannot read the done times of {blind.map(item => controlsShown(item.name)).join(", ")}.</p>}
+      {shown.length ? <ul>{shown.slice(0, fresh).map(row)}{fresh > 0 && fresh < shown.length && <li className="seen">you looked here at {clock(seen, now)}</li>}{shown.slice(fresh).map(row)}</ul> : <p className="muted">{unseen(scope, "decisions") ? CANNOT_TELL : "Nothing yet today."}</p>}
     </section>
   );
 }
 
 export function Now({ page, all, rows, project, now }) {
-  return <div className="nowpage"><Work page={page} project={project} /><Hero page={page} all={all} rows={rows} project={project} now={now} /><Projects projects={page.projects} /><Got page={page} all={all} project={project} now={now} /></div>;
+  const shown = all.projects.filter(item => project ? item.key === project : !item.archived);
+  return <div className="nowpage"><Work page={page} shown={shown} project={project} /><Hero page={page} all={all} rows={rows} project={project} now={now} /><Projects projects={page.projects} all={all} /><Got page={page} all={all} shown={shown} project={project} now={now} /></div>;
 }
 
 export function Start({ archived }) {

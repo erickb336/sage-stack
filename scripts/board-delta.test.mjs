@@ -171,7 +171,7 @@ test("F-T1374-76: a task's repair reaches a page in a delta, so the page's headl
   }, model => repairsOf(model)?.includes("qa-fail"));
   await same(f, page);
   assert.equal(page.kinds().filter(kind => kind === "model").length, 1, "the repair came as a delta, not a second model");
-  assert.equal(headlineOf(page.page.model, String).say, "sample-app: Sample shared limits waits for a repair, and the board cannot tell if a chief repairs it.", "this logbook has no chiefs file");
+  assert.equal(headlineOf(page.page.model, String).say, "sample-app: Sample shared limits waits for a repair.");
   await f.change(tables => { tables.gates.push({ id: "G9", task: "T3", question: "Sample: one limit for both providers?", options: "A: yes|B: no", recommendation: "A: yes", answer: "", at: new Date().toISOString() }); }, model => model.needs.some(need => need.gate === "G9"));
   await same(f, page);
   assert.equal(headlineOf(page.page.model, String).say, "sample-app asks: Sample: one limit for both providers?", "T1396: a new question turns the headline");

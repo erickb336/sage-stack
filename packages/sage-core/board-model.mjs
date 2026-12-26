@@ -3,7 +3,7 @@ import { basename, isAbsolute } from "node:path";
 import { READ_LIMIT, githubRepository, hookProvider, outsideCounts } from "./board-reader.mjs";
 import { HOLD_OPTIONS, LINE, PRIORITIES, TASK_ADDED, TASK_KINDS, boardAnswer, findingMoveOf, gateDigest, openGate, maxAgents, mayRun, optionsOf, proposalOf, queueOrder } from "./logbook-fields.mjs";
 import { ENDED, MET, breakdownGate, dead, gateLines, lostWhy, milestoneName, milestoneWordOf, namedText, progressOf, progressText, releasesOf, shownGraph, shownMilestoneState, shownWaits, waitGraph, waitsOf } from "./milestone-rules.mjs";
-import { MOVED_COPY, chiefName, taskWord } from "./state-words.mjs";
+import { MOVED_COPY, TABLE_FACTS, chiefName, taskWord } from "./state-words.mjs";
 import { AGENT_QUIET_MS, agentFlag, agentFlagAt, flagRank, needsLook, usualTop } from "./agent-flag.mjs";
 import { offerOf, replaceOf } from "./chiefs.mjs";
 import { boardChiefs } from "./chief-live.mjs";
@@ -331,7 +331,7 @@ function card(source, project, group, task, now, graph, landing, waits, moved) {
   const head = pr?.data.head ?? reviewed;
   const headBasis = pr?.data.head ? "observed" : head ? "ledger" : null;
   const route = task.route.split(",").filter(Boolean), build = route.includes("build");
-  const judged = build ? !!head : true;
+  const judged = !cannotRead(project, "ledger") && (!build || !!head);
   const verified = ["verified", "pr-ready"].includes(task.state) && build;
   const checked = verified && head && landing ? landing(source.id, head, task.pr, project) : null;
   outside ||= !!checked;
@@ -725,7 +725,6 @@ function sourceNeeds(source) {
     key: `${source.id}/source`, source: source.id, sourceLabel: source.label, projectName: "every project", group: null, archived: false }] : [];
 }
 
-const TABLE_FACTS = { tasks: "its tasks", runs: "the agent runs", findings: "the findings", ledger: "the review results", gates: "the questions", decisions: "the done times and decisions of its tasks", milestones: "the milestones" };
 const TABLE_NAMES = Object.keys(TABLE_FACTS);
 const TABLE_FILE = new RegExp(`^(${[...TABLE_NAMES, "releases", "programs"].join("|")}): (.*)$`);
 const unreadable = project => project.diagnostics.filter(message => !/^(milestones|programs|releases|observations|checkout|bindings|chiefs|sources|artifact [^:]*): /.test(message));

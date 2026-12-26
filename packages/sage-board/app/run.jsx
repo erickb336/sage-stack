@@ -4,6 +4,7 @@ import { taskLink } from "./address.js";
 import { Name, controlsShown, readLink, useTask } from "./task.jsx";
 import { clock } from "./time.js";
 import { answerOf, problemOf } from "./use-model.js";
+import { unseen } from "../../sage-core/board-page.mjs";
 import { runWord } from "../../sage-core/state-words.mjs";
 
 function useActions(logbook, run, at) {
@@ -32,7 +33,7 @@ function facts(run, live, kept) {
   return { tone: "done", what: runWord(run.status).text, why: kept?.result ? `It ended with a report: ${kept.result}` : run.report ? "It ended with a report." : "It ended with no report in the logbook.", next: NEXT.done };
 }
 
-export function RunPage({ taskKey, runId, all }) {
+export function RunPage({ taskKey, runId, all, project }) {
   const at = all?.at, { data: task, problem } = useTask(taskKey, at);
   const logbook = taskKey.slice(0, taskKey.lastIndexOf("/")), run = task?.runs.find(item => item.id === runId) ?? null;
   const { actions, problem: unread } = useActions(run ? logbook : null, runId, at);
@@ -41,8 +42,7 @@ export function RunPage({ taskKey, runId, all }) {
     {problem && problem !== "gone" && <p className="lv-note bad" role="alert" data-part="failure">{problem === "read" ? "It tries again when the logbook changes." : problem}</p>}
     {!problem && <section className="lv-part" aria-busy="true"><i className="skel w6" /><i className="skel" /><i className="skel w4" /></section>}</div>;
   if (!runId) return <div className="lv"><p className="kind">Run</p><h1>The link names no run</h1><p className="sub">Open the task and pick one of its runs. <a href={taskLink(task.key)}>Open the task</a></p></div>;
-  const unreadRuns = all?.projects.find(item => item.key === all.tasks.find(row => row.key === taskKey)?.project)?.unread?.some(book => book.tables.includes("runs"));
-  if (!run && unreadRuns) return <div className="lv"><p className="kind">Run</p><h1>The board cannot read this run now</h1><p className="lv-note bad" role="alert" data-part="failure">The board cannot read the runs table of this logbook, so it cannot show {runId}. Ask the chief to repair the logbook. <a href={taskLink(task.key)}>Open the task</a></p></div>;
+  if (!run && unseen([project].filter(Boolean), "runs")) return <div className="lv"><p className="kind">Run</p><h1>The board cannot read this run now</h1><p className="sub"><a href={taskLink(task.key)}>Open the task</a></p></div>;
   if (!run) return <div className="lv"><p className="kind">Run</p><h1>This run is not in the logbook</h1><p className="sub">{controlsShown(task.name)} has no run {runId}. <a href={taskLink(task.key)}>Open the task</a></p></div>;
   const atWork = run.status === "running" && run.flag?.level !== "red", stopped = run.status === "failed" || run.status === "running" && !atWork;
   const kept = task.files.kept.find(item => item.run === run.id), said = facts(run, live, kept), now = Date.parse(task.at) || Date.now();

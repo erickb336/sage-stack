@@ -66,11 +66,16 @@ The board opens on **Now**, and shows its last saved read at once, with its age,
 
 **The menu** (`···`) has light or dark, the projects with [Archive](#archive-a-project), the keys, [this browser](#act-from-the-board), and "Stop the board".
 
-The word at the top right says how fresh the page is: "live", "from 14:05, updates now", or "not updated since 14:05" when the board cannot read a logbook or lost its server. The answers wait until the link is back.
+The word at the top right says how fresh the page is: "live", "from 14:05, updates now", or "not updated since 14:05" when a new read failed or the board lost its server. The answers wait until the link is back.
+
+**When the board cannot read a part of a logbook,** one note at the top of each page names the project and what is missing: "The board cannot read all of Sample notes. This page leaves out the agent runs."
+
+- A count that may be higher shows as "3+", or as "?" when the board knows nothing.
+- **Needs you** shows the problem, with a request to copy for the chief.
 
 ### Now
 
-- **Needs you:** the oldest question in full, with its answers in a paired browser, the chief's pick first. A problem shows here when no question waits.
+- **Needs you:** the oldest question in full, with its answers in a paired browser, the chief's pick first. A problem shows here when no question waits, for example "Slow uploads stopped", with what happened and a request to copy for the chief.
 - **Your work now:** each started task that is not done, first those with a problem, then those that wait for you, then those that move. A row says "no agent works on it now" when nothing moves the task, and after one day also when the last activity was.
 - **Projects:** a click on a project filters the board.
 - **What you got today:** each task that was done today, with the text that its pull request has for users. A line shows where you looked last in this browser.

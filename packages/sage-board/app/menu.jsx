@@ -6,7 +6,8 @@ import { Icon } from "./icons.jsx";
 import { KeyList } from "./keys.jsx";
 import { closePanel, openPanel, usePanel } from "./panel.js";
 import { controlsShown } from "./task.jsx";
-import { clock, plural } from "./time.js";
+import { atLeast, clock, plural } from "./time.js";
+import { unseen } from "../../sage-core/board-page.mjs";
 import { WHAT_IS_THIS } from "../../sage-core/state-words.mjs";
 
 const Item = ({ to, label, children }) => <button type="button" className="mi" onClick={() => openPanel(to)}><span>{label}{children && <small>{children}</small>}</span><span aria-hidden="true">›</span></button>;
@@ -28,7 +29,7 @@ function Projects({ all, page, path }) {
   const questions = new Map(page.projects.map(item => [item.key, item.questions])), asks = project => project.archived ? project.needs : questions.get(project.key), found = all.projects.filter(project => project.name.toLowerCase().includes(words));
   const row = project => (
     <li key={project.key}>
-      <a className="mi" href={listLink(path, project.key)} onClick={closePanel} data-project={project.key}><span>{controlsShown(project.name)}<small className={asks(project) ? "am" : undefined}>{asks(project) ? plural(asks(project), "question") : plural(project.open, "open task")}</small></span></a>
+      <a className="mi" href={listLink(path, project.key)} onClick={closePanel} data-project={project.key}><span>{controlsShown(project.name)}<small className={asks(project) ? "am" : undefined}>{asks(project) ? plural(asks(project), "question") : unseen([project]) ? "" : plural(project.open, "open task")}</small></span></a>
       {project.archived ? <RestoreButton project={project} /> : <button type="button" className="lnk" aria-label={`Archive ${project.name}`} onClick={() => askArchive(project.key)}>Archive</button>}
     </li>
   );
@@ -48,7 +49,7 @@ function About({ all, now }) {
     <dl className="kv">
       <div><dt>Reads</dt><dd>The records that the chiefs keep on this Mac. It asks no other site.</dd></div>
       <div><dt>Last read</dt><dd>{clock(all.at, now)}</dd></div>
-      {book && <div><dt>Agent places</dt><dd>{book.mac} of {book.limit} in use on this Mac</dd></div>}
+      {book && <div><dt>Agent places</dt><dd>{atLeast(book.mac, unseen(all.projects, "runs"))} of {book.limit} in use on this Mac</dd></div>}
     </dl>
   </>;
 }

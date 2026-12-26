@@ -4,8 +4,8 @@ import { Decide } from "./answers.jsx";
 import { projectNamed } from "./projects.jsx";
 import { Name, controlsShown } from "./task.jsx";
 import { plural } from "./time.js";
-import { DONE_MS, rowsByState } from "../../sage-core/board-page.mjs";
-import { MARKS, prName } from "../../sage-core/state-words.mjs";
+import { DONE_MS, rowsByState, unseen } from "../../sage-core/board-page.mjs";
+import { MARKS, MILESTONE_UNKNOWN, prName } from "../../sage-core/state-words.mjs";
 
 const DONE_SHOWN = 5;
 
@@ -59,13 +59,6 @@ function Lines({ milestone, rows }) {
 
 const Segs = ({ milestone, rows }) => <span className="lv-segs" role="img" aria-label={`${milestone.merged} of ${milestone.total} tasks merged`}>{milestone.tasks.map(key => <i key={key} className={rows.get(key)?.tone} />)}</span>;
 
-const REPAIR = "Ask the chief to repair the logbook.";
-const unreadLine = book => book.overLimit ?? `The board cannot read the ${book.tables.join(", ")} ${book.tables.length === 1 ? "table" : "tables"} of the ${book.logbook} logbook. ${REPAIR}`;
-function Unread({ project }) {
-  if (!project.unread.length && !project.problem) return null;
-  return <p className="lv-note bad" role="alert" data-part="failure">{project.unread.length ? project.unread.map(unreadLine).join(" ") : `${project.problem} ${REPAIR}`}</p>;
-}
-
 export function MilestonePage({ all, params, theme }) {
   const key = params.get("key"), milestone = all.milestones.find(item => item.key === key) ?? null;
   const project = milestone ? all.projects.find(item => item.key === milestone.project) : key ? null : projectNamed(all.projects, params.get("project"));
@@ -79,11 +72,10 @@ export function MilestonePage({ all, params, theme }) {
     <div className="lv" data-level="milestone">
       {milestone ? <>
         <h1><Name item={milestone} /> <span className="id">{milestone.id}</span></h1>
-        <p className="lede">{milestone.says.charAt(0).toUpperCase()}{milestone.says.slice(1)}. {milestone.need ? <span className="ask">{controlsShown(milestone.need)}</span> : "Nothing needs you."}</p>
+        <p className="lede">{milestone.says.charAt(0).toUpperCase()}{milestone.says.slice(1)}. {milestone.need ? <span className="ask">{controlsShown(milestone.need)}</span> : !unseen([project], "gates") && "Nothing needs you."}</p>
         <p className="sub">Goal: {milestone.goal ? controlsShown(milestone.goal.replace(/[^.?!]$/, "$&.")) : "the logbook keeps no goal for this milestone."} Done when each task that is not abandoned is merged or concluded.</p>
         <Segs milestone={milestone} rows={rows} />
-      </> : <><h1>No milestone</h1><p className="sub">The tasks of {project.name} that are in no milestone.</p></>}
-      <Unread project={project} />
+      </> : <><h1>{unseen([project], "milestones") ? MILESTONE_UNKNOWN : "No milestone"}</h1>{!unseen([project], "milestones") && <p className="sub">The tasks of {project.name} that are in no milestone.</p>}</>}
       {all.needs.filter(here).map(need => <Decide key={need.key} need={need} archived={project.archived} now={all.at} theme={theme} task={need.task} />)}
       {all.answered.filter(here).map(item => <Decide key={item.key} answered={item} now={all.at} theme={theme} task={item.task} />)}
       {runs.length > 0 && <Part id="work" label="At work" note={`${plural(runs.length, "run")} with a flag`}>{runs.map(run => <RunRow key={run.id} run={run} />)}</Part>}
@@ -102,6 +94,6 @@ export function crumbParts(all, page) {
   const need = path === "question" ? all.needs.find(item => item.key === key) : null, milestone = path === "milestone" ? all.milestones.find(item => item.key === key) : task?.milestone;
   const project = task || need || milestone?.project ? all.projects.find(item => item.key === (task ?? need ?? milestone).project) : path === "milestone" ? projectNamed(all.projects, params.get("project")) : null;
   return [["Now", nowLink(page.project)], project && [project.name, nowLink(project.key)],
-    path === "question" ? ["Question"] : milestone ? [milestone.name, milestoneLink(milestone.key)] : project && ["No milestone", looseLink(project.key)],
+    path === "question" ? ["Question"] : milestone ? [milestone.name, milestoneLink(milestone.key)] : project && [unseen([project], "milestones") ? MILESTONE_UNKNOWN : "No milestone", looseLink(project.key)],
     task && [task.name, taskLink(task.key)], path === "run" && [params.get("run") || "Run"]].filter(Boolean);
 }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChiefChips, PairNote, QuestionView, Stopped, useStopped } from "./actions.jsx";
-import { BAR, listLink, movedTo, nowLink, pageOf, questionLink, taskLink } from "./address.js";
+import { BAR, listLink, movedTo, nowLink, pageOf, questionLink } from "./address.js";
 import { Agents } from "./agents.jsx";
 import { Decide, useAnswers } from "./answers.jsx";
 import { ArchiveLayer } from "./archive.jsx";
@@ -18,7 +18,7 @@ import { TaskPage, controlsShown } from "./task.jsx";
 import { Tasks } from "./tasks.jsx";
 import { clock } from "./time.js";
 import { LinkLost, useModel, useNow } from "./use-model.js";
-import { nowOf } from "../../sage-core/board-page.mjs";
+import { missingOf, nowOf } from "../../sage-core/board-page.mjs";
 import { oldReadWords } from "../../sage-core/state-words.mjs";
 
 const THEME_KEY = "board-theme", FILTER_KEY = "board-chief";
@@ -93,26 +93,25 @@ function useTheme() {
   return [theme, flip];
 }
 
-const dataAt = ({ model, lostAt }) => model.stale || model.saved ? model.at : lostAt;
+const behind = model => model.oldRead || model.boardProblems.length > 0;
+const dataAt = ({ model, lostAt }) => behind(model) || model.saved ? model.at : lostAt;
 function Live({ read, now }) {
   const { model, link, notice } = read, time = at => clock(at, now);
   const [tone, text] = !model ? link === "connecting" && !notice ? ["wait", "reading"] : ["bad", "no read to show"]
     : link === "lost" ? ["bad", `not updated since ${time(dataAt(read))}`]
     : model.saved ? ["wait", <>from {time(model.at)}<span className="wide">, updates now</span></>]
-    : model.oldRead || model.stale ? ["bad", `not updated since ${time(model.at)}`] : ["", "live"];
+    : behind(model) ? ["bad", `not updated since ${time(model.at)}`] : ["", "live"];
   return <span className={`live ${tone}`} role="status"><i aria-hidden="true" /><span>{text}</span></span>;
 }
 
-function Banner({ read, page, now }) {
+function Banner({ read, page, project, now }) {
   const { model, link, notice } = read, time = at => clock(at, now);
   const text = notice ? notice
     : !model ? link !== "connecting" && <><b>The board cannot reach its server on this Mac.</b> It tries again every few seconds. If this lasts, check that the board service runs.</>
     : link === "lost" ? <><b>The board lost its link to this Mac's server.</b> You see the last read, from {time(dataAt(read))}. It tries again by itself. Answers wait until the link is back.</>
-    : page.bar === "results" ? null
-    : model.oldRead ? <><b>Not updated since {time(model.at)}.</b> {oldReadWords(model.oldRead)}</>
-    : model.stale && page.bar !== "now" && <><b>The board cannot read the logbook.</b>{model.tasks.length > 0 && ` The data below is from ${time(model.at)}.`} It reads again when the logbook changes.
-      {model.problems.length > 0 && <ul>{model.problems.slice(0, 3).map(problem => <li key={problem}>{problem}</li>)}</ul>}</>;
-  return text ? <div className="banner fail" role="alert"><AlertIcon /><div>{text}</div></div> : null;
+    : model.oldRead && page.bar !== "results" && <><b>Not updated since {time(model.at)}.</b> {oldReadWords(model.oldRead)}</>;
+  const missing = model ? missingOf(model, project) : [];
+  return text || missing.length > 0 ? <div className="banner fail" role="alert"><AlertIcon /><div>{text}{missing.map(({ head, text }) => <p key={head}><b>{controlsShown(head)}</b> {controlsShown(text)}</p>)}</div></div> : null;
 }
 
 function useHeld(waiting) {
@@ -153,16 +152,17 @@ export function App() {
   const everywhere = useMemo(() => all && nowOf(all, { now: Date.parse(now), clock: at => clock(at, now) }), [all, now]);
   const here = useMemo(() => project ? nowOf(all, { project: project.key, now: Date.parse(now), clock: at => clock(at, now) }) : everywhere, [everywhere, project?.key]);
   const rows = useMemo(() => new Map(all?.tasks.map(task => [task.key, task])), [all?.tasks]);
-  const parts = all && !page.list ? crumbParts(all, page) : null, key = params.get("key") ?? "", chief = project && model.chiefs.find(item => item.key === chosen) || null;
+  const key = params.get("key") ?? "", itsProject = all && !page.list ? projectOfKey(all.projects, key) ?? projectNamed(all.projects, params.get("project")) : project;
+  const parts = all && !page.list ? crumbParts(all, page) : null, chief = project && model.chiefs.find(item => item.key === chosen) || null;
   const questions = everywhere?.questions.length ?? 0, problems = everywhere?.problems.length ?? 0, first = [...here?.questions ?? [], ...everywhere?.questions ?? []].find(({ need }) => need.gate)?.need;
   useKeys(parts?.slice(0, -1).at(-1)?.[1] ?? null);
   useEffect(() => { document.title = `${questions ? `(${questions}) ` : ""}${page.name} · sage board`; }, [questions, page.name]);
   if (stopped) return <Stopped at={stopped} />;
   if (held) return null;
-  const item = path === "task" ? <TaskPage key={key} taskKey={key} tab={params.get("tab")} at={all?.at} from={history.state?.from}>
+  const item = path === "task" ? <TaskPage key={key} taskKey={key} tab={params.get("tab")} at={all?.at} project={itsProject} from={history.state?.from}>
     {all?.needs.filter(need => need.task?.key === key).map(need => <Decide key={need.key} need={need} archived={projectOfKey(all.projects, key)?.archived} now={all.at} theme={theme} />)}
     {all?.answered.filter(answer => answer.task.key === key).map(answer => <Decide key={answer.key} answered={answer} now={all.at} theme={theme} />)}
-  </TaskPage> : path === "run" ? <RunPage key={`${key} ${params.get("run")}`} taskKey={key} runId={params.get("run") ?? ""} all={all} /> : null;
+  </TaskPage> : path === "run" ? <RunPage key={`${key} ${params.get("run")}`} taskKey={key} runId={params.get("run") ?? ""} all={all} project={itsProject} /> : null;
   const body = item ? item
     : !all ? link === "connecting" && !notice && <Loading />
     : path === "question" ? <QuestionView key={key} needKey={key} openId={params.get("open")} model={all} questions={everywhere.questions} theme={theme} project={projectOfKey(all.projects, key)} />
@@ -189,7 +189,7 @@ export function App() {
             {page.list ? <><h1>{page.name}</h1>{page.bar === "work" && <WorkLists page={page} scope={scope} />}</> : parts && <Crumb parts={parts} />}
             {page.list && everywhere?.projects.length > 0 && <ProjectFilter projects={everywhere.projects} chosen={project} path={path} />}
           </div>
-          <Banner read={read} page={page} now={now} />
+          <Banner read={read} page={page} project={itsProject} now={now} />
           <PairNote />
           {all && asked && !project && page.list && <p className="banner" role="status">This board shows no project {asked.slice(0, 80)}, so it shows all projects.</p>}
           {all && <ArchiveLayer all={all} current={project ?? null} now={now} />}

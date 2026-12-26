@@ -1,9 +1,10 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import { taskLink } from "./address.js";
 import { ChiefDot, chiefName, controlsShown, ofChief } from "./task.jsx";
-import { ago, when } from "./time.js";
+import { ago, atLeast, when } from "./time.js";
 import { useNow } from "./use-model.js";
-import { MARKS, OBJECTS, PRIORITIES, STEPS, UNKNOWN, URGENCY as WORDS, prName, shown } from "../../sage-core/state-words.mjs";
+import { unseen } from "../../sage-core/board-page.mjs";
+import { CANNOT_TELL, MARKS, MILESTONE_UNKNOWN, OBJECTS, PRIORITIES, STEPS, UNKNOWN, URGENCY as WORDS, prName, shown } from "../../sage-core/state-words.mjs";
 
 const ENDED_WORDS = ["done", "stopped"];
 const NONE = "—", SHOWN_CONFLICTS = 1;
@@ -13,7 +14,7 @@ const SORTS = { "": ["Priority first", (a, b) => b.needsYou - a.needsYou || orde
 const number = id => Number(String(id).replace(/^\D+/, "")) || 0;
 
 const GROUPS = {
-  milestone: { name: OBJECTS.milestone.label, of: task => task.milestone?.key ?? "", title: task => task.milestone?.title ?? "No milestone" },
+  milestone: { name: OBJECTS.milestone.label, of: task => task.milestone?.key ?? "", title: (task, unknown) => task.milestone?.title ?? (unknown ? MILESTONE_UNKNOWN : "No milestone") },
   priority: { name: "Priority", of: task => task.priority ?? "", title: task => task.priority ?? "No priority", rank: key => order(PRIORITIES, key) },
   chief: { name: OBJECTS.chief.label, of: task => chiefName(task.chief), title: task => chiefName(task.chief), rank: key => key.startsWith("No chief") ? 1 : 0 },
   state: { name: "State", of: task => task.word ?? "", title: task => task.word ?? `State ${UNKNOWN}`, rank: key => order(WORDS, key) },
@@ -97,17 +98,17 @@ export function Tasks({ model, params, chief = null }) {
   const filters = Object.fromEntries(FILTERS.map(([key]) => [key, params.get(key) ?? ""]));
   const go = changes => { location.hash = hashOf(location.hash.split("?")[1] ?? "", changes); };
 
-  const tasks = model.tasks;
+  const { tasks, scope } = model, noTasks = unseen(scope), noMilestones = unseen(scope, "milestones");
   const options = useMemo(() => Object.fromEntries(FILTERS.map(([key, , value]) => [key, [...new Set(tasks.map(value))].sort((a, b) => key === "state" ? order(WORDS, a) - order(WORDS, b) : a.localeCompare(b))])), [tasks]);
   const shown = useMemo(() => tasks.filter(task => ofChief(task, chief) && (!focus || task.milestone?.key === focus) && (!since || task.state === "merged" && Date.parse(task.doneAt) > since) && FILTERS.every(([key, , value]) => !filters[key] || value(task) === filters[key])), [tasks, chief, focus, since, ...Object.values(filters)]);
   const groups = useMemo(() => {
     const how = GROUPS[group], rank = new Map(model.milestones.map((milestone, i) => [milestone.key, i])), map = new Map();
-    for (const task of shown) { const key = how.of(task); if (!map.has(key)) map.set(key, { key: key || "none", title: how.title(task), tasks: [] }); map.get(key).tasks.push(task); }
+    for (const task of shown) { const key = how.of(task); if (!map.has(key)) map.set(key, { key: key || "none", title: how.title(task, noMilestones), tasks: [] }); map.get(key).tasks.push(task); }
     const sortKey = item => group === "milestone" ? (item.key === "none" ? Infinity : rank.get(item.key) ?? 1e6 + number(item.key.split("/").at(-1))) : how.rank?.(item.key === "none" ? "" : item.key) ?? 0;
     const sorted = [...map.values()].sort((a, b) => (a.tasks.every(task => task.ended) - b.tasks.every(task => task.ended)) || sortKey(a) - sortKey(b) || a.title.localeCompare(b.title));
     for (const item of sorted) item.tasks.sort(SORTS[sort][1]);
     return sorted.map((item, i) => ({ ...item, id: i }));
-  }, [shown, group, sort, model.milestones]);
+  }, [shown, group, sort, model.milestones, noMilestones]);
 
   const open = shown.filter(task => !task.ended).length;
   const filtered = FILTERS.some(([key]) => filters[key]);
@@ -141,7 +142,7 @@ export function Tasks({ model, params, chief = null }) {
           {filtered && <button type="button" className="clear" onClick={clear}>Clear filters</button>}
         </div>
         <span className="grow" />
-        <span className="hint" role="status">{chief && `${chief.id}'s work · `}{open} open · {shown.length - open} ended</span>
+        <span className="hint" role="status">{chief && `${chief.id}'s work · `}{atLeast(open, noTasks)} open · {atLeast(shown.length - open, noTasks)} ended</span>
       </div>
       {(focus || since > 0) && <p className="focus-note"><span className="badge">{focus ? milestones.get(focus)?.title ?? `${OBJECTS.milestone.label} ${focus.split("/").pop()}` : `Merged since ${when(new Date(since).toISOString())}`}</span>{since > 0 && ` ${shown.length} ${shown.length === 1 ? "task" : "tasks"}${sort ? " · newest first" : ""}`} <a href={hashOf(params, { milestone: "", since: "" })}>Show all tasks</a></p>}
       {lost && (
@@ -157,7 +158,7 @@ export function Tasks({ model, params, chief = null }) {
           return <Group key={item.key} group={item} milestone={group === "milestone" ? milestones.get(item.key) : null} why={focused && <Why needs={needsOf(focus)} />} focus={focused}
             open={opened.has(`${group}:${item.key}`)} shown={focused || since > 0 || ENDED_WORDS.includes(filters.state)} toggle={() => toggle(item.key)} row={row} />;
         })
-        : !lost && <p className="empty card">{model.tasks.length ? "No task matches these filters." : "No tasks yet. A task starts when you ask the chief for a change."}</p>}
+        : !lost && <p className="empty card">{model.tasks.length ? "No task matches these filters." : noTasks ? CANNOT_TELL : "No tasks yet. A task starts when you ask the chief for a change."}</p>}
     </>
   );
 }

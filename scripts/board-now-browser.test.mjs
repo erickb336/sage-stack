@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
+import { READ_LIMIT } from "../packages/sage-core/board-reader.mjs";
 import { requireBrowser } from "./browser-prerequisite.mjs";
 import { startLink } from "../plugins/sage/board/access.mjs";
 import { createBoardServer, loadBoardApp } from "../plugins/sage/board/server.mjs";
@@ -21,12 +22,13 @@ let browser;
 before(async () => { browser = await chromium.launch(); });
 after(async () => { await browser?.close(); });
 
-async function board(t, state, { writes = true, damage } = {}) {
+const DAMAGED = "not a header\n", OVER_LIMIT = Buffer.alloc(READ_LIMIT.file + 1, "x");
+async function board(t, state, { writes = true, damage, as = DAMAGED } = {}) {
   const dir = tempDir("sage-board-now-", t), logbooks = join(dir, "logbooks"), saved = process.env.SAGE_WORKTREES, now = new Date(new Date().setHours(12, 0, 0, 0));
   process.env.SAGE_WORKTREES = join(dir, "worktrees");
   const stateDir = join(dir, "state");
   state === "large" ? writeLargeLogbooks(logbooks, now.toISOString()) : writeNowState(logbooks, now.toISOString(), state);
-  if (damage) writeFileSync(join(logbooks, damage), "not a header\n");
+  if (damage) writeFileSync(join(logbooks, damage), as);
   const server = quietBoard({ sources: [{ id: "shared", path: logbooks, label: "Shared" }], port: await boardCommandPort(), app: APP, clock: () => now.toISOString(), ...writes && { stateDir, pairCommand: "node /sample/board/cli.mjs board --pair" } }, { create: createBoardServer });
   const { port } = await server.start();
   await server.ready();
@@ -90,11 +92,12 @@ test("T1631 states: calm, no agent at work, a stopped agent, an unread logbook, 
   assert.match(await hero(still).innerText(), /But nothing moves: no agent works on your 11 started tasks\.\s+Copy a request for the chief/);
   assert.equal(await still.locator(".counts .big").textContent(), "0");
   const stopped = await page("stopped");
-  assert.equal(await hero(stopped).locator(".q").textContent(), "Sample maps: the implementer agent of Slow uploads failed, and no live chief starts it again.");
+  assert.equal(await hero(stopped).locator(".q").textContent(), "Sample maps: Slow uploads stopped.");
+  assert.match(await hero(stopped).innerText(), /Its agent failed at \d\d:\d\d, and nobody has started it again\.\s+Copy a request for the chief\s+Open the task/);
   assert.match((await lines(rowsOf(stopped)))[0], /^Slow uploads \| stopped \d\d:\d\d/);
   assert.equal(await stopped.locator(".nav .ct.bad").textContent(), "1 problem");
   const damaged = await page("damaged");
-  assert.equal(await hero(damaged).locator(".q").textContent(), "The board cannot read Sample notes, so it cannot say if Sample notes needs you.");
+  assert.equal(await hero(damaged).locator(".q").textContent(), "The board cannot say if Sample notes needs you.");
   assert.match((await lines(rowsOf(damaged).filter({ hasText: "Crash reports" })))[0], /^Crash reports \| in Build · the board cannot see its agents/);
   assert.equal((await lines(damaged.locator("[data-part=projects] li")))[1], "Sample notes | 1 done today | a problem", "the board does not count tasks with no agent when it cannot read the agents");
   const first = await page("first");
@@ -106,10 +109,41 @@ test("T1631 states: calm, no agent at work, a stopped agent, an unread logbook, 
   assert.equal(await archived.getByRole("dialog", { name: "Projects" }).locator(`[data-project="${SHOP}"]`).count(), 1);
 });
 
-test("T1631, T1634: when the board cannot read the done times of a project, What you got names the project and never says that nothing is done", async t => {
-  const page = await open(t, await board(t, "question", { damage: join(NOTES, "decisions.tsv") }), { hash: `#now?p=${NOTES}` }), got = page.locator("[data-part=got]");
-  await got.getByText("The board cannot read the done times of Sample notes.").waitFor();
-  assert.equal(await got.getByText("Nothing yet today.").count(), 0);
+const LOOSE = `#milestone?project=${NOTES}`, FILTER = `?project=${NOTES}`, TASK = key(NOTES, "T1");
+const ADDRESSES = { Now: `#now?p=${NOTES}`, "Needs you": `#needs${FILTER}`, Tasks: `#tasks${FILTER}`, "Pull requests": `#pull-requests${FILTER}`, Agents: `#agents${FILTER}`, Results: `#stats${FILTER}`, Task: `#task?key=${q(TASK)}`, Run: `#run?key=${q(TASK)}&run=R1`, Milestone: LOOSE };
+const FALSE_WITHOUT = {
+  decisions: /Nothing yet today|Sample notes\n[^\n]*done today|\b0\s+pull requests merged/i,
+  runs: /No agent is running|No agent works|\b0 of \d+|This run is not in|No agent has run|(?:Artifacts|Log|Reports ·) 0|Brief · none|\b0 h\b|\b0 runs/i,
+  gates: /Nothing needs you|No question was asked|Decisions 0|\b0\s+need you/i,
+  findings: /\b0 open(?! PR)/i,
+  ledger: /\b0 of \d+ clean|CI (?:passes|fails)|\b0 of \d+ review/i,
+  milestones: /No milestone|not in a milestone|in no milestone/i,
+  tasks: /No tasks yet|No pull request yet|Nothing moves|\b0 open|\b0\s+open tasks|not on the board|Sample notes\n[^\n]*done today/i,
+};
+const LEFT_OUT = { decisions: "the done times and decisions of its tasks", runs: "the agent runs", gates: "the questions", findings: "the findings", ledger: "the review results", milestones: "the milestones", tasks: "its tasks" };
+
+for (const [how, as, tables] of [["damaged", DAMAGED, Object.keys(LEFT_OUT)], ["over the read limit", OVER_LIMIT, ["decisions", "runs", "tasks"]]]) test(`T1631 the note: with one table ${how}, each page says once which project and what it leaves out, and states no false fact`, { timeout: 120_000 }, async t => {
+  const said = [];
+  for (const table of tables) {
+    const f = await board(t, "calm", { damage: join(NOTES, `${table}.tsv`), as }), page = await open(t, f);
+    for (const [name, hash] of Object.entries(ADDRESSES)) {
+      if (table === "tasks" && ["Task", "Run"].includes(name)) continue;
+      const at = `${name} without ${table}`;
+      await page.goto("about:blank");
+      await page.goto(`${f.origin}/app/${hash}`);
+      await page.locator(".banner").waitFor();
+      await page.locator("[aria-busy], .loading, .about-skel").first().waitFor({ state: "detached" });
+      assert.deepEqual(await page.locator(".banner").allInnerTexts(), [`The board cannot read all of Sample notes. This page leaves out ${LEFT_OUT[table]}.`], at);
+      assert.equal(await page.locator("[role=alert]").count(), 1, `${at}: one place`);
+      const wrong = FALSE_WITHOUT[table].exec(await page.locator("main").innerText());
+      if (wrong) said.push(`${at}: ${wrong[0]}`);
+      assert.equal(await page.locator("header .live").textContent(), "live", `${at}: the page is current`);
+    }
+    await page.goto(`${f.origin}/app/#tasks?project=${SHOP}`);
+    await page.locator("h2", { hasText: "No milestone" }).waitFor();
+    assert.equal(await page.locator(".banner").count(), 0, "a page of another project has no note");
+  }
+  assert.deepEqual(said, []);
 });
 
 test("T1125: What you got says where you looked last in this browser; a first visit has no such line, and a visit that ends keeps its time here only", async t => {

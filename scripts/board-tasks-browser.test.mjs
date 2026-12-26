@@ -372,7 +372,7 @@ test("T1061 (F-T1061-33): a row's chief dot is green only for a live chief; a st
 
 test("T1061 (F-T1061-26): with no question, a milestone problem on Now links to its milestone", async t => {
   const { page, logbook } = await open(t, { stuck: true });
-  await page.locator("[data-part=needs]", { hasText: "Also: sample-app: Milestone 3: Sign-in rework is stuck" }).waitFor();
+  await page.locator("[data-part=needs]", { hasText: "Also: Milestone 3: Sign-in rework is stuck." }).waitFor();
   editTable(logbook, "gates", rows => rows.map(row => ({ ...row, answer: row.answer || "yes" })));
   const link = page.locator("[data-part=needs]", { hasText: "Milestone 3: Sign-in rework is stuck" }).getByRole("link", { name: "Open the milestone" });
   assert.equal(await link.getAttribute("href"), `#milestone?key=${encodeURIComponent(KEY("M3"))}`);

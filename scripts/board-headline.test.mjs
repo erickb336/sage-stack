@@ -8,13 +8,13 @@ import { WATCH_ERROR } from "../packages/sage-board/server.mjs";
 import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
 import { readBoardSources } from "../packages/sage-core/board-reader.mjs";
 import { boardOverview, taskPanel } from "../packages/sage-core/board-overview.mjs";
-import { applyDelta, headlineOf, modelDelta, modelParts, nowOf } from "../packages/sage-core/board-page.mjs";
+import { applyDelta, headlineOf, missingOf, modelDelta, modelParts, nowOf } from "../packages/sage-core/board-page.mjs";
 import { renderBoardText } from "../packages/sage-core/board-render.mjs";
 import { textProblems } from "../packages/sage-core/message-checks.mjs";
 import { TABLES } from "../packages/sage-core/logbook-fields.mjs";
 import { PHRASES } from "../packages/sage-core/mode-policy.mjs";
 import { NEXT } from "../packages/sage-core/routes.mjs";
-import { HEADLINE_LABELS, NEEDS, START_PHRASE, needRow, oldReadWords, problemWords, questionText, taskWord } from "../packages/sage-core/state-words.mjs";
+import { HEADLINE_LABELS, NEEDS, START_PHRASE, needRow, oldReadWords, questionText, taskWord } from "../packages/sage-core/state-words.mjs";
 import { appTables } from "./fixtures/board-app.mjs";
 
 const NOW = "2026-11-13T12:00:00.000Z", LOGBOOK = "claude/sample-app-abc123";
@@ -31,7 +31,7 @@ const clock = when => `clock ${when}`;
 const rungOf = label => Object.entries(HEADLINE_LABELS).find(([, words]) => label.split(" · ")[0] === words)[0];
 const headline = model => { const { label, say } = headlineOf(model, clock); return { rung: rungOf(label), label, say }; };
 const page = (model, project = null) => nowOf(model, { project, now: Date.parse(model.at), clock });
-const problem = model => problemWords(page(model).problems[0]);
+const problem = model => page(model).problems[0];
 const kindOf = (model, id) => page(model).rows.find(row => row.key.endsWith(`/${id}`))?.kind ?? null;
 const hasProblem = model => page(model).projects[0].problem;
 function calm(edit = () => {}) {
@@ -63,7 +63,8 @@ test("T1374 question: a design approval and a merge name the task", () => {
 
 test("T1374 problem: an unread logbook takes the headline, says that the board cannot tell, and has a repair request to copy", () => {
   const model = shown([book(calm(), "sample-app-abc123", ["gates: line 3 has 2 cells, not 9"])]);
-  assert.deepEqual([headline(model).rung, headline(model).say], ["problem", "The board cannot read sample app, so it cannot say if sample app needs you."]);
+  assert.deepEqual([headline(model).rung, headline(model).say], ["problem", "The board cannot say if sample app needs you."]);
+  assert.equal(problem(model).more, "Its logbook needs a repair.");
   assert.match(problem(model).copy, /The board cannot read the logbook of sample app\. Repair the logbook/);
 });
 
@@ -73,11 +74,10 @@ test("T1374 all is well: with one project the headline names it, its agents and 
 });
 
 test("T1374 C6, F-T1374-19: an agent that stops while its chief is quiet, stopped or unknown is a problem; its request to copy has no mode or autopilot phrase", () => {
-  const none = "no live chief starts it again", unknown = "the board cannot tell if a chief starts it again";
-  for (const [session, line, who] of [["quiet", "Its chief is quiet.", none], ["stopped", "Its chief ended.", none], [null, "The board has no record of its chief.", unknown]]) {
+  for (const [session, who] of [["quiet", "nobody has started it again"], ["stopped", "nobody has started it again"], [null, "the board cannot tell if anyone starts it again"]]) {
     const model = shown([book(stoppedRun())], { chiefs: [chief(session)] }), { more, copy } = problem(model), [row] = page(model).rows;
-    assert.deepEqual([headline(model).rung, headline(model).say], ["problem", `sample app: the designer agent of Sample chief records failed, and ${who}.`], "F-T1374-9: the agent stopped, not the task");
-    assert.ok(more.endsWith(line), more);
+    assert.deepEqual([headline(model).rung, headline(model).say], ["problem", "sample app: Sample chief records stopped."]);
+    assert.equal(more, `Its agent failed at clock ${at(1)}, and ${who}.`);
     assert.match(copy, /^In sample app, the agent run R1 \(designer\) of task T2 "Sample chief records" stopped\./);
     for (const phrase of [...Object.keys(PHRASES), "sage mode", "autopilot"]) assert.ok(!copy.toLowerCase().includes(phrase), `the request names no phrase: ${phrase}`);
     assert.deepEqual([row.name, row.kind, row.text, hasProblem(model)], ["Sample chief records", "problem", `stopped clock ${at(1)}`, true], "the problem is the first row, with the time that the agent stopped");
@@ -92,20 +92,19 @@ test("F-T1374-62: a repair whose chief is not live is a problem, like a stopped 
   };
   for (const kept of [repairIn("live"), repairIn("live", null)]) assert.deepEqual([headline(kept).rung, kindOf(kept, "T3"), hasProblem(kept)], ["quiet", "still", false]);
   assert.equal(headline(repairIn("stopped", null)).rung, "problem", "with no holder, the chiefs of its logbook decide, as for a stopped agent");
-  const none = "no live chief repairs it", unknown = "the board cannot tell if a chief repairs it";
-  for (const [session, line, who] of [["stopped", "Its chief ended.", none], ["quiet", "Its chief is quiet.", none], [null, "The board has no record of its chief.", unknown]]) {
+  for (const [session, who] of [["stopped", "nobody repairs it now"], ["quiet", "nobody repairs it now"], [null, "the board cannot tell if anyone repairs it"]]) {
     const model = repairIn(session), { more, copy } = problem(model);
-    assert.deepEqual([headline(model).rung, headline(model).say], ["problem", `sample app: Sample shared limits waits for a repair, and ${who}.`]);
-    assert.equal(more, `QA failed. ${line}`);
+    assert.deepEqual([headline(model).rung, headline(model).say], ["problem", "sample app: Sample shared limits waits for a repair."]);
+    assert.equal(more, `Its last test failed, and ${who}.`);
     assert.equal(copy, `In sample app, task T3 "Sample shared limits" waits for a repair, and ${session === null ? "the board cannot tell if its chief is live" : "its chief is not live"}. Look at the task, then repair it, or tell me why it cannot go on.`, "F-T1395-5: the request claims no more than the board knows");
     assert.deepEqual([kindOf(model, "T3"), page(model).rows[0].text, hasProblem(model)], ["problem", "waits for a repair", true]);
   }
 });
 
 const REPAIRS = {
-  "qa-fail": { state: "reviewing", ledger: ["checks-pass", "qa-fail"], text: "QA failed on the recorded PR head; the chief repairs it." },
-  "checks-fail": { state: "reviewing", ledger: ["checks-fail"], text: "Checks failed on the recorded PR head; the chief repairs it." },
-  "merge-refused": { state: "verified", ledger: ["checks-pass", "review-clean", "qa-pass"], text: "The merge check refuses 7777777. T1 refused.", landing: () => ({ ok: false, reason: "T1 refused." }) },
+  "qa-fail": { state: "reviewing", ledger: ["checks-pass", "qa-fail"], words: "Its last test failed" },
+  "checks-fail": { state: "reviewing", ledger: ["checks-fail"], words: "Its automatic checks failed" },
+  "merge-refused": { state: "verified", ledger: ["checks-pass", "review-clean", "qa-pass"], words: "The merge check refused it", landing: () => ({ ok: false, reason: "T1 refused." }) },
 };
 function repairBoard(kind, session, shared = true, { gates = [], ...task } = {}) {
   const { state, ledger, landing } = REPAIRS[kind], head = "7".repeat(40), key = shared ? "shared/sample-app-abc123" : LOGBOOK;
@@ -122,11 +121,11 @@ function repairBoard(kind, session, shared = true, { gates = [], ...task } = {})
 }
 
 test("F-T1374-76/77: a failed check, QA or merge asks for a new start when no live chief holds the task", () => {
-  for (const [kind, { text }] of Object.entries(REPAIRS)) for (const shared of [true, false]) {
+  for (const [kind, { words }] of Object.entries(REPAIRS)) for (const shared of [true, false]) {
     const stopped = repairBoard(kind, "stopped", shared), live = repairBoard(kind, "live", shared);
     assert.ok(stopped.problems.includes(kind));
     assert.deepEqual([stopped.rung, stopped.marked, live.rung, live.marked], ["problem", true, "quiet", false], kind);
-    assert.equal(problem(stopped.model).more, text + (shared ? " Its chief ended." : " The board has no record of its chief."));
+    assert.equal(problem(stopped.model).more, `${words}, and nobody repairs it now.`);
   }
 });
 
@@ -286,11 +285,11 @@ test("T1374 C2: no current read is never all is well: a stale read, an old read 
   const model = shown([book(calm())]);
   assert.ok(ALL_IS_WELL.includes(headline(model).rung), "the same model, live and read, is all is well");
   const stale = headline({ ...model, stale: true, problems: ["File watching is unavailable."], boardProblems: ["File watching is unavailable."] });
-  assert.deepEqual([stale.rung, stale.say], ["problem", "The board may be out of date, so it cannot say for sure what needs you."], "F-T1374-20: the board still reads; it cannot watch");
+  assert.deepEqual([stale.rung, stale.say], ["problem", "The board cannot say for sure what needs you."], "F-T1374-20: the board still reads; it cannot watch");
   const old = headline({ ...model, stale: true, oldRead: { projects: ["sample app"], why: "read" } });
   assert.deepEqual([old.rung, old.say], ["behind", `Not updated since clock ${model.at}.`]);
   const unread = headline({ ...model, projects: model.projects.map(project => ({ ...project, unread: [{ logbook: "Claude", tables: ["runs"] }] })) });
-  assert.deepEqual([unread.rung, unread.say], ["problem", "The board cannot read sample app, so it cannot say if sample app needs you."]);
+  assert.deepEqual([unread.rung, unread.say], ["problem", "The board cannot say if sample app needs you."]);
 });
 
 test("T1374 C3: each kind of need that the board model makes has one row, with its rung", () => {
@@ -327,7 +326,8 @@ test("F-T1374-1: a running agent with an amber 'Look at it' flag is not a stoppe
     assert.deepEqual([headline(model).rung, hasProblem(model)], ["moving", false], String(session));
   }
   const lost = redFlag(seen(readAt(later(), "2026-11-14T13:00:00.000Z"), [chief("stopped")]), ["R2"]);
-  assert.deepEqual([headline(lost).rung, headline(lost).say], ["problem", "sample app: the code reviewer agent of Sample shared limits stopped without a report, and no live chief starts it again."]);
+  assert.deepEqual([headline(lost).rung, headline(lost).say], ["problem", "sample app: Sample shared limits stopped."]);
+  assert.equal(problem(lost).more, "Its agent ended with no report, and nobody has started it again.");
 });
 
 const SHARED = "shared/sample-app-abc123";
@@ -346,7 +346,7 @@ test("F-T1374-13: after a move to another chief, the chief that holds the task n
   assert.deepEqual([headline(taken).rung, hasProblem(taken), kindOf(taken, "T2")], ["moving", false, "still"]);
   const gone = handoff("C2", [["C1", "live"], ["C2", "stopped"]]);
   assert.equal(headline(gone).rung, "problem", "C1 is live, but C2 holds the task and C2 stopped");
-  assert.match(problem(gone).more, /Its chief ended\.$/);
+  assert.match(problem(gone).more, /nobody has started it again\.$/);
   assert.equal(headline(handoff("", [["C1", "stopped"], ["C2", "live"]])).rung, "moving", "a task that no chief holds goes on with any live chief of its logbook");
 });
 
@@ -354,8 +354,8 @@ test("F-T1374-12: a diagnostic of an archived project never makes a problem; the
   const damaged = book(calm(), "sample-old-aaa111", ["gates: line 3 has 2 cells, not 9"]), model = shown([book(calm()), { ...damaged, archived: true }]);
   assert.deepEqual(model.projects.map(project => [project.name, project.archived]), [["sample app", false], ["sample old", true]]);
   assert.equal(headline(model).rung, "moving");
-  assert.equal(headline({ ...model, boardProblems: ["File watching is unavailable; the displayed board may be stale."] }).say, "The board may be out of date, so it cannot say for sure what needs you.");
-  assert.equal(headline(shown([book(calm()), damaged])).say, "The board cannot read sample old, so it cannot say if sample old needs you.", "a live project's unread logbook names the project");
+  assert.equal(headline({ ...model, boardProblems: ["File watching is unavailable; the displayed board may be stale."] }).say, "The board cannot say for sure what needs you.");
+  assert.equal(headline(shown([book(calm()), damaged])).say, "The board cannot say if sample old needs you.", "a live project's unread logbook names the project");
 });
 
 test("F-T1374-5, F-T1374-14: a diagnostic that leaves the logbook readable (artifact, observations, checkout) does not make the project unread", () => {
@@ -373,7 +373,7 @@ test("F-T1374-15: an unreadable config file alone is not an unread logbook", () 
 
 test("T1374 start (found in round 1): a board with no project because its read failed says that it cannot read, never how to start", () => {
   const model = { ...shown([]), stale: true, problems: ["The board snapshot is unavailable."], boardProblems: ["The board snapshot is unavailable."] };
-  assert.deepEqual([headline(model).rung, headline(model).say, page(model).start], ["problem", "The board cannot read the logbooks, so it cannot say what needs you.", false]);
+  assert.deepEqual([headline(model).rung, headline(model).say, page(model).start], ["problem", "The board cannot say what needs you.", false]);
 });
 
 test("F-T1374-10, F-T1395-25: the label counts the questions, and Now has them by age", () => {
@@ -413,12 +413,14 @@ test("F-T1374-19: when a shared logbook's chiefs file cannot be read, the board 
   const tables = calm(edit => { edit.tasks = edit.tasks.map(task => task.id === "T2" ? { ...task, chief: "C1" } : task); edit.runs = edit.runs.map(run => run.id === "R1" ? { ...run, status: "failed", chief: "C1" } : run); });
   const project = { ...book(tables, "sample-app-abc123", ["chiefs: EACCES"]), key: SHARED, source: "shared", shared: true, chiefs: null, chiefLive: {}, chiefNames: {} };
   const model = seen(buildBoardModel([{ ...source([project]), id: "shared", label: "shared", shared: true }], { now: NOW }));
-  assert.deepEqual([model.chiefs, headline(model).say], [[], "sample app: the designer agent of Sample chief records failed, and the board cannot tell if a chief starts it again."]);
+  assert.deepEqual([model.chiefs, headline(model).say], [[], "sample app: Sample chief records stopped."]);
+  assert.match(problem(model).more, /, and the board cannot tell if anyone starts it again\.$/);
 });
 
 test("F-T1374-28, F-T1374-29: a problem with no project shows what the board saw; a logbook too large to read asks the chief to raise the limit", () => {
   const folder = { key: "claude/source", kind: "source", question: "The Claude logbooks cannot be read", more: ["Its folder has no read permission."], project: null, task: null, askedAt: null };
-  assert.deepEqual(problem({ ...shown([book(calm())]), needs: [folder] }), { say: "The Claude logbooks cannot be read, so the board cannot say what needs you.", more: "Its folder has no read permission.", copy: null });
+  const { say, more, copy: none } = problem({ ...shown([book(calm())]), needs: [folder] });
+  assert.deepEqual([say, more, none], ["The board cannot say what needs you.", "Its folder has no read permission.", null]);
   const { copy } = problem(shown([{ ...book(calm()), overLimit: [{ name: "proof.txt", size: 1048576 }] }]));
   assert.match(copy, /^The logbook of sample app is larger than the board's read limit/);
   assert.ok(!/Repair the logbook/.test(copy), copy);
@@ -426,34 +428,33 @@ test("F-T1374-28, F-T1374-29: a problem with no project shows what the board saw
 
 test("F-T1374-42, F-T1395-16, F-T1374-41: an old read says why it is old and when the board tries again", () => {
   const raw = buildBoardModel([source([book(calm())])], { now: NOW }), old = diagnostics => oldReadWords(seen({ ...raw, stale: true, oldRead: true, diagnostics }).oldRead);
-  assert.equal(old([WATCH_ERROR]), "The board cannot watch the logbooks for changes now, so it shows its last good read, and a new question may wait. It tries again when a logbook folder that it still watches changes. If this stays, stop the board and type show board in a chief's chat.",
+  assert.equal(old([WATCH_ERROR]), "The board cannot see changes of the logbooks now. A new question may not show yet. If this stays, stop the board and type show board in a chief's chat.",
     "the server keeps a watch error until a folder that it still watches changes, so the words never say that it tries again by itself");
-  assert.match(old([{ source: "board", message: "The board snapshot is unavailable." }]), /^The board cannot read the logbooks now, so/);
-  assert.match(old([WATCH_ERROR, { source: "claude", project: LOGBOOK, message: "runs: line 3 has 2 cells, not 9" }]), /^The board cannot read sample app now, so/);
-  assert.equal(oldReadWords(seen({ ...raw, stale: false, oldRead: "changing", changing: [{ project: "sample app", at: raw.at }] }).oldRead), "The board saw sample app change during each new read, so it shows its last good read, and a new question may wait. It tries again by itself.");
+  assert.match(old([{ source: "board", message: "The board snapshot is unavailable." }]), /^The board cannot read the logbooks now\./);
+  assert.match(old([WATCH_ERROR, { source: "claude", project: LOGBOOK, message: "runs: line 3 has 2 cells, not 9" }]), /^The board cannot read sample app now\./);
+  assert.equal(oldReadWords(seen({ ...raw, stale: false, oldRead: "changing", changing: [{ project: "sample app", at: raw.at }] }).oldRead), "sample app changed during each new read. A new question may not show yet. The board tries again by itself.");
 });
 
 test("F-T1374-47: a merge check, a review that waits and a chief that may have stopped name the task once, with no second label", () => {
   const model = shown([book(calm())]), task = { key: `${LOGBOOK}/T3`, name: "Sample shared limits" };
   const need = (kind, question) => ({ key: `${task.key}/${kind}/0`, kind, question, more: [], project: "sample-app-abc123", task, askedAt: null });
   const says = [
-    ["merge-check", "The merge check is not checked on abc1234, because this board cannot run it.", "sample app: The merge check of Sample shared limits is not checked."],
+    ["merge-check", "The merge check is not checked on abc1234, because this board cannot run it.", "sample app: Merge Sample shared limits into main? The board has not checked it."],
     ["review-wait", "The PR has inferred provider work and waits for review.", "sample app: Sample shared limits needs your review of its pull request."],
-    ["chief-unknown", "The owning chief, Claude · C1, may have stopped: R2 shows no change for over 24 h.", "sample app: the chief of Sample shared limits may have stopped."],
+    ["chief-unknown", "The owning chief, Claude · C1, may have stopped: R2 shows no change for over 24 h.", "sample app: Sample shared limits may have stopped."],
   ];
   for (const [kind, question, say] of says) assert.equal(headline({ ...model, needs: [need(kind, question)] }).say, say, kind);
-  assert.equal(problem({ ...model, needs: [need("chief-unknown", says[2][1])] }).more, says[2][1], "the text under it keeps the chief's name and the run");
-});
-
-test("F-T1374-48: the text under a file-watch problem ends each part with a full stop", () => {
-  assert.equal(problem({ ...shown([book(calm())]), boardProblems: ["The file watch failed: EMFILE"] }).more, "The file watch failed: EMFILE. The board still reads the logbooks again from time to time.");
+  const unknown = problem({ ...model, needs: [need("chief-unknown", says[2][1])] });
+  assert.equal(unknown.more, "Its agent shows no change for over a day.");
+  assert.match(unknown.copy, /may have stopped\. The owning chief, Claude · C1, may have stopped: R2 shows no change/, "the request for the chief keeps the chief's name and the run");
 });
 
 test("F-T1395-7: a question or a running agent on a task id that tasks.tsv does not have is a problem of its project, never dropped", () => {
   const gate = { id: "G77", task: "T99", question: "Sample: keep the old list?", options: "A: yes|B: no", recommendation: "A: yes", default: "", answer: "", at: at(1) };
   const model = shown([book(calm(tables => { tables.gates.push(gate); tables.runs.push(running("R77", "T99")); }))]);
   assert.deepEqual(page(model).problems.map(({ need }) => need.question), ["The question G77 is on T99, which is not in the logbook", "The agent run R77 works on T99, which is not in the logbook"]);
-  assert.deepEqual([headline(model).rung, headline(model).say, hasProblem(model)], ["problem", "sample app: The question G77 is on T99, which is not in the logbook", true]);
+  assert.deepEqual([headline(model).rung, headline(model).say, hasProblem(model)], ["problem", "sample app: A task is missing from the logbook.", true]);
+  assert.match(page(model).problems[1].copy, /^In sample app: The agent run R77 works on T99, which is not in the logbook\. Repair the logbook/);
   assert.equal(problem(model).more, "Sample: keep the old list? The board cannot show it with its task. Answer it in the chief's chat, and ask the chief to repair the logbook.");
   assert.equal(page(shown([book(calm(tables => tables.gates.push({ ...gate, answer: "A: yes" })))])).problems.length, 0, "an answered question on an unknown task needs nothing");
 });
@@ -465,7 +466,7 @@ const chatBoards = () => {
     behind: [old, /^Not updated: Not updated since \d\d:\d\d \S+\.$/],
     start: [raw([]), /^Start: No project yet\. Start a chief in a project, and its work shows here\.$/],
     question: [raw([book(appTables(NOW))]), /^Needs you · 1 of 2: sample app asks: Can a viewer copy a shared list into their own lists\?$/],
-    problem: [raw([book(calm(), "sample-app-abc123", ["gates: line 3 has 2 cells, not 9"])]), /^Problem: The board cannot read sample app, so it cannot say if sample app needs you\.$/],
+    problem: [raw([book(calm(), "sample-app-abc123", ["gates: line 3 has 2 cells, not 9"])]), /^Problem: The board cannot say if sample app needs you\.$/],
     moving: [raw([book(calm())]), /^All is well: sample app: 1 agent works on Sample shared limits\. Nothing needs you\.$/],
     quiet: [raw([book(quiet())]), /^All is quiet: Nothing moves and nothing needs you\.$/],
   };
@@ -490,10 +491,60 @@ test("F-T1396-5: a question with no page, such as a move gate, says where to ans
   assert.deepEqual([headline(model).say, page(model).questions[0].text], ["sample app: The move gate G9 waits for your answer", "Answer the gate in the chat."]);
 });
 
-test("F-T1396-8: a stopped agent's role reads one way in the sentence and in the text under it", () => {
-  const { say, more } = problem(shown([book(calm(tables => { tables.runs = tables.runs.map(run => run.id === "R2" ? { ...run, status: "failed", ended: at(0.4) } : run); }))], { chiefs: [chief("quiet")] }));
-  assert.match(say, /the code reviewer agent of/);
-  assert.match(more, /^Its code reviewer agent R2 shows/);
+const LARGE = 40 * 1048576;
+const unreadBook = (table, how, edit) => {
+  const tables = calm(edit);
+  if (how === "damaged") return book(tables, "sample-app-abc123", [`${table}: line 3 has 2 cells, not 9`]);
+  delete tables[table];
+  return { ...book(tables), overLimit: [{ name: `${table}.tsv`, size: LARGE }] };
+};
+const LEAVES_OUT = { tasks: "its tasks", runs: "the agent runs", findings: "the findings", ledger: "the review results", gates: "the questions", decisions: "the done times and decisions of its tasks", milestones: "the milestones" };
+
+test("T1631 the note: for each table, damaged or over the read limit, one note names the project and what the page leaves out, and Now has one true problem for it", () => {
+  for (const [table, words] of Object.entries(LEAVES_OUT)) for (const how of ["damaged", "too large"]) {
+    const model = shown([unreadBook(table, how), book(calm(), "sample-shop-def456")]), own = page(model).problems.filter(item => item.kind !== "run"), why = how === "damaged" ? "needs a repair" : "is too large for the board", at = `${table}, ${how}`;
+    assert.deepEqual(missingOf(model), [{ head: "The board cannot read all of sample app.", text: `This page leaves out ${words}.` }], at);
+    assert.deepEqual(missingOf(model, model.projects.find(item => item.name === "sample shop")), [], `${at}: a page of another project has no note`);
+    assert.deepEqual(own.map(({ say, more }) => [say, more]), [table === "decisions" ? [`The logbook of sample app ${why}.`, null] : ["The board cannot say if sample app needs you.", `Its logbook ${why}.`]], at);
+    assert.match(own[0].copy, how === "damaged" ? /Repair the logbook/ : /raises the limit/, at);
+  }
+});
+
+test("T1631 the note: a readable board has none, and it says when the board itself or a whole folder cannot be read", () => {
+  const model = shown([book(calm())]), folder = { key: "source/claude", kind: "source", question: "The Claude logbooks cannot be read", more: [], project: null, task: null };
+  assert.deepEqual(missingOf(model), []);
+  assert.deepEqual(missingOf({ ...model, boardProblems: [WATCH_ERROR.message] }).map(({ head }) => head), ["The board may be out of date."]);
+  assert.deepEqual(missingOf({ ...shown([]), boardProblems: ["The board snapshot is unavailable."] }).map(({ head }) => head), ["The board cannot read the logbooks."]);
+  assert.deepEqual(missingOf({ ...model, needs: [folder] }), [{ head: "The Claude logbooks cannot be read.", text: "This page leaves out their projects." }]);
+  assert.deepEqual(missingOf(shown([book(calm(), "sample-app-abc123", ["chiefs: EACCES"])])), [{ head: "The board cannot read all of sample app.", text: "Its chiefs file has no read permission." }]);
+});
+
+test("T1631 owner words: no kind of problem on Now names a role, a run, a live chief or a quiet one, and none says a fact twice", () => {
+  const stoppedBy = session => shown([book(stoppedRun())], { chiefs: [chief(session)] }), task = { key: `${LOGBOOK}/T3`, id: "T3", name: "Sample shared limits" };
+  const need = (kind, question, more = []) => ({ ...shown([book(calm())]), needs: [{ key: `sample/${kind}`, kind, question, more, project: "sample-app-abc123", task: kind === "chief-unknown" ? task : null }] });
+  const orphans = shown([book(calm(tables => { tables.gates.push({ id: "G77", task: "T99", question: "Keep the old list?", options: "yes|no", recommendation: "yes", default: "", answer: "", at: at(1) }); tables.runs.push(running("R77", "T99")); }))]);
+  const models = {
+    failed: stoppedBy("quiet"), "failed, chief unknown": stoppedBy(null), "no report": redFlag(seen(readAt(later(), "2026-11-14T13:00:00.000Z"), [chief("stopped")]), ["R2"]),
+    ...Object.fromEntries(Object.keys(REPAIRS).flatMap(kind => [true, false].map(shared => [`${kind}, ${shared}`, repairBoard(kind, "stopped", shared).model]))),
+    damaged: shown([unreadBook("gates", "damaged")]), "too large": shown([unreadBook("gates", "too large")]), "done times": shown([unreadBook("decisions", "damaged")]), releases: shown([book(calm(), "sample-app-abc123", ["releases: line 3 has 2 cells, not 9"])]),
+    board: { ...shown([book(calm())]), boardProblems: [WATCH_ERROR.message] }, orphans,
+    source: need("source", "The Claude logbooks cannot be read", ["Its folder has no read permission. The board shows no Claude logbook."]),
+    "chief-unknown": need("chief-unknown", "The owning chief, Claude · C1, may have stopped: R2 shows no change for over 24 h."),
+    lost: need("lost", "M3 names no breakdown gate", ["Ask the chief to repair the logbook, or to propose M3 again."]),
+    stuck: need("stuck", "Milestone 3: Sharing is stuck", ["The pilot T1 was abandoned. Choose a new pilot, or drop the milestone."]),
+    missing: need("missing", "The milestone M3 is not in the logbook", ["T1 names M3, so it cannot go on. Ask the chief to repair the logbook."]),
+  };
+  const kinds = Object.values(models).flatMap(model => page(model).problems.flatMap(item => [item.kind, item.need?.kind]));
+  for (const kind of ["run", "repair", "unread", "board", "source", ...Object.keys(NEEDS).filter(kind => NEEDS[kind].rung === "problem" && !NEEDS[kind].unread)]) assert.ok(kinds.includes(kind), `the cases cover ${kind}`);
+  const facts = text => text.toLowerCase().split(/[.,:] |\.$| and | so /).map(part => part.trim()).filter(Boolean);
+  for (const [name, model] of Object.entries(models)) {
+    assert.ok(page(model).problems.length, name);
+    for (const { say, more } of page(model).problems) {
+      const text = [say, more].filter(Boolean).join(" ");
+      assert.doesNotMatch(text, /\bR\d+\b|\blive chief\b|\bquiet\b|\b(implementer|designer|code.reviewer|security.reviewer|ux.reviewer|lead|pe|qa|arena.judge|investigate|evidence.review)\b/i, `${name}: ${text}`);
+      assert.deepEqual(facts(text), [...new Set(facts(text))], `${name}: ${text}`);
+    }
+  }
 });
 
 test("F-T1395-1: a running agent with no flag on a task whose chief may not act still works", () => {
@@ -503,8 +554,8 @@ test("F-T1395-1: a running agent with no flag on a task whose chief may not act 
 
 test("F-T1395-8: an unread logbook takes the headline before the board's own problem, because it names what the board cannot see", () => {
   const model = shown([book(calm(), "sample-app-abc123", ["gates: line 3 has 2 cells, not 9"])]);
-  assert.equal(headline({ ...model, boardProblems: [WATCH_ERROR.message] }).say, "The board cannot read sample app, so it cannot say if sample app needs you.");
-  assert.equal(headline({ ...shown([book(calm())]), boardProblems: [WATCH_ERROR.message] }).say, "The board may be out of date, so it cannot say for sure what needs you.", "with no unread logbook, the board's own problem takes it");
+  assert.equal(headline({ ...model, boardProblems: [WATCH_ERROR.message] }).say, "The board cannot say if sample app needs you.");
+  assert.equal(headline({ ...shown([book(calm())]), boardProblems: [WATCH_ERROR.message] }).say, "The board cannot say for sure what needs you.", "with no unread logbook, the board's own problem takes it");
 });
 
 test("F-T1395-13: only the board's own diagnostics are board problems; a source with the id board is a source like any other", () => {

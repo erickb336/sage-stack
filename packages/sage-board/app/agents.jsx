@@ -2,8 +2,9 @@ import { useEffect, useState } from "react";
 import { AgentRing, AgentTile, Glyph, Ring, StateBadge, age, runTokens, span, tokens } from "./agent.jsx";
 import { taskLink } from "./address.js";
 import { Name, chiefState, chiefSub, controlsShown, ofChief, readLink } from "./task.jsx";
-import { clock, plural } from "./time.js";
-import { FLAGGED, LOOK_AT_IT, MARKS, STOPPED_NO_REPORT, chiefName, pickupNotes, runWord } from "../../sage-core/state-words.mjs";
+import { atLeast, clock, plural } from "./time.js";
+import { unseen } from "../../sage-core/board-page.mjs";
+import { CANNOT_TELL, FLAGGED, LOOK_AT_IT, MARKS, STOPPED_NO_REPORT, chiefName, pickupNotes, runWord } from "../../sage-core/state-words.mjs";
 
 const MIN = 60_000, SEATS_MAX = 30;
 const BAR = { red: "failed", amber: "question" };
@@ -119,7 +120,7 @@ function Queued({ runs, now }) {
   );
 }
 
-function ChiefBox({ chief, runs, failedMore, tasks, now }) {
+function ChiefBox({ chief, runs, noRuns, failedMore, tasks, now }) {
   const more = lead => failedMore.find(item => item.lead === lead && (lead || item.chief === chief.id))?.count ?? 0;
   const arenas = [...new Set(runs.filter(arenaRun).map(run => run.task.key))].map(key => runs.filter(run => arenaRun(run) && run.task.key === key && run.status !== "queued"));
   const rest = runs.filter(run => !arenaRun(run));
@@ -144,15 +145,15 @@ function ChiefBox({ chief, runs, failedMore, tasks, now }) {
         {chief.waits && <span className="badge need">{MARKS["needs you"]} a question for you</span>}
         <span className="faint">{pickupNotes(chief, at => clock(at, now))}</span>
         <span className="grow" />
-        <span className="hint">{plural(leads.length, "lead")} · {running} {RUN}{queued.length > 0 && ` · ${queued.length} ${WAIT}`}</span>
+        <span className="hint">{!noRuns && `${plural(leads.length, "lead")} · ${running} ${RUN}`}{queued.length > 0 && ` · ${queued.length} ${WAIT}`}</span>
       </div>
       {stopped && (
         <div className="stopped-note">
-          <p>{running || queued.length ? "No run of this chief shows activity, although the logbook lists the runs below." : "No agent is running."} Last event {clock(chief.heartbeat)}: the heartbeat stopped.{!chief.passedOn && " Any free session can take its tasks."}</p>
+          <p>{running || queued.length ? "No run of this chief shows activity, although the logbook lists the runs below." : noRuns ? "" : "No agent is running."} Last event {clock(chief.heartbeat)}: the heartbeat stopped.{!chief.passedOn && " Any free session can take its tasks."}</p>
           {owned.length > 0 && <p>It owns {owned.map((task, i) => <span key={task.key}>{i > 0 && ", "}<a href={taskLink(task.key)} data-task={task.key}>{task.id} · <Name item={task} /></a></span>)}.</p>}
         </div>
       )}
-      {!stopped && !running && !queued.length && <p className="empty">No agent is running now.</p>}
+      {!stopped && !running && !queued.length && <p className="empty">{noRuns ? CANNOT_TELL : "No agent is running now."}</p>}
       {(leads.length > 0 || arenas.length > 0 || own.length > 0 || failed.length > 0) && (
         <div className="acards">
           {leads.map(lead => <LeadCard key={lead.id} lead={lead} step={stepOf(lead.task.key)} helpers={rest.filter(run => run.lead === lead.id && run.status !== "queued")} queued={rest.filter(run => run.lead === lead.id && run.status === "queued").length} more={more(lead.id)} now={now} />)}
@@ -235,20 +236,20 @@ function Book({ book, model, chief, now, many }) {
   const boxes = [...chiefs, ...(book.runs.some(run => !run.chief) ? [{ key: `${book.key}/none`, id: null, name: "No chief recorded", provider: null, stopped: null, autopilot: null }] : [])]
     .filter(item => !chief || item.key === chief.key)
     .map(item => ({ chief: { ...item, waits: !!item.id && model.tasks.some(task => task.needsYou && !task.ended && task.chief?.id === item.id && task.key.startsWith(`${book.key}/`)) }, runs: book.runs.filter(run => run.chief === item.id) }));
-  const full = book.mac >= book.limit;
+  const full = book.mac >= book.limit, noRuns = unseen(model.projects.filter(item => item.key === book.project), "runs"), someRuns = unseen(model.projects, "runs");
   return (
     <div className="book" data-book={book.key}>
       {many && <h2 className="book-h">{controlsShown(model.projects.find(project => project.key === book.project)?.name ?? book.key)}</h2>}
       <div className="card seat-card">
-        <Seats book={book} />
+        {!someRuns && <Seats book={book} />}
         <div className="kpis agents-kpis" aria-label="Counts against the limits">
-          <div className={`kpi${full ? " full" : ""}`} data-count="agents"><div className="l">agents {RUN} on this Mac{limitNote(book.mac, book.limit)}</div><div className="n">{book.mac} <span>of {book.limit}</span></div></div>
-          <div className={`kpi${book.queued ? " full" : ""}`} data-count="queued"><div className="l">{WAIT}</div><div className="n">{book.queued}</div></div>
-          <div className={`kpi${book.look ? " look" : ""}`} data-count="look"><div className="l">{MARKS.problem} {FLAGGED}</div><div className="n">{book.look}</div></div>
+          <div className={`kpi${full ? " full" : ""}`} data-count="agents"><div className="l">agents {RUN} on this Mac{limitNote(book.mac, book.limit)}</div><div className="n">{atLeast(book.mac, someRuns)} <span>of {book.limit}</span></div></div>
+          <div className={`kpi${book.queued ? " full" : ""}`} data-count="queued"><div className="l">{WAIT}</div><div className="n">{atLeast(book.queued, noRuns)}</div></div>
+          <div className={`kpi${book.look ? " look" : ""}`} data-count="look"><div className="l">{MARKS.problem} {FLAGGED}</div><div className="n">{atLeast(book.look, noRuns)}</div></div>
         </div>
       </div>
-      {boxes.length ? boxes.map(({ chief: item, runs }) => <ChiefBox key={item.key} chief={item} runs={runs} failedMore={book.failedMore} tasks={model.tasks} now={now} />)
-        : <p className="empty card">{chief ? `${chief.id} has no agent in this project.` : "No agent is running now. When a chief starts an agent, it shows here within a few seconds."}</p>}
+      {boxes.length ? boxes.map(({ chief: item, runs }) => <ChiefBox key={item.key} chief={item} runs={runs} noRuns={noRuns} failedMore={book.failedMore} tasks={model.tasks} now={now} />)
+        : <p className="empty card">{noRuns ? CANNOT_TELL : chief ? `${chief.id} has no agent in this project.` : "No agent is running now. When a chief starts an agent, it shows here within a few seconds."}</p>}
       <Timeline groups={boxes.map(({ chief: item, runs }) => lanesOf(item, runs)).filter(group => group.lanes.length)} now={now} />
     </div>
   );

@@ -241,7 +241,7 @@ test("T1216: each level shows its empty state in one line, not empty cards", asy
 test("T1216: each level shows its failure and keeps the rest of the page", async t => {
   const origin = await fixture(t, { damaged: true }), { page, context } = await newPage(t, 1440);
   await page.goto(`${origin}/app/${LEVELS.l2}`);
-  await page.locator("[data-part=failure]").filter({ hasText: "The board cannot read the runs table of the Shared logbook." }).waitFor();
+  await page.locator(".banner", { hasText: "This page leaves out the agent runs." }).waitFor();
   assert.equal(await page.locator("[data-part=lines]").count(), 1, "the milestone keeps its tasks");
   await shot(page, "l2-failure-1440");
   await context.route(`${origin}/app/task/**`, route => route.fulfill({ status: 503, contentType: "text/plain", body: "The board is reading again. Try again in a moment.\n" }));
@@ -293,7 +293,7 @@ test("F-T1216-31, F-T1216-32: a run link says when the board cannot read the run
   const origin = await fixture(t, { damaged: true }), { page } = await newPage(t, 1440);
   await page.goto(`${origin}/app/${LEVELS.l4}`);
   await page.locator("main h1", { hasText: "The board cannot read this run now" }).waitFor();
-  assert.match(await page.locator("[data-part=failure]").last().textContent(), /^The board cannot read the runs table of this logbook, so it cannot show R30\./);
+  assert.match(await page.locator(".banner").textContent(), /This page leaves out the agent runs\./);
   assert.equal(await page.getByText("This run is not in the logbook").count(), 0, "the run is not called missing");
   await shot(page, "run-unread-1440");
   const healthy = await fixture(t);
@@ -338,7 +338,7 @@ test("F-T1216-21: a stopped or failed run with no report says that it stopped; o
 test("F-T1216-22: a merge that waits for its check names its pull request, its next step and no ask time", async t => {
   const { origin, key, view } = await sample(t), { page } = await newPage(t, 1440), task = key("T12", "claude/order-chaser-");
   await page.goto(`${origin}/app/#now?p=${encodeURIComponent(view.tasks.find(item => item.key === task).project)}`);
-  await hero(page).locator(".q", { hasText: /^The merge check of .+ is not checked\.$/ }).waitFor();
+  await hero(page).locator(".q", { hasText: /^Merge .+ into main\? The board has not checked it\.$/ }).waitFor();
   const text = await hero(page).innerText();
   assert.match(text, /waits for this\. Its pull request is PR 41\./);
   assert.match(text, /Merge it in the chief's chat\. The chief runs the merge check first/);

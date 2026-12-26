@@ -213,7 +213,7 @@ test("T1137 at 390 px: a stale notice cannot satisfy the partial archive asserti
   readFailure = true;
   const tasks = join(w.dirs.meadow, "tasks.tsv");
   writeFileSync(tasks, readFileSync(tasks));
-  const stale = page.getByRole("alert").filter({ hasText: "so it shows its last good read" });
+  const stale = page.getByRole("alert").filter({ hasText: "A new question may not show yet." });
   await stale.waitFor();
   const reached = Promise.withResolvers(), release = Promise.withResolvers();
   t.after(() => release.resolve());
