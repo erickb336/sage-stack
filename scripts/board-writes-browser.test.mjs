@@ -166,7 +166,7 @@ test("T1059: the owner pairs once, then answers with full context, undoes, renam
   assert.deepEqual(w.requests.filter(line => !line.split(" ")[1].startsWith(`${w.origin}/`)), [], "no outside request");
 });
 
-test("F-T1119-3: the pairing card holds its whole command and the Copy button at 1440 px and 390 px, in the menu and in the question view, and the page does not scroll sideways", async t => {
+test("F-T1119-3: the pairing form holds its whole command and the Copy button at 1440 px and 390 px, in the menu and in the question view, and the page does not scroll sideways", async t => {
   const w = await openBoard(t, { copy: "sage plugin" }), { page } = w;
   const card = page.locator("form.pair"), command = `node '${w.cli}' board --pair`;
   await pairPage(page);

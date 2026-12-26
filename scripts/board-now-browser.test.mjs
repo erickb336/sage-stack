@@ -95,6 +95,8 @@ test("T1631 states: calm, no agent at work, a stopped agent, an unread logbook, 
   assert.equal(await stopped.locator(".nav .ct.bad").textContent(), "1 problem");
   const damaged = await page("damaged");
   assert.equal(await hero(damaged).locator(".q").textContent(), "The board cannot read Sample notes, so it cannot say if Sample notes needs you.");
+  assert.match((await lines(rowsOf(damaged).filter({ hasText: "Order history" })))[0], /^Order history \| in Build · the board cannot see its agents/);
+  assert.equal((await lines(damaged.locator("[data-part=projects] li")))[1], "Sample notes | 1 done today | a problem", "the board does not count tasks with no agent when it cannot read the agents");
   const first = await page("first");
   assert.equal(await first.locator("[data-part=start] .q").textContent(), "No project yet. Start one in a chat.");
   assert.deepEqual([await first.locator("[data-part=start] code").textContent(), await first.locator(".ex").count(), await first.locator(".scope").count()], ["sage mode", 2, 0]);

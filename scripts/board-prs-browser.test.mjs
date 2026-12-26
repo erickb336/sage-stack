@@ -54,7 +54,7 @@ test("T1063: J5 is within three clicks of Now, and the graph's file loads only w
   const click = async locator => { clicks++; await locator.click(); };
   await click(page.locator(".nav [data-bar=work]"));
   await click(page.getByRole("link", { name: "Pull requests" }));
-  await page.locator("section.group").first().waitFor();
+  await page.getByRole("status").filter({ hasText: /open PRs?$/ }).waitFor();
   assert.deepEqual(await groups(page), ["In review", "Repairing", "Ready to merge", "Waiting for another task", "Merged recently"], "T1120 S8: T8's failed checks are the chief's repair, so no PR needs you");
   assert.equal(await page.getByRole("status").filter({ hasText: /open PRs?$/ }).textContent(), "5 open PRs");
   const text = async id => (await row(page, id).innerText()).replace(/\s+/g, " ");

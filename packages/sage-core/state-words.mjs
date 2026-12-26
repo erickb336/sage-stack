@@ -171,7 +171,7 @@ export const WHAT_IS_THIS = "sage runs AI agents on code projects. In each proje
 const STEP = { __proto__: null, designing: "Plan", "awaiting-you": "Plan", replan: "Plan", briefed: "Build", building: "Build", repairing: "Build", held: "Build", reviewing: "Review", verifying: "Review", verified: "Review", "pr-ready": "Review", merged: "Done", concluded: "Done" };
 export const UP_NEXT = "Up next";
 export const stepOf = task => STEP[task.state] === "Done" || task.state === "abandoned" ? "Done" : !task.agents && (task.state === "framed" || task.waits) ? UP_NEXT : task.state === "framed" ? "Plan" : STEP[task.state] ?? UP_NEXT;
-export const NO_AGENT = "no agent works on it now";
+export const NO_AGENT = "no agent works on it now", AGENTS_UNSEEN = "the board cannot see its agents";
 const checked = task => task.column === "ready" && task.pr ? "ready to merge" : "checks passed";
 const DOES = { __proto__: null, repairing: task => task.agents ? "fixing a problem" : "a problem to fix", held: () => "on hold", verified: checked, "pr-ready": checked };
 export const doesNow = task => DOES[task.state]?.(task) ?? `in ${stepOf(task)}`;

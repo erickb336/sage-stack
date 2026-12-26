@@ -41,7 +41,7 @@ What the app shows for an empty search is a product choice, so the chief asks yo
 
 <img alt="The task page of T1 on a laptop screen, with SAMPLE DATA: T1 is not started and needs you at its first step, Plan. The Needs you box shows the open question and its choices, the recommendation first." src="../assets/learn-asks.png" width="100%">
 
-T1's task page on the board shows where T1 is: Plan, then the steps of its route, then Merge. In Plan, the chief frames the task and writes the brief for the agents. T1 needs you, because gate G1 is open, and the Overview lists G1 under "Needs you".
+T1's task page on the board shows where T1 is: Plan, then the steps of its route, then Merge. In Plan, the chief frames the task and writes the brief for the agents. T1 needs you, because gate G1 is open, and the page Now shows G1 under "Needs you".
 
 `show board` prints the question in the chat too, in its Needs you part. The ids, such as the question's key, go on the last line, Ref, for the chief (SAMPLE DATA):
 
@@ -103,6 +103,6 @@ Pick one small, real bug in a project that has tests and a GitHub remote. Send `
 
 - [Sage mode and the phrases](sage-mode.md) and [Answer the chief](questions.md): every phrase, the four cases in which the chief asks you again, and how to stop a task.
 - [How sage works](how-it-works.md): the team, the routes for each task size, and a task's life.
-- [The board](board.md): the Overview, Tasks, the task page, Agents and Pull requests.
+- [The board](board.md): Now, Needs you, Work, Agents and Results.
 - [Team review on GitHub](team-review.md): hold each merge until a teammate approves, and the GitHub settings to set.
 - [Eval results](../evals/README.md): what sage measured about its own work, and what changed because of it.

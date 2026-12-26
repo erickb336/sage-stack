@@ -49,31 +49,50 @@ Two marks are not states:
 
 ## The board in the browser
 
-<img alt="All projects, the first screen of the board, with SAMPLE DATA: the What is this? line, one big sentence with the oldest question and its choices, the Then line, and a table with one row for each project: Projects, Moves now, Needs you and Done in 7 days." src="../assets/board-light.png#gh-light-mode-only" width="100%">
-<img alt="All projects, the first screen of the board, with SAMPLE DATA: the What is this? line, one big sentence with the oldest question and its choices, the Then line, and a table with one row for each project: Projects, Moves now, Needs you and Done in 7 days." src="../assets/board-dark.png#gh-dark-mode-only" width="100%">
+<img alt="The page Now with SAMPLE DATA: your work now with one row for each task, the question that needs you with its two answers, the projects, and what you got today." src="../assets/board-light.png#gh-light-mode-only" width="100%">
+<img alt="The page Now with SAMPLE DATA: your work now with one row for each task, the question that needs you with its two answers, the projects, and what you got today." src="../assets/board-dark.png#gh-dark-mode-only" width="100%">
 
-The board opens on **All projects**. It answers four questions with no click: which projects there are, what moves, what needs you, and what was done.
+The board opens on **Now**, and shows its last saved read at once, with its age, while it reads again. The bar has five pages:
 
-- **The big sentence** says the most important thing now: the oldest question with its choices, a problem, "All is well" while agents work, or "All is quiet". The chat board's first line uses the same rules.
-- **The project table** has one row for each project: Projects (with each chief and its state), Moves now, Needs you and Done in 7 days. A click on a row opens the project.
-- **Five levels:** All projects, a project, a milestone, a task and an agent's run. Each level has the same layout, and the breadcrumb at the top takes you up.
-- **Keys:** press `?` for the list. `j` and `k` select a row, Enter opens it, `u` goes up, and `1`, `2` and `3` answer the selected question in a paired browser.
-- **A phone:** the board works down to 390 px wide, with a bar at the bottom. It is for this Mac only: it has no remote access.
+| Page | What it answers |
+| --- | --- |
+| **Now** | What needs me, what moves, and what did I get today? |
+| **Needs you** | What is the question, and what does each answer cost? It opens the most important question. With none, it says so. |
+| **Work** | Where is each task? It has two lists, Tasks and Pull requests. |
+| **Agents** | Which agents run now, for which chief, and on what? |
+| **Results** | What was merged, and how much agent time and how many tokens did it take? |
 
-## The pages under More
+**The project filter** at the top right shows all projects or one, and it stays when you change the page. With more than four projects, it shows three and a list with a search.
 
-<img alt="The Overview of the board, under More, with SAMPLE DATA: the chief chips under the top bar, Needs you with two questions and the recommended answer of each, the Sessions card, and the Milestones card by priority." src="../assets/board-overview.png" width="100%">
+**The menu** (`···`) has light or dark, the projects with [Archive](#archive-a-project), the keys, [this browser](#act-from-the-board), and "Stop the board".
 
-Each page under More shows one project. Pick the project with its name at the start of the top bar.
+The word at the top right says how fresh the page is: "live", "from 14:05, updates now", or "not updated since 14:05" when the board cannot read a logbook or lost its server. The answers wait until the link is back.
 
-- **The Overview:** the agents against the limit (for example "Agents 8 of 40"), one chip for each chief with its autopilot state, the sessions, Needs you, the milestones, and what changed since you looked.
-- **Sessions:** each chief is live, quiet (no action for 30 min), stopped or ended. A free session takes one task at a time, and its row then says "picked up 1 task at 15:59". The changes since you looked list each pick-up, for example "22 Dec, 15:59 · Claude · C3 picked up 1 task: 1 from Claude · C1 · no run lost".
-- **Tasks:** every task, grouped by milestone, priority, chief or state. "may conflict" shows when another chief's open branch changes the same file.
-- **Agents:** every agent of the project that runs now, by chief and lead, the queued runs, and a timeline.
+### Now
+
+- **Needs you:** the oldest question in full, with its answers in a paired browser, the chief's pick first. A problem shows here when no question waits.
+- **Your work now:** each started task that is not done, first those with a problem, then those that wait for you, then those that move. A row says "no agent works on it now" when nothing moves the task, and after one day also when the last activity was.
+- **Projects:** a click on a project filters the board.
+- **What you got today:** each task that was done today, with the text that its pull request has for users. A line shows where you looked last in this browser.
+
+### Keys and small screens
+
+Press `?` for the keys. `1`, `2` and `3` answer the question on Now in a paired browser. `j` and `k` select a row, Enter opens it, and `u` goes up.
+
+The board works down to 390 px wide, with the bar at the bottom. It is for this Mac only: it has no remote access. A link from an older board still opens the right page.
+
+<img alt="The page Now at the width of a phone, 390 pixels, with SAMPLE DATA: the question with its answers in one column, then your work now, and the bar with five pages at the bottom." src="../assets/board-phone.png" width="40%">
+
+## Work, Agents and Results
+
+- **Tasks:** every task, grouped by milestone, priority, chief or state. "may conflict" shows when another chief's open branch changes the same file. A task page shows its steps, its agents, its log and its decisions.
 - **Pull requests:** the tasks with a PR, grouped by the next action, with their clean cycles, CI and open findings. **Graph** draws which task waits for which.
-- **Stats:** numbers and charts for all projects or one: PRs merged, open tasks, agent time, tokens, repair rounds and disk use.
+- **Agents:** the agents against the one limit for this Mac, then every agent that runs now, by chief and lead, the queued runs, and a timeline. A chief's row says when it took over work, for example "picked up 1 task at 15:59".
+- **Results:** numbers and charts of the last 8 weeks: PRs merged, open tasks, agent time, tokens, repair rounds and disk use.
 
-<img alt="The Tasks page of the board, with SAMPLE DATA: the Group by switch, then the tasks of each milestone, one row for each task with its priority, title, kind, state word, chief and step." src="../assets/board-tasks.png" width="100%">
+When you filter on one project, Work and Agents show a chip for each of its chiefs, with its autopilot state. A click shows only that chief's work.
+
+<img alt="The list Tasks of the page Work, with SAMPLE DATA: the Group by switch, then the tasks of each milestone, one row for each task with its priority, title, kind, state word, chief and step." src="../assets/board-tasks.png" width="100%">
 
 <img alt="The task page of T3, with SAMPLE DATA: the title, the state word and the facts line, the steps, the agents at work now, then the About tab with two may-conflict warnings, the milestone and its progress." src="../assets/board-task.png" width="100%">
 
@@ -89,25 +108,29 @@ An agent's row shows its state and, when it needs a look, a flag:
 | ! in progress · Look at it | A Claude agent was quiet for 15 min past the usual length of its step, or the run has no news for a day. |
 | ▶ in progress · Codex: activity unknown | A Codex run: Codex sends no activity notes yet, so the board cannot tell a quiet agent from a working one. |
 
-<img alt="The Pull requests page of the board, with SAMPLE DATA: the List and Graph switch, then the groups In review, Repairing and Ready to merge, each PR with its clean cycles, CI and findings." src="../assets/board-prs.png" width="100%">
+<img alt="The list Pull requests of the page Work, with SAMPLE DATA: the List and Graph switch, then the groups In review, Repairing and Ready to merge, each PR with its clean cycles, CI and findings." src="../assets/board-prs.png" width="100%">
 
-<img alt="The Graph of the Pull requests page, with SAMPLE DATA: each PR or task as a box with its state, its chief and its clean cycles, an arrow to each task that waits for it, and a dashed link between two PRs that may conflict." src="../assets/board-pr-graph.png" width="100%">
+<img alt="The Graph of the pull requests, with SAMPLE DATA: each PR or task as a box with its state, its chief and its clean cycles, an arrow to each task that waits for it, and a dashed link between two PRs that may conflict." src="../assets/board-pr-graph.png" width="100%">
 
 ## Act from the board
 
 <img alt="The question view of G4, with SAMPLE DATA: the question, its chief and task, then each answer as a card with its next step and its cost, the chief's pick first." src="../assets/board-question.png" width="100%">
 
-**Pair a browser once.** Send `show board` in a chief's chat, and click the link in its reply: one click opens the board and pairs the browser, within 10 minutes. With no chat open, the pairing card gives a command, `node <board folder>/cli.mjs board --pair`: run it in Terminal, then type its code on the board.
+**Pair a browser once.** Send `show board` in a chief's chat, and click the link in its reply: one click opens the board and pairs the browser, within 10 minutes.
+
+With no chat open, open the board's menu and choose **This browser**. It gives a command, `node <board folder>/cli.mjs board --pair`: run it in Terminal, then type its code there. A browser that is not paired shows everything, and answers nothing.
 
 With a paired browser, you can:
 
 | Action | What it writes |
 | --- | --- |
-| Answer a question: pick a choice, or open the question with its full text and material, then Send | `gate answer --via board`. The chief that owns the question applies it at its next step. |
-| Undo a board answer, until the chief picks it up | `gate undo` |
+| Answer a question: one click on Now, or open the question with its costs and material, then Send | `gate answer --via board`. The chief that owns the question applies it at its next step. |
+| Undo a board answer, until the chief takes it | `gate undo` |
 | Rename a chief | `chief name` |
 | Archive or restore the project | `config archived=yes` or `no` ([Archive a project](#archive-a-project)) |
 | Stop the board | Nothing in a logbook. To open it again, send `show board`. |
+
+After an answer, the buttons wait for half a second, so a double click never answers the next question. When an answer does not arrive, the board says why and offers "Try again".
 
 The first answer wins. When you answered in a chat or on a card first, the board shows where and when, and a later board answer is not recorded. The board never merges: a merge that waits for you says "merge it in the chief's chat".
 
@@ -117,17 +140,15 @@ The question view and the reader show what the agents made: briefs, reports, Mar
 
 <img alt="The design of task T10 in the reader, with SAMPLE DATA: the versions v1 and v2, the Today and Compare two switch, and version v2 with its notes, its prototype link and two screens." src="../assets/board-design.png" width="100%">
 
-<img alt="The question view at the width of a phone, 390 pixels, with SAMPLE DATA: the menu moves above the page, and the answers stack in one column." src="../assets/board-narrow.png" width="40%">
-
-<img alt="All projects at the width of a phone, 390 pixels, with SAMPLE DATA: the What is this? line, the big sentence with its choices in one column, the project table with each row stacked, and the phone bar at the bottom." src="../assets/board-phone.png" width="40%">
+<img alt="The question view at the width of a phone, 390 pixels, with SAMPLE DATA: the answers stack in one column, above the bar with five pages." src="../assets/board-narrow.png" width="40%">
 
 ## Archive a project
 
-Archive puts a project away when you stop work on it. Choose Archive on the project's row in the picker, or "Archive project" at the foot of its Overview, or ask the chief in the project's chat.
+Archive puts a project away when you stop work on it. Open the board's menu, choose **Projects**, then choose Archive on the project's row. Or ask the chief in the project's chat.
 
 - The board asks first, and warns when agents run, pull requests are open or a question waits. A running agent finishes its run; an open pull request stays open.
 - An archived project keeps its whole logbook, takes no new task and merges nothing.
-- For 10 seconds, the note has Undo. After that, choose Restore in the project's banner or in the picker's Archived list.
+- For 10 seconds, the note has Undo. After that, choose Restore in the same list, under Archived, or in the project's banner.
 
 ## A shared project on the board
 
@@ -147,7 +168,7 @@ The board server reads your logbooks, on this Mac only: it refuses every request
 
 - **A link in the chief's message** is checked before you see it. When the board does not answer, the hook starts it once, and the chief fixes a link that still does not open.
 - **After an update** of sage or a change of the board's config, the board line says that a restart is needed: run the `board --stop` command that it gives, then ask for the board again.
-- **To stop the board,** use "Stop the board" in its side bar, or run `board --stop`. It stops within a few seconds, also while it reads, and it still saves an answer that you sent just before. The chiefs and their agents keep working.
+- **To stop the board,** use "Stop the board" in its menu, or run `board --stop`. It stops within a few seconds, also while it reads, and it still saves an answer that you sent just before. The chiefs and their agents keep working.
 
 ### Change the board's port
 

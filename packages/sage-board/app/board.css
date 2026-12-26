@@ -159,7 +159,7 @@ a.nrow:hover, .plist a:hover, .got a:hover, .mi:hover { background: var(--hover)
 .mlist { margin: 0 -12px; }
 .mlist li { display: flex; align-items: center; gap: 4px; }
 .mlist :is(.lnk, .btn) { flex: none; margin-right: 12px; font-size: 14px; }
-.find { width: 100%; min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 99px; background: var(--well); color: var(--text); font: inherit; }
+.panel input[type=search] { width: 100%; min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 99px; background: var(--well); color: var(--text); font: inherit; }
 .kv { display: grid; gap: 12px; }
 .kv > div { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 16px; }
 .kv dt { color: var(--muted); }

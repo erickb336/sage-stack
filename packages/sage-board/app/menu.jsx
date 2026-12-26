@@ -34,7 +34,7 @@ function Projects({ all, page, path }) {
   );
   const live = found.filter(project => !project.archived), archived = found.filter(project => project.archived);
   return <>
-    <input type="search" className="find" value={find} onChange={event => setFind(event.target.value)} placeholder="Find a project" aria-label="Find a project" />
+    <input type="search" value={find} onChange={event => setFind(event.target.value)} placeholder="Find a project" aria-label="Find a project" />
     <ul className="mlist">{!words && <li><a className="mi" href={listLink(path)} onClick={closePanel}>All projects</a></li>}{live.map(row)}</ul>
     {!found.length && <p className="muted">No project matches.</p>}
     {archived.length > 0 && <><h3>Archived</h3><ul className="mlist">{archived.map(row)}</ul>{!paired && <p className="muted">Pair this browser to restore a project.</p>}</>}

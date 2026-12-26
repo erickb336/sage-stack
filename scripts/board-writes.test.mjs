@@ -739,5 +739,5 @@ test("F-T1077-27: a write from a browser whose pairing is gone says how to pair 
   assert.equal((await call(w.port, "/api/unpair", { headers: w.own, body: {} })).status, 200);
   const sent = await call(w.port, "/api/answer", { headers: p.headers, body: { logbook: w.logbook, gate: "G1", option: 1, digest: "0123456789abcdef" } });
   assert.equal(sent.status, 401, sent.text);
-  assert.match(sent.json.problem, /^This browser is not paired with the board\. To pair it, type show board in a chief's chat, and click the link that it sends; or use the Terminal code of the pairing card\.$/);
+  assert.match(sent.json.problem, /^This browser is not paired with the board\. To pair it, type show board in a chief's chat, and click the link that it sends; or choose This browser in the board's menu, for a code from Terminal\.$/);
 });

@@ -1,4 +1,4 @@
-import { HEADLINE, NO_AGENT, PRIORITIES, UNKNOWN, UP_NEXT, chiefMark, doesNow, needRow, stepOf } from "./state-words.mjs";
+import { AGENTS_UNSEEN, HEADLINE, NO_AGENT, PRIORITIES, UNKNOWN, UP_NEXT, chiefMark, doesNow, needRow, stepOf } from "./state-words.mjs";
 
 export const DAY = 86_400_000, DONE_MS = 7 * DAY;
 export const time = value => {
@@ -65,7 +65,7 @@ export function headlineOf(model, clock) {
   return HEADLINE[RULES.find(([, when]) => when(shown))[0]](shown);
 }
 
-const KIND_ORDER = ["problem", "asks", "moves", "still"];
+const KIND_ORDER = ["problem", "asks", "moves", "still", "unseen"];
 const problemOf = ({ kind, run }, clock) => kind === "run" ? `stopped ${run.ended ? clock(run.ended) : "with no report"}` : kind === "repair" ? "waits for a repair" : "has a problem";
 const quietDays = (task, now) => Math.floor((now - (time(task.lastActivity) ?? now)) / DAY);
 
@@ -73,10 +73,11 @@ export function nowOf(model, { project = null, now = Date.now(), clock }) {
   const facts = factsOf(model), { live, agents } = facts, midnight = new Date(now).setHours(0, 0, 0, 0);
   const problems = new Map(facts.problems.map(item => [item.task?.key ?? item.need?.task?.key, item])), asked = new Map(), answered = new Set(model.answered.map(item => item.task.key));
   for (const [i, { need }] of facts.questions.entries()) if (need.task && !asked.has(need.task.key)) asked.set(need.task.key, i);
+  const unseen = new Set([...live.values()].filter(item => item.unread?.some(book => book.tables.includes("runs"))).map(item => item.key));
   const kindOf = task => task.row === "done" ? task.state !== "abandoned" && time(task.doneAt) >= midnight ? "today" : null
-    : problems.has(task.key) ? "problem" : asked.has(task.key) || answered.has(task.key) ? "asks" : stepOf(task) === UP_NEXT ? "next" : agents.get(task.key) > 0 ? "moves" : "still";
+    : problems.has(task.key) ? "problem" : asked.has(task.key) || answered.has(task.key) ? "asks" : stepOf(task) === UP_NEXT ? "next" : agents.get(task.key) > 0 ? "moves" : unseen.has(task.project) ? "unseen" : "still";
   const textOf = (task, kind) => kind === "problem" ? problemOf(problems.get(task.key), clock) : kind === "asks" ? asked.has(task.key) ? "waits for you" : "answer sent"
-    : kind === "moves" ? doesNow(task) : [doesNow(task), NO_AGENT, quietDays(task, now) >= 1 && `last activity ${quietDays(task, now)} ${quietDays(task, now) === 1 ? "day" : "days"} ago`].filter(Boolean).join(" · ");
+    : kind === "moves" ? doesNow(task) : kind === "unseen" ? `${doesNow(task)} · ${AGENTS_UNSEEN}` : [doesNow(task), NO_AGENT, quietDays(task, now) >= 1 && `last activity ${quietDays(task, now)} ${quietDays(task, now) === 1 ? "day" : "days"} ago`].filter(Boolean).join(" · ");
   const tasks = model.tasks.filter(task => live.has(task.project) || task.project === project).map(task => ({ task, kind: kindOf(task) })), counts = new Map([...live.keys()].map(key => [key, { moves: 0, still: 0, today: 0 }]));
   for (const { task, kind } of tasks) if (kind in (counts.get(task.project) ?? {})) counts.get(task.project)[kind]++;
   const order = { asks: (a, b) => (asked.get(a.key) ?? Infinity) - (asked.get(b.key) ?? Infinity) || byPlan(a, b), still: (a, b) => (time(a.lastActivity) ?? now) - (time(b.lastActivity) ?? now) };

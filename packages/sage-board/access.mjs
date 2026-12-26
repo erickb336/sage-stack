@@ -91,12 +91,12 @@ export function boardAccess(dir) {
       const wanted = readJson(dir, "pair-code.json");
       if (!wanted || typeof wanted.hash !== "string" || !(wanted.expires > now) || !(wanted.tries < TRIES)) {
         rmSync(join(dir, "pair-code.json"), { force: true });
-        return { problem: "No pairing code is waiting, or it ran out. Run the command of the pairing card in Terminal again for a new code." };
+        return { problem: "No pairing code is waiting, or it ran out. Run the pairing command in Terminal again for a new code." };
       }
       const typed = String(code ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
       if (!same(sha(typed), wanted.hash)) {
         writeJson(dir, "pair-code.json", { ...wanted, tries: wanted.tries + 1 });
-        return { problem: wanted.tries + 1 < TRIES ? "This code is not the one that the pairing command printed. Type it again." : "Five wrong codes: this code no longer works. Run the command of the pairing card in Terminal again for a new code." };
+        return { problem: wanted.tries + 1 < TRIES ? "This code is not the one that the pairing command printed. Type it again." : "Five wrong codes: this code no longer works. Run the pairing command in Terminal again for a new code." };
       }
       const issued = issue(now);
       rmSync(join(dir, "pair-code.json"), { force: true });

@@ -143,7 +143,7 @@ test("T1126 S21: a stopped task shows no step as now", async t => {
   assert.deepEqual(problems, []);
 });
 
-test("T1126 S22: the pairing card under the answers covers no answer", async t => {
+test("T1126 S22: the pairing line under the answers covers no answer", async t => {
   const w = await board(t);
   for (const [width, height] of [[1440, 700], [390, 844]]) {
     const { page, problems } = await open(t, w, `/app/#question?key=${encodeURIComponent(KEY("G4"))}`, { width, height });
@@ -154,7 +154,7 @@ test("T1126 S22: the pairing card under the answers covers no answer", async t =
         const send = document.querySelector(".send").getBoundingClientRect();
         return [...document.querySelectorAll(".answer")].filter(answer => { const box = answer.getBoundingClientRect(); return box.bottom > send.top && box.top < send.bottom && box.top < innerHeight; }).length;
       });
-      assert.equal(covered, 0, `${width} px, scrolled ${y} px: no answer under the pairing card`);
+      assert.equal(covered, 0, `${width} px, scrolled ${y} px: no answer under the pairing line`);
     }
     await page.evaluate(() => scrollTo(0, 0));
     await shoot(page, `S22-question-${width}.png`);

@@ -83,7 +83,7 @@ const RETIRED_STREAM = `retry: 86400000\nevent: board\ndata: ${JSON.stringify({ 
 const forwarded = name => name === "forwarded" || name.startsWith("x-forwarded-");
 
 const BODY_MAX = 16 * 1024;
-const PAIR_AGAIN = "To pair it, type show board in a chief's chat, and click the link that it sends; or use the Terminal code of the pairing card.";
+const PAIR_AGAIN = "To pair it, type show board in a chief's chat, and click the link that it sends; or choose This browser in the board's menu, for a code from Terminal.";
 const HEADERS_MAX = 64 * 1024;
 const CHIEF = /^C[1-9]\d*$/;
 const JOBS = {
