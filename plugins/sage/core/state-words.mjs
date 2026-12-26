@@ -44,6 +44,8 @@ export function taskWord(card) {
 const sentence = text => text.replace(/[^.?!]$/, "$&.");
 const IN_CHAT = "Answer in the chief's chat.";
 const lostRow = (project, need) => `In ${project}: ${sentence(need.question)} Repair the logbook, then tell me what you changed.`;
+const repairRequest = project => `The board cannot read the logbook of ${project}. Repair the logbook, then tell me what you changed.`;
+const UNREAD = { rung: "problem", unread: true, request: repairRequest };
 export const NEEDS = {
   __proto__: null,
   gate: { rung: "question" },
@@ -56,7 +58,7 @@ export const NEEDS = {
     request: (project, need) => `In ${project}, task ${need.task.id} "${need.task.name}" may have stopped. ${sentence(need.question)} Look at the task, then start it again, or tell me why it cannot go on.` },
   lost: { rung: "problem", say: () => "The approval of a milestone is lost.", request: lostRow }, stuck: { rung: "problem", next: IN_CHAT },
   missing: { rung: "problem", say: () => "A milestone is missing from the logbook.", request: lostRow }, orphan: { rung: "problem", say: () => "A task is missing from the logbook.", request: lostRow },
-  unread: { rung: "problem", unread: true }, logbook: { rung: "problem", unread: true }, milestones: { rung: "problem", unread: true }, releases: { rung: "problem", unread: true },
+  unread: UNREAD, logbook: UNREAD, milestones: UNREAD, releases: UNREAD,
   limit: { rung: "problem", unread: true, request: project => `The logbook of ${project} is larger than the board's read limit, so the board shows only a part of it. Open a task that raises the limit, then tell me what you changed.` }, source: { rung: "problem", unread: true },
   "merge-refused": { rung: "chief", next: "Ask the chief in its chat to repair it." }, "checks-fail": { rung: "chief" }, "qa-fail": { rung: "chief" },
 };
@@ -186,7 +188,6 @@ export function cardTag(task, { asked, problem }) {
 export const goOnRequest = ({ project, task, quiet }) => `No agent works on task ${task.id} "${task.name}" in ${project}.${quiet ? ` The ${quiet.replace("activity", "activity was")}.` : ""} Go on with it, or tell me what stops it.`;
 const restartRequest = ({ project, task, run, live }) => run ? `In ${project}, the agent run ${run.id} (${run.role}) of task ${task.id} "${task.name}" stopped. Look at the run, then start the task again, or tell me why it cannot go on.`
   : `In ${project}, task ${task.id} "${task.name}" waits for a repair, and ${live === null ? "the board cannot tell if its chief is live" : "its chief is not live"}. Look at the task, then repair it, or tell me why it cannot go on.`;
-const repairRequest = project => `The board cannot read the logbook of ${project}. Repair the logbook, then tell me what you changed.`;
 export const START_PHRASE = "sage mode";
 const REPAIR = { "qa-fail": "Its last test failed", "checks-fail": "Its automatic checks failed", "merge-refused": "The merge check refused it" };
 const verb = (count, one, many) => count === 1 ? one : many;
@@ -220,7 +221,7 @@ export const TABLE_FACTS = { tasks: "its tasks", runs: "its agents", findings: "
 export function missingWords({ name, unread = [], problem, books }, kinds) {
   const missing = unread.map(({ tables, logbook }) => `${tables.includes("tasks") ? TABLE_FACTS.tasks : tables.length ? andOf(tables.map(table => TABLE_FACTS[table])) : "the part that is too large to read"}${books.length > 1 ? ` (${logbook})` : ""}`);
   return missing.length || problem ? { head: `The board cannot read all of ${name}.`, text: missing.length ? `This page leaves out ${andOf(missing)}.` : sentence(cap(problem)),
-    copy: [...new Set((kinds.length ? kinds : ["logbook"]).map(kind => (NEEDS[kind].request ?? repairRequest)(name)))].join(" ") } : null;
+    copy: [...new Set((kinds.length ? kinds : ["logbook"]).map(kind => NEEDS[kind].request(name)))].join(" ") } : null;
 }
 const OLD_READ = {
   read: where => [`The board cannot read ${where ?? "the logbooks"} now.`, "It tries again by itself."],

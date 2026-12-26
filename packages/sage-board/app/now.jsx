@@ -52,13 +52,13 @@ function Question({ item, count, rows, now, onSent }) {
   </div>;
 }
 
-function Problem({ problem, count }) {
-  const { say, more, copy, next } = problem, task = problem.task?.key ?? problem.need?.task?.key, milestone = problem.need?.milestone;
+function Problem({ problem, count, rows }) {
+  const { say, more, copy, next, about } = problem;
   return <>
     <div className="nh"><h2 className="rd">A problem</h2><span className="pill">1 of {count}</span></div>
     <p className="q">{controlsShown(say)}</p>
     {more && <p className="muted">{controlsShown(more)}</p>}
-    <div className="btns">{next && <b>{next}</b>}{copy && <CopyButton text={copy} className="b calm">Copy a request for the chief</CopyButton>}{task ? <a className="lnk" href={taskLink(task)}>Open the task</a> : milestone && <a className="lnk" href={milestoneLink(milestone)}>Open the milestone</a>}</div>
+    <div className="btns">{next && <b>{next}</b>}{copy && <CopyButton text={copy} className="b calm">Copy a request for the chief</CopyButton>}{about && (rows.has(about) ? <a className="lnk" href={taskLink(about)}>Open the task</a> : <a className="lnk" href={milestoneLink(about)}>Open the milestone</a>)}</div>
   </>;
 }
 
@@ -80,7 +80,7 @@ export function Hero({ page, all, rows, project, now }) {
   return (
     <section className={`nc hero ${kind}`} ref={box} tabIndex={-1} aria-label={kind === "bad" ? "A problem" : "Needs you"} data-part="needs">
       {kind === "need" ? <Question key={questions[0].need.key} item={questions[0]} count={questions.length} rows={rows} now={now} onSent={() => box.current.focus({ preventScroll: true })} />
-        : kind === "bad" ? <Problem problem={problems[0]} count={problems.length} /> : <Calm moving={page.moving} still={page.still} blind={page.blind} />}
+        : kind === "bad" ? <Problem problem={problems[0]} count={problems.length} rows={rows} /> : <Calm moving={page.moving} still={page.still} blind={page.blind} />}
       <Unsent answers={all.unsent} />
       {sent.map(item => <SentLine key={item.key} item={item} />)}
       {kind === "need" && problems.length > 0 && <p className="rd then">Also: {controlsShown(problems[0].say)}</p>}

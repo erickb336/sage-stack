@@ -31,7 +31,7 @@ function leftWork(model, live, tasks) {
   const work = (kind, project, task, by, rest) => {
     const book = task.key.slice(0, task.key.lastIndexOf("/")), own = (model.chiefs ?? []).filter(item => item.logbook === book), holder = tasks.get(task.key)?.chief?.id ?? null;
     const chief = own.find(item => item.id === (holder ?? by)) ?? null;
-    return { kind, name: live.get(project).name, task, chief, live: liveOf(holder ? [chief].filter(Boolean) : own), project, ...rest };
+    return { kind, about: task.key, name: live.get(project).name, task, chief, live: liveOf(holder ? [chief].filter(Boolean) : own), project, ...rest };
   };
   return [
     ...(model.agents ?? []).filter(book => live.has(book.project)).flatMap(book => book.runs.filter(stopped).map(run => work("run", book.project, run.task, run.chief, { run }))),
@@ -54,7 +54,7 @@ const notRead = problem => ["source", "unread", "board"].includes(problem.kind);
 function factsOf(model) {
   const live = new Map(model.projects.filter(item => !item.archived).map(item => [item.key, item])), tasks = new Map(model.tasks.map(task => [task.key, task])), agents = workingOf(model);
   const names = new Map(model.projects.map(item => [item.key, item.name])), inLive = need => need.project == null || live.has(need.project), needs = (model.needs ?? []).filter(inLive), on = (rung, of = needs) => of.filter(need => needRow(need).rung === rung);
-  const item = need => ({ need, project: need.project ?? null, name: names.get(need.project) ?? null, task: need.task?.name ?? need.task?.title ?? null, text: need.more?.[0] ?? null });
+  const item = need => ({ need, about: need.task?.key ?? need.milestone ?? null, project: need.project ?? null, name: names.get(need.project) ?? null, task: need.task?.name ?? need.task?.title ?? null, text: need.more?.[0] ?? null });
   const problems = [
     ...on("problem").filter(need => need.kind === "source").map(need => ({ kind: "source", ...item(need) })),
     ...[...live.values()].map(project => ({ kind: "unread", project: project.key, name: project.name, blind: unseen([project], ...NEED_FACTS), kinds: unreadKinds(needs, project) })).filter(({ project, kinds }) => kinds.length || live.get(project).unread?.length),
@@ -63,7 +63,8 @@ function factsOf(model) {
   ];
   if (model.boardProblems?.length && !problems.some(notRead)) problems.unshift({ kind: "board", project: null, read: model.projects.length > 0 });
   const asking = on("question", model.needs ?? []).map(item);
-  return { model, live, tasks, agents, asking, questions: asking.filter(({ need }) => inLive(need)), problems };
+  const onlyInItsPanel = (model.milestones ?? []).filter(({ key, need }) => need && !problems.some(problem => problem.about === key)).map(({ need }) => ({ kind: "need", ...item(need) }));
+  return { model, live, tasks, agents, asking, questions: asking.filter(({ need }) => inLive(need)), problems, problemsOf: key => [...problems, ...onlyInItsPanel].filter(problem => problem.about === key) };
 }
 
 export function headlineOf(model, clock) {
@@ -103,8 +104,8 @@ function byCard(a, b) {
 
 export function boardFacts(model, { now = Date.now(), clock }) {
   const facts = factsOf(model), { live, agents } = facts, midnight = new Date(now).setHours(0, 0, 0, 0);
-  const problems = new Map(facts.problems.map(item => [item.task?.key ?? item.need?.task?.key, item])), asked = new Map(), answered = new Set(model.answered.map(item => item.task.key));
-  for (const [i, { need }] of facts.asking.entries()) if (need.task && !asked.has(need.task.key)) asked.set(need.task.key, i);
+  const problems = new Map(facts.problems.map(item => [item.about, item])), asked = new Map(), answered = new Set(model.answered.map(item => item.task.key));
+  for (const [i, { about }] of facts.asking.entries()) if (about && !asked.has(about)) asked.set(about, i);
   const noRuns = new Set(model.projects.filter(item => unseen([item], "runs")).map(item => item.key)), waiters = new Map();
   for (const wait of model.tasks.filter(task => !task.ended).flatMap(task => task.waitsFor)) if (!wait.met) waiters.set(wait.key, (waiters.get(wait.key) ?? 0) + 1);
   const countOf = task => endOf(task) ?? (agents.get(task.key) > 0 ? "moves" : stepOf(task) === UP_NEXT ? "next" : noRuns.has(task.project) ? "unseen" : "still");

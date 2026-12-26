@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { NEEDS } from "../packages/sage-core/state-words.mjs";
 import { largeFolder } from "./fixtures/board-large.mjs";
 import { PICK } from "./fixtures/board-now.mjs";
+import { bindCheckout } from "./fixtures/board-pr-checkout.mjs";
 import { measureContrast } from "./fixtures/contrast.mjs";
 import { editTable } from "./fixtures/logbook-edit.mjs";
 import { board, hashOf, nextFrame, open, openPaired, repainted } from "./fixtures/now-page.mjs";
@@ -457,4 +459,101 @@ test("F-T1644-34: a milestone that waits for your approval asks in its panel: yo
   const put = await openPaired(t, await board(t, "each", { edit: logbooks => { asksAgain(logbooks); archive(logbooks); } }), SHOP, M2);
   await panel(put).getByText("Restore the project to answer.").waitFor();
   assert.equal(await panel(put).getByRole("button", { name: "approve" }).isDisabled(), true);
+});
+
+const asks = (question, more) => ({ asks: { question, options: "yes|no", recommendation: "yes", ...more }, asked: 1 }), SILENT = { state: "building", agents: ["implementer"], chief: "C3" };
+const COPY = "Copy a request for the chief", IN_CHAT = "Merge it in the chief's chat.", MAY_HAVE_STOPPED = `may have stopped. Its agent shows no change for over a day. ${COPY}`, NO_REPAIR = `and nobody repairs it now. ${COPY}`;
+const HANDOVER = "Hand T7 from C1 (claude) to C2 (codex)? Runs that end as failed: none. Approve: C2 owns T7. Decline: C1 stays the owning chief. Ref: T7 · C1 (claude) → C2 (codex) · runs none · fresh";
+const TASK_NEEDS = [
+  ["gate", { name: "Shared lists", state: "building", ...asks("Two lists, or one?") }, "Two lists, or one?"],
+  ["gate", { name: "Start page", state: "awaiting-you", ...asks("Which page?", { kind: "design" }) }, "Approve the design of Start page? asked 1 h ago Open the design to answer"],
+  ["design", { name: "Help page", state: "awaiting-you" }, "Approve the design of Help page? Answer in the chief's chat."],
+  ["merge", { name: "Price labels", state: "verified", verdicts: ["checks-pass", "review-clean"] }, `Merge Price labels into main? ${IN_CHAT}`],
+  ["merge-check", { name: "Order emails", state: "verified" }, `Merge Order emails into main? The board has not checked it. ${IN_CHAT} The chief runs the merge check first.`],
+  ["review-wait", { name: "Login page", state: "reviewing", chief: "C2" }, "Login page needs your review of its pull request. Review it, then tell the chief in its chat."],
+  ["gate", { name: "Tag colours", state: "building", ...asks(HANDOVER, { options: "approve|decline", kind: "replace", chief: "C2" }) }, "Hand this task from Claude · C1 to Codex · C2?"],
+  ["chief-unknown", { name: "Slow uploads", ...SILENT }, `Slow uploads ${MAY_HAVE_STOPPED}`],
+  ["chief-unknown", { name: "Search filters", ...SILENT, ...asks("Keep the old filter?") }, `Search filters ${MAY_HAVE_STOPPED}`, "Keep the old filter?"],
+  ["run", { name: "Photo upload", state: "building", failed: 1 }, `Photo upload stopped. Its agent failed at 11:00, and nobody has started it again. ${COPY}`],
+  ["checks-fail", { name: "Map colours", state: "reviewing", verdicts: ["checks-fail"] }, `Map colours waits for a repair. Its automatic checks failed, ${NO_REPAIR}`],
+  ["qa-fail", { name: "Dark mode", state: "reviewing", verdicts: ["checks-pass", "qa-fail"] }, `Dark mode waits for a repair. Its last test failed, ${NO_REPAIR}`],
+  ["merge-refused", { name: "Crash reports", state: "verified", verdicts: ["checks-pass"] }, `Crash reports waits for a repair. The merge check refused it, ${NO_REPAIR}`],
+];
+const MILESTONE_NEEDS = [
+  ["stuck", "M1", "Sharing", "Milestone 1: Sharing is stuck. The pilot T14 was abandoned. Choose a new pilot, or drop the milestone. Answer in the chief's chat."],
+  ["lost", "M2", "Checkout", `The approval of a milestone is lost. Ask the chief to repair the logbook, or to propose M2 again. ${COPY}`],
+  ["missing", "M3", "Milestone 3", `A milestone is missing from the logbook. T16 names M3, so it cannot go on. Ask the chief to repair the logbook, or to take the task out of the milestone. ${COPY}`],
+  ["gate", "M4", "Trips", "Approve milestone M4?"],
+  ["unread", "M1", "Sharing", `Milestone 1: Sharing: its state cannot be read. The board cannot read gates.tsv. Ask the chief to repair the logbook. ${COPY}`],
+];
+const NO_TASK_OR_MILESTONE = ["move", "orphan", "logbook", "milestones", "releases", "limit", "source"];
+const PILOTS = [{ name: "Share links", state: "abandoned", milestone: "M1", last: 5 }, { name: "Checkout fix", state: "framed", milestone: "M2" }, { name: "Gift notes", state: "framed", milestone: "M3" }, { name: "Trip notes", state: "framed", milestone: "M4" }];
+const MILESTONES = [{ id: "M1", name: "Sharing", pilot: "T14" }, { id: "M2", name: "Checkout", pilot: "T15" }, { id: "M4", name: "Trips", pilot: "T17" }];
+const everyNeed = [{ id: SHOP, name: "Sample shop", chief: "quiet", tasks: [...TASK_NEEDS.map(([, { verdicts, ...task }]) => task), ...PILOTS], milestones: MILESTONES }];
+function writeEveryNeed(logbooks) {
+  const dir = join(logbooks, SHOP), noon = new Date().setHours(12, 0, 0, 0), at = hours => new Date(noon - hours * 3_600_000).toISOString(), merges = bindCheckout(logbooks, join(logbooks, "..", "sample-shop"), SHOP, at(48));
+  editTable(dir, "runs", rows => rows.map(row => row.status === "running" ? { ...row, chief: "C3", started: at(40) } : row));
+  editTable(dir, "gates", rows => rows.filter(row => row.id !== "G92").map(row => row.id === "G93" ? { ...row, answer: "" } : row));
+  editTable(dir, "ledger", () => TASK_NEEDS.flatMap(([kind, { verdicts = [] }], i) => verdicts.map(verdict => ({ task: `T${i + 1}`, pr: String(20 + i), sha: kind === "merge" ? merges : `${20 + i}`.repeat(20), kind: verdict, cycle: "1", at: at(1) }))));
+  writeFileSync(join(dir, "chiefs.tsv"), `id\tprovider\tnative\tat\nC1\tclaude\tsession-a\t${at(48)}\nC2\tcodex\tsession-b\t${at(48)}\nC3\tcodex\tsession-c\t${at(48)}\n`);
+  writeFileSync(join(dir, "observations.json"), JSON.stringify({ version: 1, records: [{ id: "O1", task: "T6", kind: "pr", source: "sample recorder", basis: "observed", observedAt: at(48), recordedAt: at(48), data: { repository: "https://github.com/sample-owner/sample-shop", number: 25, state: "open", head: "25".repeat(20) } }] }));
+  writeFileSync(join(logbooks, "projects.tsv"), `logbook\tat\thow\n${SHOP}\t${at(48)}\tinit\n`);
+}
+
+test("F-T1644-52: each kind of problem and question that the board makes for a task or a milestone shows in its panel, with its words and its next step", async t => {
+  const kinds = [...TASK_NEEDS, ...MILESTONE_NEEDS].map(([kind]) => kind), made = [], missed = [];
+  assert.deepEqual([...new Set([...kinds, ...NO_TASK_OR_MILESTONE])].sort(), [...Object.keys(NEEDS), "run"].sort(), "a new kind needs its panel here");
+  const look = async (cases, options) => {
+    const page = await open(t, await board(t, everyNeed, options), { hash: WORK });
+    await item(page, "T1").waitFor();
+    const { needs, tasks, milestones, agents } = await page.evaluate(() => window.boardModel);
+    made.push(...[...needs, ...milestones.flatMap(({ need }) => need ?? []), ...tasks.flatMap(task => task.repairs)].map(({ kind }) => kind), ...agents.flatMap(book => book.runs).filter(run => run.status === "failed" && run.look).map(() => "run"));
+    for (const [kind, opens, name, ...words] of cases) {
+      await page.evaluate(hash => { location.hash = hash; }, `${WORK}?open=${q(opens)}`);
+      await shows(page, name);
+      const said = await visible(panel(page).locator(".side"));
+      missed.push(...words.filter(text => !said.includes(text)).map(text => `${kind}, ${name}: no "${text}" in "${said.slice(0, 300)}"`));
+    }
+  };
+  const milestone = ([kind, id, ...rest]) => [kind, `m.${key(id)}`, ...rest], [unread, ...read] = MILESTONE_NEEDS.toReversed();
+  await look([...TASK_NEEDS.map(([kind, { name }, ...words], i) => [kind, key(`T${i + 1}`), name, ...words]), ...read.map(milestone)], { edit: writeEveryNeed });
+  await look([milestone(unread)], { damage: join(SHOP, "gates.tsv") });
+  assert.deepEqual(kinds.filter(kind => !made.includes(kind)), [], "the board makes each kind from the logbook");
+  assert.deepEqual(missed, []);
+});
+
+test("F-T1644-52: the task that Now opens from its problem says the same words and copies the same request", async t => {
+  const silent = [{ id: SHOP, name: "Sample shop", tasks: [{ name: "Slow uploads", state: "building", agents: ["implementer"] }] }], started = new Date(new Date().setHours(12, 0, 0, 0) - 40 * 3_600_000).toISOString();
+  const page = await open(t, await board(t, silent, { edit: logbooks => editTable(join(logbooks, SHOP), "runs", rows => rows.map(row => ({ ...row, started }))) }), { hash: "#now" }), hero = page.locator(".hero");
+  await page.evaluate(() => { navigator.clipboard.writeText = async text => { window.copied = text; }; });
+  const read = async (box, words) => {
+    await box.getByRole("button", { name: COPY }).click();
+    return [await box.locator(words).allTextContents(), await page.evaluate(() => { const { copied } = window; delete window.copied; return copied; })];
+  };
+  const now = await read(hero, "p");
+  assert.deepEqual(now, [["Slow uploads may have stopped.", "Its agent shows no change for over a day."], 'In Sample shop, task T1 "Slow uploads" may have stopped. The owning chief, Claude · C1, may have stopped: R1 shows no change for over 24 h. Look at the task, then start it again, or tell me why it cannot go on.']);
+  await hero.getByRole("link", { name: "Open the task" }).click();
+  await shows(page, "Slow uploads");
+  assert.deepEqual(await read(panel(page).locator(".askbox.bad"), "p"), now);
+});
+
+test("F-T1644-55: the hint of the filter is whole on the board and in the list, at each width, with and without an open task", async t => {
+  const page = await open(t, await board(t, "each"), { hash: WORK }), cut = [];
+  for (const width of [390, 641, 900, 1240, 1440]) for (const hash of [WORK, LIST, `${WORK}?${opened("T9")}`, `${LIST}&${opened("T9")}`]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.evaluate(to => { location.hash = to; }, hash);
+    await (hash.includes("open=") ? shows(page, "Checkout fix") : closed(page));
+    await nextFrame(page);
+    const [needs, gets] = await page.locator(".find input").evaluate(field => {
+      const hint = document.createElement("span");
+      hint.style.cssText = "position: absolute; white-space: nowrap";
+      hint.textContent = field.placeholder;
+      field.after(hint);
+      const { width } = hint.getBoundingClientRect();
+      hint.remove();
+      return [width, field.clientWidth];
+    });
+    if (needs > gets) cut.push(`${width} px, ${hash.replace(/&?open=.*/, " and a task")}: ${Math.ceil(needs)} px of text in ${gets} px`);
+  }
+  assert.deepEqual(cut, []);
 });

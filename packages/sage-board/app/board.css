@@ -150,7 +150,7 @@ a.nrow:hover, .plist a:hover, .got a:hover, .mi:hover { background: var(--hover)
 .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 16px; }
 .in-list { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
 .pillopt[aria-pressed="true"] { background: var(--sel); color: var(--text); }
-.find { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 220px; max-width: 420px; min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 99px; background: var(--well); }
+.find { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 320px; max-width: 420px; min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 99px; background: var(--well); }
 .find:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
 .find input { flex: 1; min-width: 0; text-overflow: ellipsis; min-height: 42px; border: 0; outline: 0; background: none; color: inherit; font: inherit; }
 .find input::placeholder { color: var(--muted); opacity: 1; }
