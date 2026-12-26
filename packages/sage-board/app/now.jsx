@@ -8,7 +8,7 @@ import { ago, atLeast, clock, plural } from "./time.js";
 import { Timeline, useAxis } from "./timeline.jsx";
 import { Timed } from "./use-model.js";
 import { unseen } from "../../sage-core/board-page.mjs";
-import { UP_NEXT, CANNOT_TELL, FINISH_FROM, START_PHRASE, finishWords, isDesign, nextStep, prName, questionText, rangeOf, rangeWords } from "../../sage-core/state-words.mjs";
+import { CANNOT_TELL, FINISH_FROM, START_PHRASE, UP_NEXT, finishWords, isDesign, nextStep, prName, questionText, rangeOf, rangeWords } from "../../sage-core/state-words.mjs";
 
 const ROWS = 8, PROJECTS = 4, GOT = 3, SOON = 2;
 
@@ -178,12 +178,13 @@ function Example({ name }) {
   );
 }
 
-const Lines = ({ count }) => Array.from({ length: count }, (_, i) => <i className="sk" key={i} />);
+export const Lines = ({ count }) => Array.from({ length: count }, (_, i) => <i className="sk" key={i} />);
 export const Loading = () => (
   <div role="status"><span className="sr">The board reads your projects. This takes a few seconds.</span>
     <div className="nowpage" aria-hidden="true">
       <section className="nc hero calm"><h2>Needs you</h2><p className="q muted">The board reads your projects.</p><p className="muted">This takes a few seconds.</p></section>
       <section className="nc work"><h2>Your work now</h2><Lines count={8} /></section>
+      <section className="nc"><h2>Next to finish</h2><Lines count={3} /></section>
       <section className="nc"><h2>Projects</h2><Lines count={3} /></section>
       <section className="nc got"><h2>What you got today</h2><Lines count={2} /></section>
     </div>

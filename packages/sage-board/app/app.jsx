@@ -104,7 +104,7 @@ export function App() {
   };
   const body = path === "task" ? <FilesPage key={`${key} ${params.get("tab")}`} taskKey={key} tab={params.get("tab")} at={all?.at} project={itsProject} />
     : path === "run" ? <RunPage key={`${key} ${params.get("run")}`} taskKey={key} runId={params.get("run") ?? ""} all={all} project={itsProject} />
-    : !all ? link === "connecting" && !notice && (path === "work" ? <WorkLoading /> : <Loading />)
+    : !all ? link === "connecting" && !notice && (path === "work" ? <WorkLoading view={page.view} /> : <Loading />)
     : path === "question" ? <QuestionView key={key} needKey={key} openId={params.get("open")} model={all} questions={everywhere.questions} theme={theme} project={projectOfKey(all.projects, key)} />
     : start ? <Start archived={all.projects.length > 0} bar={page.bar} />
     : path === "work" ? <Work facts={facts} page={page} project={project} />

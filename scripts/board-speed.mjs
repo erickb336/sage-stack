@@ -43,7 +43,9 @@ const act = (page, selector, type = null) => page.evaluate(([selector, type]) =>
   requestAnimationFrame(look);
 }), [selector, type]);
 const FILTER = ".find input", ON_WORK = [["the task that a card opens", ".kan a[data-task]"], ["Esc on an open task", "body", "Escape"], ["the first letter in the filter of the board", FILTER, "a"], ["the second letter", FILTER, "ap"], ["the filter cleared", FILTER, ""],
-  ["the list", ".tools a[href*=list]"], ["the task that a row opens", ".wr"], ["Esc on an open task of the list", "body", "Escape"], ["the first letter in the filter of the list", FILTER, "a"], ["the filter of the list cleared", FILTER, ""], ["the board from the list", ".tools a:not([href*=list])"]];
+  ["the list", ".tools a[href*=list]"], ["the task that a row opens", ".wr"], ["Esc on an open task of the list", "body", "Escape"], ["the first letter in the filter of the list", FILTER, "a"], ["the filter of the list cleared", FILTER, ""], ["the board from the list", ".tools a:not([href*=list])"],
+  ["the view Time", ".tools a[href*=time]"], ["the task that Time opens", ".trow"], ["Esc on an open task of Time", "body", "Escape"], ["the 7 days", ".tools a[href*=week]"], ["the view Order", ".tools a[href*=order]"],
+  ["the task that Order opens", ".order a[data-task]"], ["Esc on an open task of Order", "body", "Escape"], ["the first letter in the filter of Order", FILTER, "a"], ["the filter of Order cleared", FILTER, ""], ["the board from Order", ".tools .pillopt"]];
 try {
   let { server, origin } = await start();
   await server.ready();

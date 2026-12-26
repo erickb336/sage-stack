@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { listLink, milestoneLink, taskLink, workLink } from "./address.js";
 import { Icon } from "./icons.jsx";
+import { Lines } from "./now.jsx";
 import { chiefName, controlsShown } from "./task.jsx";
 import { ago, atLeast, plural } from "./time.js";
 import { Timeline, useAxis } from "./timeline.jsx";
@@ -289,8 +290,8 @@ export function Work({ facts, page, project }) {
   </>;
 }
 
-export const WorkLoading = () => (
+export const WorkLoading = ({ view }) => (
   <div role="status"><span className="sr">The board reads your projects. This takes a few seconds.</span>
-    <div className="kan" aria-hidden="true">{COLUMNS.map(([step, tone]) => <section key={step} className={`kcol ${tone}${tone === "build" ? " on" : ""}`}><header><h2>{step === "Done" ? DONE_TODAY : step}</h2></header><i className="sk" /><i className="sk" /><i className="sk" /></section>)}</div>
+    {view ? <section className="nc" aria-hidden="true"><Lines count={8} /></section> : <div className="kan" aria-hidden="true">{COLUMNS.map(([step, tone]) => <section key={step} className={`kcol ${tone}${tone === "build" ? " on" : ""}`}><header><h2>{step === "Done" ? DONE_TODAY : step}</h2></header><Lines count={3} /></section>)}</div>}
   </div>
 );
