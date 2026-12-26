@@ -7,7 +7,7 @@ import { FilePanel, Material, designOf } from "./material.jsx";
 import { Calm, Waits } from "./now.jsx";
 import { controlsShown, encodeKey, readLink } from "./task.jsx";
 import { ago, clock, plural } from "./time.js";
-import { answerOf, mediaHook, problemOf } from "./use-model.js";
+import { Asked, Timed, answerOf, mediaHook, problemOf } from "./use-model.js";
 import { ANSWERED_ON, isDesign, problemWords, questionText } from "../../sage-core/state-words.mjs";
 
 const read = new Map();
@@ -68,10 +68,10 @@ function Answered({ gate, archived }) {
 
 const Head = ({ from, pill }) => <div className="nh"><span className="muted">{controlsShown(from.filter(Boolean).join(" · "))}</span>{pill && <span className="pill">{pill}</span>}</div>;
 
-function Question({ item, gate, problem, all, task, archived, full, told, now }) {
+function Question({ item, gate, problem, all, task, archived, full, told }) {
   const { need } = item, blocks = gate?.message?.blocks ?? [], design = gate && designOf(gate), link = useNeedsLink();
   return <>
-    <Head from={[item.name, item.task && subjectOf(all, need)]} pill={archived ? "project archived" : need.askedAt && `asked ${ago(need.askedAt, now)}`} />
+    <Head from={[item.name, item.task && subjectOf(all, need)]} pill={archived ? "project archived" : need.askedAt && <Asked at={need.askedAt} />} />
     <h2 className="q">{controlsShown(questionText(need, item.task))}</h2>
     <Waits all={all} item={item} task={task} />
     {isDesign(need) && design && <div className="btns"><a className="b" href={link({ q: need.key, file: "design" })}>Open the design</a></div>}
@@ -107,7 +107,7 @@ const Group = ({ name, children }) => children.length > 0 && <><h2 className="la
 
 const useStacked = mediaHook("(max-width: 948px)");
 
-export function Needs({ page, facts, all, project, q, file, elsewhere, now, theme, side }) {
+export function Needs({ page, facts, all, project, q, file, elsewhere, theme, side }) {
   const { questions } = page, problems = page.problems.map(problem => ({ ...problem, say: problemWords(problem, { clock: facts.clock }).say })), items = [...questions, ...problems];
   const [draft, setDraft] = useState(null), { key, last } = usePlace({ q, file, writes: draft?.item.key, items, all }), card = useRef(null), first = useRef(true), link = useNeedsLink(), stacked = useStacked();
   const live = items.find(item => item.key === key) ?? facts.asking.find(item => item.key === key), writes = draft?.item.key === key, item = live ?? (writes ? draft.item : undefined), need = item?.say ? null : item?.need, asks = need?.gate || key && !item;
@@ -125,11 +125,11 @@ export function Needs({ page, facts, all, project, q, file, elsewhere, now, them
     }
     first.current = false;
   }, [key]);
-  const row = (item, text, tone) => <li key={item.key}><a className={`qi ${tone}`} href={link({ q: item.key })} aria-current={item.key === key || undefined}><b>{controlsShown(text)}</b><span className="muted">{controlsShown([item.name, item.need?.askedAt && ago(item.need.askedAt, now)].filter(Boolean).join(" · "))}</span></a></li>;
+  const row = (item, text, tone) => <li key={item.key}><a className={`qi ${tone}`} href={link({ q: item.key })} aria-current={item.key === key || undefined}><b>{controlsShown(text)}</b><span className="muted">{controlsShown(item.name)}{item.need?.askedAt && <>{item.name && " · "}<Timed>{now => ago(item.need.askedAt, now)}</Timed></>}</span></a></li>;
   return <div className={`inbox${items.length + sent.length ? "" : " alone"}${stacked ? " stacked" : ""}`}>
     <div>
       <section className={`nc hero ${item?.say ? "bad" : need ? "need" : key ? "calm" : "calm clear"}`} id="ask" ref={card} tabIndex={-1} data-home="#ask" data-nav={need ? "" : undefined} aria-label={key ? "The question" : "Needs you"}>
-        {item?.say ? <Problem item={item} /> : need ? <Question key={key} item={item} gate={gate} problem={problem} all={all} task={task} archived={archived} full={full} told={told} now={now} />
+        {item?.say ? <Problem item={item} /> : need ? <Question key={key} item={item} gate={gate} problem={problem} all={all} task={task} archived={archived} full={full} told={told} />
           : key ? <Closed gate={gate} problem={problem} task={task} told={told} next={questions[0]} />
           : <><Calm moving={page.moving} still={page.still} blind={page.blind} />{elsewhere > 0 && <a className="lnk" href={listLink("needs")}>{plural(elsewhere, "question waits", "questions wait")} in other projects</a>}</>}
       </section>

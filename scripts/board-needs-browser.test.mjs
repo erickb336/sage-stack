@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { PICK } from "./fixtures/board-now.mjs";
+import { NOW_STATES, PICK } from "./fixtures/board-now.mjs";
 import { measureContrast } from "./fixtures/contrast.mjs";
 import { editTable } from "./fixtures/logbook-edit.mjs";
 import { board, hashOf, nextFrame, open, openPaired } from "./fixtures/now-page.mjs";
@@ -231,7 +231,7 @@ test("F-T1639-1: on Now, Tab, j and the screen have one order at 390, 900 and 14
     await page.keyboard.press("j");
     assert.equal(await hero(page).locator(":focus").count(), 1, `${width} px: j goes to the question first`);
     await page.keyboard.press("j");
-    assert.match(await page.evaluate(() => document.activeElement.className), /nrow/, `${width} px: then to the tasks`);
+    assert.match(await page.evaluate(() => document.activeElement.className), /trow/, `${width} px: then to the tasks`);
     await page.context().close();
   }
 });
@@ -301,7 +301,7 @@ test("T1639 jump box: the field keeps the focus and names the chosen row; the ar
   const page = await open(t, await board(t, "each"), { hash: "#work" }), box = page.getByRole("combobox"), chosen = () => page.evaluate(() => { const row = document.getElementById(document.activeElement.getAttribute("aria-activedescendant")); return [row?.firstChild.textContent, row?.getAttribute("aria-selected")]; });
   await page.getByRole("button", { name: "Jump to anything" }).click();
   await box.fill("check");
-  assert.deepEqual(await page.getByRole("option").evaluateAll(all => all.map(row => row.getAttribute("aria-label"))), ["Checkout fix, Sample shop · 2 agents at work", "Checkout, Sample shop", "Lead, Checkout fix, Sample shop", "Code reviewer, Checkout fix, Sample shop"]);
+  assert.deepEqual(await page.getByRole("option").evaluateAll(all => all.map(row => row.getAttribute("aria-label"))), ["Checkout fix, Sample shop · no estimate yet", "Checkout, Sample shop", "Lead, Checkout fix, Sample shop", "Code reviewer, Checkout fix, Sample shop"]);
   assert.deepEqual(await page.locator("#jump-list .lab").allInnerTexts(), ["Tasks", "Milestones", "Agents"], "and no empty place for files");
   const seen = [await chosen()];
   for (const press of ["ArrowDown", "ArrowUp", "ArrowUp"]) { await page.keyboard.press(press); seen.push(await chosen()); }
@@ -589,4 +589,46 @@ test("T1639 on Now: a refused answer shows also when its question is not the fir
   release();
   await hero(page).getByRole("alert").filter({ hasText: /^Not sent: Ask each time for Crash reports\./ }).waitFor();
   await hero(page).locator(".q", { hasText: DESIGN }).waitFor();
+});
+
+test("F-T1646-41: a refused answer to a design says so on Now and in the open task, with the words and Try again of Needs you", async t => {
+  const f = await board(t, NOW_STATES.question.filter(({ id }) => id === MAPS)), page = await openPaired(t, f, MAPS, "#needs"), posts = [], panel = page.locator("dialog.panel");
+  let refuse;
+  await page.route("**/api/answer", route => { if (posts.push(route.request().postDataJSON()) > 1) return route.continue(); refuse = () => route.fulfill(BUSY); });
+  const once = async place => {
+    await place.getByRole("alert").filter({ hasText: /^Not sent: Approve with your words: bigger map\. This project is busy now\. Try again in a moment\.Try again$/ }).waitFor();
+    assert.equal(await place.getByRole("alert").count(), 1, "one line for one answer");
+  };
+  await ready(page);
+  await page.keyboard.press("2");
+  await page.keyboard.type("bigger map");
+  await ask(page).getByRole("button", { name: "Send" }).click();
+  await page.goto(`${f.origin}/app/#now`);
+  await hero(page).getByText("On its way: Approve with your words: bigger map").waitFor();
+  refuse();
+  await hero(page).getByRole("link", { name: "Open the design to answer" }).waitFor();
+  await once(hero(page));
+  await page.goto(`${f.origin}/app/#work?open=${q(key(MAPS, "T1"))}`);
+  await panel.getByRole("link", { name: "Open the design to answer" }).waitFor();
+  await once(panel);
+  await panel.getByRole("button", { name: "Try again" }).click();
+  await panel.getByText("Sent: Approve with your words: bigger map").waitFor();
+  assert.deepEqual([posts.length, posts[1], await panel.getByRole("alert").count()], [2, posts[0], 0], "the same answer goes again");
+  assert.equal(answerOf(f, MAPS, "G1"), "Approve with your words: bigger map");
+});
+
+test("F-T1646-40: in the jump box a whole word or number goes before a part of one, also when the project's name has a number", async t => {
+  const tasks = names => names.map(name => ({ name, state: "building", agents: ["implementer"] }));
+  const f = await board(t, [
+    { id: "sample-garden-5a0b1c", name: "Sample garden", tasks: tasks(["Search history 132", "History 32", "Address history 32", "Checkout 25", "Address history 3"]) },
+    { id: "sample-shop-2-6b1c2d", name: "Sample shop 2", tasks: tasks(["Checkout 12", "Checkout 32", "Checkout 2", "Login 132", "Login 32"]) }]);
+  const page = await open(t, f, { hash: "#now" }), box = page.getByRole("combobox");
+  await page.keyboard.press("/");
+  for (const [text, first] of [["garden address 32", "Address history 32, Sample garden"], ["garden 32", "History 32, Sample garden"], ["history 3", "Address history 3, Sample garden"], ["checkout 2", "Checkout 2, Sample shop 2"], ["shop 2 login 32", "Login 32, Sample shop 2"], ["shop 2 4", "Login 132, Sample shop 2"], ["histo", "History 32, Sample garden"]]) {
+    await box.fill(text);
+    assert.ok((await page.getByRole("option").first().getAttribute("aria-label")).startsWith(first), `${text}: ${await page.getByRole("option").first().getAttribute("aria-label")}`);
+  }
+  await box.fill("garden 32");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(at => location.hash.includes(at), `open=${q(key("sample-garden-5a0b1c", "T2"))}`);
 });

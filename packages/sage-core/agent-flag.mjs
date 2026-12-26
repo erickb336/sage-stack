@@ -35,4 +35,5 @@ export function agentFlagAt({ noteAt = null, startedAt = null, usual = null, wai
 }
 
 export const needsLook = flag => LEVELS.includes(flag?.level);
+export const isSilent = (task, run) => run.flag?.level === "red" || run.clock.stale && task.reasons.some(({ kind }) => kind === "chief-unknown");
 export const flagRank = flag => LEVELS.includes(flag?.level) ? LEVELS.indexOf(flag.level) : LEVELS.length;

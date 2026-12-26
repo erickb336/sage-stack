@@ -15,7 +15,6 @@ import { USERS_FOLDER } from "./pull-request.mjs";
 const parseJson = text => { try { return JSON.parse(text); } catch { throw new Error("invalid JSON"); } };
 export const READ_LIMIT = { file: 32 * 1024 * 1024, logbook: 64 * 1024 * 1024 };
 const OVER_LIMIT = "over the board's read limit";
-const TASK_STATES = new Set("framed designing awaiting-you briefed building held reviewing repairing replan verifying verified pr-ready merged concluded abandoned".split(" "));
 const TABLES = {
   tasks: "id title size risk route state branch pr round keys",
   runs: "id task role round candidate branch status tokens report started ended",
@@ -106,7 +105,7 @@ function tableRows(text, name, expected = TABLES[name]) {
     if (cells.length !== columns.length) throw new Error(`line ${number} has ${cells.length} cell${cells.length === 1 ? "" : "s"}, and its header has ${columns.length}`);
     const row = Object.fromEntries(columns.map((column, i) => [column, cells[i]]));
     if (name === "tasks") {
-      if (!TASK_ID.test(row.id) || identities.has(row.id) || !TASK_STATES.has(row.state)) throw new Error("damaged task identity or state");
+      if (!TASK_ID.test(row.id) || identities.has(row.id)) throw new Error("damaged task identity");
       identities.add(row.id);
       if (row.milestone && !MILESTONE_ID.test(row.milestone)) row.milestone = "?";
     }

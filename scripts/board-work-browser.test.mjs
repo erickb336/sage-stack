@@ -137,8 +137,8 @@ test("T1644 milestone: it opens from a task and from the list, shows its goal, i
 
 test("T1644 list: the groups in the order of what you do first; each group shows 6 rows, then 100 more at a time; the group and the lengths hold after a reload", async t => {
   const page = await open(t, await board(t, "each"), { hash: LIST });
-  await until(() => groups(page), ["Needs you", "Stopped or cannot start", "Fixing a problem", "In review", "Building", "Planning", "No agent works on it now", "Not started", "Done today", "Done earlier", "Stopped by you"]);
-  assert.match(await item(page, "T9").innerText(), /Checkout fix\s+Sample shop · Checkout\s+Review\s+PR 28\s+2 agents at work/);
+  await until(() => groups(page), ["Needs you", "Stopped or cannot start", "Fixing a problem", "In review", "Building", "Planning", "No agent works on it now", "Up next", "Done today", "Done earlier", "Stopped by you"]);
+  assert.match(await item(page, "T9").innerText(), /Checkout fix\s+Sample shop · Checkout\s+Review\s+PR 28\s+no estimate yet/);
   for (const [by, first] of [["Priority", "P0"], ["Chief", "Claude · C1"], ["Milestone", "Sharing"]]) {
     await page.getByRole("button", { name: by, exact: true }).click();
     assert.equal((await groups(page))[0], first);
@@ -352,7 +352,7 @@ test("T1644 states: a lost link keeps the panel and stops its answers; a project
 test("F-T1644-18: the old copy of a moved task says that it moved, never that it is done: the filter and each group give the live task first, and the copy's panel leads to it", async t => {
   const page = await open(t, await board(t, "moved"), { hash: LIST }), copy = page.locator(`.main [data-task="claude/${SHOP}/T2"]`), order = () => page.locator(".main .wr").evaluateAll(all => all.map(row => row.dataset.task));
   await copy.waitFor();
-  assert.deepEqual(await groups(page), ["Building", "Not started", "Done today", "Done earlier", "Moved to the shared logbook"]);
+  assert.deepEqual(await groups(page), ["Building", "Up next", "Done today", "Done earlier", "Moved to the shared logbook"]);
   assert.equal(await visible(copy), "Gift notes Sample shop · Checkout P1 · ui moved to the shared logbook");
   await find(page).fill("gift notes");
   assert.deepEqual(await order(), [key("T3"), `claude/${SHOP}/T2`]);
@@ -417,7 +417,7 @@ test("F-T1644-33: each text on a card, on a row and in the title of a group find
   await page.getByRole("link", { name: "List", exact: true }).click();
   for (const by of ["Step", "Milestone", "Priority", "Chief"]) { await page.getByRole("button", { name: by, exact: true }).click(); await each(".wr"); }
   await page.getByRole("button", { name: "Step", exact: true }).click();
-  for (const [text, tasks] of [["not started", ["Order history", "Trip notes"]], ["Building", ["Slow uploads"]], ["planning", ["Share by link"]], ["at work", ["Price alerts", "Checkout fix", "Slow uploads", "Share by link"]],
+  for (const [text, tasks] of [["up next", ["Order history", "Gift notes", "Trip notes"]], ["Building", ["Slow uploads"]], ["planning", ["Share by link"]], ["free to start", []], ["no estimate", ["Price alerts", "Checkout fix", "Slow uploads", "Share by link"]],
     ["in review", ["Checkout fix", "Map colours"]], ["in revi", ["Checkout fix", "Map colours"]], ["in review checkout", ["Checkout fix"]], ["checkout in review", ["Checkout fix"]], ["#28", ["Checkout fix"]], ["pr28", ["Checkout fix"]], ["PR 28", ["Checkout fix"]], ["fix checkout", ["Order history", "Checkout fix", "Price alerts"]]]) {
     await find(page).fill(text);
     assert.deepEqual((await names(page.locator(".main .wr"))).sort(), [...tasks].sort(), text);

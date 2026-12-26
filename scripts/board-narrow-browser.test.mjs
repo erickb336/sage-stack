@@ -36,7 +36,7 @@ async function board(t, { question = false } = {}) {
 }
 
 const PAGES = [
-  ["now", "/app/#now", "[data-part=work] .nrow", ".hero .q, .nrow b, .plist b, .got b"],
+  ["now", "/app/#now", "[data-part=work] .trow", ".hero .q, .trow b, .plist b, .got b"],
   ["work", "/app/#work", ".kan [data-task]:visible", ".kcol.on [data-task] b"],
   ["work-list", "/app/#work?view=list", ".wr", ".wr b"],
   ["agents", "/app/#agents", ".chief-box", ".acard .ttl, .queue .ttl, .lane-l > span:last-child"],

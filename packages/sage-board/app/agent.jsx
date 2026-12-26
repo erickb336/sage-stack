@@ -15,7 +15,7 @@ export const tokens = n => n === null || n === undefined ? "tokens not recorded"
 export const runTokens = run => run.weighted != null ? `${tokens(run.weighted)} weighted` : run.own != null ? `${tokens(run.own)} ${run.provider} own count` : run.peak != null ? `peak context ${tokens(run.peak)}` : run.ended ? "not measured" : null;
 export const otherCounts = m => [m.peak == null ? null : `largest peak context ${tokens(m.peak)}`, ...Object.entries(m.providers ?? {}).filter(([, o]) => o.counted).map(([p, o]) => `${p} own count ${tokens(o.tokens)} in ${o.counted} run${o.counted === 1 ? "" : "s"}, not added in`)].filter(Boolean).join(" · ");
 export const age = (run, now) => span((run.ended ? Date.parse(run.ended) : now) - Date.parse(run.started));
-const GLYPHS = {
+const GLYPHS = { __proto__: null,
   lead: <><circle cx="7" cy="5.5" r="2" /><circle cx="7" cy="18.5" r="2" /><circle cx="17" cy="7.5" r="2" /><path d="M7 7.5v9M17 9.5c0 4.2-4.6 4.6-8.6 7.4" /></>,
   implementer: <path d="M4.5 7l5 5-5 5M12 17.5h7.5" />,
   designer: <><path d="M12 21l-5.8-8.6L12 3.5l5.8 8.9z" /><circle cx="12" cy="11.6" r="1.6" /><path d="M12 13.2V21" /></>,

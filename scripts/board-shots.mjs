@@ -22,6 +22,8 @@ const PAGES = {
   light: ["/app/", "light", "whole"],
   work: ["/app/#work", "dark", WIDE],
   "work-list": ["/app/#work?view=list", "dark", WIDE],
+  "work-time": ["/app/#work?view=time", "dark", "whole"],
+  "work-order": ["/app/#work?view=order", "dark", "whole"],
   "work-phone": ["/app/#work", "dark", PHONE],
   task: [`/app/#work?open=${KEY("T3")}`, "dark", WIDE],
   design: [`/read/${b64("shared/sample-app-abc123/T10")}/design`, "dark"],
@@ -32,7 +34,7 @@ const PAGES = {
   narrow: [`/app/#needs?q=${KEY("G4")}`, "dark", PHONE],
   phone: ["/app/", "dark", PHONE],
 };
-for (const name of ["question", "work", "design", "agents"]) PAGES[`${name}-light`] = [PAGES[name][0].replace(/^\/read\/.*/, "$&?theme=light"), "light", ...PAGES[name].slice(2)];
+for (const name of ["question", "work", "work-time", "design", "agents"]) PAGES[`${name}-light`] = [PAGES[name][0].replace(/^\/read\/.*/, "$&?theme=light"), "light", ...PAGES[name].slice(2)];
 export const SHOTS = {
   ...Object.fromEntries(Object.keys(PAGES).map(name => [name, `docs/assets/board-${name}.png`])),
   ...Object.fromEntries(Object.keys(STAGES).map(stage => [stage, `docs/assets/learn-${stage}.png`])),
