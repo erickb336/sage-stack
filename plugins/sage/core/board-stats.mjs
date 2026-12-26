@@ -99,7 +99,8 @@ export function boardStats(model, project = null, disk = new Map()) {
   let needs = 0, bytes = 0;
   const projects = shown.map(item => {
     const part = byProject.get(item.key) ?? zero(), row = { key: item.key, name: names.get(item.key), archived: !!item.archived, merged: part.merged, open: part.open, needs: (item.needsOwner ?? 0) - (item.problems ?? 0), tokens: tokensOf(part.perWeek.weighted.flat()), disk: (item.books ?? []).reduce((n, book) => n + (disk.get(book) ?? 0), 0) };
-    fold(total, part); needs += row.needs; bytes += row.disk;
+    const doneTimesUnread = item.unread?.some(book => book.tables.includes("decisions"));
+    fold(total, doneTimesUnread ? { ...part, undated: 0 } : part); needs += row.needs; bytes += row.disk;
     return { ...row, hours: hours(part.ms) };
   });
   for (const [word, n] of total.words) open[word] = (open[word] ?? 0) + n;

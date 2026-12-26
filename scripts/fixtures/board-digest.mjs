@@ -40,9 +40,10 @@ export function digestSources() {
       tasks: [task("T88", "Choose the checkout layout", "awaiting-you", { name: "Checkout layout" }), task("T89", "Fix the cart total", "building", { name: "Cart total" })],
       gates: [{ id: "G62", task: "T88", question: "Checkout layout: A (one page) or B (three steps)?", options: "A|B", recommendation: "A", default: "", answer: "", at: ago(90) }],
       runs: [run("R12", "T89", "implementer", 75)],
+      decisions: [],
     },
   };
-  const quiet = { key: "claude/quiet-app-cccccc", name: "quiet-app-cccccc", displayName: "quiet-app", diagnostics: [], tables: { tasks: [task("T3", "Someday: a dark mode", "framed", { name: "Dark mode" })] } };
+  const quiet = { key: "claude/quiet-app-cccccc", name: "quiet-app-cccccc", displayName: "quiet-app", diagnostics: [], tables: { tasks: [task("T3", "Someday: a dark mode", "framed", { name: "Dark mode" })], decisions: [] } };
   return [{ id: "claude", label: "claude", provider: "Claude", diagnostics: [], projects: [stack, sampleShop, quiet] }];
 }
 export const landing = () => ({ ok: true, scope: "global", reason: "" });
