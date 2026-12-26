@@ -203,7 +203,8 @@ test("F-T1631-43: the archive banner and its Restore belong to the project of th
   await page.getByRole("dialog", { name: "Archive harbor?" }).getByRole("button", { name: "Archive", exact: true }).click();
   await banner.waitFor();
   await page.locator(".nav [data-bar=needs]").click();
-  await page.locator(".answer input:enabled").first().waitFor();
+  await page.getByRole("link", { name: /waits? in other projects$/ }).click();
+  await page.locator("#ask button[data-key]:enabled").first().waitFor();
   assert.deepEqual([await banner.count(), await page.getByText("harbor is archived.").count()], [0, 1], "the question of lantern takes an answer under no banner, and the Undo of harbor stays");
 
   await open(`#now?p=${basename(w.dirs.lantern)}`);

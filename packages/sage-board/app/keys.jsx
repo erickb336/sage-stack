@@ -1,21 +1,26 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAccess } from "./actions.jsx";
-import { openPanel } from "./panel.js";
+import { MAC, MOD, openPanel } from "./panel.js";
 
 const KEYS = [
-  ["1 2 3", "Answer the selected question"],
-  ["j k", "Select the next, the previous. In an open task: go to it"],
+  [`${MOD}K or /`, "Jump to anything"],
+  ["1 2 3", "Choose that answer"],
+  ["j k", "Next, previous"],
   ["← ↑ ↓ →", "Move between the cards of the board"],
-  ["Enter o", "Open"],
-  ["u", "Close the open task, or one step back"],
-  ["g then i", "Needs you"],
+  ["Enter or o", "Open"],
+  ["Esc or u", "Close, or one step back"],
+  ["g then n i w a r", "Now, Needs you, Work, Agents, Results"],
   ["g then p", "Projects"],
   ["?", "This list"],
-  ["Esc", "Close"],
 ];
+const PAGE = { n: "now", i: "needs", w: "work", a: "agents", r: "results" };
+const LETTERS_KEY = "board-keys", root = document.documentElement;
+try { root.dataset.keys = localStorage.getItem(LETTERS_KEY) ?? "on"; } catch {}
+const setLetters = value => { root.dataset.keys = value; try { localStorage.setItem(LETTERS_KEY, value); } catch {} };
 const G_WAIT = 1500;
 const typing = el => !!el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
 const shown = el => el.getClientRects().length > 0;
+const atQuestion = () => { const card = document.getElementById("ask"); card?.focus({ preventScroll: true }); return card; };
 const rows = () => [...document.querySelectorAll(".main [data-nav]")].filter(shown);
 export const rowOf = el => el?.closest?.(".main [data-nav], .panel [data-nav]") ?? null;
 export function neighbours(key) {
@@ -36,21 +41,33 @@ export function useKeys(up, side) {
   now.current.up = up; now.current.side = side;
   useEffect(() => {
     const press = event => {
-      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || typing(event.target) || document.querySelector("dialog[open]:not(:has(.side))")) return;
-      const { key } = event, open = now.current.side, g = Date.now() - now.current.g < G_WAIT, row = rowOf(document.activeElement);
+      const { key } = event, mod = MAC ? event.metaKey : event.ctrlKey;
+      if (event.repeat && /^(?:[1-3o]|Enter)$/.test(key) && !typing(event.target)) event.preventDefault();
+      if (event.defaultPrevented || event.altKey) return;
+      if (mod && key.toLowerCase() === "k") { event.preventDefault(); return openPanel("jump"); }
+      if (event.ctrlKey || event.metaKey || typing(event.target) || key.length === 1 && root.dataset.keys === "off") return;
+      const over = [...document.querySelectorAll("dialog[open]:not([data-home=''])")].at(-1), choose = place => {
+        const answer = /^[1-3]$/.test(key) && place?.querySelector(`[data-key="${key}"]`);
+        if (answer) { event.preventDefault(); answer.click(); }
+      };
+      if (over) return choose(over);
+      const open = now.current.side, g = Date.now() - now.current.g < G_WAIT, row = rowOf(document.activeElement);
       now.current.g = key === "g" && !g ? Date.now() : 0;
-      if (g && key === "i") return document.querySelector(".nav [data-bar=needs]").click();
+      if (g && PAGE[key]) return document.querySelector(`.nav [data-bar=${PAGE[key]}]`).click();
       if (g && key === "p") return openPanel("projects");
       if (key === "?") return openPanel("keys");
+      if (key === "/") { event.preventDefault(); return openPanel("jump"); }
       if (open && (key === "u" || key === "Escape")) { event.preventDefault(); return open.close(); }
       if (key === "j" || key === "k") {
-        if (open) { const [previous, next] = neighbours(open.key), to = key === "j" ? next : previous; return to && open.swap(to); }
+        const step = key === "j" ? 1 : -1, asked = [...document.querySelectorAll(".qi")];
+        if (open) { const to = neighbours(open.key)[step === 1 ? 1 : 0]; return to && open.swap(to); }
+        if (asked.length) { atQuestion(); return asked[asked.findIndex(link => link.ariaCurrent) + step]?.click(); }
         const all = rows(), i = all.indexOf(row);
-        return selectRow(all[i < 0 ? (key === "j" ? 0 : all.length - 1) : Math.max(0, Math.min(all.length - 1, i + (key === "j" ? 1 : -1)))]);
+        return selectRow(all[i < 0 ? (step === 1 ? 0 : all.length - 1) : Math.max(0, Math.min(all.length - 1, i + step))]);
       }
       if (key === "u" && now.current.up) { location.hash = now.current.up; return; }
       if (row && (key === "o" || (key === "Enter" && !document.activeElement.matches("a, button")))) { event.preventDefault(); return (row.matches("a, button") ? row : row.querySelector("a"))?.click(); }
-      if (/^[1-3]$/.test(key) && !event.repeat) row?.querySelector(`[data-key="${key}"]`)?.click();
+      choose(row ?? (open || !/^[1-3]$/.test(key) ? null : atQuestion()));
     };
     addEventListener("keydown", press);
     return () => removeEventListener("keydown", press);
@@ -58,9 +75,11 @@ export function useKeys(up, side) {
 }
 
 export function KeyList() {
-  const writes = useAccess();
+  const writes = useAccess(), [letters, setShown] = useState(root.dataset.keys !== "off");
+  const turn = event => { setShown(event.target.checked); setLetters(event.target.checked ? "on" : "off"); };
   return <>
-    <dl className="kv">{KEYS.map(([keys, what]) => <div key={keys}><dt>{keys.split(" ").map(one => one === "then" ? " then " : <kbd key={one}>{one}</kbd>)}</dt><dd>{what}</dd></div>)}</dl>
-    <p className="muted">They work when no text field has the focus. The numbers show on the answers while they work: select the question with j or Tab.{writes === "unpaired" && " An answer needs a paired browser."}</p>
+    <dl className="kv">{KEYS.map(([keys, what]) => <div key={keys}><dt>{keys.split(" ").map(one => ["then", "or"].includes(one) ? ` ${one} ` : <kbd key={one}>{one}</kbd>)}</dt><dd>{what}</dd></div>)}</dl>
+    <label className="mi"><span>Single-letter keys<small>Turn them off when you use voice control</small></span><input type="checkbox" role="switch" checked={letters} onChange={turn} /></label>
+    <p className="muted">They work when no text field has the focus. On Now, the numbers show on the answers when you select the question with j or Tab.{writes === "unpaired" && " An answer needs a paired browser."}</p>
   </>;
 }

@@ -3,9 +3,9 @@ import { listLink, milestoneLink, taskLink, workLink } from "./address.js";
 import { Icon } from "./icons.jsx";
 import { Lines } from "./now.jsx";
 import { chiefName, controlsShown } from "./task.jsx";
-import { ago, atLeast, plural } from "./time.js";
+import { askedText, atLeast, plural } from "./time.js";
 import { Timeline, useAxis } from "./timeline.jsx";
-import { Timed } from "./use-model.js";
+import { Asked } from "./use-model.js";
 import { byTime, neverHidden, unseen } from "../../sage-core/board-page.mjs";
 import { CANNOT_TELL, FINISH_FROM, FREE, PRIORITIES, UP_NEXT, cap, doesMore, doesNow, prName, questionText } from "../../sage-core/state-words.mjs";
 
@@ -50,7 +50,8 @@ function useFiltered(cards, context, filter) {
 }
 
 const placeText = (task, project) => [project, task.milestone?.name].filter(Boolean).map(controlsShown).join(" · ");
-const askedText = (at, now) => `asked ${ago(at, now)}`, LOOKS = "looks for the cause", sameText = name => `same file as ${name}`;
+const LOOKS = "looks for the cause", sameText = name => `same file as ${name}`;
+export const says = ({ more, text }) => [more, text].filter(Boolean).join(" · ");
 const looks = card => card.question ? "asks" : card.rank === PROBLEM ? "bad" : card.kind === "still" ? "still" : "";
 const TONES = { asks: "am", bad: "rd" };
 
@@ -64,7 +65,7 @@ const Card = memo(function Card({ task, place, look, tag, tone, ask, same, elsew
       {task.investigates && <span className="muted">{LOOKS}</span>}
       {same && <span className="muted">{sameText(controlsShown(same))}</span>}
       {elsewhere && <span className="muted">{controlsShown(elsewhere)}</span>}
-      {(text || task.pr) && <span className="kfoot"><span className="muted">{askedAt ? <Timed>{now => askedText(askedAt, now)}</Timed> : controlsShown(text)}{quiet && <><br />{quiet}</>}</span>{task.pr && <span className="lab">{prName(task.pr)}</span>}</span>}
+      {(text || task.pr) && <span className="kfoot"><span className="muted">{askedAt ? <Asked at={askedAt} /> : controlsShown(text)}{quiet && <><br />{quiet}</>}</span>{task.pr && <span className="lab">{prName(task.pr)}</span>}</span>}
     </a></li>
   );
 });
@@ -149,7 +150,7 @@ const Row = memo(function Row({ task, place, step, look, text, quiet, open }) {
   return (
     <li><a className="wr" href={taskLink(task.key)} data-task={task.key} data-nav aria-current={open || undefined}>
       <span><b>{controlsShown(task.name)}</b>{place && <span className="muted">{place}</span>}</span>
-      <span className="wsteps">{!task.ended && step !== UP_NEXT && <><StepBars task={task} step={step} look={look} /><span className="muted">{step}{more && `, ${more}`}</span></>}</span>
+      <span className="wsteps">{!task.ended && <>{step !== UP_NEXT && <StepBars task={task} step={step} look={look} />}<span className="muted">{[step !== UP_NEXT && step, more].filter(Boolean).join(", ")}</span></>}</span>
       <span className={`wpr ${task.pr ? "muted" : "lab"}`}>{task.pr ? [prName(task.pr), checksText(task)].filter(Boolean).join(" · ") : [task.priority, task.kind].filter(Boolean).join(" · ")}</span>
       <span className={`wtext ${TONES[look] ?? "muted"}`}>{controlsShown(text)}{quiet && <><br />{quiet}</>}</span>
     </a></li>
@@ -211,12 +212,11 @@ function List({ cards, by, context }) {
 const More = ({ hidden, more = 0, set }) => (hidden > 0 || more > 0) && <button type="button" className="kmore" onClick={() => set(hidden ? more + SOME : 0)}>{hidden ? `Show ${Math.min(SOME, hidden)} more` : "Show fewer"}</button>;
 
 function Time({ cards, axis, of, open }) {
-  const [{ was, more }, setMore] = useState({ was: of, more: 0 }), shown = cards.slice(0, TIME_ROWS + more);
-  if (was !== of) setMore({ was: of, more: 0 });
+  const [rows, setRows] = useKept("time", {}), more = rows[of] ?? 0, shown = cards.slice(0, TIME_ROWS + more);
   return <section className="nc" aria-label="Work over time">
     <Timeline cards={shown} axis={axis} open={open} />
     {shown.some(card => card.finish?.high) && <p className="muted from">{FINISH_FROM}</p>}
-    <More hidden={cards.length - shown.length} more={more} set={more => setMore({ was, more })} />
+    <More hidden={cards.length - shown.length} more={more} set={more => setRows({ ...rows, [of]: more })} />
   </section>;
 }
 
@@ -224,13 +224,15 @@ const isFree = card => card.text === FREE, isAlone = card => isFree(card) && !ca
 const groupOf = ({ task }) => task.milestone?.key ?? task.project, placeOf = ({ task }) => task.milestone?.name ?? "no milestone";
 const firstOf = ([first, ...more]) => first && more.length ? `${first}, and ${more.length} more` : first;
 function chainsOf(cards) {
-  const chains = new Map(), depths = new Map();
+  const chains = new Map(), depths = new Map(), done = new Set();
   for (const card of cards) (chains.get(groupOf(card)) ?? chains.set(groupOf(card), new Map()).get(groupOf(card))).set(card.task.key, card);
   const depthOf = (first, chain) => {
-    const walk = depths.has(first) ? [] : [first];
+    const walk = [first];
     while (walk.length) {
-      const card = walk.at(-1), before = unmet(card).map(wait => chain.get(wait.key)).filter(Boolean);
-      if (depths.has(card)) { depths.set(card, Math.max(0, ...before.map(other => depths.get(other) + 1))); walk.pop(); }
+      const card = walk.at(-1);
+      if (done.has(card)) { walk.pop(); continue; }
+      const before = unmet(card).map(wait => chain.get(wait.key)).filter(Boolean);
+      if (depths.has(card)) { depths.set(card, Math.max(0, ...before.map(other => depths.get(other) + 1))); done.add(card); }
       else { depths.set(card, 0); walk.push(...before.filter(other => !depths.has(other))); }
     }
     return depths.get(first);
@@ -280,7 +282,7 @@ const VIEWS = {
   list: ["List", ALL],
   time: ["Time", started],
   week: [null, (card, axis) => started(card) || card.end === "done" && card.bars.length > 0 && card.at >= axis.start],
-  order: ["Order", card => !card.task.ended && (card.step === UP_NEXT || !!card.task.waits || !!card.question || card.waiters > 0)],
+  order: ["Order", card => !card.task.ended && (card.step === UP_NEXT || !!card.task.waits || !!card.question || card.kind === "asks" || card.waiters > 0)],
 };
 const RANGES = { time: "7 hours", week: "7 days" };
 export function Work({ facts, page, project }) {
@@ -299,7 +301,7 @@ export function Work({ facts, page, project }) {
       <span className="lab" role="status">{atLeast(found.filter(card => !card.task.ended).length, unseen(scope))} open</span>
     </div>
     <p className="sr" role="status">{moved?.text}</p>
-    {on && !cards.length ? <section className="nc none-found"><h2>{inList ? "No match in this view." : `No task${project ? ` of ${controlsShown(project.name)}` : ""} matches.`}</h2>{more}<button type="button" className="lnk" onClick={() => setFilter("")}>Clear the filter</button></section>
+    {on && !cards.length ? <section className="nc none-found" data-home=".find input"><h2>{inList ? "No match in this view." : `No task${project ? ` of ${controlsShown(project.name)}` : ""} matches.`}</h2>{more}<button type="button" className="lnk" onClick={() => setFilter("")}>Clear the filter</button></section>
       : <>{more}{view === "list" ? <List cards={cards} by={by} context={context} /> : view === "order" ? <Order cards={cards} facts={facts} context={context} unread={unseen(scope)} on={on} />
         : view === "board" ? <Board cards={cards} moved={moved} context={context} scope={scope} project={project?.key} />
         : cards.length ? <Time cards={[...cards].sort(byTime)} axis={axis} of={`${view} ${project?.key} ${filter}`} open={open} /> : <section className="nc none-found"><h2>{unseen(scope) ? CANNOT_TELL : "No task is started."}</h2></section>}</>}

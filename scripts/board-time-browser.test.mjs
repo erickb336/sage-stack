@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { measureContrast } from "./fixtures/contrast.mjs";
 import { editTable } from "./fixtures/logbook-edit.mjs";
-import { board, hashOf, minutesLater, nextFrame, open, repainted } from "./fixtures/now-page.mjs";
+import { board, hashOf, minutesLater, nextFrame, open, openPaired, repainted } from "./fixtures/now-page.mjs";
 
 const SHOP = "sample-shop-5a0b1c", NOTES = "sample-notes-6b1c2d", key = (id, project = SHOP) => `shared/${project}/${id}`, q = encodeURIComponent;
 const TIME = "#work?view=time", WEEK = "#work?view=week", ORDER = "#work?view=order";
@@ -62,12 +62,15 @@ test("F-T1646-9: when no task has a range, Next to finish says why with the same
     [[{ ...waits, asks: sent }], `${NONE}1 task has your answer. The last activity was 2 h ago.`],
     [[{ name: "Later", state: "framed" }], `${NOT_YET}It shows when an agent starts.`],
     [[{ ...waits, last: undefined, agents: ["lead"] }], `${NOT_YET}1 task waits for you.`],
+    [[{ ...quiet, state: "held" }], `${NONE}1 task is on hold by the chief. The last activity was 30 min ago.`],
+    [[{ ...quiet, state: "held" }, { ...quiet, state: "held" }, quiet, waits], `${NONE}1 task waits for you, 2 are on hold by the chief and 1 waits for an agent. The last activity was 30 min ago.`],
     [[new_, waits], `${NOT_YET}1 task waits for you and 1 has too few finished tasks to compare with.`],
     [[long, { ...new_, size: "large" }, ...past], `${NOT_YET}1 task has too few finished tasks to compare with and 1 takes longer than usual.`],
   ];
-  const f = await board(t, mixes.map(([tasks], i) => ({ id: `sample-shop-${i}a0b1c`, name: `Sample shop ${i}`, tasks, chief: "quiet" }))), page = await open(t, f), next = page.locator("[data-part=next]");
+  const idOf = i => `sample-shop-${i.toString(16)}a0b1c`;
+  const f = await board(t, mixes.map(([tasks], i) => ({ id: idOf(i), name: `Sample shop ${i}`, tasks, chief: "quiet" }))), page = await open(t, f), next = page.locator("[data-part=next]");
   for (const [i, [, words]] of mixes.entries()) {
-    await page.goto(`${f.origin}/app/#now?p=sample-shop-${i}a0b1c`);
+    await page.goto(`${f.origin}/app/#now?p=${idOf(i)}`);
     await page.getByRole("link", { name: "See these tasks" }).or(next.getByText("It shows when an agent starts.")).waitFor();
     assert.equal((await lines(next))[0].replace(/^Next to finish \| /, "").replaceAll(" | ", " ").replace(" See these tasks", "").replace(/^(No [^.]+?) (So|\d|It)/, "$1 $2"), words, `mix ${i}`);
   }
@@ -170,7 +173,7 @@ test("F-T1646-14: a chain of 2,000 open tasks opens in Order, some steps at a ti
   assert.deepEqual(await page.locator(".chain b").allTextContents(), chain.slice(-52).map(({ name }) => name).reverse());
 });
 
-test("F-T1646-22: Time and Order draw some rows for each click, the click after it draws no other row, and a filter or another view starts again with few rows", async t => {
+test("F-T1646-22: Time and Order draw some rows for each click, the click after it draws no other row, and in Time a new filter starts with few rows", async t => {
   const free = Array.from({ length: 130 }, (_, i) => ({ name: `Free ${i + 1}`, state: "framed" })), done = Array.from({ length: 130 }, (_, i) => ({ name: `Done ${i + 1}`, state: "merged", last: 20 + i / 10, runs: [["implementer", 21 + i / 10, 20 + i / 10]] }));
   const f = await board(t, shop([...free, ...done])), page = await open(t, f, { hash: WEEK, width: 390, height: 844 }), rows = page.locator(".main [data-task]"), more = page.getByRole("button", { name: /^Show \d+ more$/ }), start = () => page.evaluate(() => window.boardCommits.length);
   for (const [hash, first, id] of [[WEEK, 20, "T140"], [ORDER, 6, "T3"]]) {
@@ -191,11 +194,124 @@ test("F-T1646-22: Time and Order draw some rows for each click, the click after 
     await page.keyboard.press("Escape");
   }
   await page.goto(`${f.origin}/app/${WEEK}`);
-  await more.click();
+  await item(page, "T140").waitFor();
+  assert.equal(await rows.count(), 130, "the other view keeps its rows");
   const find = page.getByRole("searchbox", { name: "Filter" });
-  await find.fill("done 1");
-  await find.fill("");
+  await find.fill("done");
   assert.equal(await rows.count(), 20);
+  await find.fill("");
+  assert.equal(await rows.count(), 130, "the list from before the filter has its rows again");
+});
+
+test("F-T1646-35, F-T1646-24: in Time, the rows, the place and the focus stay after Files and history, another page, another range and a reload", async t => {
+  const done = Array.from({ length: 130 }, (_, i) => ({ name: `Done ${i + 1}${i % 3 ? "" : " with a name that takes two lines on a phone"}`, state: "merged", last: 20 + i / 10, runs: [["implementer", 21 + i / 10, 20 + i / 10]] })), f = await board(t, shop(done));
+  for (const [width, height] of [[1440, 900], [390, 844]]) {
+    const page = await open(t, f, { hash: WEEK, width, height }), rows = page.locator(".main .trow"), row = item(page, "T46"), files = panel(page).getByRole("link", { name: "Files and history" });
+    const top = () => row.evaluate(one => Math.round(one.getBoundingClientRect().top)), near = async (at, why) => { assert.equal(await rows.count(), 60, `${why}, ${width} px`); await nextFrame(page); assert.ok(Math.abs(await top() - at) <= 2, `${why}, ${width} px: ${await top()} and not ${at}`); };
+    await page.getByRole("button", { name: "Show 40 more" }).click();
+    await row.scrollIntoViewIfNeeded();
+    await nextFrame(page);
+    const at = await top();
+    await row.click();
+    await files.waitFor();
+    await nextFrame(page);
+    const beside = await top();
+    await files.click();
+    await page.locator("h1").filter({ hasText: "Done 46" }).waitFor();
+    await page.goBack();
+    await files.waitFor();
+    await near(beside, "after Files and history");
+    await page.keyboard.press("Escape");
+    await panel(page).waitFor({ state: "detached" });
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.task), key("T46"));
+    await near(at, "after Esc");
+    await page.evaluate(() => document.querySelector(".nav [data-bar=now]").click());
+    await page.locator("[data-part=work]").waitFor();
+    await page.goBack();
+    await row.waitFor();
+    await near(at, "after Now");
+    await page.evaluate(() => document.querySelector(".pillopt[href$='view=time']").click());
+    await page.getByRole("heading", { name: "No task is started." }).waitFor();
+    await page.goBack();
+    await row.waitFor();
+    await near(at, "after the 7 hours");
+    await page.reload();
+    await row.waitFor();
+    await near(at, "after a reload");
+  }
+});
+
+test("F-T1646-32: 60 tasks that each wait for all the later ones make 60 steps in Order", async t => {
+  const tasks = Array.from({ length: 60 }, (_, i) => ({ name: `Step ${i + 1}`, state: "framed", waits: Array.from({ length: 59 - i }, (_, k) => `T${i + k + 2}`).join(",") }));
+  const page = await open(t, await board(t, shop(tasks)), { hash: ORDER, width: 390 });
+  await item(page, "T60").waitFor();
+  for (const more = page.getByRole("button", { name: /^Show \d+ more$/ }); await more.count();) await more.click();
+  assert.deepEqual(await page.locator(".chain > ul").evaluateAll(all => all.map(step => [...step.querySelectorAll("b")].map(b => b.textContent))), tasks.map(({ name }) => [name]).reverse());
+});
+
+test("F-T1646-37: a task on hold that also waits for another one says both in Time and in the list", async t => {
+  const f = await board(t, shop([{ name: "Alpha", state: "held", last: 1, waits: "T2" }, { name: "Beta", state: "building", agents: ["implementer"] }]));
+  const page = await open(t, f, { hash: TIME });
+  await item(page, "T1").waitFor();
+  assert.equal(await says(item(page, "T1")), "on hold by the chief · after Beta");
+  await page.goto(`${f.origin}/app/#work?view=list`);
+  await item(page, "T1").locator(".wsteps").waitFor();
+  assert.match(await item(page, "T1").innerText(), /on hold by the chief[^]*after Beta/);
+});
+
+test("F-T1646-38: a name of 300 letters with no space scrolls no view of Work sideways", async t => {
+  const long = "Q".repeat(300), f = await board(t, shop([{ name: long, state: "framed", milestone: "M1", waits: "T2" }, { name: "Beta", state: "building", agents: ["implementer"], milestone: "M1" }], { milestones: [{ id: "M1", name: long, goal: "One tap pays.", pilot: "T2" }] }));
+  for (const width of [390, 900, 1440]) for (const hash of [ORDER, TIME, "#work", "#work?view=list", `${ORDER}&open=${q(`m.${key("M1")}`)}`]) {
+    const page = await open(t, f, { hash, width });
+    await item(page, "T2").waitFor();
+    if (hash.endsWith("list")) await page.getByRole("button", { name: "Milestone", exact: true }).click();
+    assert.ok(await fits(page), `${hash}, ${width} px`);
+  }
+});
+
+test("T1646 and T1639: an answer has the same words on Now, on a card, in Order, in Time and in the panel, and the task keeps its place", async t => {
+  const f = await board(t, "time"), page = await openPaired(t, f, SHOP);
+  let give, asked = 0;
+  await page.route("**/api/answer", route => { asked++; give = json => route.fulfill({ status: json.ok ? 200 : 409, json }); });
+  for (const view of [ORDER, TIME, "#work"]) {
+    await page.goto(`${f.origin}/app/${view}`);
+    await item(page, "T1").click();
+    await panel(page).locator("button[data-key]:enabled").first().click();
+    await item(page, "T1").filter({ hasText: "answer on its way" }).waitFor();
+    await panel(page).getByText("Your answer is on its way.").waitFor();
+    give({ ok: false, again: true, text: "The board did not get it." });
+    await panel(page).getByText("Not sent").waitFor();
+    await item(page, "T1").filter({ hasText: view === TIME ? "waits for you" : "Needs you" }).waitFor();
+    await panel(page).getByRole("button", { name: "Try again" }).click();
+    await item(page, "T1").filter({ hasText: "answer on its way" }).waitFor();
+    give({ ok: true });
+    await item(page, "T1").filter({ hasText: "answer sent" }).waitFor();
+    await page.keyboard.press("Escape");
+    await panel(page).waitFor({ state: "detached" });
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.task), key("T1"), view);
+    await page.reload();
+  }
+  assert.equal(asked, 6);
+});
+
+test("T1646 and T1639: the jump box opens a task over Time and Order, and Esc gives the view, the place and the focus back", async t => {
+  const f = await board(t, "time"), page = await open(t, f, { hash: TIME, height: 500 });
+  for (const view of [TIME, WEEK, ORDER]) {
+    await page.goto(`${f.origin}/app/${view}`);
+    await item(page, "T9").or(item(page, "T12")).first().waitFor();
+    await page.keyboard.press("j"); await page.keyboard.press("j"); await page.keyboard.press("j");
+    const before = await page.evaluate(() => [location.hash, scrollY, document.activeElement.dataset.task]);
+    assert.ok(before[2], view);
+    await page.keyboard.press("/");
+    await page.keyboard.type("login");
+    await page.keyboard.press("Enter");
+    await panel(page).locator("h2").filter({ hasText: "Login page" }).waitFor();
+    assert.equal(await hashOf(page), `${view}&open=${q(key("T14"))}`);
+    await page.keyboard.press("Escape");
+    await panel(page).waitFor({ state: "detached" });
+    await nextFrame(page);
+    assert.deepEqual(await page.evaluate(() => [location.hash, scrollY, document.activeElement.dataset.task]), view === ORDER ? [...before.slice(0, 2), key("T14")] : before, `${view}: the focus is on the row of the task when the view has it`);
+  }
 });
 
 test("F-T1646-17, F-T1646-23: Order says when no task waits, and Order, Time and Next to finish say what the board cannot tell", async t => {
@@ -211,6 +327,7 @@ test("F-T1646-17, F-T1646-23: Order says when no task waits, and Order, Time and
   await blind.getByRole("heading", { name: "The board cannot tell." }).waitFor();
   const noTimes = await open(t, await board(t, "time", { damage: `${SHOP}/decisions.tsv` }));
   await noTimes.locator("[data-part=next]").getByText("The board cannot tell.").waitFor();
+  for (const hash of ["#now", TIME]) { await noTimes.goto(noTimes.url().split("#")[0] + hash); await item(noTimes, "T2").first().waitFor(); assert.equal(await says(item(noTimes, "T2").first()), "likely finish not known", hash); }
 });
 
 test("F-T1646-15: a hidden character in the name of a milestone shows in the title and in the name for a screen reader", async t => {

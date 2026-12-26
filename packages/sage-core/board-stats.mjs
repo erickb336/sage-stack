@@ -1,11 +1,11 @@
 import { folderProblems, isOpen } from "./board-model.mjs";
 import { projectNames } from "./board-overview.mjs";
+import { DAY, time } from "./board-page.mjs";
 import { WORDS } from "./state-words.mjs";
 import { runMeasure } from "./usage.mjs";
 
 const STATS_WEEKS = 8;
-const DAY = 86400000, WEEK = 7 * DAY;
-const time = value => typeof value === "number" ? value : Number.isFinite(Date.parse(value)) ? Date.parse(value) : null;
+const WEEK = 7 * DAY;
 const title = text => text.charAt(0).toUpperCase() + text.slice(1);
 const mondayOf = at => { const day = new Date(at); day.setUTCHours(0, 0, 0, 0); return day.getTime() - ((day.getUTCDay() + 6) % 7) * DAY; };
 const hours = ms => Math.round(ms / 360000) / 10;

@@ -91,7 +91,7 @@ async function answering(t, { crashRecommend = "yes", design = true, more = 0 } 
 const hero = page => page.locator("[data-part=needs]"), choices = page => page.locator("button[data-key]:not([disabled])");
 const until = async (page, check) => { for (let i = 0; i < 50 && !check(); i++) await page.waitForTimeout(100); return check(); };
 
-test("T1216 J1, T1631: one click on a choice on Now answers the question, with Undo, the next question takes its place, and the answer is the same record as on the question page", async t => {
+test("T1216 J1, T1631: one click on a choice on Now answers the question, with Undo, the next question takes its place, and the answer is the same record as on Needs you", async t => {
   const w = await answering(t), { page } = await newPage(t, 1440);
   await page.goto(`${w.origin}/app/`);
   await hero(page).locator(".q", { hasText: "Can a viewer copy a shared list?" }).waitFor();
@@ -106,18 +106,17 @@ test("T1216 J1, T1631: one click on a choice on Now answers the question, with U
   const onNow = w.answered("G1");
   assert.equal(onNow.via, "board");
   assert.match(await hero(page).locator(".q").textContent(), /^Approve the design of /, "the next question takes the place");
-  assert.match(await sent.textContent(), /^Sent: yes for .+Undo$/);
+  await sent.filter({ hasText: /^Sent: yes for .+Undo$/ }).waitFor();
   await shot(page, "answered-1440");
   await sent.getByRole("button", { name: "Undo" }).click();
   assert.equal(await until(page, () => !w.answered("G1")), true, "Undo takes the answer back");
   await hero(page).locator(".q", { hasText: "Can a viewer copy a shared list?" }).waitFor();
 
-  await page.goto(`${w.origin}/app/#question?key=${encodeURIComponent(w.key("G3"))}`);
-  await page.getByRole("radio", { name: /^yes/ }).check();
-  await page.getByRole("button", { name: "Send answer" }).click();
-  await page.locator("#said").waitFor();
-  const onPage = w.answered("G3");
-  assert.deepEqual(Object.keys(onNow).sort(), Object.keys(onPage).sort(), "Now writes the same record as the question page");
+  await page.goto(`${w.origin}/app/#needs?q=${encodeURIComponent(w.key("G3"))}`);
+  await page.locator("#ask .q", { hasText: "Send crash reports on their own?" }).waitFor();
+  await choices(page).first().click();
+  const onPage = await until(page, () => w.answered("G3"));
+  assert.deepEqual(Object.keys(onNow).sort(), Object.keys(onPage).sort(), "Now writes the same record as Needs you");
   assert.deepEqual([onPage.via, onPage.answer], [onNow.via, onNow.answer]);
 });
 
@@ -201,7 +200,7 @@ test("F-T1398-10: when the link to the server is lost, no answer can be clicked 
   }
 });
 
-for (const width of WIDTHS) test(`T1216 J1 at ${width} px: a design question has no choice on Now or in the panel of its task; its link opens the design beside the choices`, async t => {
+for (const width of WIDTHS) test(`T1216 J1 at ${width} px: a design question has no choice on Now or in the panel of its task; its link opens the design with the choices under it`, async t => {
   const w = await answering(t), { page } = await newPage(t, width);
   await page.goto(`${w.origin}/app/`);
   await w.pair(page);
@@ -213,12 +212,12 @@ for (const width of WIDTHS) test(`T1216 J1 at ${width} px: a design question has
   await link.waitFor();
   assert.equal(await choices(page).count(), 0);
   await link.click();
-  await page.locator(".viewer iframe").waitFor();
-  await page.getByRole("radio", { name: /^Approve/ }).first().check();
-  await page.getByRole("button", { name: "Send answer" }).click();
-  await page.locator("#said").waitFor();
-  assert.deepEqual([w.answered("G2").via, w.answered("G2").answer], ["board", "Approve"]);
+  const design = page.getByRole("dialog");
+  await design.locator("iframe").waitFor();
   await shot(page, `design-${width}`);
+  await design.getByRole("button", { name: "Choose: Approve", exact: true }).click();
+  const answer = await until(page, () => w.answered("G2"));
+  assert.deepEqual([answer?.via, answer?.answer], ["board", "Approve"]);
 });
 
 async function fixture(t, { maxModel, empty = false, damaged = false } = {}) {
@@ -445,12 +444,11 @@ test("F-T1631-9 Now: 1, 2 and 3 answer only the question that is selected or has
 
   w.inChat("G1", "1");
   const second = await next("Can a viewer copy a shared list?");
-  await quiet("another question took the place of the selected one");
-  await page.keyboard.press("j");
+  assert.deepEqual(await hints(page), ["1", "2"], "F-T1639-5: another question took the place of the selected one, and the selection stays on the question");
   await page.keyboard.press("2");
   assert.equal((await until(page, () => w.answered(gates[second])))?.answer, "no");
   const third = await next(second);
-  await quiet("the next question after an answer");
+  assert.deepEqual(await hints(page), ["1", "2"], "the next question after an answer has the focus");
   await page.getByRole("link", { name: "See the costs first" }).focus();
   await page.keyboard.press("1");
   assert.equal((await until(page, () => w.answered(gates[third])))?.answer, "yes", "1 answers from a link in the card");
@@ -474,7 +472,7 @@ test("F-T1631-9 Archive: while the confirm works and when it closes, 1, 2 and 3 
   await quiet("the confirm closed");
 });
 
-test("F-T1631-9, F-T1631-32 panel and question page: the keys and their numbers wait until the question has the focus; a design question and the question page take no key", async t => {
+test("F-T1631-9, F-T1631-32 panel: the keys and their numbers wait until the question has the focus; a design question takes no key", async t => {
   const { w, page, quiet } = await keyboard(t), show = (path, id) => page.goto(`${w.origin}/app/#${path}?key=${encodeURIComponent(w.key(id))}`);
   await show("task", "T3");
   await choices(page).first().waitFor();
@@ -483,12 +481,6 @@ test("F-T1631-9, F-T1631-32 panel and question page: the keys and their numbers 
   assert.deepEqual(await hints(page), ["1", "2"]);
   await page.keyboard.press("1");
   assert.equal((await until(page, () => w.answered("G3")))?.answer, "yes");
-
-  await show("question", "G1");
-  const answer = page.getByRole("radio", { name: /^yes/ });
-  await answer.focus();
-  await quiet("the question page");
-  assert.equal(await answer.isChecked(), false);
 
   await show("task", "T2");
   await page.locator(".side").getByRole("link", { name: "Open the design to answer" }).focus();
@@ -500,7 +492,7 @@ test("F-T1631-9, F-T1631-32 panel and question page: the keys and their numbers 
   await page.keyboard.press("j");
   await quiet("a selected design question on Now");
   await page.keyboard.press("Enter");
-  await page.locator(".viewer iframe").waitFor();
+  await page.getByRole("dialog").locator("iframe").waitFor();
 });
 
 test("F-T1398-18, F-T1398-19, T1397: a double click or a double press of 1 answers only the question on screen at the first press, on Now and in the panel, also when the next question takes its place before the second press (the page clock stands still, so the gap is exact in the page's time); a held 1 answers once", async t => {
@@ -561,7 +553,6 @@ test("F-T1395-29 keys: when the recommended choice is not first in the logbook, 
   await hero(page).locator(".q", { hasText: "Send crash reports on their own?" }).waitFor();
   await choices(page).first().waitFor();
   assert.deepEqual(await choices(page).allTextContents(), ["no1", "yes2"], "Now: the recommended choice first, each with its key");
-  await page.keyboard.press("j");
   await page.keyboard.press("1");
   assert.equal((await until(page, () => w.answered("G2")))?.answer, "no", "1 records the first button that shows: option 2 in the logbook");
   await page.locator(`[data-answered="${w.key("G2")}"]`).getByRole("button", { name: "Undo" }).click();
@@ -581,7 +572,7 @@ test("T1250 keys: ? lists the keys and Esc closes the list; o opens the row; g t
   await page.keyboard.press("?");
   const list = page.getByRole("dialog", { name: "Keys" });
   await list.waitFor();
-  assert.deepEqual(await list.locator("dt").allTextContents(), ["123", "jk", "← ↑ ↓ →".replaceAll(" ", ""), "Entero", "u", "g then i", "g then p", "?", "Esc"]);
+  assert.deepEqual(await list.locator("dt").allTextContents(), [`${process.platform === "darwin" ? "⌘" : "Ctrl"}K or /`, "123", "jk", "←↑↓→", "Enter or o", "Esc or u", "g then niwar", "g then p", "?"]);
   await shot(page, "keys-list-1440");
   await page.keyboard.press("Escape");
   await page.locator("dialog").waitFor({ state: "detached" });
@@ -596,7 +587,7 @@ test("T1250 keys: ? lists the keys and Esc closes the list; o opens the row; g t
   assert.equal(await selected(page), first, "u closes the task and the row keeps the focus");
 
   await page.keyboard.press("g"); await page.keyboard.press("i");
-  await page.locator("#question-h").waitFor();
+  await page.locator("#ask .q").waitFor();
   await page.keyboard.press("g"); await page.keyboard.press("p");
   await page.getByRole("dialog", { name: "Projects" }).locator("[data-project]", { hasText: "sample-app" }).waitFor();
 });

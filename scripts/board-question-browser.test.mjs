@@ -3,7 +3,6 @@ import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { requireBrowser } from "./browser-prerequisite.mjs";
-import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { after, before, test } from "node:test";
 import * as claude from "../plugins/sage/skills/sage/sage.mjs";
@@ -101,262 +100,158 @@ async function openBoard(t, viewport = { width: 1440, height: 1000 }, { refuse, 
   return { page, origin, dir, writes, outside, shot, as, config, addProject, base, gate: id => claude.read(dir, "gates").find(row => row.id === id) };
 }
 
-test("T1121: one click on Needs you in the bar opens the question with its material; a page opens in place at the named part, beside the answers; the answer sends from there, and the view names the question left", async t => {
+const linkOf = (w, gate = "G1", file) => `${w.origin}/app/#needs?q=${encodeURIComponent(`shared/${basename(w.dir)}/${gate}`)}${file ? `&file=${encodeURIComponent(file)}` : ""}`;
+const ask = page => page.locator("#ask"), panel = page => page.getByRole("dialog"), heading = page => panel(page).locator("h2").first();
+const choose = (place, name) => place.getByRole("button", { name: `Choose: ${name}`, exact: true });
+const material = (page, name) => page.locator(".mat").getByRole("link", { name });
+const focused = page => page.evaluate(() => document.activeElement?.id || document.activeElement?.textContent);
+
+test("T1121, T1639: Needs you shows the question with what each answer leads to and its material; a page opens over it at the named part, with the answers under it, and after the answer the next question has the focus", async t => {
   const w = await openBoard(t), { page } = w;
   await page.locator(".nav [data-bar=needs]").click();
-  await page.getByRole("heading", { name: TITLE, level: 1 }).waitFor();
-  assert.equal(await page.locator(".q-main .facts-line").nth(1).textContent(), "If you do not answer: C1 takes A: yes.", "R3: the gate's default under the title, and no time");
-  const material = page.locator(".material");
-  assert.deepEqual(await material.locator(".mat b").allTextContents(), ["Design notes", "Design · 1 version", "v1 prototype", "hostile.md", "Report of R1", "Brief of R1"]);
-  assert.deepEqual(await material.locator("h3").allTextContents(), ["Named", "Task pages", "Asking run"]);
-  await w.shot("question-view");
+  await ask(page).getByRole("heading", { name: TITLE }).waitFor();
+  await choose(ask(page), "A: yes").waitFor();
+  assert.deepEqual(await ask(page).locator(".opts li").allInnerTexts().then(all => all.map(text => text.split("\n").filter(Boolean).slice(0, 6))), [["A: yes", "the chief's pick", "Next", "The chief adds the copy action.", "Cost", "About 1 to 2 h of agent time."], ["B: no", "Next", "The chief builds view only.", "Cost", "No extra cost now.", "Choose"]]);
+  assert.match(await ask(page).locator(".back").innerText(), /The task waits\./, "what happens with no answer");
+  assert.deepEqual(await page.locator(".mat li").allInnerTexts(), ["Design notes", "Design · 1 version", "v1 prototype", "hostile.md", "Report of R1", "Brief of R1", `The task: ${await page.locator("#ask .nh .muted").innerText().then(text => text.split(" · ")[1])}`]);
+  await w.shot("needs-view");
 
-  await page.getByRole("button", { name: "See answer A in Design notes" }).click();
-  const frame = page.locator(".viewer iframe");
-  assert.equal(await frame.getAttribute("sandbox"), "allow-same-origin allow-popups allow-popups-to-escape-sandbox");
-  assert.equal(await frame.getAttribute("referrerpolicy"), "no-referrer");
-  const notes = page.frameLocator(".viewer iframe");
+  await ask(page).getByRole("link", { name: "See it in Design notes" }).click();
+  const frame = panel(page).locator("iframe"), notes = panel(page).frameLocator("iframe");
   await notes.getByRole("heading", { name: "The rule" }).waitFor();
+  assert.deepEqual([await frame.getAttribute("sandbox"), await frame.getAttribute("referrerpolicy")], ["allow-same-origin allow-popups allow-popups-to-escape-sandbox", "no-referrer"]);
   assert.equal(await notes.locator("header.top").count(), 0, "the reader page shows no top bar in the frame");
-  await page.waitForFunction(() => document.querySelector(".viewer iframe").contentDocument?.scrollingElement.scrollTop > 0);
-  assert.equal(await page.evaluate(() => { const doc = document.querySelector(".viewer iframe").contentDocument; return Math.round(doc.getElementById("h-the-rule").getBoundingClientRect().top); }), 8, "the page opens at the named part");
+  await page.waitForFunction(() => document.querySelector("dialog iframe").contentDocument?.scrollingElement.scrollTop > 0);
+  assert.equal(await page.evaluate(() => Math.round(document.querySelector("dialog iframe").contentDocument.getElementById("h-the-rule").getBoundingClientRect().top)), 8, "the page opens at the named part");
   assert.equal(await page.evaluate(() => scrollY), 0, "the board itself stays at its top");
-  assert.equal(await page.locator(".viewer .hint").textContent(), "Why it is here: G1 names it in the question. It shows answer A.");
-  await w.shot("question-page-open");
-
-  await page.locator(".q-side").getByRole("radio", { name: /^A: yes/ }).check();
-  await page.locator(".q-side").getByRole("button", { name: "Send answer" }).click();
-  await page.locator(".q-side").getByText(/^You answered G1: A: yes\. Recorded in the logbook\./).waitFor();
+  await w.shot("needs-file");
+  await choose(panel(page), "A: yes").click();
+  await ask(page).getByRole("heading", { name: "Crash reports: send them on their own, or ask each time?" }).waitFor();
+  assert.equal(await panel(page).count(), 0, "the next question opens on its answers, not on the last file");
+  assert.equal(await focused(page), "ask");
+  await page.locator(".qlist").getByText(/^Sent: A: yes for /).waitFor();
   assert.equal(JSON.parse(w.gate("G1").answered).answer, "A: yes");
-  const left = page.getByRole("link", { name: "Needs you · 1 left: G2 from C2" });
-  await left.waitFor();
-  await w.shot("question-sent");
-  await left.click();
-  await page.getByRole("heading", { name: "Crash reports: send them on their own, or ask each time?", level: 1 }).waitFor();
-  assert.equal(await page.locator(".viewer").count(), 0, "the next question opens on its answers, not on the last file");
   assert.deepEqual(w.outside, [], "no outside request");
   w.as("C2", "run", "add", "T2", "--role", "pe");
   w.as("C2", "run", "done", "R2", "--status", "failed", "--why", "Sample: the budget ran out");
   await page.goto(`${w.origin}/app/#task?key=${encodeURIComponent(`shared/${basename(w.dir)}/T2`)}`);
-  const failed = page.locator(".side [data-run=R2]");
-  assert.match(await failed.textContent(), /Sample: the budget ran out/, "T1121 S7: the panel of the task shows why the run stopped");
+  assert.match(await page.locator(".side [data-run=R2]").textContent(), /Sample: the budget ran out/, "T1121 S7: the panel of the task shows why the run stopped");
 });
 
-const DESIGN = "Approve design v1 of the share sheet?";
+const DESIGN = "Approve design v1 of the share sheet?", WORDS = "Use the shop's logo in the header.";
 const askDesign = as => as("C1", "gate", "add", "T1", "--design", "designs/v1", "--question", DESIGN, "--recommend", "1", "--message", questionFile(DESIGN, { task: "T1", file: "notes.md" }));
 
-test("T1222: a design question's choice 2 opens a words field; Send waits for the words, and the words reach the logbook with the choice as one answer; the answer mark then shows on choice 2", async t => {
-  const w = await openBoard(t, undefined, { setup: askDesign }), { page } = w;
-  await page.goto(`${w.origin}/app/#question?key=${encodeURIComponent(`shared/${basename(w.dir)}/G3`)}`);
-  await page.getByRole("heading", { name: DESIGN, level: 1 }).waitFor();
-  assert.equal(await page.getByRole("textbox", { name: /type your words/ }).count(), 0, "no words field before choice 2");
-  await page.getByRole("radio", { name: /^Approve with your words/ }).check();
-  const send = page.getByRole("button", { name: "Send answer" }), words = page.getByRole("textbox", { name: /type your words/ });
-  await words.waitFor();
-  assert.equal(await send.isDisabled(), true, "choice 2 sends only with words");
-  await words.fill("Use the shop's logo in the header.");
-  await w.shot("question-design-words");
-  await send.click();
-  await page.getByText(/^You answered G3: Approve with your words\. Recorded in the logbook\./).waitFor();
-  assert.equal(JSON.parse(w.gate("G3").answered).answer, "Approve with your words: Use the shop's logo in the header.");
-  assert.deepEqual(w.writes.at(-1).slice(0, 8), ["gate", "answer", "G3", "--via", "board", "--option", "2", "--other-hex"]);
-  await page.reload();
-  await page.locator("label.answer.chosen").first().waitFor();
-  assert.deepEqual(await page.locator("label.answer.chosen .what b").allTextContents(), ["Approve with your words"], "F-T1222-6: the answer mark shows on choice 2, also when the answer holds the owner's words");
-  assert.deepEqual(w.outside, [], "no outside request");
-});
-
-test("T1222 F-T1222-11: on a 390 px window with a file open, choice 2 in the answer bar shows the words field in the bar; Send waits for the words", async t => {
-  const w = await openBoard(t, { width: 390, height: 844 }, { setup: askDesign }), { page } = w;
-  await page.goto(`${w.origin}/app/#question?key=${encodeURIComponent(`shared/${basename(w.dir)}/G3`)}`);
-  await page.locator(".mat").first().click();
-  const bar = page.locator(".qbar");
-  await bar.waitFor();
-  assert.equal(await bar.getByRole("textbox").count(), 0, "no words field before choice 2");
-  await bar.getByRole("button", { name: "Approve with your words" }).click();
-  const words = bar.getByRole("textbox", { name: /type your words/ }), send = bar.getByRole("button", { name: "Send" });
-  await inView(page, words, "the words field shows in the bar, where the owner picks choice 2");
-  assert.equal(await send.isDisabled(), true, "choice 2 sends only with words");
-  await words.fill("Use the shop's logo in the header.");
-  await w.shot("question-phone-design-words");
-  await send.click();
-  await inView(page, bar.getByText(/^You answered G3: Approve with your words\. Recorded in the logbook\./), "the bar shows that the answer is sent");
-  assert.equal(JSON.parse(w.gate("G3").answered).answer, "Approve with your words: Use the shop's logo in the header.");
-  assert.deepEqual(w.outside, [], "no outside request");
-});
-
-test("T1121 F-T1121-3: below 900 px, where the answers go under the material, an open file keeps the answer bar at the bottom", async t => {
-  const w = await openBoard(t, { width: 820, height: 1000 }), { page } = w;
-  await page.goto(`${w.origin}/app/#question?key=${encodeURIComponent(`shared/${basename(w.dir)}/G1`)}`);
-  await page.locator(".mat").filter({ hasText: "Design notes" }).click();
-  await inView(page, page.locator(".qbar").getByRole("button", { name: "Send" }), "the bar shows at 820 px");
-});
-
-async function inView(page, locator, why) {
-  await locator.waitFor();
-  const box = await locator.boundingBox(), { height } = page.viewportSize();
-  assert.ok(box && box.y >= 0 && box.y + box.height <= height, `${why}, in the window without a scroll (${JSON.stringify(box)})`);
-}
-
-test("T1121 F-T1121-13: on a 390 px window, a refused answer shows in the answer bar, in view, and the logbook keeps no answer", async t => {
-  const refuse = "sage: G1 has an answer already: A: yes, from the chief's chat.";
-  const w = await openBoard(t, { width: 390, height: 844 }, { refuse }), { page } = w;
-  await page.goto(`${w.origin}/app/#question?key=${encodeURIComponent(`shared/${basename(w.dir)}/G1`)}`);
-  await page.locator(".mat").filter({ hasText: "Design notes" }).click();
-  const bar = page.locator(".qbar");
-  await bar.getByRole("button", { name: "B: no" }).click();
-  await bar.getByRole("button", { name: "Send" }).click();
-  await inView(page, bar.getByText("Not recorded. G1 has an answer already: A: yes, from the chief's chat."), "the bar names the refusal");
-  assert.equal(w.writes.length, 1);
-  assert.equal(w.gate("G1").answered ?? "", "", "nothing was recorded");
-  await w.shot("question-phone-refused");
+test("T1222, T1639: a design question opens its design with the answers under it, also at 390 px; Approve with your words waits for the words, and the logbook keeps the choice and the words as one answer", async t => {
+  for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }]) {
+    const w = await openBoard(t, viewport, { setup: askDesign }), { page } = w;
+    await page.goto(linkOf(w, "G3"));
+    await ask(page).getByRole("link", { name: "Open the design" }).click();
+    await panel(page).frameLocator("iframe").getByRole("link", { name: "Read the design notes" }).waitFor();
+    const words = panel(page).getByRole("textbox"), send = panel(page).getByRole("button", { name: "Send" });
+    assert.equal(await words.count(), 0, "no words field before that choice");
+    await choose(panel(page), "Approve with your words").click();
+    assert.equal(await words.evaluate(field => field === document.activeElement), true, "the owner can type at once");
+    assert.equal(await send.isDisabled(), true, "the choice sends only with words");
+    await page.keyboard.type(WORDS);
+    await w.shot(`needs-words-${viewport.width}`);
+    await send.click();
+    await page.locator("[data-answered]").getByText(`Sent: Approve with your words: ${WORDS}`).waitFor();
+    assert.equal(JSON.parse(w.gate("G3").answered).answer, `Approve with your words: ${WORDS}`);
+    assert.deepEqual(w.writes.at(-1).slice(0, 8), ["gate", "answer", "G3", "--via", "board", "--option", "2", "--other-hex"]);
+    await page.goto(linkOf(w, "G3"));
+    await ask(page).getByText(/^You answered on the board at .*: Approve with your words: /).waitFor();
+    assert.deepEqual(w.outside, [], "no outside request");
+  }
 });
 
 test("T1121 R5: a hostile prototype or Markdown page in the material cannot read the board, its storage or its cookie, call the API, or move the top page", async t => {
-  const w = await openBoard(t), { page } = w, url = `${w.origin}/app/#question?key=${encodeURIComponent(`shared/${basename(w.dir)}/G1`)}`;
-  await page.goto(url);
-  await page.locator(".mat").filter({ hasText: "v1 prototype" }).click();
-  assert.equal(await page.locator(".viewer iframe").getAttribute("sandbox"), "allow-scripts");
-  assert.match(await page.locator(".viewer .frame-warn").textContent(), /^This page runs its own scripts in a sandbox\./, "G190: one warning line on the frame");
-  const out = page.frameLocator(".viewer iframe").locator("#out");
+  const w = await openBoard(t), { page } = w;
+  await page.goto(linkOf(w));
+  await material(page, "v1 prototype").click();
+  assert.equal(await panel(page).locator("iframe").getAttribute("sandbox"), "allow-scripts");
+  await panel(page).getByText(/^This page runs its own scripts in a sandbox\./).waitFor();
+  const out = panel(page).frameLocator("iframe").locator("#out");
   await out.filter({ hasText: /^api: / }).or(out.filter({ hasText: /\napi: / })).waitFor();
   const lines = (await out.textContent()).split("\n");
   assert.deepEqual(lines.slice(0, 3), ["parent: blocked SecurityError", "storage: blocked SecurityError", "cookie: blocked SecurityError"]);
   assert.match(lines.at(-1), /^api: (?:blocked TypeError|4\d\d)$/, "the API refuses a write from the frame");
   assert.deepEqual(w.writes, [], "no write reached the logbook");
-  assert.equal(page.url(), `${url}&open=${encodeURIComponent("T1/designs/v1/index.html")}`, "the top page did not move: it shows the open item in its address");
-  await w.shot("question-prototype");
+  assert.equal(page.url(), linkOf(w, "G1", "T1/designs/v1/index.html"), "the top page did not move: its address names the open file");
 
-  await page.locator(".mat").filter({ hasText: "hostile.md" }).click();
-  const doc = page.frameLocator(".viewer iframe");
+  await page.keyboard.press("Escape");
+  await material(page, "hostile.md").click();
+  const doc = panel(page).frameLocator("iframe");
   await doc.getByRole("heading", { name: "Hostile sample" }).waitFor();
   assert.match(await doc.locator("article").textContent(), /<script>window\.hacked=1<\/script>/, "the script shows as text");
   assert.equal(await page.evaluate(() => window.hacked), undefined, "no script of the page ran in the board");
   assert.equal(await doc.locator('a[href="https://example.com/docs"]').getAttribute("target"), "_blank", "a link to another site opens a new tab, not in the board");
-  assert.equal(page.url(), `${url}&open=${encodeURIComponent("T1/hostile.md")}`);
+  assert.equal(page.url(), linkOf(w, "G1", "T1/hostile.md"));
   assert.deepEqual(w.writes, []);
 });
 
-test("T1121 F-T1121-2: in a framed reader page, a click on a link to another site opens a new page and a link to a page of the task opens in the frame; in the prototype frame, neither does", async t => {
-  const w = await openBoard(t), { page } = w, url = `${w.origin}/app/#question?key=${encodeURIComponent(`shared/${basename(w.dir)}/G1`)}`;
-  const context = page.context();
-  await page.goto(url);
-  await page.locator(".mat").filter({ hasText: "v1 prototype" }).click();
-  const prototype = page.frameLocator(".viewer iframe");
-  await prototype.locator("#out").filter({ hasText: /api: / }).waitFor();
-  await prototype.locator("#pop").click();
-  await prototype.locator("#top").click();
-  await page.locator(".mat").filter({ hasText: "hostile.md" }).click();
-  const doc = page.frameLocator(".viewer iframe");
+test("T1121 F-T1121-2, T1156 F-T1156-26, -50: in a framed page, a link to another site opens a new page, and a link to a page of the task opens in the frame with its name above; the frame of a prototype opens neither", async t => {
+  const w = await openBoard(t), { page } = w, context = page.context(), hostile = linkOf(w, "G1", "T1/hostile.md");
+  writeFileSync(join(process.env.SAGE_WORKTREES, basename(w.dir), "pages", "T1", "notes.md"), "# Design notes\n\n[back to the hostile page](hostile.md)\n");
+  await page.goto(linkOf(w, "G1", "T1/designs/v1/index.html"));
+  const doc = panel(page).frameLocator("iframe");
+  await doc.locator("#out").filter({ hasText: /api: / }).waitFor();
+  await doc.locator("#pop").click();
+  await doc.locator("#top").click();
+  assert.equal(page.url(), linkOf(w, "G1", "T1/designs/v1/index.html"), "a click on a _top link in the prototype does not move the board");
+  await page.goto(hostile);
   await doc.getByRole("heading", { name: "Hostile sample" }).waitFor();
-  const hostile = `${url}&open=${encodeURIComponent("T1/hostile.md")}`;
-  assert.equal(page.url(), hostile, "a click on a _top link in the prototype does not move the board");
   const [popup] = await Promise.all([context.waitForEvent("page"), doc.getByRole("link", { name: "a safe site" }).click()]);
   assert.deepEqual(w.outside, ["https://example.com/docs"], "the new page asked for the other site (the test blocks every request that leaves the board)");
   assert.equal(context.pages().length, 2, "the board and that one page: the prototype's _blank link opened none");
   await popup.close();
   await doc.getByRole("link", { name: "a safe page" }).click();
-  await doc.getByRole("heading", { name: "Design notes", level: 1 }).waitFor();
+  await heading(page).filter({ hasText: /^Design notes$/ }).waitFor();
   assert.equal(page.url(), hostile, "F-T1121-20: a page of the task opens in the frame, and the board stays");
-  assert.equal(await page.locator(".viewer h2").textContent(), "Design notes", "F-T1156-26: the frame's header names the page that the link opened");
-  assert.equal(await page.locator(".viewer .hint").textContent(), "Why it is here: you opened it from a link in hostile.md.");
+  await doc.getByRole("link", { name: "back to the hostile page" }).click();
+  await heading(page).filter({ hasText: /^hostile\.md$/ }).waitFor();
   assert.deepEqual(w.writes, []);
 });
 
-test("T1156 F-T1156-50: after a link in the frame opens another page and a link there comes back, the header and Why it is here name the first page again", async t => {
-  const w = await openBoard(t), { page } = w, url = `${w.origin}/app/#question?key=${encodeURIComponent(`shared/${basename(w.dir)}/G1`)}`;
-  writeFileSync(join(process.env.SAGE_WORKTREES, basename(w.dir), "pages", "T1", "notes.md"), "# Design notes\n\n[back to the hostile page](hostile.md)\n");
-  await page.goto(url);
-  await page.locator(".mat").filter({ hasText: "hostile.md" }).click();
-  const doc = page.frameLocator(".viewer iframe"), header = page.locator(".viewer h2"), why = page.locator(".viewer .hint");
-  await doc.getByRole("heading", { name: "Hostile sample" }).waitFor();
-  const first = await why.textContent();
-  await doc.getByRole("link", { name: "a safe page" }).click();
-  await doc.getByRole("heading", { name: "Design notes", level: 1 }).waitFor();
-  await page.waitForFunction(() => document.querySelector(".viewer h2").textContent === "Design notes");
-  await doc.getByRole("link", { name: "back to the hostile page" }).click();
-  await doc.getByRole("heading", { name: "Hostile sample" }).waitFor();
-  await page.waitForFunction(() => document.querySelector(".viewer h2").textContent === "hostile.md");
-  assert.equal(await header.textContent(), "hostile.md", "the header names the page that the frame shows");
-  assert.equal(await why.textContent(), first, "Why it is here gives the page's own reason again");
-});
-
-test("T1121 F-T1121-20, T1156 F-T1156-27: in the Design item, each link keeps the question view and the picked answer: the prototype opens in place, the pages index opens a new tab, the design notes open in the frame", async t => {
-  const w = await openBoard(t), { page } = w, url = `${w.origin}/app/#question?key=${encodeURIComponent(`shared/${basename(w.dir)}/G1`)}`;
-  const context = page.context(), designUrl = `${url}&open=${encodeURIComponent("T1/design")}`;
-  await page.goto(url);
-  await page.locator(".mat").filter({ hasText: "Design · 1 version" }).click();
-  const design = page.frameLocator(".viewer iframe"), picked = page.locator(".q-side").getByRole("radio", { name: /^B: no/ });
-  await design.getByRole("link", { name: "Read the design notes" }).waitFor();
-  await picked.check();
-  const stays = async (why, title = "Design · 1 version", at = designUrl) => {
-    assert.equal(page.url(), at, `${why}: the board stays on the question`);
-    assert.equal(await page.locator(".viewer h2").textContent(), title, `${why}: the viewer shows ${title}`);
-    assert.ok(await picked.isChecked(), `${why}: the picked answer stays`);
-    assert.match(await page.locator(".q-side .send").textContent(), /Your answer: B: no/, why);
-  };
+test("T1121 F-T1121-20, T1156 F-T1156-27, -30: in the design, the prototype opens in place, the pages index opens a new tab and the notes open in the frame; Back and a reload keep the open file", async t => {
+  const w = await openBoard(t), { page } = w, context = page.context(), design = panel(page).frameLocator("iframe"), at = linkOf(w, "G1", "T1/design");
+  await page.goto(linkOf(w));
+  await material(page, "Design · 1 version").click();
   const [tab] = await Promise.all([context.waitForEvent("page"), design.getByRole("link", { name: "Open the pages index" }).click()]);
   await tab.waitForLoadState();
   assert.ok(tab.url().startsWith(`${w.origin}/pages/`) && tab.url().endsWith("/T1/"), `the pages index opens ${tab.url()} in a new tab`);
   await tab.close();
-  await stays("Open the pages index");
   await design.getByRole("link", { name: "Read the design notes" }).click();
-  await design.getByRole("heading", { name: "Notes of v1", level: 1 }).waitFor();
-  await stays("Read the design notes", "Notes of v1");
-  await page.getByRole("button", { name: "‹ The question" }).click();
-  await page.locator(".mat").filter({ hasText: "Design · 1 version" }).click();
-  await page.frameLocator(".viewer iframe").getByRole("link", { name: "Open the prototype" }).click();
-  await page.locator(".viewer iframe[sandbox='allow-scripts']").waitFor();
-  await stays("Open the prototype", "v1 prototype", `${url}&open=${encodeURIComponent("T1/designs/v1/index.html")}`);
-  assert.equal(context.pages().length, 1, "no new tab");
-  await page.goBack();
-  await page.locator(".viewer h2").filter({ hasText: "Design · 1 version" }).waitFor();
-  assert.equal(page.url(), designUrl, "F-T1156-30: Back returns to the item that was open before");
+  await heading(page).filter({ hasText: "Notes of v1" }).waitFor();
+  assert.equal(page.url(), at);
   await page.reload();
-  await page.locator(".viewer h2").filter({ hasText: "Design · 1 version" }).waitFor();
-  assert.ok(await picked.isChecked(), "F-T1156-30: a reload keeps the open item and the picked answer");
+  await design.getByRole("link", { name: "Open the prototype" }).click();
+  await panel(page).locator("iframe[sandbox='allow-scripts']").waitFor();
+  assert.deepEqual([page.url(), context.pages().length], [linkOf(w, "G1", "T1/designs/v1/index.html"), 1], "in place, with no new tab");
+  await page.goBack();
+  await heading(page).filter({ hasText: "Design · 1 version" }).waitFor();
+  assert.equal(page.url(), at, "Back returns to the file that was open before");
+  await panel(page).locator(".b:enabled[data-key='2']").waitFor();
   assert.deepEqual(w.writes, [], "the prototype wrote nothing");
 });
 
-function setTaskCells(dir, id, cells) {
-  const file = join(dir, "tasks.tsv"), [head, ...rows] = readFileSync(file, "utf8").trimEnd().split("\n"), cols = head.split("\t");
-  const row = rows.map(line => line.split("\t")).find(row => row[0] === id);
-  for (const [name, value] of Object.entries(cells)) row[cols.indexOf(name)] = value;
-  writeFileSync(file, `${[head, ...rows.map(line => line.split("\t")[0] === id ? row.join("\t") : line)].join("\n")}\n`);
-}
-
-test("T1156 F-T1156-15, -16: after Send, the line counts each question that is left, also a merge and those of another project, and opens the next", async t => {
-  const w = await openBoard(t), { page } = w;
-  const other = w.addProject("other-app");
-  other.as("C1", "task", "add", "--name", tname(), "--title", "Sample other task", "--size", "small", "--priority", "P1");
-  other.as("C1", "gate", "add", "--message", QUESTION, "T1", "--question", "A question of other-app?", "--options", "yes|no", "--recommend", "yes");
-  w.as("C2", "gate", "answer", "G2", "--option", "1", "--via", "chat");
-  setTaskCells(w.dir, "T2", { state: "verified", pr: "12" });
-  await page.goto(`${w.origin}/app/#question?key=${encodeURIComponent(`shared/${basename(w.dir)}/G1`)}`);
-  await page.getByRole("radio", { name: /^A: yes/ }).check();
-  await page.getByRole("button", { name: "Send answer" }).click();
-  const send = page.locator(".q-main .send");
-  const next = send.getByRole("link", { name: "Needs you · 2 left: G1 from C1" });
-  await next.waitFor();
-  assert.equal(await next.getAttribute("href"), `#question?key=${encodeURIComponent(`shared/${basename(other.dir)}/G1`)}`);
-  setTaskCells(w.dir, "T2", { state: "building", pr: "" });
-  other.as("C1", "gate", "answer", "G1", "--option", "1", "--via", "chat");
-  await send.getByRole("link", { name: "Nothing else needs you" }).waitFor();
-});
-
-test("T1156 F-T1156-18: a PDF in the material shows a note and a link that opens it in a new tab, and no frame", async t => {
-  const w = await openBoard(t), { page } = w;
-  writeFileSync(join(process.env.SAGE_WORKTREES, basename(w.dir), "pages", "T1", "spec.pdf"), "%PDF-1.4\n% sample\n");
-  writeFileSync(join(w.base, "pdf.json"), JSON.stringify({ ...MESSAGE, title: "Which spec?", blocks: [...MESSAGE.blocks.slice(0, -1), { t: "page", title: "Sample spec", task: "T1", file: "spec.pdf" }] }));
-  w.as("C1", "gate", "add", "T1", "--question", "Which spec?", "--options", "A: yes|B: no", "--recommend", "A: yes", "--message", join(w.base, "pdf.json"));
-  await page.goto(`${w.origin}/app/#question?key=${encodeURIComponent(`shared/${basename(w.dir)}/G3`)}`);
-  await page.locator(".mat").filter({ hasText: "Sample spec" }).click();
-  const viewer = page.locator(".viewer");
-  assert.equal(await viewer.locator(".note").textContent(), "The board does not show a PDF inside the page. Open Sample spec in a new tab.");
-  const link = viewer.locator(".note").getByRole("link", { name: "Open Sample spec in a new tab" });
+test("T1156 F-T1156-18, F-T1121-19: a PDF opens in its own tab and in no frame; a page of a task that the board does not have is named, with no link", async t => {
+  const w = await openBoard(t, undefined, { setup: as => {
+    const pages = join(as("C1", "pages", "T1").trim());
+    writeFileSync(join(pages, "spec.pdf"), "%PDF-1.4\n% sample\n");
+    mkdirSync(join(pages, "..", "T9"), { recursive: true });
+    writeFileSync(join(pages, "..", "T9", "far.md"), "# Far page\n");
+    for (const [title, task, file] of [["Sample spec", "T1", "spec.pdf"], ["Far page", "T9", "far.md"]]) as("C1", "gate", "add", "T1", "--question", `Is ${title} right?`, "--options", "A: yes|B: no", "--recommend", "A: yes", "--message", questionFile(`Is ${title} right?`, { title, task, file }));
+  } }), { page } = w;
+  await page.goto(linkOf(w, "G4"));
+  assert.equal(await page.locator(".mat li").filter({ hasText: "Far page" }).innerText(), "Far page, not on this board");
+  assert.equal(await material(page, "Far page").count(), 0);
+  await page.goto(linkOf(w, "G3"));
+  await material(page, "Sample spec").click();
+  await panel(page).getByText("The board does not show a PDF inside the page.").waitFor();
+  const link = panel(page).getByRole("link", { name: "Open in its own tab" });
   assert.equal(await link.getAttribute("target"), "_blank");
   assert.match(await link.getAttribute("href"), /\/T1\/spec\.pdf$/);
-  assert.equal(await viewer.locator("iframe").count(), 0, "no blank frame");
+  assert.equal(await panel(page).locator("iframe").count(), 0, "no blank frame");
 });
 
 test("T1156 F-T1156-36, -43, -45: the list of projects counts each question as the bar does, also when archived; the archived banner names the agent that still runs", async t => {
@@ -383,33 +278,27 @@ const covered = (page, target) => page.evaluate(selector => {
 
 const headerHolds = page => page.locator("header.top").evaluate(top => top.scrollWidth <= top.clientWidth && [...top.children].filter(child => getComputedStyle(child).position !== "fixed").every(child => child.getBoundingClientRect().bottom <= top.getBoundingClientRect().bottom + 1));
 
-test("T1156: the question view at 390 and 1440 px, normal and archived: the answers show on the first screen, or for an archived project the note that offers Restore; nothing covers them, and an archived project takes no answer", async t => {
-  const w = await openBoard(t, SIZES[1]), { page } = w, problems = [], check = (ok, why) => { if (!ok) problems.push(why); }, url = `${w.origin}/app/#question?key=${encodeURIComponent(`shared/${basename(w.dir)}/G1`)}`;
+
+test("T1156, T1639: a question at 390 and 1440 px, normal and archived: the first answer, or the note that offers Restore, starts on the first screen with nothing over it, each control is 44 px tall, and an archived project takes no answer", async t => {
+  const w = await openBoard(t, SIZES[1]), { page } = w, problems = [], check = (ok, why) => { if (!ok) problems.push(why); };
   for (const archived of [false, true]) {
     if (archived) w.config("archived=yes");
     for (const size of SIZES) {
+      const at = `${size.width} px${archived ? ", archived" : ""}`;
       await page.setViewportSize(size);
-      await page.goto(url);
-      await page.getByRole("heading", { name: TITLE, level: 1 }).waitFor();
-      if (archived) await page.locator(".send").getByText(/^sample-app was archived on /).waitFor();
-      await w.shot(`t1156-${archived ? "archived" : "normal"}-${size.width}`);
-      const first = await page.locator(archived ? ".send" : ".answer").first().boundingBox();
-      check(first && first.y + 40 <= size.height, `${size.width} px${archived ? ", archived: the archived note with Restore" : ": the first answer"} starts on the first screen (${JSON.stringify(first)})`);
-      const cover = await covered(page, archived ? ".send" : ".answer .what");
-      check(cover === null, `${size.width} px${archived ? ", archived" : ""}: no fixed bar covers the first answer (${cover})`);
-      check(await page.evaluate(() => document.documentElement.scrollWidth) <= size.width, `${size.width} px: no sideways scroll`);
-      check(await headerHolds(page), `F-T1156-32: ${size.width} px: the top header holds its content`);
-      if (archived) {
-        check(await page.locator(".answer input:not(:disabled)").count() === 0, "an archived question takes no answer");
-        const said = await page.locator(".send").textContent();
-        check(/archived/.test(said) && !/chat/.test(said), `${size.width} px: F-T1156-41: the archived question gives one instruction, Restore, not the chat: ${said}`);
-        check(await page.locator(".send").getByRole("button", { name: "Restore" }).count() === 1, `${size.width} px: the answer box offers Restore`);
-      } else {
-        for (const target of [page.locator(".send .btn.primary"), page.locator(".answer").first()]) {
-          const box = await target.boundingBox();
-          check(box.height >= 44, `${size.width} px: a touch target is 44 px high at least (${JSON.stringify(box)})`);
-        }
-      }
+      await page.goto(linkOf(w));
+      await ask(page).getByRole("heading", { name: TITLE }).waitFor();
+      if (archived) await ask(page).getByText("Restore the project to answer.").waitFor(); else await choose(ask(page), "A: yes").waitFor();
+      await w.shot(`needs-${archived ? "archived" : "normal"}-${size.width}`);
+      const first = await page.locator("#ask .opts li").first().boundingBox();
+      check(first.y + 40 <= size.height, `${at}: the first answer starts on the first screen (${JSON.stringify(first)})`);
+      const cover = await covered(page, "#ask .opts li h3");
+      check(cover === null, `${at}: no fixed bar covers the first answer (${cover})`);
+      check(await page.evaluate(() => document.documentElement.scrollWidth) <= size.width, `${at}: no sideways scroll`);
+      check(await headerHolds(page), `F-T1156-32: ${at}: the top header holds its content`);
+      check(await ask(page).locator("[data-key]").count() === (archived ? 0 : 2), `${at}: an archived question takes no answer`);
+      check(await ask(page).getByRole("button", { name: "Restore" }).count() === (archived ? 1 : 0), `${at}: only an archived question offers Restore`);
+      for (const target of await page.locator("#ask .b, .mat a").all()) check((await target.boundingBox()).height >= 44, `F-T1156-53: ${at}: ${await target.innerText()} is at least 44 px tall`);
     }
   }
   await page.setViewportSize({ width: 820, height: 900 });
@@ -417,132 +306,48 @@ test("T1156: the question view at 390 and 1440 px, normal and archived: the answ
   assert.deepEqual(problems, []);
 });
 
-test("T1156: with a file open, the answers stay in view: beside the file at 1440 px while the material scrolls, and in a bar at 390 px that covers nothing, also after Send, with Undo and the line of what is left", async t => {
-  const w = await openBoard(t, SIZES[1]), { page } = w, url = `${w.origin}/app/#question?key=${encodeURIComponent(`shared/${basename(w.dir)}/G1`)}&open=${encodeURIComponent("T1/notes.md")}`;
-  await page.goto(url);
-  await page.frameLocator(".viewer iframe").getByRole("heading", { name: "The rule" }).waitFor();
-  await page.locator(".q-side .material").evaluate(box => { box.scrollTop = box.scrollHeight; });
-  await inView(page, page.locator(".q-side .answer").first(), "F-T1156-25: at 1440 px the first answer beside the file stays when the material scrolls");
-  await inView(page, page.locator(".q-side .send .btn.primary"), "F-T1156-12: and so does Send");
-  await w.shot("t1156-reading-1440");
-  for (const size of [SIZES[0]]) {
-    await page.setViewportSize(size);
-    await page.goto(`${w.origin}/app/#now`);
-    await page.goto(url);
-    await page.frameLocator(".viewer iframe").getByRole("heading", { name: "The rule" }).waitFor();
-    await inView(page, page.locator(".viewer h2"), `F-T1156-21: at ${size.width} px the open file shows on the first screen`);
-    await w.shot(`t1156-reading-${size.width}`);
-  }
-  const bar = page.locator(".qbar");
-  await bar.getByRole("button", { name: "B: no" }).click();
-  await bar.getByRole("button", { name: "Send" }).click();
-  await inView(page, bar.getByText(/^You answered G1: B: no\. Recorded in the logbook\./), "the bar says that the answer is sent");
-  await inView(page, bar.getByRole("button", { name: "Undo" }), "F-T1156-28: the bar offers Undo after Send");
-  await inView(page, bar.getByRole("link", { name: "Needs you · 1 left: G2 from C2" }), "F-T1156-29: the bar names what is left");
-  assert.equal(await page.evaluate(() => document.activeElement?.id), "said", "F-T1156-42: focus moves to the result, not to the body");
-  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
-  const last = await page.locator(".mat").last().boundingBox(), top = (await bar.boundingBox()).y;
-  assert.ok(last.y + last.height <= top, `F-T1156-9: the bar covers no material card at the page end (card ends at ${last.y + last.height}, bar starts at ${top})`);
-  await w.shot("t1156-reading-390-sent");
-  await bar.getByRole("button", { name: "‹ Question" }).click();
-  await page.locator(".viewer").waitFor({ state: "detached" });
-  assert.equal(await page.evaluate(() => document.activeElement?.dataset.item), "T1/notes.md", "F-T1156-22: back to the question puts focus on the item that was open");
-  assert.equal(await covered(page, ".q-form h2"), null, "F-T1156-17: after the viewer closes, nothing covers the Answers label");
-});
-
-test("T1156 F-T1156-53: at 390 px each standalone link of the question view is at least 44 px tall", async t => {
-  const w = await openBoard(t, SIZES[0]), { page } = w, url = `${w.origin}/app/#question?key=${encodeURIComponent(`shared/${basename(w.dir)}/G1`)}`;
-  const tall = async (locator, name) => { const box = await locator.boundingBox(); assert.ok(box.height >= 44, `${name} is ${box.height} px tall`); };
-  await page.goto(url);
-  await tall(page.getByRole("link", { name: "T1 · Sample shared list permissions" }), "the task link in Where it fits");
-  await tall(page.getByRole("link", { name: "Read the full question" }), "Read the full question");
-  await w.shot("t1156-links-390");
-  await page.locator(".mat").filter({ hasText: "Design notes" }).click();
-  await tall(page.getByRole("link", { name: "Open in a new tab" }), "Open in a new tab");
-});
-
-test("T1156 F-T1156-54: from 1100 to 1279 px an open file takes the whole width, and the answers go to the bar", async t => {
-  const w = await openBoard(t, { width: 1100, height: 900 }), { page } = w, url = `${w.origin}/app/#question?key=${encodeURIComponent(`shared/${basename(w.dir)}/G1`)}&open=${encodeURIComponent("T1/notes.md")}`;
-  for (const width of [1100, 1150, 1200, 1279]) {
-    await page.setViewportSize({ width, height: 900 });
-    await page.goto(`${w.origin}/app/#now`);
-    await page.goto(url);
-    await page.frameLocator(".viewer iframe").getByRole("heading", { name: "The rule" }).waitFor();
-    const pane = await page.locator(".viewer iframe").boundingBox();
-    assert.ok(pane.width >= width - 48 - 60, `at ${width} px the file is ${pane.width} px wide: the main column less its padding and the viewer's own`);
-    await inView(page, page.locator(".qbar").getByRole("button", { name: "Send" }), `at ${width} px the bar offers the answers`);
-    await w.shot(`t1156-reading-${width}`);
-  }
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto(`${w.origin}/app/#now`);
-  await page.goto(url);
-  await inView(page, page.locator(".q-side .answer").first(), "at 1280 px the answers are beside the file");
-});
-
-test("T1156 F-T1156-40, -47: an answer sent while the Archive write lands is refused by the state tool, and the board shows the refusal; an answer sent before the archive says that it waits for Restore and offers no Undo", async t => {
+test("T1156 F-T1156-40, -46, -47, T1159 F-T1159-52: an answer sent while the Archive write lands is refused, and the board says so; an answer from before the archive waits for Restore and has no Undo", async t => {
   let w;
   w = await openBoard(t, SIZES[1], { before: job => { if (job.argv[2] === "G1") w.config("archived=yes"); } });
   const { page } = w;
-  await page.goto(`${w.origin}/app/#question?key=${encodeURIComponent(`shared/${basename(w.dir)}/G1`)}`);
-  await page.getByRole("radio", { name: /^A: yes/ }).check();
-  await page.getByRole("button", { name: "Send answer" }).click();
-  await page.getByText("Not recorded. This project is archived. Restore it first, then try again.").waitFor();
+  await page.goto(linkOf(w));
+  await choose(ask(page), "A: yes").click();
+  await page.getByRole("alert").filter({ hasText: /^Not sent: A: yes for .*\. This project is archived\. Restore it first, then try again\./ }).waitFor();
   assert.equal(w.gate("G1").answered ?? "", "", "the archived project keeps no answer");
-  await page.locator(".send").getByRole("button", { name: "Restore" }).waitFor();
-  await w.shot("t1156-archived-refused-1440");
+  await page.getByRole("link", { name: "See the answer" }).click();
+  await ask(page).getByRole("button", { name: "Restore" }).click();
+  await choose(ask(page), "A: yes").waitFor();
 
-  await page.locator(".send").getByRole("button", { name: "Restore" }).click();
-  await page.getByText("sample-app is restored.").waitFor();
-  await page.waitForFunction(() => document.activeElement?.matches(".answer input:not(:disabled)"));
-  assert.equal(await page.getByRole("radio", { name: /^A: yes/ }).isEnabled(), true, "F-T1156-35, -42: after Restore the note says so, the answers take an answer, and focus is on the first one");
-
-  await page.goto(`${w.origin}/app/#question?key=${encodeURIComponent(`shared/${basename(w.dir)}/G2`)}`);
-  await page.getByRole("radio", { name: /^send them/ }).check();
-  await page.getByRole("button", { name: "Send answer" }).click();
-  await page.getByText(/^You answered G2: send them\. Recorded in the logbook\. It waits for Codex · C2 to pick it up/).waitFor();
+  await page.goto(linkOf(w, "G2"));
+  await choose(ask(page), "send them").click();
+  await page.locator(".qlist").getByText(/^Sent: send them for /).waitFor();
   w.config("archived=yes");
-  await page.getByText(/^You answered G2: send them\. Recorded in the logbook\. The project is archived now, so it waits until you restore it\. Then Codex · C2 picks it up\./).waitFor();
-  assert.equal(await page.locator(".send").getByRole("button", { name: "Undo" }).count(), 0, "F-T1156-46: no Undo that the archive would refuse");
-  await page.locator(".send").getByRole("button", { name: "Restore" }).waitFor();
-  await page.reload();
-  await page.getByText(/so it waits until you restore it/).waitFor();
-  assert.equal(await page.locator(".send").getByRole("button", { name: "Restore" }).count(), 1, "T1159 F-T1159-52: the line that says to restore offers Restore, also after a reload");
+  await page.goto(linkOf(w, "G2"));
+  await ask(page).getByText(/^You answered on the board at .*: send them\. The project is archived, so the answer waits until you restore it\./).waitFor();
+  assert.equal(await ask(page).getByRole("button", { name: "Undo" }).count(), 0, "no Undo that the archive would refuse");
 });
 
 test("T1156 F-T1156-23: in a report in the frame, the link to the same question closes the file, and opens no second tab", async t => {
   const w = await openBoard(t, undefined, { setup: as => as("C1", "run", "done", "R1", "--status", "done", "--tokens", "1") }), { page } = w;
-  await page.goto(`${w.origin}/app/#question?key=${encodeURIComponent(`shared/${basename(w.dir)}/G1`)}`);
-  await page.locator(".mat").filter({ hasText: "Report of R1" }).click();
-  await page.frameLocator(".viewer iframe").getByRole("link", { name: "Open G1" }).click();
-  await page.locator(".viewer").waitFor({ state: "detached" });
+  await page.goto(linkOf(w));
+  await material(page, "Report of R1").click();
+  await panel(page).frameLocator("iframe").getByRole("link", { name: "Open G1" }).click();
+  await panel(page).waitFor({ state: "detached" });
   assert.equal(page.context().pages().length, 1);
 });
 
-test("T1159 F-T1159-4: when the message holds its answers in a section, the answers show there, in the message's order, and not again as a table", async t => {
-  const nested = { kind: "question", title: "Which copy rule?", blocks: [
-    { t: "field", label: "Where", text: "The sample task sets the copy rule." },
-    { t: "field", label: "Approve", text: "The copy rule." }, { t: "field", label: "Choice", text: "Does a viewer copy?" },
-    { t: "section", label: "Question 1: Copy rule", body: [{ t: "p", text: "Sample text before the answers." }, { t: "table", head: ["Answer", "Next", "Cost"], rows: [["A: copy", "The chief adds it.", "1 h"], ["B: no copy", "View only.", "none"]], pick: 0 }] },
-    { t: "field", label: "Default", text: "Sample default after the answers." }, { t: "field", label: "Due", text: "Sample: no time." }, { t: "field", label: "Next", text: "The chief builds the task." },
-    { t: "page", title: "Far page", task: "T9", file: "far.md" }] };
+test("T1159 F-T1159-4: when the message holds its answers in a section, each answer has its next step and cost, and the rest of the section shows without them", async t => {
   const w = await openBoard(t, SIZES[1], { setup: as => {
-    const far = join(as("C1", "pages", "T1"), "..", "T9");
-    mkdirSync(far, { recursive: true });
-    writeFileSync(join(far, "far.md"), "# Far page\n\nA page in a folder of a task that the board does not have.\n");
-    writeFileSync(join(tmpdir(), `t1159-nested-${process.pid}.json`), JSON.stringify(nested));
-    as("C1", "gate", "add", "T1", "--question", "Which copy rule?", "--options", "A: copy|B: no copy", "--recommend", "A: copy", "--message", join(tmpdir(), `t1159-nested-${process.pid}.json`));
-  } });
-  rmSync(join(tmpdir(), `t1159-nested-${process.pid}.json`), { force: true });
-  const { page } = w;
-  await page.goto(`${w.origin}/app/#question?key=${encodeURIComponent(`shared/${basename(w.dir)}/G3`)}`);
-  await page.locator("#question-h", { hasText: "Which copy rule?" }).waitFor();
-  const order = await page.evaluate(() => {
-    const main = document.querySelector(".q-main"), at = node => [...main.querySelectorAll("*")].indexOf(node);
-    const text = words => [...main.querySelectorAll("p, h3")].find(node => node.textContent.includes(words));
-    return { section: at(text("Question 1: Copy rule")), before: at(text("Sample text before the answers.")), answers: at(main.querySelector(".answers")), after: at(text("Sample default after the answers.")), tables: main.querySelectorAll(".context table").length };
-  });
-  assert.ok(order.section >= 0 && order.section < order.before && order.before < order.answers && order.answers < order.after, `the answers sit where the message holds them: ${JSON.stringify(order)}`);
-  assert.equal(order.tables, 0, "the answers show once, as the answers, not again as a table");
-  await page.locator(".mat").filter({ hasText: "Far page" }).click();
-  assert.equal(await page.locator(".viewer .note").textContent(), "The board does not show this page: it has no task T9 in the logbook of this question.", "F-T1121-19: a page of a task that the board does not have says the true reason");
+    const file = join(as("C1", "pages", "T1"), "nested.json");
+    writeFileSync(file, JSON.stringify({ kind: "question", title: "Which copy rule?", blocks: [
+      { t: "field", label: "Where", text: "The sample task sets the copy rule." }, { t: "field", label: "Approve", text: "The copy rule." }, { t: "field", label: "Choice", text: "Does a viewer copy?" },
+      { t: "section", label: "Question 1: Copy rule", body: [{ t: "p", text: "Sample text before the answers." }, { t: "table", head: ["Answer", "Next", "Cost"], rows: [["A: copy", "The chief adds it.", "1 h"], ["B: no copy", "View only.", "none"]], pick: 0 }] },
+      { t: "field", label: "Default", text: "Sample default." }, { t: "field", label: "Due", text: "Sample: no time." }, { t: "field", label: "Next", text: "The chief builds the task." }, MESSAGE.blocks.at(-1)] }));
+    as("C1", "gate", "add", "T1", "--question", "Which copy rule?", "--options", "A: copy|B: no copy", "--recommend", "A: copy", "--message", file);
+  } }), { page } = w;
+  await page.goto(linkOf(w, "G3"));
+  await ask(page).locator("dl").first().waitFor();
+  assert.deepEqual(await ask(page).locator(".opts dl").allInnerTexts(), ["Next\nThe chief adds it.\nCost\n1 h", "Next\nView only.\nCost\nnone"]);
+  assert.match(await ask(page).locator(".back").innerText(), /Question 1: Copy rule\s+Sample text before the answers\./);
+  assert.equal(await ask(page).locator("table").count(), 0, "the answers show once, not again as a table");
 });

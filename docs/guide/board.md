@@ -57,12 +57,14 @@ The board opens on **Now**, and shows its last saved read at once, with its age,
 | Page | What it answers |
 | --- | --- |
 | **Now** | What needs me, what finishes next, and what did I get today? |
-| **Needs you** | What is the question, and what does each answer cost? It opens the most important question. With none, it says so. |
+| **Needs you** | Which questions and problems wait for me, what does each answer lead to, and what does it cost? |
 | **Work** | Where is each task, and why does it wait? It has four views: Board, List, Time and Order. |
 | **Agents** | Which agents run now, for which chief, and on what? |
 | **Results** | What was merged, and how much agent time and how many tokens did it take? |
 
 **The project filter** at the top right shows all projects or one, and it stays when you change the page. With more than four projects, it shows three and a list with a search.
+
+**The jump box** opens with ⌘K (Ctrl+K on other systems) or `/`, and with the button "Jump to anything" at the top right. See [Jump to anything](#jump-to-anything).
 
 **The menu** (`···`) has light or dark, the projects with [Archive](#archive-a-project), the keys, [this browser](#act-from-the-board), and "Stop the board".
 
@@ -115,22 +117,53 @@ An open task also gives the time of each step in words. "Build 1 h 6 min and aga
 | --- | --- |
 | "25 min to 2.6 h left" | The likely finish, in steps of 5 minutes. |
 | "no estimate yet" | Fewer than 8 finished tasks compare with this one. |
+| "likely finish not known" | The board cannot read when the earlier tasks finished. |
 | "longer than usual" | The task took longer than each finished task of its size. |
 | "waits for you" | Your answer comes first, so there is no range. |
 | "no agent works on it now" | An agent must start first, so there is no range. |
 
+### Needs you
+
+<img alt="The page Needs you, with SAMPLE DATA: the list of what waits, the question with one card for each answer, its next step and its cost, the chief's pick first, and the pages to read first." src="../assets/board-question-light.png#gh-light-mode-only" width="100%">
+<img alt="The page Needs you, with SAMPLE DATA: the list of what waits, the question with one card for each answer, its next step and its cost, the chief's pick first, and the pages to read first." src="../assets/board-question.png#gh-dark-mode-only" width="100%">
+
+The page shows one question in full, and the list of all that waits for you. The order is the same as on Now: a merge that waits for you, the questions, the oldest first, then the problems.
+
+- **Each answer** says what it leads to and what it costs, with the chief's pick first. One click on "Choose" sends it, in a [paired browser](#act-from-the-board).
+- **After your answer,** the next question opens. The line "Sent" in the list has Undo until the chief takes the answer. In a narrow window, the last answer stays at the bottom of the screen.
+- **To read first** has the pages that the question names, then the design and the pages of its task. A page opens over the question, with the answers under it.
+- **A design question** has the button "Open the design". "Approve with your words" opens a field for your words. The question stays while this field or a page is open, also when an earlier answer did not arrive: a line under the question says so.
+- **A problem** says what happened, and gives a request to copy for the chief.
+
+### Jump to anything
+
+<img alt="The jump box over the page Work, with SAMPLE DATA: the word shared in the field, then the task and the two agents at work that match it." src="../assets/board-jump.png" width="100%">
+
+Type a part of a name or a number. The box finds each task, each milestone and each agent at work, in all projects.
+
+- **A number** such as `T32`, `32` or `PR 28` puts that task first, and `M2` finds that milestone.
+- **The arrow keys** choose a row, and Enter opens it.
+- **More than 9 matches:** a line says how many there are. Type more to find the others.
+- **Esc** closes the box and brings you back.
+
 ### Keys and small screens
 
-Press `?` for the keys. `j` and `k` select a row or a question, Enter opens it, and `u` closes it or goes up.
+Press `?` for this list:
 
-On the board, one Tab goes to the cards, and the arrow keys move between them. With a task open, `j` and `k` go to the next one.
+| Key | What it does |
+| --- | --- |
+| ⌘K or `/` | Opens the jump box. |
+| `1` `2` `3` | Chooses that answer, in a paired browser. |
+| `j` `k` | Goes to the next or previous row, question or open task. |
+| ← ↑ ↓ → | Moves between the cards of the board. |
+| Enter or `o` | Opens the selected row. |
+| Esc or `u` | Closes what is open, or goes one step back. |
+| `g` then `n` `i` `w` `a` `r` | Opens Now, Needs you, Work, Agents or Results. |
+| `g` then `p` | Opens the list of projects. |
 
-`1`, `2` and `3` answer a question in a paired browser, only while the question is selected or has the focus:
-
-- **To select it on Now,** press `j`: the question comes first. Tab goes to its answers.
-- **In an open task,** press Tab: it goes to the answers.
-- **The numbers** show on the answers while the keys work.
-- **A design question** takes no number, because you look at the design first.
+- **The numbers** show on the answers while the keys work. On Now and in an open task, select the question first: press `j` on Now, or Tab in the task.
+- **No key works while you type** in a field.
+- **To turn off the keys of one character,** use the switch "Single-letter keys" in the same list, for example when you use voice control. ⌘K, Enter, Esc and the arrow keys still work. This browser keeps your choice.
 
 The board works down to 390 px wide, with the bar at the bottom. It is for this Mac only: it has no remote access. A link from an older board still opens the right page.
 
@@ -182,7 +215,7 @@ In Up next, the priority comes first, then the tasks that others wait for. A lon
 
 - A wait for a task of another milestone names that milestone.
 - Each open task that did not start is here, also one that waits for your approval of its milestone.
-- A started task is here only when it waits for another task or for you, or when another task waits for it. The view Time shows the other started tasks.
+- A started task is here only when it waits for another task or for you, or when another task waits for it. After your answer, it stays until the chief takes the answer. The view Time shows the other started tasks.
 
 <img alt="The view Order of the page Work, with SAMPLE DATA: the tasks that are free to start, then two milestones with their tasks from left to right." src="../assets/board-work-order.png" width="100%">
 
@@ -236,8 +269,6 @@ An agent's row shows its state and, when it needs a look, a flag:
 
 ## Act from the board
 
-<img alt="The question view of G4, with SAMPLE DATA: the question, its chief and task, then each answer as a card with its next step and its cost, the chief's pick first." src="../assets/board-question.png" width="100%">
-
 **Pair a browser once.** Send `show board` in a chief's chat, and click the link in its reply: one click opens the board and pairs the browser, within 10 minutes.
 
 With no chat open, open the board's menu and choose **This browser**. It gives a command, `node <board folder>/cli.mjs board --pair`: run it in Terminal, then type its code there. A browser that is not paired shows everything, and answers nothing.
@@ -246,7 +277,7 @@ With a paired browser, you can:
 
 | Action | What it writes |
 | --- | --- |
-| Answer a question: one click on Now or in the open task, or open the question with its costs and material, then Send | `gate answer --via board`. The chief that owns the question applies it at its next step. |
+| Answer a question: one click on Now, on Needs you, or in the open task or milestone | `gate answer --via board`. The chief that owns the question applies it at its next step. |
 | Undo a board answer, until the chief takes it | `gate undo` |
 | Rename a chief | `chief name` |
 | Archive or restore the project | `config archived=yes` or `no` ([Archive a project](#archive-a-project)) |
@@ -254,19 +285,19 @@ With a paired browser, you can:
 
 After an answer, the buttons are dim for half a second, so a double click never answers the next question.
 
-When an answer does not arrive, the board says why. It offers "Try again" when a new try can help, and a new try never records a second answer.
+The board says "On its way" until your Mac has the answer, then "Sent". When an answer does not arrive, the question comes back and says why. It offers "Try again" when a new try can help, and a new try never records a second answer.
 
-The first answer wins. When you answered in a chat or on a card first, the board shows where and when, and a later board answer is not recorded. The line "Not sent" with the answer that counts then stays on Now and in the task until you close it.
+The first answer wins. When you answered in a chat or on a card first, the board shows where and when, and a later board answer is not recorded. The line "Not sent" with the answer that counts then stays until you close it.
 
 The board never merges: a merge that waits for you says "merge it in the chief's chat".
 
-The question view and the reader show what the agents made: briefs, reports, Markdown pages and designs. They run no script of their own, and a design prototype runs in a sandbox that cannot act for the board.
+Needs you and the reader show what the agents made: briefs, reports, Markdown pages and designs. They run no script of their own, and a design prototype runs in a sandbox that cannot act for the board.
 
 <img alt="The reader with a question of the sample data, with SAMPLE DATA: Where, Approve and Choice, each under its short label, then the answers." src="../assets/board-reader.png" width="100%">
 
 <img alt="The design of task T10 in the reader, with SAMPLE DATA: the versions v1 and v2, the Today and Compare two switch, and version v2 with its notes, its prototype link and two screens." src="../assets/board-design.png" width="100%">
 
-<img alt="The question view at the width of a phone, 390 pixels, with SAMPLE DATA: the answers stack in one column, above the bar with five pages." src="../assets/board-narrow.png" width="40%">
+<img alt="The page Needs you at the width of a phone, 390 pixels, with SAMPLE DATA: the answers stack in one column, above the bar with five pages." src="../assets/board-narrow.png" width="40%">
 
 ## Archive a project
 

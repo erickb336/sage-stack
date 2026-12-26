@@ -163,6 +163,8 @@ export const chiefMark = (chief) => chief.session === "stopped" ? chief.reason =
 export const ANSWERED_ON = { __proto__: null, board: "on the board", chat: "in the chat", "claude-card": "on a Claude card", "codex-card": "on a Codex card" };
 export const DESIGN_OPTIONS = ["Approve", "Approve with your words", "New version"];
 export const WORDS_MAX = 1000;
+export const answerState = ({ sending }) => sending ? { line: "On its way", row: "answer on its way", says: "Your answer is on its way." }
+  : { line: "Sent", row: "answer sent", says: "Your answer is sent. The chief goes on when it picks it up." };
 export const withWords = (words) => `${DESIGN_OPTIONS[1]}: ${words}`;
 const ownWords = (option, answer) => option === DESIGN_OPTIONS[1] && String(answer ?? "").startsWith(withWords(""));
 export const answerOption = (options, answer) => options.findIndex((option) => option === answer || ownWords(option, answer));
@@ -185,7 +187,7 @@ export function rangeWords(finish) {
   const [[low, unit], [high, last]] = rangeOf(finish);
   return `${low}${unit === last ? "" : ` ${unit}`} to ${high} ${last}`;
 }
-export const finishWords = finish => finish?.high ? `${rangeWords(finish)} left` : finish?.longer ? "longer than usual" : "no estimate yet";
+export const finishWords = finish => finish?.high ? `${rangeWords(finish)} left` : finish?.longer ? "longer than usual" : finish?.unknown ? "likely finish not known" : "no estimate yet";
 export const FINISH_FROM = "From finished tasks of the same size in the same project.";
 const DOES = { __proto__: null, repairing: task => task.agents ? "fixing a problem" : "a problem to fix", held: () => "on hold by the chief", verified: checked, "pr-ready": checked };
 export const doesMore = task => DOES[task.state]?.(task) ?? null;

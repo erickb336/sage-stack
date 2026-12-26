@@ -66,6 +66,13 @@ test("T1646: a start in the future, an end before the start, no end and a broken
   assert.equal(odd({ started: "soon" }), undefined);
 });
 
+test("F-T1646-31: a time that is no text and no number in the answer of a question is no time, and the board reads the rest", t => {
+  for (const cell of ["answered", "picked"]) for (const at of [{ toString: 1 }, ["2026-01-01"], true, {}]) {
+    const card = cardOf(t, alpha([["implementer", 1, null]], { asks: { question: "Two?", options: "yes|no", answer: "yes" }, asked: 0.5 }), [], { edit: raw => { raw.tasks[0].gateRows[0][cell] = JSON.stringify({ at }); } });
+    assert.deepEqual(card.bars, [["Build", minutes(1), null]], `${cell}: ${JSON.stringify(at)}`);
+  }
+});
+
 test("T1646: the stream has the bars of open tasks and of the last 7 days, and a pause of 5 minutes changes only the ranges", t => {
   const tasks = [alpha([["implementer", 0.5, null]]), ...past(8), { name: "Old", state: "merged", last: 24 * 8 }, { name: "Stopped", state: "abandoned", last: 5 }];
   const model = read(t, tasks), later = read(t, tasks, { at: new Date(NOW.getTime() + 5 * MINUTE) });

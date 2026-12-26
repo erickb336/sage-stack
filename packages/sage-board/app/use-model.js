@@ -1,11 +1,15 @@
 import { createContext, startTransition, useEffect, useState, useSyncExternalStore } from "react";
-import { when } from "./time.js";
+import { askedText, when } from "./time.js";
 import { applyDelta } from "../../sage-core/board-page.mjs";
 
 const RETRY_MS = 5000, TICK_MS = 60_000;
 export const PROJECT = /^(?:[A-Za-z0-9_-]{1,80}\/)?[a-z0-9-]+-[0-9a-f]{6}$/;
 
-export const LinkLost = createContext(false);
+export const LinkLost = createContext(false), Filter = createContext(null);
+export function mediaHook(query) {
+  const media = matchMedia(query), listen = fn => { media.addEventListener("change", fn); return () => media.removeEventListener("change", fn); };
+  return () => useSyncExternalStore(listen, () => media.matches);
+}
 const localName = chief => chief.named || !chief.startedAt ? chief : { ...chief, name: chief.name.replace(/\d{4}-\d\d-\d\d \d\d:\d\d UTC/, when(chief.startedAt)) };
 
 let now = new Date().toISOString();
@@ -14,6 +18,7 @@ setInterval(() => { now = new Date().toISOString(); for (const fn of clocks) fn(
 export const useNow = () => useSyncExternalStore(listen, () => now);
 export const useHour = () => useSyncExternalStore(listen, () => new Date(now).setMinutes(0, 0, 0));
 export const Timed = ({ children }) => children(useNow());
+export const Asked = ({ at }) => askedText(at, useNow());
 
 export const answerOf = async response => response.ok ? response.json() : Promise.reject(response.status === 503 ? (await response.text()).trim() || 503 : response.status);
 let liveRead = false;

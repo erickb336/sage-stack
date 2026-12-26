@@ -25,7 +25,7 @@ export function useAxis(week) {
 function marksOf({ bars, gap, finish, moves, at }, { place, wide }) {
   const ends = bars.map(([, , to]) => to ?? Infinity), last = ends.length ? Math.max(...ends) : at;
   const marks = (gap && last !== Infinity ? [...bars, [gap, last, null]] : bars).map(([mark, from, to]) => ({ mark, left: place(from * MINUTE), right: to === null ? null : place(to * MINUTE) })).filter(({ left, right }) => left < 100 && (right === null || right > 0));
-  return !moves || finish?.longer ? marks : [...marks, finish ? { mark: "Finish", low: wide(finish.low), high: wide(finish.high) } : { mark: "Fade" }];
+  return !moves || finish?.longer ? marks : [...marks, finish?.high ? { mark: "Finish", low: wide(finish.low), high: wide(finish.high) } : { mark: "Fade" }];
 }
 
 const NOW = "calc(100% - var(--now))";

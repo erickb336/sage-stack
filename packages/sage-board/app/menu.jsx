@@ -4,6 +4,7 @@ import { ArchivePage, RestoreButton, askArchive } from "./archive.jsx";
 import { listLink } from "./address.js";
 import { Dialog } from "./dialog.jsx";
 import { Icon } from "./icons.jsx";
+import { Jump } from "./jump.jsx";
 import { KeyList } from "./keys.jsx";
 import { closePanel, openPanel, usePanel } from "./panel.js";
 import { controlsShown } from "./task.jsx";
@@ -81,5 +82,5 @@ function MenuPage({ name, projectKey, all, ...rest }) {
 export function Panel(props) {
   const open = usePanel();
   useEffect(() => { addEventListener("hashchange", closePanel); return () => removeEventListener("hashchange", closePanel); }, []);
-  return open && <MenuPage name={open.name} projectKey={open.key} {...props} />;
+  return open && (open.name === "jump" ? props.all && <Jump all={props.all} facts={props.facts} /> : <MenuPage name={open.name} projectKey={open.key} {...props} />);
 }

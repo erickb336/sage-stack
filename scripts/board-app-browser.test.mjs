@@ -168,14 +168,14 @@ test("test oracle: the contrast helper fails grey #777 on white (4.48:1) and pas
 test("T1054: the keyboard reaches the skip link, each page link, the menu, the filter and the question in order, with a visible focus ring", async t => {
   const { page } = await open(t);
   const reached = [];
-  for (let i = 0; i < 11; i++) {
+  for (let i = 0; i < 12; i++) {
     await page.keyboard.press("Tab");
     reached.push(await page.evaluate(() => {
       const element = document.activeElement, style = getComputedStyle(element);
       return { name: element.getAttribute("aria-label") ?? element.textContent.trim(), ring: `${style.outlineStyle} ${style.outlineWidth}` };
     }));
   }
-  assert.deepEqual(reached.map(item => item.name), ["Go to the page", "sage, go to Now", "Now", "Needs you2 questions", "Work", "Agents", "Results", "Board menu", "All", "sample-app, needs you", "Read the full question"]);
+  assert.deepEqual(reached.map(item => item.name), ["Go to the page", "sage, go to Now", "Now", "Needs you2 questions", "Work", "Agents", "Results", "Jump to anything", "Board menu", "All", "sample-app, needs you", "Read the full question"]);
   for (const item of reached) assert.equal(item.ring, "solid 2px", item.name);
 });
 

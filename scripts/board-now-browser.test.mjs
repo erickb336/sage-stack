@@ -190,7 +190,7 @@ test("T1631 addresses: each old address of the board opens its page", async t =>
   const table = [
     ["", "#now", "now"], ["#overview", "#now", "now"], ["#project=sample-shop", "#now?p=sample-shop", "now"], [`#project?key=${SHOP}`, `#now?p=${SHOP}`, "now"], [`#overview?project=${SHOP}`, `#now?p=${SHOP}`, "now"],
     [`#tasks?task=${q(t1)}`, `#work?view=list&open=${q(t1)}`, "work"], [`#tasks?project=${SHOP}`, `#work?view=list&p=${SHOP}`, "work"], ["#pull-requests", "#work?view=list", "work"], ["#agents", "#agents", "agents"], [`#stats?show=${SHOP}`, `#stats?project=${SHOP}`, "results"],
-    [`#question?key=${q(key(SHOP, "G1"))}`, `#question?key=${q(key(SHOP, "G1"))}`, "needs"], [`#task?key=${q(t1)}`, `#work?open=${q(t1)}`, "work"], [`#run?key=${q(t1)}&run=R1`, `#run?key=${q(t1)}&run=R1`, "work"], [`#milestone?project=${SHOP}`, `#work?view=list&p=${SHOP}`, "work"], ["#not-a-page", "#now", "now"], ["#constructor", "#now", "now"],
+    [`#question?key=${q(key(SHOP, "G1"))}`, `#needs?q=${q(key(SHOP, "G1"))}`, "needs"], [`#question?key=${q(key(SHOP, "G1"))}&open=${q("T1/plan.md")}`, `#needs?q=${q(key(SHOP, "G1"))}&file=${q("T1/plan.md")}`, "needs"], [`#needs?p=${NOTES}&q=${q(key(NOTES, "G1"))}`, `#needs?p=${NOTES}&q=${q(key(NOTES, "G1"))}`, "needs"], [`#task?key=${q(t1)}`, `#work?open=${q(t1)}`, "work"], [`#run?key=${q(t1)}&run=R1`, `#run?key=${q(t1)}&run=R1`, "work"], [`#milestone?project=${SHOP}`, `#work?view=list&p=${SHOP}`, "work"], ["#not-a-page", "#now", "now"], ["#constructor", "#now", "now"],
   ], got = [];
   for (const [from, , bar] of table) {
     await page.goto("about:blank");
@@ -206,7 +206,7 @@ test("T1631 bar and filter: the filter follows you from page to page, Needs you 
   await page.locator(`.scope [data-project="${NOTES}"]`).click();
   await page.waitForFunction(() => document.querySelector("[data-part=needs] .q")?.textContent.startsWith("Send crash reports"));
   assert.deepEqual((await lines(rowsOf(page))).map(line => line.split(" | ")[0]), ["Crash reports", "Search filters", "Tag colours"]);
-  assert.equal(await page.locator(".nav [data-bar=needs]").getAttribute("href"), `#question?key=${q(key(NOTES, "G1"))}`);
+  assert.equal(await page.locator(".nav [data-bar=needs]").getAttribute("href"), `#needs?p=${NOTES}`);
   await page.locator(".nav [data-bar=work]").click();
   await page.locator(".pills [aria-current=true]", { hasText: "Board" }).waitFor();
   assert.equal(await hashOf(page), `#work?p=${NOTES}`);
@@ -220,7 +220,7 @@ test("T1631 bar and filter: the filter follows you from page to page, Needs you 
   await calm.locator(".nav [data-bar=needs]").click();
   await calm.waitForFunction(() => location.hash === "#needs");
   await calm.locator("h1", { hasText: "Needs you" }).waitFor();
-  assert.deepEqual([await calm.locator("h1").textContent(), await hero(calm).locator(".q").textContent()], ["Needs you", "Nothing needs you."]);
+  assert.deepEqual([await calm.locator("h1").textContent(), await calm.locator("#ask .q").textContent()], ["Needs you", "Nothing needs you."]);
 });
 
 test("T1631 filter with 10 projects and 112 open tasks: three names and the rest in a list with a search; on a phone one button opens the list", async t => {

@@ -116,7 +116,7 @@ test("T1159 (F-T1159-50): on a phone the board's shell is compact and never cove
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "dark" });
   t.after(() => context.close());
   const page = await context.newPage();
-  for (const [name, path] of [["now", "/app/#now"], ["work", "/app/#work"], ["question", `/app/#question?key=${encodeURIComponent(KEY("G4"))}`], ["stats", "/app/#stats"]]) {
+  for (const [name, path] of [["now", "/app/#now"], ["work", "/app/#work"], ["needs", `/app/#needs?q=${encodeURIComponent(KEY("G4"))}`], ["stats", "/app/#stats"]]) {
     await page.goto(`${base}${path}`);
     await page.locator("main h1").waitFor();
     const shell = await page.evaluate(() => {

@@ -76,7 +76,6 @@ test("T1121 R6: the material of a question lists the pages that it names, then i
   const page = readerPage({ model: w.model(), configured: w.sources, url: pe.src, origin: ORIGIN, render: renderMarkdown });
   assert.match(page.rest, /<h2 id="h-the-data">The data<\/h2>/, "a named part opens at the heading that the reader renders");
   assert.deepEqual([list.items[3].frame, list.items[3].src], ["script", "/pages/sample-app-abc123/T10/designs/v2/index.html"], "a prototype opens in a frame that runs its scripts");
-  assert.equal(list.items[5].why, "R8 asked G4: its report.");
 });
 
 test("T1121 R6, T1156 F-T1156-31: the list keeps 8 places for pages that it can show and counts the rest; the asking run's report and brief keep their places, task pages go first; a named page that is gone or of an unknown task stays in the list, marked, and takes no place", t => {
@@ -99,22 +98,18 @@ test("T1121 G189: a question lists no page of the tasks that its task waits for;
   message(w, "G4", [{ t: "page", title: "Retry design", task: "T3", file: "retry-design.md" }, { t: "page", title: "Far page", task: "T999", file: "far.md" }]);
   const named = material(w).items.filter(item => item.group === "named");
   assert.deepEqual(named.map(item => [item.task, item.src]), [["T10", readerUrl(KEY("T10"), "page", "designs/v2/notes.md", { in: "board" })], ["T3", readerUrl(KEY("T3"), "page", "retry-design.md", { in: "board" })], ["T999", undefined]]);
-  assert.equal(named[1].why, "G4 names it in the question; it is a page of T3.");
-  assert.equal(named[2].sub, "no task T999 in this logbook on the board", "F-T1121-19: the item says the true reason that it has no frame");
+  assert.equal(named[2].frame, null, "F-T1121-19: the item has no frame");
   const question = readerPage({ model: w.model(), configured: w.sources, url: readerUrl(KEY("T10"), "question", "G4"), origin: ORIGIN, render: renderMarkdown });
   assert.match(question.rest, new RegExp(`<a href="${readerUrl(KEY("T3"), "page", "retry-design.md")}">Retry design</a>`), "the reader's question page links the named page of T3 too");
 });
 
-test("T1121 R6: a recorded run that the logbook does not have gives no run material; with no recorded run, the newest designer, pe or investigate run stands in, and says so", t => {
+test("T1121 R6: a recorded run that the logbook does not have gives no run material; with no recorded run, the newest designer, pe or investigate run stands in", t => {
   const w = world(t);
   column(w, "gates", "run", { G4: "R99" });
   const missing = material(w);
   assert.ok(missing.items.every(item => item.group !== "run"));
-  assert.equal(missing.missing, "R99");
   const w2 = world(t), fallback = material(w2);
   assert.deepEqual(fallback.items.filter(item => item.group === "run").map(item => item.title), ["Report of R8", "Brief of R8"]);
-  assert.equal(fallback.items.find(item => item.kind === "report").why, "The logbook does not record which run asked G4, so this is the newest designer run of T10.");
-  assert.equal(fallback.missing, undefined);
 });
 
 test("T1121 S7: a failed run's reason comes from its failure line, then its kept report's RESULT, then the chief's decision, else none", t => {
@@ -141,7 +136,7 @@ test("T1156 F-T1156-11, -33: a part link opens at the reader's own heading id; t
   assert.equal(rendered.headings[0].id, headingId(heading), "the material's part id is the id that the Markdown renderer gives the heading");
   writeFileSync(join(w.logbook, "config.json"), JSON.stringify({ archived: true }));
   const question = readerPage({ model: w.model(), configured: w.sources, url: readerUrl(KEY("T10"), "question", "G4"), origin: ORIGIN, render: renderMarkdown }).rest;
-  assert.match(question, /<b>sample-app is archived\.<\/b> It takes no answer\. Restore brings the project back where it was, and you answer on the board\. <a class="btn" href="\/app\/#question\?key=shared%2Fsample-app-abc123%2FG4">Open it on the board<\/a>/);
+  assert.match(question, /<b>sample-app is archived\.<\/b> It takes no answer\. Restore brings the project back where it was, and you answer on the board\. <a class="btn" href="\/app\/#needs\?q=shared%2Fsample-app-abc123%2FG4">Open it on the board<\/a>/);
   assert.doesNotMatch(question, /Answer on the board or in the chat/);
 });
 
@@ -218,12 +213,11 @@ test("T1121 F-T1121-20: in the framed design page, the design notes open in the 
   assert.doesNotMatch(page.policy, /allow-top-navigation/);
 });
 
-test("T1121 R6: /app/gate/<key> carries the material and the run that asked; the event stream does not", async t => {
+test("T1121 R6: /app/gate/<key> carries the material; the event stream does not", async t => {
   const w = world(t);
   column(w, "gates", "run", { G4: "R8" });
   const base = await serve(t, w);
   const gate = JSON.parse((await get(base, `/app/gate/${b64(KEY("G4"))}`)).body);
-  assert.equal(gate.run, "R8");
   assert.deepEqual(gate.material.items.map(item => item.kind), ["page", "design", "prototype", "report", "brief"]);
   const events = await get(base, "/app/events");
   assert.match(events.body, /^id: [0-9a-f]{16}\.\d+\nevent: model\n/m);
@@ -235,10 +229,10 @@ test("T1121: the asking run's report says which question it became; the reader's
   column(w, "gates", "run", { G4: "R8" });
   const read = (task, kind, arg) => readerPage({ model: w.model(), configured: w.sources, url: readerUrl(KEY(task), kind, arg), origin: ORIGIN, render: renderMarkdown });
   const report = read("T10", "report", "R8").rest;
-  assert.match(report, /<b>This became G4\.<\/b> The run asked it in its QUESTIONS field: Can a viewer copy a shared list into their own lists\? <a href="\/app\/#question\?key=shared%2Fsample-app-abc123%2FG4">Open G4<\/a>/);
+  assert.match(report, /<b>This became G4\.<\/b> The run asked it in its QUESTIONS field: Can a viewer copy a shared list into their own lists\? <a href="\/app\/#needs\?q=shared%2Fsample-app-abc123%2FG4">Open G4<\/a>/);
   assert.doesNotMatch(read("T3", "report", "R5").rest, /This became/, "no mark on a run that asked nothing");
   const question = read("T10", "question", "G4").rest;
-  assert.match(question, /<b>Answer on the board or in the chat\.<\/b> The first answer wins\. <a class="btn" href="\/app\/#question\?key=shared%2Fsample-app-abc123%2FG4">Answer on the board<\/a>/);
+  assert.match(question, /<b>Answer on the board or in the chat\.<\/b> The first answer wins\. <a class="btn" href="\/app\/#needs\?q=shared%2Fsample-app-abc123%2FG4">Answer on the board<\/a>/);
 });
 
 test("T1121 S7: the task panel and the Agents rows show a failed run's reason, and a failed run with none shows no invented one", async t => {

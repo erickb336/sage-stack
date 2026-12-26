@@ -13,13 +13,13 @@ import { DESIGN_GATE } from "./design-copy.mjs";
 import { WRITERS } from "./role-policy.mjs";
 import { createStateTool } from "./state.mjs";
 import { taskNames } from "./task-name.mjs";
+import { time } from "./board-page.mjs";
 const DONE = ["merged", "concluded"], DESIGN = ["designing", "awaiting-you"];
 export const inDesign = task => DESIGN.includes(task.state);
 const CLEAN = { __proto__: null, checks: "checks-pass", "code-review": "review-clean", "security-review": "security-clean", "ux-review": "ux-clean", qa: "qa-pass", "evidence-review": "evidence-clean" };
 const CHIEF_FIXES = ["merge-refused", "checks-fail", "qa-fail"];
 const FAILED = { __proto__: null, checks: ["checks-fail"], qa: ["qa-fail"], "code-review": ["findings"], "security-review": ["findings"], "ux-review": ["findings"], "evidence-review": ["findings"] };
 const RUN_ROLE = { __proto__: null, "code-review": "code-reviewer", "security-review": "security-reviewer", "ux-review": "ux-reviewer" };
-const time = value => Number.isFinite(Date.parse(value)) ? Date.parse(value) : null;
 let scope = null;
 const memo = fn => {
   let kept, at;

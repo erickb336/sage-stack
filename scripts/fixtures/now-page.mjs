@@ -69,9 +69,12 @@ export async function open(t, { origin, now }, { hash = "", width = 1440, height
   return page;
 }
 
-export async function openPaired(t, f, folder, hash = "") {
-  const project = gitRepo(join(f.logbooks, "..", folder)), root = execFileSync("git", ["-C", project, "rev-list", "--max-parents=0", "HEAD"], { encoding: "utf8" }).trim();
-  writeFileSync(join(f.logbooks, "bindings.tsv"), `root\tfolder\tcommits\tat\n${project}\t${folder}\t${root}\t${f.now.toISOString()}\n`);
+export async function openPaired(t, f, folders, hash = "") {
+  const rows = [folders].flat().map(folder => {
+    const project = gitRepo(join(f.logbooks, "..", folder)), root = execFileSync("git", ["-C", project, "rev-list", "--max-parents=0", "HEAD"], { encoding: "utf8" }).trim();
+    return `${project}\t${folder}\t${root}\t${f.now.toISOString()}\n`;
+  });
+  writeFileSync(join(f.logbooks, "bindings.tsv"), `root\tfolder\tcommits\tat\n${rows.join("")}`);
   const page = await open(t, f, { hash: `#pair=${startLink(f.stateDir)}` });
   await page.getByRole("button", { name: "Close" }).click();
   if (hash) await page.goto(`${f.origin}/app/${hash}`);

@@ -1,14 +1,13 @@
-import { useRef } from "react";
 import { CopyButton, CopyCommand, useAccess, useSeen } from "./actions.jsx";
-import { listLink, milestoneLink, nowLink, questionLink, taskLink } from "./address.js";
-import { AnswerButtons, SentLine, Unsent, hasPick } from "./answers.jsx";
+import { listLink, milestoneLink, nowLink, taskLink } from "./address.js";
+import { Ask, SentLine, Unsent, hasPick, subjectOf, unsentOf } from "./answers.jsx";
 import { openPanel } from "./panel.js";
 import { controlsShown } from "./task.jsx";
 import { ago, atLeast, clock, plural } from "./time.js";
 import { Timeline, useAxis } from "./timeline.jsx";
-import { Timed } from "./use-model.js";
+import { Asked, Timed } from "./use-model.js";
 import { unseen } from "../../sage-core/board-page.mjs";
-import { CANNOT_TELL, FINISH_FROM, START_PHRASE, UP_NEXT, andOf, finishWords, isDesign, nextStep, prName, questionText, rangeOf, rangeWords } from "../../sage-core/state-words.mjs";
+import { CANNOT_TELL, FINISH_FROM, START_PHRASE, UP_NEXT, andOf, finishWords, isDesign, prName, questionText, rangeOf, rangeWords } from "../../sage-core/state-words.mjs";
 
 const ROWS = 8, PROJECTS = 4, GOT = 3, SOON = 2;
 
@@ -32,15 +31,15 @@ function Work({ page, shown, project }) {
 }
 
 const Big = ({ finish }) => { const [[low, unit], [high, last]] = rangeOf(finish); return <>{low}{unit !== last && <small> {unit} </small>}–{high} <small>{last}</small></>; };
-const NO_RANGE = [["problem", "has a problem", "have a problem"], ["asks", "waits for you", "wait for you"], ["sent", "has your answer", "have your answer"], ["none", "has too few finished tasks to compare with", "have too few finished tasks to compare with"], ["longer", "takes longer than usual", "take longer than usual"], ["still", "waits for an agent", "wait for an agent"]];
-const whyNoRange = ({ kind, question, finish }) => kind === "asks" && !question ? "sent" : kind === "moves" ? finish ? "longer" : "none" : kind;
+const NO_RANGE = [["problem", "has a problem", "have a problem"], ["asks", "waits for you", "wait for you"], ["sent", "has your answer", "have your answer"], ["none", "has too few finished tasks to compare with", "have too few finished tasks to compare with"], ["longer", "takes longer than usual", "take longer than usual"], ["held", "is on hold by the chief", "are on hold by the chief"], ["ready", "is ready to merge", "are ready to merge"], ["still", "waits for an agent", "wait for an agent"]];
+const whyNoRange = ({ task, kind, question, finish }) => kind === "asks" && !question ? "sent" : kind === "moves" ? finish ? "longer" : "none" : kind !== "still" ? kind : task.state === "held" ? "held" : task.ready ? "ready" : kind;
 function noRangeWords(rows) {
   const parts = [];
   for (const [why, one, many] of NO_RANGE) { const count = rows.filter(row => whyNoRange(row) === why).length; if (count) parts.push(`${parts.length ? count : plural(count, "task")} ${count === 1 ? one : many}`); }
   return andOf(parts);
 }
 function Next({ page: { rows, soon: [first, ...others], moving }, shown, project }) {
-  const last = rows.map(row => row.task.lastActivity).filter(Boolean).sort().at(-1), blind = unseen(shown, "runs") || rows.some(row => row.kind === "moves") && unseen(shown, "decisions");
+  const last = rows.map(row => row.task.lastActivity).filter(Boolean).sort().at(-1), blind = unseen(shown, "runs") || rows.some(row => row.finish?.unknown);
   return (
     <section className="nc next" aria-labelledby="next-h" data-part="next">
       <h2 id="next-h">Next to finish</h2>
@@ -55,21 +54,18 @@ function Next({ page: { rows, soon: [first, ...others], moving }, shown, project
   );
 }
 
-export function Asked({ item, task, archived, onSent }) {
-  const { need } = item, writes = useAccess(), next = nextStep(need);
-  const full = need.gate && <a className="lnk" href={questionLink(need.key)}>{writes === "paired" && !next ? "See the costs first" : "Read the full question"}</a>;
-  if (need.gate && isDesign(need)) return <div className="btns"><a className="b first" href={questionLink(need.key, "design")}>Open the design to answer</a></div>;
-  if (next) return <div className="btns"><b>{next}</b>{full || task && <a className="lnk" href={taskLink(task.key)}>{task.pr ? "See the checks first" : "Open the task"}</a>}</div>;
-  return <AnswerButtons key={need.key} need={need} archived={archived} onSent={onSent}>{full}</AnswerButtons>;
+export function Waits({ all, item: { need, name }, task, pick }) {
+  const pr = task?.pr && !need.gate && (task.prUrl ? <a href={task.prUrl} target="_blank" rel="noopener noreferrer">{prName(task.pr)}</a> : prName(task.pr));
+  return <p className="muted">{subjectOf(all, need) || controlsShown(name)} waits for this.{pr && <> Its pull request is {pr}.</>}{pick && " The first answer is the chief's pick."}</p>;
 }
 
-function Question({ item, count, rows, onSent }) {
+function Question({ item, all, count, rows }) {
   const { need } = item, task = need.task && rows.get(need.task.key), paired = useAccess() === "paired", text = questionText(need, item.task);
   return <div data-nav tabIndex={-1}>
-    <div className="nh"><h2 className="am">Needs you</h2><span className="pill">1 of {count}{need.askedAt && <> · asked <Timed>{now => ago(need.askedAt, now)}</Timed></>}</span></div>
+    <div className="nh"><h2 className="am">Needs you</h2><span className="pill">1 of {count}{need.askedAt && <> · <Asked at={need.askedAt} /></>}</span></div>
     <p className="q">{controlsShown(text)}</p>
-    <p className="muted">{(task || item.name) && `${controlsShown(task?.name ?? item.name)} waits for this.`}{task?.pr && !need.gate && <> Its pull request is {task.prUrl ? <a href={task.prUrl} target="_blank" rel="noopener noreferrer">{prName(task.pr)}</a> : prName(task.pr)}.</>}{paired && need.gate && !isDesign(need) && hasPick(need) && " The first answer is the chief's pick."}</p>
-    <Asked item={item} task={task} onSent={onSent} />
+    <Waits all={all} item={item} task={task} pick={paired && need.gate && !isDesign(need) && hasPick(need)} />
+    <Ask need={need} task={task} />
   </div>;
 }
 
@@ -84,9 +80,8 @@ function Problem({ problem, count, rows }) {
 }
 
 const GO_ON = "No agent works on the started tasks. Go on with them, or tell me what stops them.";
-function Calm({ moving, still, blind }) {
+export function Calm({ moving, still, blind }) {
   return <>
-    <h2>Needs you</h2>
     <p className="q">{blind ? "Nothing that the board can read needs you." : "Nothing needs you."}</p>
     {blind ? null : moving || !still ? <p className="muted">{moving ? `${plural(moving, "task moves on its", "tasks move on their")} own.` : "Nothing is started."}</p> : <>
       <p className="muted">But nothing moves: no agent works on your {plural(still, "started task")}.</p>
@@ -95,15 +90,15 @@ function Calm({ moving, still, blind }) {
   </>;
 }
 
-export function Hero({ page, all, rows, project }) {
-  const box = useRef(null), { questions, problems } = page, sent = all.answered.filter(item => !project || item.project === project);
+function Hero({ page, all, rows, project }) {
+  const { questions, problems } = page, sent = all.answered.filter(item => !project || item.project === project);
   const kind = questions.length ? "need" : problems.length ? "bad" : "calm";
   return (
-    <section className={`nc hero ${kind}`} ref={box} tabIndex={-1} aria-label={kind === "bad" ? "A problem" : "Needs you"} data-part="needs">
-      {kind === "need" ? <Question key={questions[0].need.key} item={questions[0]} count={questions.length} rows={rows} onSent={() => box.current.focus({ preventScroll: true })} />
-        : kind === "bad" ? <Problem problem={problems[0]} count={problems.length} rows={rows} /> : <Calm moving={page.moving} still={page.still} blind={page.blind} />}
-      <Unsent answers={all.unsent} />
-      {sent.map(item => <SentLine key={item.key} item={item} />)}
+    <section className={`nc hero ${kind}`} tabIndex={-1} data-home="" aria-label={kind === "bad" ? "A problem" : "Needs you"} data-part="needs">
+      {kind === "need" ? <Question key={questions[0].need.key} item={questions[0]} all={all} count={questions.length} rows={rows} />
+        : kind === "bad" ? <Problem problem={problems[0]} count={problems.length} rows={rows} /> : <><h2>Needs you</h2><Calm moving={page.moving} still={page.still} blind={page.blind} /></>}
+      <Unsent all={all} answers={unsentOf(all, questions.slice(0, 1).map(({ key }) => key))} />
+      {sent.map(item => <SentLine key={item.key} item={item} all={all} />)}
       {kind === "need" && problems.length > 0 && <p className="rd then">Also: {controlsShown(problems[0].say)}</p>}
     </section>
   );
@@ -151,7 +146,7 @@ export function Start({ archived, bar }) {
     <section className="nc" aria-labelledby="start-h" data-part="start">
       <h2 id="start-h">Start</h2>
       <p className="q">{archived ? "Every project is archived. Restore one, or start a new one in a chat." : "No project yet. Start one in a chat."}</p>
-      {archived && <button type="button" className="b" onClick={() => openPanel("projects")}>See the archived projects</button>}
+      {archived && <div className="btns"><button type="button" className="b" onClick={() => openPanel("projects")}>See the archived projects</button></div>}
       <ol className="start">
         <li><b>Send this as the whole message</b><p className="muted">In Claude Code or Codex, in your project's folder.</p><CopyCommand text={START_PHRASE} /></li>
         <li><b>Ask for a change in your words</b><p className="muted">“Add a share button to a list.”</p></li>

@@ -203,7 +203,7 @@ test("T1064, T1093: the full question view shows the kept message in one column,
   assert.deepEqual([...page.html.matchAll(/<section class="answer[^"]*"><h3>([^<]+)/g)].map(match => match[1].trim()), ["A: yes, as a new private list", "B: no"], "the pick (row 1) comes first");
   assert.match(page.html, /A: yes, as a new private list <span class="pill grafted">C1's pick<\/span><\/h3><dl><dt>Next<\/dt><dd>C1 adds &#34;Copy to my lists&#34; and builds after T3 merges\.<\/dd><dt>Cost<\/dt><dd>About 1 to 2 h more agent time/);
   assert.match(page.html, /href="\/read\/[\w-]+\/page\/designs\/v2\/notes\.md\?back=q-G4">Design notes of v2<\/a>/);
-  assert.match(page.html, /<a class="back" href="\/app\/#question\?key=shared%2Fsample-app-abc123%2FG4">&#8592; Back to the question<\/a>/, "F-T1077-1: the reader's Back returns to the board's view of the question");
+  assert.match(page.html, /<a class="back" href="\/app\/#needs\?q=shared%2Fsample-app-abc123%2FG4">&#8592; Back to the question<\/a>/, "F-T1077-1: the reader's Back returns to the board's view of the question");
   assert.match(read(w, "T10", "page", "designs/v2/notes.md", { back: "q-G4" }).html, /<a class="back" href="\/read\/[\w-]+\/question\/G4">&#8592; Back to G4<\/a>/, "a page opened from the question returns to it");
   const old = read(w, "T30", "question", "G5");
   assert.match(old.text, /Not kept\. The logbook has only the question and the options of G5, not its full message\./);
