@@ -1,8 +1,8 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import { taskLink } from "./address.js";
 import { ChiefDot, chiefName, controlsShown, ofChief } from "./task.jsx";
-import { ago } from "./time.js";
-import { useNow, when } from "./use-model.js";
+import { ago, when } from "./time.js";
+import { useNow } from "./use-model.js";
 import { MARKS, OBJECTS, PRIORITIES, STEPS, UNKNOWN, URGENCY as WORDS, prName, shown } from "../../sage-core/state-words.mjs";
 
 const ENDED_WORDS = ["done", "stopped"];

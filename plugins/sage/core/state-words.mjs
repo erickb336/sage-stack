@@ -151,6 +151,9 @@ export const prName = number => `PR ${number}`;
 export const chiefName = (id, provider) => [provider && `${String(provider).charAt(0).toUpperCase()}${String(provider).slice(1)}`, id].filter(Boolean).join(" · ");
 
 const counted = (count, one) => `${count} ${count === 1 ? one : `${one}s`}`;
+const MOVED = [["tasks", "task"], ["gates", "question"], ["queued", "queued run"]];
+const moved = counts => andOf(MOVED.filter(([kind]) => counts[kind]).map(([kind, word]) => counted(counts[kind], word))) || "no task";
+export const pickupNotes = ({ pickedUp, passedOn }, clock) => [pickedUp && `picked up ${moved(pickedUp)} at ${clock(pickedUp.at)}${pickedUp.lost ? `, ${counted(pickedUp.lost, "run")} lost` : ""}`, passedOn && `passed on to ${passedOn.to} at ${clock(passedOn.at)}`].filter(Boolean).join(" · ");
 export const stoppedAt = (chief) => chief.reason === "ended" ? chief.endedAt : chief.reason === "quiet-8h" ? new Date(Date.parse(chief.heartbeat) + 8 * 3_600_000).toISOString() : chief.heartbeat;
 export const chiefMark = (chief) => chief.session === "stopped" ? chief.reason === "ended" ? "ended" : "stopped" : ["live", "quiet"].includes(chief.session) ? chief.session : UNKNOWN;
 export const DESIGN_OPTIONS = ["Approve", "Approve with your words", "New version"];

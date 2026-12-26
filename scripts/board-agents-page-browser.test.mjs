@@ -55,14 +55,10 @@ const KEY = id => `shared/sample-app-abc123/${id}`;
 const shoot = async (page, name) => { if (!SHOTS) return; mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: join(SHOTS, name), fullPage: true }); };
 const box = (page, chief) => page.locator(`section.chief-box[data-chief="${KEY(chief)}"]`);
 
-test("T1062: J4 is one click from the Overview: the top bar counts open the Agents page, with each chief, its leads and helpers, and the queue", async t => {
+test("T1062: J4 is one click from Now: Agents in the bar opens the Agents page, with each chief, its leads and helpers, and the queue", async t => {
   const { page, base, requests, problems } = await open(t);
-  const counts = page.locator("header.top a.limit");
-  assert.deepEqual(await counts.allTextContents(), ["Agents 7 of 20 · C1 4 · C2 3 · 3 waiting"], "running agents of both chiefs against the one limit");
-  let clicks = 0;
-  await counts.first().click(); clicks++;
+  await page.locator(".nav [data-bar=agents]").click();
   await page.locator("main h1", { hasText: "Agents" }).waitFor();
-  assert.equal(clicks, 1, "J4: one click from the Overview");
   assert.deepEqual(await page.locator(".agents-kpis .kpi").allTextContents(), ["agents in progress on this Mac7 of 20", "waiting3", "! with a problem flag2"], "T1224: the 2 failed runs; the Codex runs R30 and R6 say Codex: activity unknown, which is not a problem");
   assert.deepEqual(await page.locator("section.chief-box h2").allTextContents(), ["Claude · C1", "Codex · C2", "Claude · C3"], "every chief, Claude and Codex alike");
   assert.deepEqual(await box(page, "C1").locator(".acard-h .sub .mono").allTextContents(), ["lead · R25", "lead · R20"], "the oldest lead first");
@@ -106,8 +102,7 @@ test("T1099 (F-T1099-27): a count over its limit says over the limit, not at the
 });
 
 test("T1062: at the limit the counts turn amber, and the chief filter hides other chiefs' agents but keeps the counts whole", async t => {
-  const { page, problems } = await open(t, { atLimit: true }, { path: "/app/#agents" });
-  assert.deepEqual(await page.locator("header.top a.limit.full").allTextContents(), ["Agents 7 of 7 · C1 4 · C2 3 · 3 waiting"]);
+  const { page, problems } = await open(t, { atLimit: true }, { path: "/app/#agents?project=sample-app-abc123" });
   assert.deepEqual(await page.locator(".agents-kpis .kpi.full .l").allTextContents(), ["agents in progress on this Mac · at the limit", "waiting"]);
   await shoot(page, "agents-at-limit-dark.png");
   await page.locator('button.chip[data-chief="shared/sample-app-abc123/C2"]').click();
@@ -127,7 +122,7 @@ test("T1592: with a limit above 30 seats, the Seats bar paints the share of the 
 
 test("T1062: the keyboard reaches each row of the Agents page in order", async t => {
   const { page } = await open(t, {}, { path: "/app/#agents", width: 1024 });
-  await page.locator("header.top a.limit").first().focus();
+  await page.locator(".nav [data-bar=agents]").focus();
   const seen = [];
   for (let i = 0; i < 60 && seen.length < 4; i++) {
     await page.keyboard.press("Tab");
@@ -168,7 +163,7 @@ test("T1062 F-T1062-8, F-T1062-14, F-T1062-17, F-T1062-18, F-T1062-19: every cou
   }
 });
 
-test("F-T1062-42, T1098 (R4165-1), T1135: two logbooks with one display name and the same chief ids: a stopped chief lists only its own logbook's tasks, on its project's Agents page and Overview, and the Overview gives only those", async t => {
+test("F-T1062-42, T1098 (R4165-1), T1135: two logbooks with one display name and the same chief ids: a stopped chief lists only its own logbook's tasks, on its project's Agents page", async t => {
   const { page, problems } = await open(t, {}, { path: "/app/#agents?project=sample-app-abc123", twin: true });
   const owns = chief => page.locator(`section.chief-box.stopped[data-chief="${chief}"] .stopped-note a`).evaluateAll(links => links.map(link => `${link.textContent} ${link.dataset.task}`));
   await page.locator(`section.chief-box.stopped[data-chief="${KEY("C3")}"]`).waitFor();
@@ -177,13 +172,6 @@ test("F-T1062-42, T1098 (R4165-1), T1135: two logbooks with one display name and
   await page.goto(page.url().replace(/#.*$/, "#agents?project=other-app-def456"));
   await page.locator('section.chief-box.stopped[data-chief="shared/other-app-def456/C3"]').waitFor();
   assert.deepEqual(await owns("shared/other-app-def456/C3"), ["T70 · Task of the other… shared/other-app-def456/T70"], "C3 of the second logbook owns only its own T70");
-  await page.goto(page.url().replace(/#.*$/, "#overview?project=sample-app-abc123"));
-  const listed = chief => page.locator(`li[data-stopped="${chief}"] ul.owned > li`).evaluateAll(rows => rows.map(row => `${row.querySelector("a").textContent} ${row.querySelector("a").getAttribute("href")}${row.querySelector("button") ? " [a button]" : ""}`));
-  await page.locator(`li[data-stopped="${KEY("C3")}"] ul.owned`).waitFor();
-  assert.deepEqual(await listed(KEY("C3")), [`T70 · Sample stopped chief #task?key=${encodeURIComponent(KEY("T70"))}`], "C3 of the first logbook lists only its own T70, with no button");
-  await page.goto(page.url().replace(/#.*$/, "#overview?project=other-app-def456"));
-  await page.locator('li[data-stopped="shared/other-app-def456/C3"] ul.owned').waitFor();
-  assert.deepEqual(await listed("shared/other-app-def456/C3"), [`T70 · Task of the other… #task?key=${encodeURIComponent("shared/other-app-def456/T70")}`], "C3 of the second logbook lists only its own T70, with no button");
   assert.deepEqual(problems, []);
 });
 
@@ -195,15 +183,10 @@ test("F-T1062-44: a chief with no agent says that no agent is running", async t 
   assert.deepEqual(problems, []);
 });
 
-test("F-T1062-22, F-T1062-24, F-T1062-32: each chief's count is the same in the top bar and its box; only what the count counts has the look colour; long lists of failed runs say how many more", async t => {
+test("F-T1062-22, F-T1062-24, F-T1062-32: only what the count counts has the look colour; long lists of failed runs say how many more", async t => {
   const failed = Array.from({ length: 30 }, (_, i) => [`R${3000 + i}`, "T2", "qa", "C1", 60 - i, 10]);
   const { page, problems } = await open(t, { agentEdges: true }, { path: "/app/#agents", failed });
   await page.locator(".chief-box").first().waitFor();
-  const top = Object.fromEntries([...(await page.locator("header.top a.limit").first().textContent()).matchAll(/ · (\S+(?: chief)?) (\d+)(?= ·|$)/g)].map(([, chief, n]) => [chief, Number(n)]));
-  const boxes = Object.fromEntries((await page.locator("section.chief-box").evaluateAll(list => list.map(box => [box.querySelector("h2").textContent.split(" · ").at(-1), box.querySelector(".card-h .hint").textContent])))
-    .flatMap(([chief, hint]) => { const n = Number(/(\d+) in progress/.exec(hint)[1]); return n ? [[chief === "No chief recorded" ? "no chief" : chief, n]] : []; }));
-  assert.deepEqual(top, boxes, "each chief's running count is the same in both places");
-  assert.deepEqual(top, { C1: 7, C2: 3 });
   const r20 = box(page, "C1").locator("section.acard", { has: page.locator('[data-run="R20"]') });
   assert.equal(await r20.locator(".acard-h .badge.look").count(), 0, "T1120 S3: each of the 30 failed qa helpers has a later qa run (R24), so none has a problem flag");
   assert.equal(await r20.locator("p.more-done").count(), 0, "no failed helper hides behind 'more'");

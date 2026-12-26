@@ -104,12 +104,13 @@ function Live({ read, now }) {
 }
 
 function Banner({ read, page, now }) {
-  const { model, link, notice } = read, time = at => clock(at, now), own = page.bar === "now";
+  const { model, link, notice } = read, time = at => clock(at, now);
   const text = notice ? notice
     : !model ? link !== "connecting" && <><b>The board cannot reach its server on this Mac.</b> It tries again every few seconds. If this lasts, check that the board service runs.</>
     : link === "lost" ? <><b>The board lost its link to this Mac's server.</b> You see the last read, from {time(dataAt(read))}. It tries again by itself. Answers wait until the link is back.</>
+    : page.bar === "results" ? null
     : model.oldRead ? <><b>Not updated since {time(model.at)}.</b> {oldReadWords(model.oldRead)}</>
-    : model.stale && !own && <><b>The board cannot read the logbook.</b>{model.tasks.length > 0 && ` The data below is from ${time(model.at)}.`} It reads again when the logbook changes.
+    : model.stale && page.bar !== "now" && <><b>The board cannot read the logbook.</b>{model.tasks.length > 0 && ` The data below is from ${time(model.at)}.`} It reads again when the logbook changes.
       {model.problems.length > 0 && <ul>{model.problems.slice(0, 3).map(problem => <li key={problem}>{problem}</li>)}</ul>}</>;
   return text ? <div className="banner fail" role="alert"><AlertIcon /><div>{text}</div></div> : null;
 }
@@ -126,10 +127,10 @@ function useChiefFilter() {
   return [filter, set];
 }
 
-function Bar({ page, asked, problems, first }) {
+function Bar({ page, scope, asked, problems, first }) {
   return (
     <nav className="nav" aria-label="Pages">{BAR.map(([id, name, path]) => (
-      <a key={id} href={id === "needs" && first ? first : listLink(path, page.project)} data-bar={id} aria-current={id === page.bar ? "page" : undefined}>
+      <a key={id} href={id === "needs" && first ? first : listLink(path, scope)} data-bar={id} aria-current={id === page.bar ? "page" : undefined}>
         <Icon name={id} />{name}
         {id === "needs" && asked + problems > 0 && <span className={asked ? "ct" : "ct bad"}>{asked || problems}<span className="sr">{asked ? " wait for you" : " problems"}</span></span>}
       </a>
@@ -138,7 +139,7 @@ function Bar({ page, asked, problems, first }) {
 }
 
 const WORK = [["tasks", "Tasks"], ["pull-requests", "Pull requests"]];
-const WorkLists = ({ page }) => <nav className="pills" aria-label="Work">{WORK.map(([path, name]) => <a key={path} className="pillopt" href={listLink(path, page.project)} aria-current={path === page.path ? "page" : undefined}>{name}</a>)}</nav>;
+const WorkLists = ({ page, scope }) => <nav className="pills" aria-label="Work">{WORK.map(([path, name]) => <a key={path} className="pillopt" href={listLink(path, scope)} aria-current={path === page.path ? "page" : undefined}>{name}</a>)}</nav>;
 
 const Crumb = ({ parts }) => (
   <nav className="crumb" aria-label="Where you are">{parts.map(([name, href], i) => i === parts.length - 1 ? <b key={i} aria-current="page">{controlsShown(name)}</b> : <span key={i}><a href={href}>{controlsShown(name)}</a><span aria-hidden="true"> ›</span></span>)}</nav>
@@ -147,13 +148,13 @@ const Crumb = ({ parts }) => (
 export function App() {
   const read = useModel("/app/events"), { link, notice } = read, now = useNow(), all = useAnswers(read.model), page = useHashPage(!!all);
   const [theme, flip] = useTheme(), [chosen, setChief] = useChiefFilter(), stopped = useStopped(), held = useHeld(!all && !notice && link === "connecting");
-  const { path, params, project: asked } = page, project = all && projectNamed(all.projects, asked);
+  const { path, params, project: asked } = page, project = all && projectNamed(all.projects, asked), scope = all ? project?.key : asked;
   const model = useMemo(() => all && projectView(all, project), [all, project]);
   const everywhere = useMemo(() => all && nowOf(all, { now: Date.parse(now), clock: at => clock(at, now) }), [all, now]);
   const here = useMemo(() => project ? nowOf(all, { project: project.key, now: Date.parse(now), clock: at => clock(at, now) }) : everywhere, [everywhere, project?.key]);
   const rows = useMemo(() => new Map(all?.tasks.map(task => [task.key, task])), [all?.tasks]);
   const parts = all && !page.list ? crumbParts(all, page) : null, key = params.get("key") ?? "", chief = project && model.chiefs.find(item => item.key === chosen) || null;
-  const questions = everywhere?.questions.length ?? 0, problems = everywhere?.problems.length ?? 0, first = [...here?.questions ?? [], ...everywhere?.questions ?? []][0]?.need;
+  const questions = everywhere?.questions.length ?? 0, problems = everywhere?.problems.length ?? 0, first = [...here?.questions ?? [], ...everywhere?.questions ?? []].find(({ need }) => need.gate)?.need;
   useKeys(parts?.slice(0, -1).at(-1)?.[1] ?? null);
   useEffect(() => { document.title = `${questions ? `(${questions}) ` : ""}${page.name} · sage board`; }, [questions, page.name]);
   if (stopped) return <Stopped at={stopped} />;
@@ -164,7 +165,7 @@ export function App() {
   </TaskPage> : path === "run" ? <RunPage key={`${key} ${params.get("run")}`} taskKey={key} runId={params.get("run") ?? ""} all={all} /> : null;
   const body = item ? item
     : !all ? link === "connecting" && !notice && <Loading />
-    : path === "question" ? <QuestionView key={key} needKey={key} openId={params.get("open")} model={all} theme={theme} project={projectOfKey(all.projects, key)} />
+    : path === "question" ? <QuestionView key={key} needKey={key} openId={params.get("open")} model={all} questions={everywhere.questions} theme={theme} project={projectOfKey(all.projects, key)} />
     : path === "milestone" ? <MilestonePage all={all} params={params} theme={theme} />
     : here.start && !project ? <><Start archived={all.projects.length > 0} />{path === "now" && !all.projects.length && <Examples />}</>
     : path === "tasks" ? <Tasks model={model} params={params} chief={chief} />
@@ -178,16 +179,16 @@ export function App() {
       <a className="skip" href="#main" onClick={event => { event.preventDefault(); document.getElementById("main").focus(); }}>Go to the page</a>
       <div className="app">
         <header className="top">
-          <a className="logo" href={nowLink(page.project)} aria-label="sage, go to Now"><span className="moon" aria-hidden="true" />sage</a>
-          <Bar page={page} asked={questions} problems={problems} first={first?.gate ? questionLink(first.key) : null} />
+          <a className="logo" href={nowLink(scope)} aria-label="sage, go to Now"><span className="moon" aria-hidden="true" />sage</a>
+          <Bar page={page} scope={scope} asked={questions} problems={problems} first={first && questionLink(first.key)} />
           <Live read={read} now={now} />
           <button type="button" className="icb" aria-label="Board menu" aria-haspopup="dialog" onClick={() => openPanel("menu")}><Icon name="menu" /></button>
         </header>
-        <div className="under">
-          {page.list ? <><h1>{page.name}</h1>{page.bar === "work" && <WorkLists page={page} />}</> : parts && <Crumb parts={parts} />}
-          {page.list && everywhere?.projects.length > 0 && <ProjectFilter projects={everywhere.projects} chosen={project} path={path} />}
-        </div>
         <main className={link === "lost" ? "main old" : "main"} id="main" tabIndex={-1}>
+          <div className="under">
+            {page.list ? <><h1>{page.name}</h1>{page.bar === "work" && <WorkLists page={page} scope={scope} />}</> : parts && <Crumb parts={parts} />}
+            {page.list && everywhere?.projects.length > 0 && <ProjectFilter projects={everywhere.projects} chosen={project} path={path} />}
+          </div>
           <Banner read={read} page={page} now={now} />
           <PairNote />
           {all && asked && !project && page.list && <p className="banner" role="status">This board shows no project {asked.slice(0, 80)}, so it shows all projects.</p>}

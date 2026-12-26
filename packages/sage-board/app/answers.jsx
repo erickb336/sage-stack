@@ -7,13 +7,19 @@ import { LinkLost } from "./use-model.js";
 import { DESIGN_OPTIONS, WORDS_MAX, withWords } from "../../sage-core/state-words.mjs";
 
 const DOUBLE_CLICK_TIME = 500;
-let sent = new Map();
-const listeners = new Set();
+let sent = new Map(), sends = 0;
+const listeners = new Set(), listen = fn => { listeners.add(fn); return () => listeners.delete(fn); };
 const put = (key, answer) => { sent = new Map(sent); if (answer) sent.set(key, answer); else sent.delete(key); listeners.forEach(fn => fn()); };
-const useSent = () => useSyncExternalStore(fn => { listeners.add(fn); return () => listeners.delete(fn); }, () => sent);
+const useSent = () => useSyncExternalStore(listen, () => sent);
+function useSettled() {
+  const last = useSyncExternalStore(listen, () => sends), [settledAfter, settle] = useState(null);
+  useEffect(() => { const timer = setTimeout(settle, DOUBLE_CLICK_TIME, last); return () => clearTimeout(timer); }, [last]);
+  return settledAfter === last;
+}
 
 async function send(need, option, words) {
   const answer = { need, option, words, text: words === undefined ? need.options[option] : withWords(words), at: new Date().toISOString(), sending: true };
+  sends++;
   put(need.key, answer);
   const result = await post("answer", { logbook: need.logbook, gate: need.gate, option: option + 1, digest: need.digest, ...(words !== undefined && { words }) });
   if (sent.get(need.key) === answer) put(need.key, { ...answer, sending: false, refused: result.ok ? null : result });
@@ -37,8 +43,7 @@ const orderOf = need => need.options.map((option, i) => [option, i]).sort(([a], 
 export const hasPick = need => !!need.options?.includes(need.recommendation);
 
 export function AnswerButtons({ need, archived = false, onSent, children }) {
-  const writes = useAccess(), lost = useContext(LinkLost), refused = useSent().get(need.key), [settled, setSettled] = useState(false), [words, setWords] = useState(null);
-  useEffect(() => { const timer = setTimeout(setSettled, DOUBLE_CLICK_TIME, true); return () => clearTimeout(timer); }, []);
+  const writes = useAccess(), lost = useContext(LinkLost), refused = useSent().get(need.key), settled = useSettled(), [words, setWords] = useState(null);
   if (writes !== "paired") return <PairLine />;
   const off = !settled || lost || archived, choose = (option, text) => { send(need, option, text); onSent?.(); };
   return <>

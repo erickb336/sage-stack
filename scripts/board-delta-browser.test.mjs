@@ -43,7 +43,7 @@ async function openPage(t, origin, now, { renders = false, hash = "" } = {}) {
   t.after(() => assert.deepEqual(problems, [], "no script error on the page"));
   await page.clock.setFixedTime(now);
   await page.goto(`${origin}/app/${hash}`);
-  if (!hash) await page.locator("main [data-level=all] [data-rung]").waitFor();
+  if (!hash) await page.locator("main [data-part=work]").waitFor();
   return page;
 }
 
@@ -61,7 +61,7 @@ async function sampleBoard(t, { port = 0, app = APP } = {}) {
   return { origin: `http://127.0.0.1:${address.port}`, port: address.port, now, project: join(logbooks, "sample-app-abc123"), server, close };
 }
 
-const shownProjects = page => page.locator("main [data-level=all] [data-rung]").waitFor();
+const shownProjects = page => page.locator("main [data-part=work]").waitFor();
 
 test("F-T1310-3: a page that is open across a board update, with an app build that is not the board's, loads the board's page again and shows the board", async t => {
   const first = await sampleBoard(t), page = await openPage(t, first.origin, first.now);
@@ -98,13 +98,13 @@ const nextFrame = page => page.evaluate(() => new Promise(done => requestAnimati
 
 test("T1298: a change of one task draws again only that task's row, and every other row keeps its record object", async t => {
   const { origin, now, project, server } = await sampleBoard(t), page = await openPage(t, origin, now, { renders: true });
-  for (const [view, id, title] of [["#project?key=sample-app-abc123", "T4", "Renamed queue two"], ["#tasks", "T4", "Renamed queue three"]]) {
+  for (const [view, id, title] of [["#milestone?key=shared%2Fsample-app-abc123%2FM1", "T4", "Renamed queue two"], ["#tasks", "T4", "Renamed queue three"]]) {
     const where = view, changed = `task shared/sample-app-abc123/${id}`;
     await page.evaluate(hash => { location.hash = hash; }, view);
     await page.locator(`[data-task="shared/sample-app-abc123/${id}"]`).first().waitFor();
     await server.idle(); await nextFrame(page);
     const before = await commits(page), rows = await page.evaluate(() => [...window.boardRecords.keys()]), frames = await page.evaluate(() => window.boardFrames.length);
-    assert.ok(rows.includes(changed) && rows.length > 5, `${where} shows ${id} among its rows: ${rows}`);
+    assert.ok(rows.includes(changed) && rows.length >= 5, `${where} shows ${id} among its rows: ${rows}`);
     await sameRecords(page);
     editTable(project, "tasks", list => list.map(row => row.id === id ? { ...row, title } : row));
     await page.waitForFunction(count => window.boardFrames.length > count, frames);
@@ -116,7 +116,7 @@ test("T1298: a change of one task draws again only that task's row, and every ot
 });
 
 test("T1298: a read with no change, a delta that changes no shown record, and a whole model after a bad delta draw no row again, and each row keeps its record object", async t => {
-  const { origin, now } = await sampleBoard(t), page = await openPage(t, origin, now, { renders: true, hash: "#project?key=sample-app-abc123" });
+  const { origin, now } = await sampleBoard(t), page = await openPage(t, origin, now, { renders: true, hash: "#now?p=sample-app-abc123" });
   await page.waitForFunction(() => window.boardId);
   await nextFrame(page);
   const before = await commits(page), rows = await page.evaluate(() => [...window.boardRecords.keys()]);
@@ -132,7 +132,7 @@ test("T1298: a read with no change, a delta that changes no shown record, and a 
   }, now.getTime());
   await page.waitForFunction(() => window.boardFrames.filter(type => type === "model").length === 2);
   await page.waitForFunction(() => window.boardCommits.length > window.boardFrameCommits.at(-1));
-  await page.locator("main [data-level=project]").waitFor(); await nextFrame(page);
+  await page.locator("main [data-part=work]").waitFor(); await nextFrame(page);
   assert.equal(await page.evaluate(() => window.boardStreams.length), 2, "the bad delta made the page open a new stream, which sent the whole model");
   assert.deepEqual(await renderedSince(page, before), [], "no row drew again");
   assert.deepEqual(await keptRecords(page), rows, "each row shows the same record object, also after the whole model");

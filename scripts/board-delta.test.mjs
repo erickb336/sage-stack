@@ -8,11 +8,16 @@ import { fileURLToPath } from "node:url";
 import { MessageChannel } from "node:worker_threads";
 import { loadBoardApp } from "../plugins/sage/board/server.mjs";
 import { serve } from "../plugins/sage/board/thread.mjs";
-import { applyDelta, applyParts, headlineOf, modelDelta, modelParts, modelText, pageLists } from "../packages/sage-core/board-page.mjs";
+import { applyDelta, applyParts, headlineOf, modelDelta, modelParts, modelText } from "../packages/sage-core/board-page.mjs";
+import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
+import { boardOverview } from "../packages/sage-core/board-overview.mjs";
+import { readBoardSources } from "../packages/sage-core/board-reader.mjs";
 import { TABLES } from "../packages/sage-core/logbook-fields.mjs";
 import { appTables } from "./fixtures/board-app.mjs";
+import { largeFolder, writeLargeLogbooks } from "./fixtures/board-large.mjs";
 import { pageStream } from "./fixtures/board-stream.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
+import { editTable } from "./fixtures/logbook-edit.mjs";
 import { controlledWatches, quietBoard } from "./fixtures/quiet-board.mjs";
 
 const APP = loadBoardApp(fileURLToPath(new URL("../plugins/sage/board/app", import.meta.url)));
@@ -140,7 +145,6 @@ test("T1296: after the first model a page gets each change as a delta, and the d
   assert.ok(kinds.filter(kind => kind === "delta").length >= 4, `each change is a delta: ${kinds}`);
   const deltas = page.frames.filter(frame => frame.event === "delta");
   assert.ok(Math.max(...deltas.map(frame => frame.bytes)) * 4 < first.bytes, `each delta is a small part of the model: ${deltas.map(frame => frame.bytes)} of ${first.bytes} bytes`);
-  assert.ok(!("levels" in first.data) && !("search" in first.data), "the page sorts its levels and search rows itself");
 });
 
 test("T1374: a task's board column reaches a page in a delta, and the page's copy matches a new page's model", async t => {
@@ -167,26 +171,42 @@ test("F-T1374-76: a task's repair reaches a page in a delta, so the page's headl
   }, model => repairsOf(model)?.includes("qa-fail"));
   await same(f, page);
   assert.equal(page.kinds().filter(kind => kind === "model").length, 1, "the repair came as a delta, not a second model");
-  const headline = headlineOf({ ...page.page.model, ...pageLists(page.page.model) });
-  assert.deepEqual([headline.rung, headline.say, headline.action.label], ["problem", "sample-app: Sample shared limits waits for a repair, and the board cannot tell if a chief repairs it.", "Copy a restart request for the chief"], "this logbook has no chiefs file");
+  assert.equal(headlineOf(page.page.model, String).say, "sample-app: Sample shared limits waits for a repair, and the board cannot tell if a chief repairs it.", "this logbook has no chiefs file");
+  await f.change(tables => { tables.gates.push({ id: "G9", task: "T3", question: "Sample: one limit for both providers?", options: "A: yes|B: no", recommendation: "A: yes", answer: "", at: new Date().toISOString() }); }, model => model.needs.some(need => need.gate === "G9"));
+  await same(f, page);
+  assert.equal(headlineOf(page.page.model, String).say, "sample-app asks: Sample: one limit for both providers?", "T1396: a new question turns the headline");
 });
 
-test("T1396: a new question reaches a page in a delta, and the project's headline turns into it, as All projects' does and as a new page's model gives", async t => {
-  const f = await board(t), page = connect(f); t.after(() => page.close());
+test("T1631 what you got: a merged task has the first line of its text for users, a concluded one the first line of its result, and a text that comes later reaches the page", async t => {
+  const f = await board(t), page = connect(f), got = id => page.page.model.got.find(item => item.key.endsWith(`/${id}`))?.text; t.after(() => page.close());
   await page.until(frame => frame.event === "model", "the first model");
-  const project = page.page.model.projects[0].key, heads = model => { const shown = { ...model, ...pageLists(model) }; return [headlineOf(shown, { project }), headlineOf(shown)]; };
+  assert.deepEqual([got("T1"), got("T20")], ["", undefined], "T1 merged 2 hours ago with no text; T20 merged 50 hours ago");
+  mkdirSync(join(f.project, "for-users"));
+  writeFileSync(join(f.project, "for-users", "T1.md"), "\n- Each install gets the **same** files, see [the guide](docs/guide.md).\n- A second line.\n");
+  f.notify(f.project, "rename", "for-users");
+  await page.until(frame => frame.model && got("T1") === "Each install gets the same files, see the guide.", "the text for users");
+  mkdirSync(join(f.project, "reports"), { recursive: true });
+  writeFileSync(join(f.project, "reports", "R9.md"), "STATUS      done\nRESULT      The upload waits for a lock.\n            More detail.\nEVIDENCE    none\n");
   await f.change(tables => {
-    tables.gates = tables.gates.filter(gate => !["G4", "G5"].includes(gate.id));
-    for (const task of tables.tasks.filter(task => ["T10", "T30"].includes(task.id))) task.state = "building";
-  }, model => !model.needs.some(need => need.question.startsWith("Can a viewer copy")));
+    Object.assign(tables.tasks.find(task => task.id === "T2"), { state: "concluded", route: "investigate" });
+    tables.runs.push({ ...tables.runs[0], id: "R9", task: "T2", role: "investigate", status: "done", report: "reports/R9.md", started: new Date().toISOString(), ended: new Date().toISOString() });
+    tables.decisions.push({ at: new Date().toISOString(), task: "T2", decision: "state concluded", why: "sample" });
+  }, model => model.got.some(item => item.key.endsWith("/T2")));
   await same(f, page);
-  assert.deepEqual(heads(page.page.model).map(head => head.rung), ["problem", "problem"], "R1 failed with no chief on record: the project's problem, on both levels");
-  await f.change(tables => { tables.gates.push({ id: "G9", task: "T3", question: "Sample: one limit for both providers?", options: "A: yes|B: no", recommendation: "A: yes", answer: "", at: new Date().toISOString() }); }, model => model.needs.some(need => need.question === "Sample: one limit for both providers?"));
-  await same(f, page);
-  assert.equal(page.kinds().filter(kind => kind === "model").length, 1, "each change came as a delta, not a second model");
-  const [own, all] = heads(page.page.model);
-  assert.deepEqual([own.rung, own.say, own.action.label], ["question", "sample-app asks: Sample: one limit for both providers?", "A: yes"]);
-  assert.deepEqual([all.rung, all.say], [own.rung, own.say], "the project's page and All projects say the same");
+  assert.equal(got("T2"), "The upload waits for a lock.");
+});
+
+test("T1631: the model of 1,500 tasks stays under 1,100 bytes a task, and the change of one task under 5,000 bytes", t => {
+  const root = tempDir("sage-board-bytes-", t), now = new Date().toISOString();
+  writeLargeLogbooks(root, now, { tasks: 1500 });
+  const read = () => boardOverview(buildBoardModel(readBoardSources([{ id: "shared", path: root, label: "Shared" }], { now: Date.parse(now) }), { now }));
+  const before = read(), parts = modelParts(before);
+  assert.equal(before.tasks.length, 1500);
+  assert.ok(modelText(parts).length < 1500 * 1100, `${modelText(parts).length} bytes`);
+  editTable(join(root, largeFolder(0)), "tasks", rows => { rows.find(row => row.state === "building").name = "Sample new name"; return rows; });
+  const change = modelDelta(parts, modelParts(read()), { from: 1, at: now });
+  assert.ok(JSON.parse(change.text).upsert.tasks.some(task => task.name === "Sample new name"));
+  assert.ok(change.text.length < 5000, `${change.text.length} bytes`);
 });
 
 test("T1296: a page that reconnects with its Last-Event-ID gets only the deltas it missed", async t => {
@@ -353,16 +373,14 @@ test("F-T1374-41: a board thread that keeps its old read because each new read c
     for (let found; !(found = inbox.slice(from).find(item => item.type === type));) await new Promise(wake => waiters.push(wake));
     return inbox.slice(from).find(item => item.type === type);
   };
-  const modelOf = message => { const model = JSON.parse(new TextDecoder().decode(message.event)); return { ...model, ...pageLists(model) }; };
+  const modelOf = message => JSON.parse(new TextDecoder().decode(message.event));
   await reply({ type: "build" }, "plan"); await reply({ type: "read", now: null }, "built");
   const own = modelOf(await reply({ type: "publish", seq: 1, diagnostics: [], changing: [], own: true, stats: "" }, "published"));
   assert.equal(own.oldRead, null, "the thread's own read is current");
   const name = own.projects[0].name;
   const kept = modelOf(await reply({ type: "publish", seq: 2, diagnostics: [], changing: [{ project: name, at: new Date().toISOString() }], own: false, stats: "" }, "published"));
   assert.deepEqual([kept.stale, kept.oldRead], [false, { projects: [name], why: "changing" }]);
-  const headline = headlineOf(kept);
-  assert.equal(headline.rung, "behind", headline.say);
-  assert.equal(headline.more, `The board saw ${name} change during each new read, so it shows its last good read, and a new question may wait. It tries again by itself.`);
+  assert.match(headlineOf(kept, String).say, /^Not updated since /);
 });
 
 test("F-T1310-1: a change that a board thread made from a model that the board replaced meanwhile never reaches a page; the thread makes it again from the new model", async t => {

@@ -9,6 +9,7 @@ import { loadBoardApp } from "../packages/sage-board/server.mjs";
 import { readerUrl } from "../packages/sage-board/reader.mjs";
 import { HOSTILE_TEXT, UNICODE_TEXT, writeTasksLogbook } from "./fixtures/board-app.mjs";
 import { measureContrast } from "./fixtures/contrast.mjs";
+import { editTable } from "./fixtures/logbook-edit.mjs";
 import { quietBoard } from "./fixtures/quiet-board.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
 
@@ -19,7 +20,7 @@ let browser;
 before(async () => { browser = await chromium.launch(); });
 after(async () => { await browser?.close(); });
 
-async function openBoard(t, options = {}, path = "/app/#overview") {
+async function openBoard(t, options = {}, path = "/app/#now") {
   const dir = tempDir("sage-board-tasks-browser-"), saved = process.env.SAGE_WORKTREES;
   process.env.SAGE_WORKTREES = join(dir, "worktrees");
   const { twin, clock, source = { id: "shared", label: "Shared" }, ...fixture } = options, written = writeTasksLogbook(join(dir, "logbooks"), join(dir, "worktrees"), new Date().toISOString(), fixture);
@@ -61,17 +62,16 @@ async function settles(read, expected, message) {
 }
 const filter = (page, name) => page.getByRole("combobox", { name: `Filter by ${name}`, exact: true });
 
-test("T1061, T1064, T1059: J2 and J3 are within two clicks of the Overview, and a Needs you row opens its question view in one and the full question in two", async t => {
+test("T1061, T1064, T1059: J3 is one click from Now, J2 is two, and Now opens the question view in one and the full question in two", async t => {
   const { page, base, requests, problems, logbook } = await open(t);
   mkdirSync(join(logbook, "gates"), { recursive: true });
   writeFileSync(join(logbook, "gates", "G4.json"), JSON.stringify({ gate: "G4", task: "T10", message: { kind: "question", title: "Can a viewer copy a shared list into their own lists?", blocks: [] } }));
   let clicks = 0;
   const click = async locator => { clicks++; await locator.click(); };
 
-  await click(page.getByRole("link", { name: "Milestone 1: Board redesign" }));
-  await click(row(page, "T3"));
+  await click(page.locator(`[data-part=work] [data-task="${KEY("T3")}"]`));
   await taskTitle(page).filter({ hasText: "Sample shared limits" }).waitFor();
-  assert.equal(clicks, 2, "J3: a milestone, then its task");
+  assert.equal(clicks, 1, "J3: its row on Now");
   assert.match(page.url(), /#task\?key=shared%2Fsample-app-abc123%2FT3$/, "T1083: a row opens the task's own page");
   assert.deepEqual(await page.locator(".trail li").evaluateAll(steps => steps.map(step => [step.className, step.firstChild.textContent, step.querySelector(".sr").textContent])), [["done", "build", " (done)"], ["done", "reviews", " (done)"], ["now", "QA", " (now)"]], "T1083 F-T1083-7: the trail names the route's steps; the code review is done and QA runs, each with its word for a screen reader");
   assert.match(await page.locator(".about-s p.now").first().textContent(), /^In progress: 0 of 1 review cycle passed\./);
@@ -84,15 +84,15 @@ test("T1061, T1064, T1059: J2 and J3 are within two clicks of the Overview, and 
   assert.match(await page.locator("#tab-panel").textContent(), /R5 · code-reviewer · done.*CLEAN\. The limits change is correct\..*sage_qa_t3_r6\.json/);
 
   clicks = 0;
-  await page.goto(`${base}/app/#overview`);
-  await click(page.getByRole("link", { name: /^Tasks/ }));
+  await page.goto(`${base}/app/#now`);
+  await click(page.locator(".nav [data-bar=work]"));
   await click(page.getByRole("button", { name: "Priority", exact: true }));
   assert.equal(clicks, 2, "J2: tasks by priority");
   await settles(() => groupTitles(page), ["P0", "P1", "P2"]);
 
   clicks = 0;
-  await page.goto(`${base}/app/#overview`);
-  await click(page.getByRole("link", { name: "Can a viewer copy a shared list into their own lists?" }));
+  await page.goto(`${base}/app/#now`);
+  await click(page.locator(".nav [data-bar=needs]"));
   await page.locator("#question-h").filter({ hasText: "Can a viewer copy a shared list into their own lists?" }).waitFor();
   assert.equal(clicks, 1, "J1: the question view, the place to answer, in one click");
   await click(page.getByRole("link", { name: "Read the full question" }));
@@ -150,7 +150,7 @@ test("T1080 (F-T1080-2, F-T1080-14): the group and the filters are in the addres
   await page.getByRole("button", { name: "Chief", exact: true }).click();
   await filter(page, "provider").selectOption("Codex");
   await settles(() => groupTitles(page), ["Codex · C2"]);
-  assert.equal(await page.evaluate(() => location.hash), "#tasks?project=sample-app-abc123&group=chief&provider=Codex", "T1135: the address also names the project");
+  assert.equal(await page.evaluate(() => location.hash), "#tasks?group=chief&provider=Codex");
   await page.reload();
   await settles(() => groupTitles(page), ["Codex · C2"], "the reload keeps the group and the filter");
   assert.equal(await filter(page, "provider").inputValue(), "Codex");
@@ -159,7 +159,7 @@ test("T1080 (F-T1080-2, F-T1080-14): the group and the filters are in the addres
   await taskTitle(page).filter({ hasText: "Sample shared limits" }).waitFor();
   await page.goBack();
   await row(page, "T3").waitFor();
-  assert.equal(await page.evaluate(() => location.hash), "#tasks?project=sample-app-abc123&group=chief&provider=Codex", "Back from the task page goes back to the same view");
+  assert.equal(await page.evaluate(() => location.hash), "#tasks?group=chief&provider=Codex", "Back from the task page goes back to the same view");
   await page.getByRole("button", { name: "Clear filters" }).click();
   await settles(() => groupTitles(page), ["Claude · C1", "Codex · C2"]);
   assert.equal(await page.getByRole("button", { name: "Clear filters" }).count(), 0);
@@ -176,25 +176,23 @@ test("T1080 (F-T1080-13): the State filter done shows the ended tasks at once", 
 
 const books = async page => [...new Set((await page.locator("a.row[data-task]").evaluateAll(rows => rows.map(row => row.dataset.task))).map(key => key.slice(0, key.lastIndexOf("/"))))];
 
-test("T1080, T1135: with two projects, Tasks shows one project, its chief groups, filter values and chief chips; the picker switches, and Back returns", async t => {
+test("T1080, T1135: with two projects, Tasks of one project shows its chief groups, filter values and chief chips; the project filter switches, and Back returns", async t => {
   const { page } = await open(t, { twin: true }, "/app/#tasks?group=chief&project=sample-app-abc123");
   await settles(() => groupTitles(page), ["Claude · C1", "Codex · C2"]);
   await settles(() => books(page), ["shared/sample-app-abc123"]);
   assert.deepEqual((await filter(page, "chief").locator("option").allTextContents()).slice(1), ["Claude · C1", "Codex · C2"]);
   assert.match(await row(page, "T3").textContent(), /^P2Sample shared limitsproviders/, "no row names a project");
   assert.deepEqual(await page.locator("button.chip[data-chief]").evaluateAll(chips => chips.map(chip => chip.dataset.chief)), ["shared/sample-app-abc123/C1", "shared/sample-app-abc123/C2"], "the chips of this project only");
-  await page.locator("header.top button.picker").click();
-  await page.locator('.pick-menu a[data-project="other-app-def456"]').click();
+  await page.locator('.scope a[data-project="other-app-def456"]').click();
   await settles(() => books(page), ["shared/other-app-def456"]);
-  assert.equal(await page.evaluate(() => location.hash), "#tasks?project=other-app-def456", "the picker keeps the page and names the project");
+  assert.equal(await page.evaluate(() => location.hash), "#tasks?project=other-app-def456", "the filter keeps the page and names the project");
   await page.goBack();
   await settles(() => books(page), ["shared/sample-app-abc123"]);
 });
 
-test("T1099, T1135 (F-T1099-37, F-T1099-38): two logbooks with one display name read apart in the picker", async t => {
+test("T1099, T1135 (F-T1099-37, F-T1099-38): two logbooks with one display name read apart in the project filter", async t => {
   const { page } = await open(t, { twin: "one name" }, "/app/#tasks?group=chief");
-  await page.locator("header.top button.picker").click();
-  assert.deepEqual(await page.locator(".pick-menu a b").allTextContents(), ["twin (other-app-def456)", "twin (sample-app-abc123)"]);
+  assert.deepEqual(await page.locator(".scope a").allTextContents(), ["All", "twin (other-app-def456), needs you", "twin (sample-app-abc123), needs you"]);
 });
 
 test("T1098 (R4165-2): two logbooks with one display name and the same chief ids: the chief filter of Tasks and Pull requests shows only the chosen logbook's tasks", async t => {
@@ -205,12 +203,11 @@ test("T1098 (R4165-2): two logbooks with one display name and the same chief ids
   for (const book of ["shared/sample-app-abc123", "shared/other-app-def456"]) {
     await page.goto(`${page.url().split("#")[0]}#tasks?project=${book.split("/")[1]}`);
     await page.locator(`button.chip[data-chief="${book}/C1"]`).click();
-    await page.goto(`${page.url().split("#")[0]}#tasks`);
     await settles(() => books("a.row[data-task]"), [book], `Tasks lists only ${book}'s tasks of C1`);
-    await page.goto(`${page.url().split("#")[0]}#pull-requests`);
+    await page.goto(`${page.url().split("#")[0]}#pull-requests?project=${book.split("/")[1]}`);
     await settles(() => books("li.prow[data-pr-task]"), [book], `Pull requests lists only ${book}'s tasks of C1`);
     seen[book] = { pulls: await ids("li.prow[data-pr-task]") };
-    await page.goto(`${page.url().split("#")[0]}#tasks`);
+    await page.goto(`${page.url().split("#")[0]}#tasks?project=${book.split("/")[1]}`);
     seen[book].tasks = await ids("a.row[data-task]");
   }
   assert.ok(seen["shared/sample-app-abc123"].tasks.length > 0 && seen["shared/sample-app-abc123"].pulls.length > 0, "C1 owns tasks and pull requests");
@@ -238,7 +235,7 @@ test("T1061, T1083: the task page opens from the keyboard, its tabs move with th
   assert.match(page.url(), /&tab=log$/, "the tab is in the address");
   await page.goBack();
   await page.waitForFunction(key => document.activeElement?.dataset.task === key, KEY("T3"));
-  assert.equal(await page.evaluate(() => location.hash), "#tasks?project=sample-app-abc123", "a tab change adds no Back step");
+  assert.equal(await page.evaluate(() => location.hash), "#tasks", "a tab change adds no Back step");
   await page.keyboard.press("Enter");
   await taskTitle(page).filter({ hasText: "Sample shared limits" }).waitFor();
   await page.keyboard.press("Shift+Tab");
@@ -262,7 +259,7 @@ test("T1061 (F-T1061-1): markup, quotes, newlines and javascript: links in agent
   assert.match(await panel.locator("#tab-panel").textContent(), /state building <a href="javascript:window\.hacked=5">click<\/a> · <i>why<\/i>/);
   await page.getByRole("tab", { name: /Decisions/ }).click();
   assert.match(await panel.locator("#tab-panel").textContent(), /Ship "it"\? <b>now<\/b>.*You answered: <script>window\.hacked=7<\/script>/);
-  const injected = await page.evaluate(() => ({ hacked: window.hacked ?? null, markup: document.querySelectorAll("main img, main script, main b, main i, main [onerror]").length, scripted: [...document.querySelectorAll("main a")].filter(a => !/^(?:#|\/|https:)/.test(a.getAttribute("href") ?? "")).length }));
+  const injected = await page.evaluate(() => ({ hacked: window.hacked ?? null, markup: document.querySelectorAll("main img, main script, .taskpage b, .taskpage i, main [onerror]").length, scripted: [...document.querySelectorAll("main a")].filter(a => !/^(?:#|\/|https:)/.test(a.getAttribute("href") ?? "")).length }));
   assert.deepEqual(injected, { hacked: null, markup: 0, scripted: 0 });
   assert.deepEqual(problems, []);
 });
@@ -271,7 +268,7 @@ test("T1061, T1083: text meets AA contrast on the task page and its tabs, in the
   const { page } = await open(t, {}, taskPage("T3"));
   await taskTitle(page).filter({ hasText: "Sample shared limits" }).waitFor();
   for (const theme of ["dark", "light"]) {
-    if (theme === "light") await page.getByRole("button", { name: "Switch to the light theme" }).click();
+    if (theme === "light") await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
     for (const tab of ["Artifacts", "Log", "Decisions"]) {
       await page.getByRole("tab", { name: new RegExp(tab) }).click();
       const low = (await page.evaluate(measureContrast)).filter(item => item.ratio < item.need);
@@ -326,7 +323,7 @@ test("T1061 (F-T1061-12), T1083: a title of 3,000 characters with no space wraps
   const heading = taskTitle(page).filter({ hasText: "SampleSample" });
   await heading.waitFor();
   assert.equal(await heading.evaluate(element => element.lastChild.textContent.length), 3000);
-  const box = await heading.evaluate(element => ({ scroll: element.scrollWidth, client: element.clientWidth, page: document.documentElement.scrollWidth - innerWidth }));
+  const box = await heading.evaluate(element => ({ scroll: element.scrollWidth, client: element.clientWidth, page: Math.max(0, document.documentElement.scrollWidth - innerWidth) }));
   assert.deepEqual(box, { scroll: box.client, client: box.client, page: 0 }, "the whole title shows, with no sideways scroll");
 });
 
@@ -373,12 +370,14 @@ test("T1061 (F-T1061-33): a row's chief dot is green only for a live chief; a st
   assert.deepEqual(await dot("T72"), { text: "No chief", fill: null, ring: null }, "no chief, so no dot");
 });
 
-test("T1061 (F-T1061-26): a milestone problem in Needs you links to the Tasks page at its milestone", async t => {
-  const { page } = await open(t, { stuck: true });
-  const link = page.getByRole("link", { name: "Milestone 3: Sign-in rework is stuck" });
-  assert.equal(await link.getAttribute("href"), `#tasks?milestone=${encodeURIComponent(KEY("M3"))}`);
+test("T1061 (F-T1061-26): with no question, a milestone problem on Now links to its milestone", async t => {
+  const { page, logbook } = await open(t, { stuck: true });
+  await page.locator("[data-part=needs]", { hasText: "Also: sample-app: Milestone 3: Sign-in rework is stuck" }).waitFor();
+  editTable(logbook, "gates", rows => rows.map(row => ({ ...row, answer: row.answer || "yes" })));
+  const link = page.locator("[data-part=needs]", { hasText: "Milestone 3: Sign-in rework is stuck" }).getByRole("link", { name: "Open the milestone" });
+  assert.equal(await link.getAttribute("href"), `#milestone?key=${encodeURIComponent(KEY("M3"))}`);
   await link.click();
-  await page.locator(`.group.focus[data-group="${KEY("M3")}"]`).waitFor();
+  await page.locator("[data-level=milestone] h1", { hasText: "Sign-in rework" }).waitFor();
 });
 
 test("T1064 (F-T1064-64, F-T1064-65, F-T1064-66): at 390 px each reader page shows one text column at nearly full width and scrolls only up and down; at 1280 px the side column stays", async t => {
@@ -428,8 +427,8 @@ test("T1080 (F-T1080-23, F-T1080-26): a group name in the address that is a buil
   for (const name of ["constructor", "toString", "__proto__"]) {
     await page.goto(`${base}/app/#tasks?group=${name}`);
     await settles(() => groupTitles(page), ["Milestone 2: Offline sync", "Milestone 1: Board redesign", "No milestone", "Milestone 3: Sign-in rework"], `group=${name} gives the milestone groups`);
-    await page.evaluate(() => { location.hash = "#overview"; });
-    await page.locator("main h1").filter({ hasText: "Overview" }).waitFor();
+    await page.evaluate(() => { location.hash = "#now"; });
+    await page.locator("main h1").filter({ hasText: "Now" }).waitFor();
   }
   assert.deepEqual(problems, []);
 });
@@ -543,31 +542,11 @@ test("T1159 (F-T1159-51): Tasks with no since value in the address shows no NaN,
   assert.deepEqual((await page.locator("a.row .age").allTextContents()).filter(age => /unknown/.test(age)), [], "every task of the sample has an age");
 });
 
-test("T1159 (F-T1159-54): Stats has its own scope, so its top bar shows no count of agents in all projects, no picker and no chief chips; the Overview keeps them", async t => {
-  const { page } = await open(t, { agents: true, twin: true }, "/app/#overview");
-  const top = () => page.locator("header.top").innerText();
-  await page.locator("header.top .limit", { hasText: "in all projects" }).waitFor();
-  assert.equal(await page.locator(".picker").count(), 1);
-  assert.match(await top(), /Agents\s+\d+ of \d+/, "the Overview names the agent count against the limit");
-  await page.locator(".nav a", { hasText: "Stats" }).click();
-  await page.locator(".stat-tiles").waitFor();
-  assert.doesNotMatch(await top(), /in all projects/, "Stats counts its own scope only");
-  assert.equal(await page.locator("header.top .limit").count(), 0, "Stats shows no Agents chip of the project that the picker opened last, which it does not name");
-  assert.equal(await page.locator(".picker, .chips, .signal").count(), 0, "Stats shows no picker, no chief chips and no line about other projects than one it does not name");
-});
-
-test("T1159 (F-T1159-39, F-T1159-42): with a chief chip on, the Overview's Merged count and its list agree, and a group of only merged tasks counts them, not 0 open", async t => {
-  const { page } = await open(t, {}, "/app/#overview");
-  const merged = () => page.locator('[data-count="merged"] .n').textContent();
-  assert.equal(await merged(), "1", "T1 merged 2 h ago");
-  await page.locator('button.chip[data-chief="shared/sample-app-abc123/C2"]').click();
-  await settles(merged, "0", "C2 merged nothing");
-  await page.locator('[data-count="merged"] a').click();
-  await page.locator("main h1", { hasText: "Tasks" }).waitFor();
-  assert.equal(await page.locator("a.row").count(), 0, "the list agrees with the count");
+test("T1159 (F-T1159-39, F-T1159-42): a group of only merged tasks counts them, not 0 open", async t => {
+  const { page } = await open(t, {}, "/app/#tasks?project=sample-app-abc123&state=done&milestone=" + encodeURIComponent(KEY("M1")));
   await page.locator('button.chip[data-chief="shared/sample-app-abc123/C1"]').click();
   await settles(() => page.locator("a.row .id").allTextContents(), ["T1"]);
-  assert.deepEqual(await page.locator(".group .card-h .hint").allTextContents(), ["1 ended"], "not done 0 open");
+  assert.equal(await page.locator(".group .card-h .hint").first().textContent(), "1 ended", "not done 0 open");
 });
 
 test("T1159 (F-T1159-48, F-T1159-49): a milestone with no task shows only its own note, and the milestone badge says the word milestone once", async t => {

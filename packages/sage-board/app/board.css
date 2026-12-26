@@ -174,10 +174,12 @@ kbd + kbd { margin-left: 4px; }
   header.top { margin-bottom: 12px; }
   .nav { position: fixed; z-index: 25; left: 10px; right: 10px; bottom: 10px; border-radius: 20px; background: var(--pop); }
   .nav a { position: relative; flex: 1; flex-direction: column; justify-content: center; gap: 4px; min-height: 54px; padding: 8px 0; border-radius: 20px; font-size: 12px; }
+  body:has(.qbar) .nav { display: none; }
   .nav .line-ico { display: block; }
   .nav .ct { position: absolute; top: 3px; right: 14px; }
   .under { gap: 12px; margin-bottom: 12px; }
   .under h1 { font-size: 26px; }
+  .nh a.pill { display: inline-flex; align-items: center; min-height: 44px; margin-block: -10px; padding: 0; border: 0; background: none; text-decoration: underline; text-underline-offset: 3px; }
   .scope .pillopt { display: none; }
   .scope .onebtn { display: flex; min-height: 44px; color: var(--text); }
   .panel { inset: auto 0 0; width: 100vw; max-width: none; height: 94dvh; border-radius: 20px 20px 0 0; }

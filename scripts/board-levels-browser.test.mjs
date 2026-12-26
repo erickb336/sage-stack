@@ -59,7 +59,10 @@ async function answering(t, { crashRecommend = "yes", design = true, more = 0 } 
   as("gate", "add", "--message", QUESTION, "T3", "--question", "Send crash reports on their own?", "--options", "yes|no", "--recommend", crashRecommend);
   for (let i = 1; i <= more; i++) as("gate", "add", "--message", QUESTION, "T1", "--question", `Sample question number ${i}?`, "--options", "yes|no", "--recommend", "yes");
   const config = join(base, "home", ".config", "sage-board", "board.json"), stateDir = join(base, "home", ".config", "sage-board", "state");
-  const server = quietBoard({ sources: [{ id: "shared", label: "Shared", path: env.SAGE_SHARED_HOME }], port: await boardCommandPort(), app: APP, stateDir, pairCommand: "node /sample/board/cli.mjs board --pair" }, { create: createBoardServer });
+  let refusing = false;
+  const { writeInWorker } = await import("../plugins/sage/board/writes.mjs");
+  const write = job => refusing ? { code: 1, text: "The logbook is busy." } : writeInWorker(job);
+  const server = quietBoard({ write, sources: [{ id: "shared", label: "Shared", path: env.SAGE_SHARED_HOME }], port: await boardCommandPort(), app: APP, stateDir, pairCommand: "node /sample/board/cli.mjs board --pair" }, { create: createBoardServer });
   const { port } = await server.start();
   await server.ready();
   await runBoardCli(["board", "--setup", "--config", config, "--port", String(port), "--sources", JSON.stringify([{ id: "shared", path: env.SAGE_SHARED_HOME }])], { output: () => {}, env });
@@ -72,77 +75,111 @@ async function answering(t, { crashRecommend = "yes", design = true, more = 0 } 
   const pair = async page => {
     const lines = [];
     await runBoardCli(["board", "--pair", "--config", config], { output: line => lines.push(line), env, input: { isTTY: true } });
-    await page.getByPlaceholder("ABCD-EFGH").first().fill(/Pairing code: (\S+)/.exec(lines.join("\n"))[1]);
-    await page.getByRole("button", { name: "Pair", exact: true }).first().click();
-    await page.getByRole("heading", { name: "Pair this browser to act from the board" }).first().waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "Board menu" }).click();
+    await page.getByRole("button", { name: /^This browser/ }).click();
+    await page.getByLabel("Pairing code").fill(/Pairing code: (\S+)/.exec(lines.join("\n"))[1]);
+    await page.getByRole("button", { name: "Pair", exact: true }).click();
+    await page.getByText("This browser is paired.").waitFor();
+    await page.keyboard.press("Escape");
+    await page.locator("dialog").waitFor({ state: "detached" });
   };
   const answered = id => JSON.parse(claude.read(dir, "gates").find(row => row.id === id).answered || "null");
   const key = id => `shared/${basename(dir)}/${id}`;
-  return { origin: `http://127.0.0.1:${port}`, pair, answered, key, project: `#project?key=${basename(dir)}`, need: id => `[data-need="${key(id)}"]` };
+  return { origin: `http://127.0.0.1:${port}`, pair, answered, key, stop: () => server.close(), refuse: on => { refusing = on; } };
 }
 
-test("T1216 J1, T1395: one click on a choice of the oldest question in the big sentence answers it, with Undo, the next question takes the sentence, and the answer is the same as on the question page", async t => {
+const hero = page => page.locator("[data-part=needs]"), choices = page => page.locator("button[data-key]:not([disabled])");
+const until = async (page, check) => { for (let i = 0; i < 50 && !check(); i++) await page.waitForTimeout(100); return check(); };
+
+test("T1216 J1, T1631: one click on a choice on Now answers the question, with Undo, the next question takes its place, and the answer is the same record as on the question page", async t => {
   const w = await answering(t), { page } = await newPage(t, 1440);
   await page.goto(`${w.origin}/app/`);
-  await page.locator("main [data-level=all] [data-rung]").waitFor();
-  assert.equal(await page.locator("main h1").textContent(), "sample-app asks: Can a viewer copy a shared list?", "the oldest question takes the big sentence");
-  const row = page.locator(w.need("G1"));
-  assert.equal(await row.getByRole("button", { name: "yes (recommended)" }).isDisabled(), true, "an unpaired browser cannot answer");
+  await hero(page).locator(".q", { hasText: "Can a viewer copy a shared list?" }).waitFor();
+  assert.equal(await choices(page).count(), 0, "an unpaired browser has no answer to click");
   await w.pair(page);
   let clicks = 0;
-  clicks++; await row.getByRole("button", { name: "yes (recommended)" }).click();
-  const answeredRow = page.locator(`${w.need("G1")}, [data-answered="${w.key("G1")}"]`);
-  await answeredRow.getByText("You chose yes").waitFor();
+  clicks++; await choices(page).first().click();
+  const sent = page.locator(`[data-answered="${w.key("G1")}"]`);
+  await sent.waitFor();
+  assert.equal((await until(page, () => w.answered("G1")))?.answer, "yes");
   assert.equal(clicks, 1, "J1: one click answers a question with fixed choices");
-  const onRow = w.answered("G1");
-  assert.deepEqual([onRow.via, onRow.answer], ["board", "yes"]);
-  await page.locator("main h1", { hasText: "approve the design of" }).waitFor();
-  assert.match(await page.locator(`[data-answered="${w.key("G1")}"]`).textContent(), /^✓ You chose yes for .+\. It waits for .+ to pick it up\.\s*Undo$/, "the answer stays above the next question, with Undo, until the chief picks it up");
-  for (const theme of ["light", "dark"]) {
-    await page.evaluate(value => localStorage.setItem("board-theme", value), theme);
-    await page.reload();
-    await page.locator(`[data-answered="${w.key("G1")}"]`).waitFor();
-    await shot(page, `answered-${theme}-1440`);
-  }
-  await answeredRow.getByRole("button", { name: "Undo" }).click();
-  for (let i = 0; i < 50 && w.answered("G1"); i++) await page.waitForTimeout(100);
-  assert.equal(w.answered("G1"), null, "Undo on the row takes the answer back");
+  const onNow = w.answered("G1");
+  assert.equal(onNow.via, "board");
+  assert.match(await hero(page).locator(".q").textContent(), /^Approve the design of /, "the next question takes the place");
+  assert.match(await sent.textContent(), /^Sent: yes for .+Undo$/);
   await shot(page, "answered-1440");
+  await sent.getByRole("button", { name: "Undo" }).click();
+  assert.equal(await until(page, () => !w.answered("G1")), true, "Undo takes the answer back");
+  await hero(page).locator(".q", { hasText: "Can a viewer copy a shared list?" }).waitFor();
 
   await page.goto(`${w.origin}/app/#question?key=${encodeURIComponent(w.key("G3"))}`);
   await page.getByRole("radio", { name: /^yes/ }).check();
   await page.getByRole("button", { name: "Send answer" }).click();
   await page.locator("#said").waitFor();
   const onPage = w.answered("G3");
-  assert.deepEqual(Object.keys(onRow).sort(), Object.keys(onPage).sort(), "the row writes the same record as the question page");
-  assert.deepEqual([onPage.via, onPage.answer], [onRow.via, onRow.answer]);
+  assert.deepEqual(Object.keys(onNow).sort(), Object.keys(onPage).sort(), "Now writes the same record as the question page");
+  assert.deepEqual([onPage.via, onPage.answer], [onNow.via, onNow.answer]);
+});
+
+test("T1631: an answer that the logbook refuses stays on Now with its words, says why, and Try again sends it; nothing is lost", async t => {
+  const w = await answering(t, { design: false }), { page } = await newPage(t, 1440);
+  await page.goto(`${w.origin}/app/`);
+  await w.pair(page);
+  w.refuse(true);
+  await choices(page).first().click();
+  const unsent = hero(page).locator(".unsent");
+  await unsent.waitFor();
+  assert.match(await unsent.textContent(), /^Not sent: yes\..*The logbook is busy\..*Try again$/);
+  assert.equal(await hero(page).locator(".q").textContent(), "Can a viewer copy a shared list?", "the question stays");
+  assert.equal(w.answered("G1"), null);
+  w.refuse(false);
+  await unsent.getByRole("button", { name: "Try again" }).click();
+  assert.equal((await until(page, () => w.answered("G1")))?.answer, "yes");
+  await unsent.waitFor({ state: "detached" });
+});
+
+test("F-T1398-10: when the link to the server is lost, no answer can be clicked on Now or on the task page, and the page says why", async t => {
+  const w = await answering(t, { design: false }), { page, context } = await newPage(t, 1440), task = await context.newPage();
+  await page.goto(`${w.origin}/app/`);
+  await w.pair(page);
+  await task.goto(`${w.origin}/app/#task?key=${encodeURIComponent(w.key("T3"))}`);
+  for (const at of [page, task]) await choices(at).first().waitFor();
+  await w.stop();
+  for (const at of [page, task]) {
+    await at.getByText("You can answer again when the link is back.").waitFor();
+    assert.deepEqual([await choices(at).count(), await at.locator("button[data-key]").count()], [0, 2], "the choices stay to read, and none takes a click");
+    await at.keyboard.press("1");
+    assert.equal(await at.locator(".unsent, [data-answered]").count(), 0);
+  }
 });
 
 for (const width of WIDTHS) {
-  test(`T1216 J1 at ${width} px: a design question has no choice on its row; its row opens the task, where the decision comes first and one more click approves`, async t => {
+  test(`T1216 J1 at ${width} px: a design question has no choice on Now; its row opens the task, where the decision comes first and one more click approves`, async t => {
     const w = await answering(t), { page } = await newPage(t, width);
-    await page.goto(`${w.origin}/app/${w.project}`);
+    await page.goto(`${w.origin}/app/`);
     await w.pair(page);
-    const row = page.locator(w.need("G2"));
-    assert.equal(await row.getByRole("button").count(), 0, "no answer on the row of a design question");
+    await choices(page).first().click();
+    await hero(page).locator(".q", { hasText: "Approve the design of" }).waitFor();
+    assert.equal(await choices(page).count(), 0, "no answer on Now for a design question");
     let clicks = 0;
-    clicks++; await row.getByRole("link", { name: "Open the design to answer" }).click();
-    const decide = page.locator(".lv-decide");
+    clicks++; await hero(page).getByRole("link", { name: "Open the design to answer" }).click();
+    const decide = page.locator(`.lv-decide[data-decide="${w.key("G2")}"]`);
     await decide.getByRole("heading", { name: "Approve design v1 of the receipt mail?" }).waitFor();
-    assert.deepEqual(await decide.getByRole("button").allTextContents(), ["Approve (recommended)", "Approve with your words", "New version"]);
+    assert.deepEqual(await decide.getByRole("button").allTextContents(), ["Approve1", "Approve with your words2", "New version3"]);
     assert.ok(await page.locator(".taskpage h1").boundingBox().then(box => box.y) < (await decide.boundingBox()).y, "the decision comes right under the title and the steps");
     const preview = decide.locator(".viewer");
     await preview.locator("iframe").waitFor();
     assert.equal(await preview.locator("h2").textContent(), "Design · 1 version", "F-T1216-16: the decision shows the task's design");
     assert.equal(await decide.evaluate(block => !!(block.querySelector(".viewer").compareDocumentPosition([...block.querySelectorAll("button")].find(button => button.textContent.startsWith("Approve"))) & Node.DOCUMENT_POSITION_FOLLOWING)), true, "F-T1216-16: the design comes before Approve");
-    const [seen, approve] = [await preview.boundingBox(), await decide.getByRole("button", { name: "Approve (recommended)" }).boundingBox()];
+    const [seen, approve] = [await preview.boundingBox(), await decide.getByRole("button", { name: "Approve", exact: true }).boundingBox()];
     assert.ok(width < 760 ? seen.y + seen.height <= approve.y : seen.x + seen.width <= approve.x, "the design is above the choices on a phone, and on their left on a wide screen");
     await shot(page, `design-ask-${width}`);
     await decide.getByRole("button", { name: "Approve with your words" }).click();
     await decide.getByRole("textbox").waitFor();
-    await decide.getByRole("button", { name: "Cancel" }).click();
-    clicks++; await decide.getByRole("button", { name: "Approve (recommended)" }).click();
-    await decide.getByText("You chose Approve").waitFor();
+    await decide.getByRole("button", { name: "Back" }).click();
+    clicks++; await decide.getByRole("button", { name: "Approve", exact: true }).click();
+    await decide.locator("[data-answered]", { hasText: "Sent: Approve for" }).waitFor();
+    await until(page, () => w.answered("G2"));
     assert.equal(clicks, 2, "J1: a design question takes two clicks");
     assert.deepEqual([w.answered("G2").via, w.answered("G2").answer], ["board", "Approve"]);
     assert.equal(await decide.getByRole("button", { name: "Undo" }).count(), 1);
@@ -151,7 +188,6 @@ for (const width of WIDTHS) {
     await shot(page, `design-${width}`);
   });
 }
-
 
 async function fixture(t, { maxModel, empty = false, damaged = false } = {}) {
   const dir = tempDir("sage-board-levels-fx-"), saved = process.env.SAGE_WORKTREES, logbooks = join(dir, "logbooks");
@@ -171,7 +207,7 @@ async function fixture(t, { maxModel, empty = false, damaged = false } = {}) {
   return `http://127.0.0.1:${port}`;
 }
 const KEY = id => encodeURIComponent(`shared/sample-app-abc123/${id}`);
-const LEVELS = { l0: "", l1: "#project?key=sample-app-abc123", l2: `#milestone?key=${KEY("M1")}`, l3: `#task?key=${KEY("T3")}`, l4: `#run?key=${KEY("T3")}&run=R30` };
+const LEVELS = { l0: "", l2: `#milestone?key=${KEY("M1")}`, l3: `#task?key=${KEY("T3")}`, l4: `#run?key=${KEY("T3")}&run=R30` };
 
 test("T1216: each level shows its loading state while the board reads", async t => {
   const origin = await fixture(t), { page, context } = await newPage(t, 1440);
@@ -179,27 +215,19 @@ test("T1216: each level shows its loading state while the board reads", async t 
   await context.route(`${origin}/app/task/**`, () => {});
   for (const [level, hash] of Object.entries(LEVELS)) {
     await page.goto(`${origin}/app/${hash}`);
-    const text = { l0: "The board reads your projects.", l3: "Reading the task", l4: "Reading the run" }[level] ?? "The board is reading the logbooks";
-    await page.locator("main h1", { hasText: text }).waitFor();
+    await page.locator("main", { hasText: { l3: "Reading the task", l4: "Reading the run" }[level] ?? "The board reads your projects." }).waitFor();
     await shot(page, `${level}-loading-1440`);
   }
 });
 
 test("T1216: each level shows its empty state in one line, not empty cards", async t => {
-  const none = await fixture(t, { empty: true }), { page } = await newPage(t, 1440);
-  await page.goto(`${none}/app/`);
-  await page.locator("main [data-rung=start] h1", { hasText: "No project yet." }).waitFor();
-  await shot(page, "l0-empty-1440");
-  const origin = await fixture(t);
+  const origin = await fixture(t), { page } = await newPage(t, 1440);
   await page.goto(`${origin}/app/#project?key=quiet-app-def456`);
-  await page.locator("main h1", { hasText: "quiet-app" }).waitFor();
-  assert.deepEqual([await page.locator("[data-part=headline] h2").textContent(), await page.locator("[data-part=needs]").count()], ["Nothing moves and nothing needs you.", 0], "T1396: the project's big sentence says that nothing needs you, once");
-  assert.equal(await page.locator("[data-part=fold]").textContent(), "Here: no agent at work · no milestone · nothing waits · nothing done in the last 7 days.");
-  assert.equal(await page.locator("section.lv-part").count(), 0, "no part with nothing in it");
+  await hero(page).locator(".q", { hasText: "Nothing needs you." }).waitFor();
+  assert.deepEqual([await hero(page).locator(".muted").textContent(), await page.locator("[data-part=work] .nrows").textContent(), await page.locator("[data-part=got] p").textContent()], ["Nothing is started.", "Nothing moves in this project.", "Nothing yet today."]);
   await shot(page, "l1-empty-1440");
   await page.goto(`${origin}/app/#milestone?key=${KEY("M3")}`);
   await page.locator("main h1", { hasText: "Sign-in rework" }).waitFor();
-  assert.equal(await page.locator("[data-part=fold], [data-part=needs]").count(), 0, "a milestone page lists its tasks, so it has no empty line");
   assert.equal(await page.locator("[data-part=lines] .lv-row").count(), 2, "both merged tasks stay on the milestone page");
   await shot(page, "l2-empty-1440");
   await page.goto(`${origin}/app/#task?key=${KEY("T4")}`);
@@ -212,18 +240,10 @@ test("T1216: each level shows its empty state in one line, not empty cards", asy
 
 test("T1216: each level shows its failure and keeps the rest of the page", async t => {
   const origin = await fixture(t, { damaged: true }), { page, context } = await newPage(t, 1440);
-  await page.goto(`${origin}/app/`);
-  await page.locator("main [data-rung=question]").waitFor();
-  assert.match(await page.locator("main .lv-then").textContent(), /1 problem/, "Q2: the question keeps the big sentence, and the unread logbook waits in the Then line");
-  assert.match(await page.locator("[data-part=projects] [data-project-row=sample-app-abc123]").innerText(), /Not read/, "its row says that the board cannot read it");
-  assert.equal(await page.locator("[data-part=projects] [data-project-row=quiet-app-def456]").count(), 1, "All projects keeps the row of the project that it reads");
-  await shot(page, "l0-failure-1440");
-  for (const level of ["l1", "l2"]) {
-    await page.goto(`${origin}/app/${LEVELS[level]}`);
-    await page.locator("[data-part=failure]").filter({ hasText: "the board cannot read the runs table of its Shared logbook" }).waitFor();
-    assert.ok(await page.locator("[data-part=needs], [data-part=work], [data-part=progress], [data-part=lines]").count() > 0, `${level} keeps its parts`);
-    await shot(page, `${level}-failure-1440`);
-  }
+  await page.goto(`${origin}/app/${LEVELS.l2}`);
+  await page.locator("[data-part=failure]").filter({ hasText: "The board cannot read the runs table of the Shared logbook." }).waitFor();
+  assert.equal(await page.locator("[data-part=lines]").count(), 1, "the milestone keeps its tasks");
+  await shot(page, "l2-failure-1440");
   await context.route(`${origin}/app/task/**`, route => route.fulfill({ status: 503, contentType: "text/plain", body: "The board is reading again. Try again in a moment.\n" }));
   await page.goto(`${origin}/app/${LEVELS.l3}`);
   await page.locator("main h1", { hasText: "The board cannot read this task now" }).waitFor();
@@ -240,28 +260,33 @@ test("T1216: when the model is too big to send, each level shows the red note an
   const origin = await fixture(t, { maxModel: 2000 }), { page } = await newPage(t, 1440);
   for (const [level, hash] of Object.entries(LEVELS)) {
     await page.goto(`${origin}/app/${hash}`);
-    await page.locator("[data-part=too-big]", { hasText: /^The board could not send its newest read/ }).waitFor();
-    assert.equal(await page.getByText("The board is reading the logbooks").count(), 0, `${level}: no loading state under the note`);
-    assert.match(await page.locator("[data-part=too-big]").textContent(), /No read fit since this page opened, so the page has nothing to show yet\./, "F-T1216-34: no earlier read, so the note does not promise one");
-    assert.equal(await page.locator("header .live").textContent(), "No read to show", "F-T1216-34: the top bar does not say that it reads for ever");
+    const note = page.locator(".banner.fail", { hasText: /^The board could not send its newest read/ });
+    await note.waitFor();
+    assert.match(await note.textContent(), /No read fit since this page opened, so the page has nothing to show yet\./, "F-T1216-34: no earlier read, so the note does not promise one");
+    assert.equal(await page.getByText("The board reads your projects.").count(), 0, `${level}: no loading state under the note`);
+    assert.equal(await page.locator("header .live").textContent(), "no read to show", "F-T1216-34: the top bar does not say that it reads for ever");
     await shot(page, `${level}-big-1440`);
   }
 });
 
-test("F-T1216-24, F-T1216-33: the back link of a task page that a link opened goes up one level: its milestone, else its project", async t => {
+test("F-T1216-24, F-T1216-33: a task page that a link opened names its milestone in the line above; a page that led to it gets a back link", async t => {
   const origin = await fixture(t), { page } = await newPage(t, 1440);
   await page.goto(`${origin}/app/${LEVELS.l3}`);
-  const back = page.locator(".taskpage a.back");
-  await back.filter({ hasText: "Board redesign" }).waitFor();
-  assert.deepEqual([await back.textContent(), await back.getAttribute("href")], ["‹ Board redesign", `#milestone?key=${KEY("M1")}`]);
+  const up = page.locator(".crumb a").last(), back = page.locator(".taskpage a.back");
+  await page.locator(".taskpage h1", { hasText: "T3" }).waitFor();
+  assert.deepEqual([await up.textContent(), await up.getAttribute("href"), await back.count()], ["Board redesign", `#milestone?key=${KEY("M1")}`, 0]);
+  await up.click();
+  await page.locator("main h1", { hasText: "Board redesign" }).waitFor();
+  await page.locator(`[data-part=lines] a[data-task$="/T3"]`).click();
   await back.click();
   await page.locator("main h1", { hasText: "Board redesign" }).waitFor();
-  assert.equal(await page.goto(`${origin}/app/#task?key=${KEY("T3")}`).then(() => back.filter({ hasText: "Milestone" }).textContent()), "‹ Milestone", "a level page in the history: the back link goes back to it");
   await page.goto("about:blank");
   await page.goto(`${origin}/app/#task?key=${KEY("T30")}`);
   await page.locator(".taskpage h1", { hasText: "T30" }).waitFor();
-  assert.deepEqual([await back.textContent(), await back.getAttribute("href")], ["‹ sample-app", "#project?key=sample-app-abc123"], "a task in no milestone goes up to its project");
-  await shot(page, "back-1440");
+  assert.deepEqual([await up.textContent(), await up.getAttribute("href")], ["No milestone", "#milestone?project=sample-app-abc123"]);
+  await up.click();
+  await page.locator("main h1", { hasText: "No milestone" }).waitFor();
+  assert.equal(await page.locator('.lv-part a[data-task$="/T30"]').count(), 1);
 });
 
 test("F-T1216-31, F-T1216-32: a run link says when the board cannot read the runs table, and a link with no run says so", async t => {
@@ -275,7 +300,7 @@ test("F-T1216-31, F-T1216-32: a run link says when the board cannot read the run
   await page.goto(`${healthy}/app/#run?key=${KEY("T3")}`);
   await page.locator("main h1", { hasText: "The link names no run" }).waitFor();
   assert.equal(await page.locator("main").getByRole("link", { name: "Open the task" }).getAttribute("href"), `#task?key=${KEY("T3")}`);
-  assert.equal(await page.locator(".lv-crumb [aria-current=page]").textContent(), "Run");
+  assert.equal(await page.locator(".crumb [aria-current=page]").textContent(), "Run");
   await shot(page, "run-no-id-1440");
 });
 
@@ -310,44 +335,29 @@ test("F-T1216-21: a stopped or failed run with no report says that it stopped; o
   assert.equal(await report("T301", "R241"), "No report yet: the run is at work.");
 });
 
-test("F-T1216-17, F-T1216-22: a failed run shows the flag words of the model; a merge row names its next step and no ask time", async t => {
-  const { origin, key, view } = await sample(t), { page } = await newPage(t, 1440);
-  const projectOf = task => `${origin}/app/#project?key=${encodeURIComponent(view.tasks.find(item => item.key === task).project)}`;
-  await page.goto(projectOf(key("T210")));
-  const failed = page.locator(`[data-part=work] a[data-run="R254"][data-task="${key("T210")}"]`);
-  await failed.waitFor();
-  assert.deepEqual([await failed.locator(".fl").textContent(), await failed.locator(".fl").getAttribute("class")], ["failed", "fl red"]);
-  await page.goto(projectOf(key("T12", "claude/order-chaser-")));
-  const merge = page.locator(`main [data-part=needs] .lv-hd[data-need$="/T12/merge-check/0"]`);
-  await merge.waitFor();
-  assert.match(await merge.locator("h2").textContent(), /^order-chaser: the merge check of .+ is not checked\.$/, "T1396: the project's oldest question takes its big sentence");
-  assert.equal(await merge.locator(".ctx").first().textContent(), "The task Sample retry the carrier… waits for its merge check.");
-  assert.equal(await merge.getByRole("link", { name: "Open" }).getAttribute("href"), `#task?key=${encodeURIComponent(key("T12", "claude/order-chaser-"))}`, "its one action opens the task, whose page names PR 41");
-  assert.equal(await merge.locator(".lv-next").textContent(), "Next: merge it in the chief's chat. The chief runs the merge check first.");
-  assert.doesNotMatch(await merge.locator(".ctx").first().textContent(), /Asked/, "no ask time for a row that is not a question");
+test("F-T1216-22: a merge that waits for its check names its pull request, its next step and no ask time", async t => {
+  const { origin, key, view } = await sample(t), { page } = await newPage(t, 1440), task = key("T12", "claude/order-chaser-");
+  await page.goto(`${origin}/app/#now?p=${encodeURIComponent(view.tasks.find(item => item.key === task).project)}`);
+  await hero(page).locator(".q", { hasText: /^The merge check of .+ is not checked\.$/ }).waitFor();
+  const text = await hero(page).innerText();
+  assert.match(text, /waits for this\. Its pull request is PR 41\./);
+  assert.match(text, /Merge it in the chief's chat\. The chief runs the merge check first/);
+  assert.doesNotMatch(text, /asked/, "no ask time for a row that is not a question");
+  assert.equal(await hero(page).getByRole("link", { name: "See the checks first" }).getAttribute("href"), `#task?key=${encodeURIComponent(task)}`);
   await shot(page, "merge-row-1440");
 });
 
-test("F-T1216-18, F-T1395-9: All projects leaves out an archived project's question: not in the big sentence, its count or the table; the project waits in the archived fold", async t => {
-  const { origin, view } = await sample(t, { archivedGate: true }), { page } = await newPage(t, 1440);
+test("F-T1216-18, F-T1395-9: Now leaves out an archived project's question: not in its text, its counts or its projects", async t => {
+  const { origin, view } = await sample(t, { archivedGate: true }), { page } = await newPage(t, 1440), without = await sample(t);
   const archived = view.projects.filter(project => project.archived);
   assert.ok(view.needs.some(need => archived.some(project => project.key === need.project) && need.question === "Sample: keep the old site up?"), "the archived project has a question, so the test can tell");
   const front = async at => {
     await page.goto(`${at}/app/`);
-    await page.locator("main [data-level=all] [data-rung]").waitFor();
-    const unhashed = text => text.replace(/-[0-9a-f]{6}\)/g, ")");
-    const head = await page.locator("main [data-level=all] :is(.lbl2, h1)").allInnerTexts();
-    const rows = await page.locator("[data-part=projects] a.lv-prow").evaluateAll(list => list.map(row => `${row.children[0].innerText} | ${row.children[2].innerText}`));
-    return [...head, ...rows.map(unhashed).sort()];
+    await hero(page).waitFor();
+    return page.evaluate(() => [document.querySelector(".nav .ct").textContent, document.querySelector("[data-part=needs] .q").textContent, ...[...document.querySelectorAll("[data-part=projects] a")].map(row => row.innerText.replace(/-[0-9a-f]{6}\)/g, ")")).sort()]);
   };
-  const without = await sample(t), shown = await front(origin);
-  assert.deepEqual(shown, await front(without.origin), "the question of an archived project changes no word of the big sentence, its count, or a row's project and needs");
-  await page.goto(`${origin}/app/`);
-  await page.locator("main [data-level=all] [data-rung]").waitFor();
-  assert.equal(await page.locator(`[data-part=projects] a.lv-prow[data-project-row="${archived[0].key}"]`).count(), 0, "no table row for an archived project");
-  assert.equal(await page.getByText("keep the old site up?").count(), 0, "no line of the page names the archived question");
-  await page.locator("[data-part=projects] summary", { hasText: `${archived.length} archived project` }).click();
-  assert.equal(await page.locator(`[data-part=projects] a[data-project="${archived[0].key}"]`).count(), 1, "the archived fold opens the project");
+  assert.deepEqual(await front(origin), await front(without.origin), "the question of an archived project changes no count and no word");
+  assert.equal(await page.locator(`[data-part=projects] [data-project="${archived[0].key}"]`).count(), 0);
   await shot(page, "archived-1440");
 });
 
@@ -367,24 +377,18 @@ async function named(t) {
 }
 
 for (const width of WIDTHS) {
-  test(`T1257 at ${width} px: rows read "name: where it stands", a milestone lists its tasks in waits-for lines, and a task outside its milestone carries the milestone tag`, async t => {
+  test(`T1257 at ${width} px: rows read "name: where it stands", a milestone lists its tasks in waits-for lines and a task page names its milestone`, async t => {
     const origin = await named(t), { page } = await newPage(t, width);
     await page.goto(`${origin}/app/${LEVELS.l2}`);
     await page.locator("main h1", { hasText: "Board redesign" }).waitFor();
     const lines = page.locator("[data-part=lines]");
     assert.deepEqual(await lines.locator(".lv-line .ln").allTextContents(), ["First", "Then", "Last"]);
     assert.deepEqual(await lines.locator(".lv-line").evaluateAll(list => list.map(line => [...line.querySelectorAll("[data-task]")].map(row => row.dataset.task.split("/").at(-1)))), [["T1"], ["T2", "T3"], ["T4"]]);
-    assert.equal(await lines.locator(".tag").count(), 0, "no milestone tag inside the milestone's own page");
     assert.equal(await lines.locator(`[data-task$="/T4"] .tt`).textContent(), "Sample queue: waits for Sample chief records.");
     assert.equal(await lines.locator(`[data-task$="/T4"] .tn.fb`).evaluate(name => getComputedStyle(name).fontStyle), "italic", "a name from the title shows in italics");
     await page.goto(`${origin}/app/#milestone?key=${KEY("M4")}`);
     await page.locator("main h1", { hasText: "A milestone whose name" }).waitFor();
     assert.equal(await page.locator("[data-part=lines] .ln").count(), 0, "a milestone with one line has no First, Then or Last");
-    await page.goto(`${origin}/app/${LEVELS.l1}`);
-    const tag = page.locator(`[data-part=waits] [data-task$="/T15"] .tag`);
-    await tag.waitFor();
-    assert.equal(await tag.getAttribute("title"), "A milestone whose name runs on and on past the width of a phone");
-    if (width === 390) assert.ok(await tag.evaluate(element => element.scrollWidth > element.clientWidth && getComputedStyle(element).textOverflow === "ellipsis"), "a long milestone name is cut with an ellipsis on a phone");
     await page.goto(`${origin}/app/${LEVELS.l3}`);
     await page.locator(".tp-head .kind", { hasText: "Task in" }).waitFor();
     assert.match(await page.locator(".tp-head .kind").textContent(), /^Task in . Board redesign name from the title$/);
@@ -395,64 +399,56 @@ for (const width of WIDTHS) {
 }
 
 const selected = page => page.evaluate(() => { const row = document.activeElement?.closest(".main [data-nav]"); return row && (row.dataset.need ?? row.dataset.answered ?? row.dataset.decide ?? row.getAttribute("href")); });
-const until = async (page, check) => { for (let i = 0; i < 50 && !check(); i++) await page.waitForTimeout(100); return check(); };
-
-test("T1250 keys: j and k move the selection, 1 to 3 answer the selected question, a design question opens its page and never takes a key, and no key acts in a text field or with Ctrl, Cmd or Alt held", async t => {
+test("T1250 keys: j and k move the selection, 1 to 3 answer the question on Now, a design question opens its page and never takes a key, and no key acts in a text field or with Ctrl, Cmd or Alt held", async t => {
   const w = await answering(t), { page } = await newPage(t, 1440);
-  await page.goto(`${w.origin}/app/${w.project}`);
-  await page.locator("main [data-level=project] h1").waitFor();
-  const code = page.getByPlaceholder("ABCD-EFGH").first();
+  await page.goto(`${w.origin}/app/`);
+  await hero(page).waitFor();
+  await page.getByRole("button", { name: "Board menu" }).click();
+  await page.getByRole("button", { name: /^This browser/ }).click();
+  const code = page.getByLabel("Pairing code");
   await code.focus();
   await page.keyboard.type("jk1");
   assert.equal(await code.inputValue(), "jk1", "the text field gets the letters");
-  assert.equal(await selected(page), null, "no key moves the selection while a text field has the focus");
-  await code.fill("");
+  await page.keyboard.press("Escape");
   await w.pair(page);
   await page.evaluate(() => document.activeElement?.blur());
+  const row = id => `#task?key=${encodeURIComponent(w.key(id))}`, places = await page.locator(".main [data-nav]").evaluateAll(rows => rows.map(item => item.getAttribute("href")));
   await page.keyboard.press("j");
-  assert.equal(await selected(page), w.key("G1"), "j selects the first row: the oldest question");
-  for (const key of ["j", "j"]) await page.keyboard.press(key);
-  assert.equal(await selected(page), w.key("G3"), "j moves down one row each time");
-  const rows = await page.locator(".main [data-nav]").count();
-  for (let i = 0; i < rows + 2; i++) await page.keyboard.press("j");
-  assert.equal(await page.evaluate(() => document.activeElement?.closest(".main [data-nav]") === [...document.querySelectorAll(".main [data-nav]")].filter(row => row.getClientRects().length).at(-1)), true, "j stops at the last row");
-  for (let i = 0; i < rows + 2; i++) await page.keyboard.press("k");
-  await page.keyboard.press("j"); await page.keyboard.press("k");
-  assert.equal(await selected(page), w.key("G1"), "k moves up");
+  assert.equal(await selected(page), places[0], "j selects the first row");
+  for (let i = 0; i < places.length + 2; i++) await page.keyboard.press("j");
+  assert.equal(await selected(page), places.at(-1), "j stops at the last row");
+  await page.keyboard.press("k");
+  assert.equal(await selected(page), places.at(-2), "k moves up");
   for (const key of ["Control+2", "Meta+2", "Alt+2", "Control+j", "Meta+j", "Alt+j"]) await page.keyboard.press(key);
-  assert.equal(await selected(page), w.key("G1"), "no key acts with Ctrl, Cmd or Alt held");
+  assert.equal(await selected(page), places.at(-2), "no key acts with Ctrl, Cmd or Alt held");
   await page.waitForTimeout(300);
   assert.equal(w.answered("G1"), null, "Ctrl, Cmd or Alt with a number answers nothing");
-  await page.locator(`${w.need("G1")} button[data-key]:not([disabled])`).first().waitFor();
+  await choices(page).first().waitFor();
   await page.keyboard.press("2");
-  assert.equal((await until(page, () => w.answered("G1")))?.answer, "no", "2 answers the selected question with its second choice");
-  await page.locator(`${w.need("G1")}, [data-answered="${w.key("G1")}"]`).getByText("You chose no").waitFor();
+  assert.equal((await until(page, () => w.answered("G1")))?.answer, "no", "2 answers the question on Now with its second choice");
 
-  const designInHeadline = page.locator(`.lv-hd${w.need("G2")}`);
-  await designInHeadline.focus();
-  assert.equal(await selected(page), w.key("G2"), "the design question is selected after it moves from the list to the headline");
+  await hero(page).locator(".q", { hasText: "Approve the design of" }).waitFor();
   await page.keyboard.press("1");
   await page.locator(".lv-decide h2", { hasText: "Approve design v1 of the receipt mail?" }).waitFor();
-  assert.match(new URL(page.url()).hash, /^#task\?key=.*T2$/, "1 on a design question opens its task page");
-  await page.keyboard.press("j");
-  assert.equal(await selected(page), w.key("G2"), "j selects the decision on the task page");
-  for (const key of ["1", "2", "3"]) await page.keyboard.press(key);
+  assert.equal(await page.evaluate(() => location.hash), row("T2"), "1 on a design question opens its task page");
+  await choices(page).first().waitFor();
+  await page.keyboard.press("1");
   await page.waitForTimeout(300);
-  assert.equal(w.answered("G2"), null, "no key answers a design question, also on its own page");
-  assert.equal(await page.locator(".lv-decide textarea").count(), 0, "and no key opens its words box");
+  assert.equal(w.answered("G2"), null, "a number with nothing selected answers nothing on a task page");
 
   await page.goto(`${w.origin}/app/#task?key=${encodeURIComponent(w.key("T3"))}`);
   await page.locator(".lv-decide h2", { hasText: "Send crash reports on their own?" }).waitFor();
+  await choices(page).first().waitFor();
   await page.keyboard.press("j");
   await page.keyboard.press("1");
   assert.equal((await until(page, () => w.answered("G3")))?.answer, "yes", "1 answers the selected decision on a task page");
   await shot(page, "keys-answered-1440");
 });
 
-test("T1397: a double click or a double press of 1 on the big sentence answers only the question on screen at the first press, on All projects and on the project page, also when the next question takes its place before the second press (the page clock stands still, so the gap is exact in the page's time); a held 1 answers once; one click answers at once and Undo takes it back", async t => {
-  const PRESSES = [["click", 60], ["click", 150], ["click", 300], ["key", 60], ["key", 150], ["key", 300]], LONGER_THAN_ANY_SETTLE = 2000, seen = [], wanted = [];
-  for (const level of ["all", "project"]) {
-    const w = await answering(t, { design: false, more: 2 * PRESSES.length + 2 }), { page } = await newPage(t, 1440), gates = Array.from({ length: 2 * PRESSES.length + 4 }, (_, i) => `G${i + 1}`);
+test("F-T1398-18, F-T1398-19, T1397: a double click or a double press of 1 answers only the question on screen at the first press, on Now and on the task page, also when the next question takes its place before the second press (the page clock stands still, so the gap is exact in the page's time); a held 1 answers once", async t => {
+  const PRESSES = [["click", 60], ["click", 300], ["key", 60], ["key", 300]], LONGER_THAN_ANY_SETTLE = 2000, seen = [], wanted = [];
+  for (const level of ["now", "task"]) {
+    const w = await answering(t, { design: false, more: PRESSES.length + 2 }), { page } = await newPage(t, 1440), gates = Array.from({ length: PRESSES.length + 4 }, (_, i) => `G${i + 1}`);
     await page.addInitScript(() => {
       const send = window.fetch;
       window.answersWithoutReply = 0;
@@ -461,29 +457,30 @@ test("T1397: a double click or a double press of 1 on the big sentence answers o
     const replied = async () => { for (let i = 0; i < 50 && await page.evaluate(() => window.answersWithoutReply); i++) await page.waitForTimeout(100); return page.evaluate(() => window.answersWithoutReply === 0); };
     const ids = () => gates.filter(id => w.answered(id)), added = before => ids().filter(id => !before.includes(id)).join(" and ");
     await page.clock.install();
-    await page.goto(`${w.origin}/app/${level === "project" ? w.project : ""}`);
+    await page.goto(`${w.origin}/app/${level === "task" ? `#task?key=${encodeURIComponent(w.key("T1"))}` : ""}`);
     await w.pair(page);
     await page.clock.pauseAt(Date.now() + LONGER_THAN_ANY_SETTLE);
-    const head = page.locator(`main [data-level=${level}] .lv-head`), question = head.locator(".lv-hd"), choice = head.locator("button[data-key]:not([disabled])").first();
-    const next = shown => head.locator(`.lv-hd[data-need]:not([data-need="${shown}"])`).waitFor();
+    const question = level === "now" ? hero(page) : page.locator(".lv-decide[data-need]").first(), choice = question.locator("button[data-key]:not([disabled])").first();
+    const words = () => question.locator(level === "now" ? ".q" : "h2").textContent();
+    const next = async shown => { for (let i = 0; i < 50 && await words() === shown; i++) await page.waitForTimeout(100); };
     const settle = async () => { for (let i = 0; i < 50 && !await choice.count(); i++) { await page.clock.runFor(LONGER_THAN_ANY_SETTLE); await page.waitForTimeout(100); } await choice.waitFor(); };
+    const gateOf = text => text === "Can a viewer copy a shared list?" ? "G1" : text === "Send crash reports on their own?" ? "G2" : `G${Number(/number (\d+)/.exec(text)[1]) + 2}`;
     for (const [how, gap] of PRESSES) {
       await settle();
-      const shown = await question.getAttribute("data-need"), before = ids(), box = await choice.boundingBox();
+      const shown = await words(), before = ids(), box = await choice.boundingBox();
       if (how === "key") await question.focus();
       const press = () => how === "click" ? page.mouse.click(box.x + box.width / 2, box.y + box.height / 2) : page.keyboard.press("1");
       await press();
       await next(shown);
-      if (how === "click" && gap === 60) await shot(page, `double-press-settling-${level}-1440`);
       await page.clock.runFor(gap);
       await press();
       assert.equal(await until(page, () => ids().length > before.length), true, `${how} at ${level}: the first press answers`);
       assert.equal(await replied(), true, "every answer that the page sent has its reply");
       seen.push(`${level}: double ${how} ${gap} ms apart answers ${added(before)}`);
-      wanted.push(`${level}: double ${how} ${gap} ms apart answers ${shown.split("/").pop()}`);
+      wanted.push(`${level}: double ${how} ${gap} ms apart answers ${gateOf(shown)}`);
     }
     await settle();
-    const held = await question.getAttribute("data-need"), before = ids();
+    const held = await words(), before = ids();
     await question.focus();
     await page.keyboard.down("1");
     await next(held);
@@ -492,209 +489,82 @@ test("T1397: a double click or a double press of 1 on the big sentence answers o
     await page.keyboard.up("1");
     assert.equal(await replied(), true, "every answer that the page sent has its reply");
     seen.push(`${level}: a held 1 that repeats after the next question settled answers ${added(before)}`);
-    wanted.push(`${level}: a held 1 that repeats after the next question settled answers ${held.split("/").pop()}`);
-
-    await settle();
-    await shot(page, `double-press-settled-${level}-1440`);
-    const shown = await question.getAttribute("data-need"), id = shown.split("/").pop();
-    if (level === "project") {
-      const listed = await page.locator(".lv-part[data-part=needs] [data-need]").evaluateAll(rows => rows.map(row => row.dataset.need));
-      assert.ok(listed.length > 0 && !listed.includes(shown), `T1396: Needs you lists the other questions, not the one in the big sentence: ${shown} in ${listed}`);
-    }
-    await choice.click();
-    assert.equal((await until(page, () => w.answered(id)))?.answer, "yes", "one click on a question that has settled answers it");
-    await page.locator(`main [data-answered="${shown}"]`).getByRole("button", { name: "Undo" }).click();
-    assert.equal(await until(page, () => w.answered(id) === null), true, "Undo takes the answer back");
+    wanted.push(`${level}: a held 1 that repeats after the next question settled answers ${gateOf(held)}`);
   }
   assert.deepEqual(seen, wanted, "each double press answers only the question on screen at its first press");
 });
 
-test("F-T1395-29 keys: when the recommended choice is not first in the logbook, it shows first on the project page and on the task page, key 1 records it and key 2 the other choice", async t => {
-  const w = await answering(t, { crashRecommend: "no" }), { page } = await newPage(t, 1440);
-  await page.goto(`${w.origin}/app/${w.project}`);
+test("F-T1395-29 keys: when the recommended choice is not first in the logbook, it shows first on Now and on the task page, key 1 records it and key 2 the other choice", async t => {
+  const w = await answering(t, { crashRecommend: "no", design: false }), { page } = await newPage(t, 1440);
+  await page.goto(`${w.origin}/app/`);
   await w.pair(page);
-  const row = page.locator(w.need("G3"));
-  await row.locator("button[data-key]:not([disabled])").first().waitFor();
-  assert.deepEqual(await row.locator("button[data-key]").allTextContents(), ["no (recommended)", "yes"], "the project page: the recommended choice first");
-  assert.deepEqual(await row.locator("button[data-key]").evaluateAll(items => items.map(item => getComputedStyle(item, "::before").display)), ["block", "block"], "F-T1396-3: in a paired browser each button shows its key number");
-  await row.focus();
+  await choices(page).first().click();
+  await hero(page).locator(".q", { hasText: "Send crash reports on their own?" }).waitFor();
+  await choices(page).first().waitFor();
+  assert.deepEqual(await choices(page).allTextContents(), ["no1", "yes2"], "Now: the recommended choice first, each with its key");
   await page.keyboard.press("1");
-  assert.equal((await until(page, () => w.answered("G3")))?.answer, "no", "1 records the first button that shows: the recommended choice, option 2 in the logbook");
-  const questionOrAnsweredRow = page.locator(`${w.need("G3")}, [data-answered="${w.key("G3")}"]`);
-  await questionOrAnsweredRow.getByRole("button", { name: "Undo" }).click();
-  assert.equal(await until(page, () => w.answered("G3") === null), true, "Undo takes the answer back");
-
+  assert.equal((await until(page, () => w.answered("G2")))?.answer, "no", "1 records the first button that shows: option 2 in the logbook");
+  await page.locator(`[data-answered="${w.key("G2")}"]`).getByRole("button", { name: "Undo" }).click();
+  assert.equal(await until(page, () => w.answered("G2") === null), true, "Undo takes the answer back");
   await page.goto(`${w.origin}/app/#task?key=${encodeURIComponent(w.key("T3"))}`);
-  const decide = page.locator(".lv-decide", { hasText: "Send crash reports on their own?" });
-  await decide.locator("button[data-key]").first().waitFor();
-  assert.deepEqual(await decide.locator("button[data-key]").allTextContents(), ["no (recommended)", "yes"], "the task page shows the same order");
+  await choices(page).first().waitFor();
+  assert.deepEqual(await choices(page).allTextContents(), ["no1", "yes2"], "the task page shows the same order");
   await page.keyboard.press("j");
   await page.keyboard.press("2");
-  assert.equal((await until(page, () => w.answered("G3")))?.answer, "yes", "2 records the second button that shows: option 1 in the logbook");
+  assert.equal((await until(page, () => w.answered("G2")))?.answer, "yes", "2 records the second button that shows: option 1 in the logbook");
 });
 
-test("T1250 keys: ? lists the keys and Esc closes the list; Enter and o open the row; u goes up and marks the row; g then i selects what needs you; g then p opens the projects", async t => {
+test("T1250 keys: ? lists the keys and Esc closes the list; o opens the row; u goes up and marks the row; g then i opens what needs you; g then p opens the projects", async t => {
   const origin = await fixture(t), { page } = await newPage(t, 1440);
-  await page.goto(`${origin}/app/${LEVELS.l1}`);
-  await page.locator("main h1", { hasText: "sample-app" }).waitFor();
+  await page.goto(`${origin}/app/#now`);
+  await hero(page).waitFor();
   await page.keyboard.press("?");
   const list = page.getByRole("dialog", { name: "Keys" });
   await list.waitFor();
-  assert.deepEqual(await list.locator("dt").allTextContents(), ["jk", "Entero", "u", "123", "g then i", "g then p", "?", "Esc"]);
+  assert.deepEqual(await list.locator("dt").allTextContents(), ["123", "jk", "Entero", "u", "g then i", "g then p", "?", "Esc"]);
   await shot(page, "keys-list-1440");
   await page.keyboard.press("Escape");
-  await list.waitFor({ state: "hidden" });
-  await page.getByRole("button", { name: "? Keys" }).click();
-  await list.waitFor();
-  await list.getByRole("button", { name: "Close" }).click();
-  await list.waitFor({ state: "hidden" });
+  await page.locator("dialog").waitFor({ state: "detached" });
 
   await page.keyboard.press("j");
-  const first = await page.evaluate(() => { const row = document.activeElement.closest("[data-nav]"); return (row.matches("a") ? row : row.querySelector("[data-open]")).getAttribute("href"); });
+  const first = await selected(page);
   await page.keyboard.press("o");
-  await page.waitForURL(url => new URL(url).hash === first);
+  await page.waitForFunction(hash => location.hash === hash, first);
   await page.goBack();
-  await page.locator("main h1", { hasText: "sample-app" }).waitFor();
+  await hero(page).waitFor();
 
-  const m1 = page.locator(`[data-part=progress] a[data-milestone="${decodeURIComponent(KEY("M1"))}"]`);
-  await m1.focus();
+  await page.goto(`${origin}/app/${LEVELS.l2}`);
+  const t3 = page.locator('[data-part=lines] a[data-task$="/T3"]');
+  await t3.focus();
   await page.keyboard.press("Enter");
-  await page.locator("main h1", { hasText: "Board redesign" }).waitFor();
+  await page.locator(".taskpage h1", { hasText: "T3" }).waitFor();
   await page.keyboard.press("u");
-  await page.locator("main h1", { hasText: "sample-app" }).waitFor();
-  assert.equal(await selected(page), `#milestone?key=${KEY("M1")}`, "u returns to the project and selects the milestone you came from");
-  assert.equal(await m1.evaluate(row => row.classList.contains("came")), true, "and marks it");
+  await page.locator("main h1", { hasText: "Board redesign" }).waitFor();
+  assert.equal(await selected(page), LEVELS.l3, "u returns to the milestone and selects the task you came from");
+  assert.equal(await t3.evaluate(row => row.classList.contains("came")), true, "and marks it");
 
   await page.keyboard.press("g"); await page.keyboard.press("i");
-  await page.locator("main [data-level=all] [data-rung=question]").waitFor();
-  assert.equal(await page.evaluate(() => !!document.activeElement.closest("[data-part=needs] [data-need]")), true, "g then i selects the question of the big sentence");
-  assert.equal(await page.evaluate(() => document.activeElement.closest("[data-need]") === document.querySelector("[data-part=needs] [data-need]")), true);
-
+  await page.locator("#question-h").waitFor();
   await page.keyboard.press("g"); await page.keyboard.press("p");
-  const menu = page.getByRole("menu", { name: "Projects" });
-  await menu.waitFor();
-  assert.ok((await menu.getByRole("menuitem").allTextContents()).some(item => item.startsWith("sample-app")), "g then p opens the list of projects");
-  await page.keyboard.press("Escape");
-  await menu.waitFor({ state: "detached" });
-  assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Projects", "Esc gives the focus back to the menu button");
+  await page.getByRole("dialog", { name: "Projects" }).locator("[data-project]", { hasText: "sample-app" }).waitFor();
 });
 
 test("T1250 keep place: Back and u return to the same scroll place and mark the row you came from", async t => {
   const origin = await fixture(t), { page } = await newPage(t, 1440);
   await page.setViewportSize({ width: 1440, height: 420 });
-  await page.goto(`${origin}/app/${LEVELS.l1}`);
-  await page.locator("main h1", { hasText: "sample-app" }).waitFor();
-  const done = page.locator("[data-part=done] a[data-task]").first();
-  await done.evaluate(row => row.scrollIntoView({ block: "center" }));
-  const y = await page.evaluate(() => scrollY), href = await done.getAttribute("href");
-  assert.ok(y > 200, `the project page scrolls: ${y}`);
-  await done.click();
-  await page.locator(".taskpage h1").waitFor();
-  await page.goBack();
-  await page.locator("main h1", { hasText: "sample-app" }).waitFor();
-  await page.waitForFunction(at => scrollY === at, y);
-  assert.equal(await selected(page), href, "Back selects the row you opened");
-  assert.equal(await done.evaluate(row => row.classList.contains("came")), true, "and marks it");
-  await shot(page, "keep-back-1440");
-
-  const m1 = page.locator(`[data-part=progress] a[data-milestone="${decodeURIComponent(KEY("M1"))}"]`);
-  await m1.evaluate(row => row.scrollIntoView({ block: "center" }));
-  const at = await page.evaluate(() => scrollY);
-  assert.ok(at > 0, `the milestone row is under the first screen: ${at}`);
-  await m1.click();
-  await page.locator("main h1", { hasText: "Board redesign" }).waitFor();
-  await page.evaluate(() => scrollTo(0, 120));
-  await page.keyboard.press("u");
-  await page.locator("main h1", { hasText: "sample-app" }).waitFor();
-  await page.waitForFunction(place => scrollY === place, at);
-  assert.equal(await selected(page), `#milestone?key=${KEY("M1")}`, "u selects the milestone you came from");
-  assert.equal(await m1.evaluate(row => row.classList.contains("came")), true, "and marks it");
-  await shot(page, "keep-up-1440");
-});
-
-for (const width of WIDTHS) {
-  test(`T1250 crumb menus at ${width} px: each part of the breadcrumb opens a menu of its siblings with their counts, by mouse and by keyboard`, async t => {
-    const origin = await fixture(t), { page } = await newPage(t, width);
-    await page.goto(`${origin}/app/${LEVELS.l3}`);
-    await page.locator(".tp-head .kind", { hasText: "Task in" }).waitFor();
-    const crumb = page.locator("header .lv-crumb");
-    assert.deepEqual(await crumb.getByRole("button").evaluateAll(list => list.map(button => [button.getAttribute("aria-label"), button.getAttribute("aria-haspopup"), button.getAttribute("aria-expanded")])),
-      [["Projects", "menu", "false"], ["Other projects", "menu", "false"], ["Other milestones", "menu", "false"]], "All projects, the project and the milestone each have a menu button");
-    const milestones = crumb.getByRole("button", { name: "Other milestones" });
-    await milestones.click();
-    const menu = page.getByRole("menu", { name: "Other milestones" });
-    await menu.waitFor();
-    assert.equal(await milestones.getAttribute("aria-expanded"), "true");
-    assert.equal(await milestones.getAttribute("aria-controls"), await menu.getAttribute("id"));
-    const items = await menu.getByRole("menuitem").evaluateAll(list => list.map(item => [item.querySelector("b").textContent, item.querySelector("span").textContent, item.getAttribute("aria-current")]));
-    const named = Object.fromEntries(items.map(([name, n, current]) => [name, [n, current]]));
-    assert.deepEqual(Object.keys(named).sort(), ["Board redesign", "No milestone", "Offline sync", "Sign-in rework"]);
-    assert.deepEqual([named["Offline sync"], named["Sign-in rework"]], [["0 of 2", null], ["2 of 2", null]], "a milestone counts its merged tasks of all");
-    assert.match(named["Board redesign"][0], /^\d+ of \d+$/);
-    assert.equal(named["Board redesign"][1], "true", "the milestone of the task is marked");
-    assert.match(named["No milestone"][0], /^\d+ open$/, "No milestone counts its open tasks");
-    assert.equal(items.at(-1)[0], "No milestone", "No milestone comes last");
-    const box = await menu.boundingBox();
-    assert.ok(box.x >= 0 && box.x + box.width <= width, `the menu fits the screen: ${JSON.stringify(box)}`);
-    await shot(page, `crumb-milestones-${width}`);
-    assert.equal(await page.evaluate(() => document.activeElement.getAttribute("role")), "menuitem", "the menu takes the focus");
-    assert.equal(await page.evaluate(() => document.activeElement.querySelector("b").textContent), "Board redesign", "the focus starts on the milestone of the task");
-    await page.keyboard.press("ArrowDown");
-    assert.equal(await page.evaluate(() => document.activeElement.querySelector("b").textContent), items[items.findIndex(([name]) => name === "Board redesign") + 1][0], "the arrow keys move in the menu");
-    await page.keyboard.press("Escape");
-    await menu.waitFor({ state: "detached" });
-    assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Other milestones", "Esc closes the menu and gives the focus back");
-
-    const projects = crumb.getByRole("button", { name: "Projects", exact: true });
-    await projects.focus();
-    await page.keyboard.press("Enter");
-    const list = page.getByRole("menu", { name: "Projects" });
-    await list.waitFor();
-    const rows = await list.getByRole("menuitem").evaluateAll(all => all.map(item => [item.querySelector("b").textContent, item.querySelector("span").textContent]));
-    assert.deepEqual(rows.map(([name]) => name), ["sample-app", "quiet-app"]);
-    assert.match(rows[0][1], /^\d+ needs? you$/, "a project with questions shows how many need you");
-    assert.equal(rows[1][1], "quiet", "a quiet project says so");
-    await list.getByRole("menuitem", { name: /quiet-app/ }).click();
-    await page.locator("main h1", { hasText: "quiet-app" }).waitFor();
-    assert.equal(await list.count(), 0, "a choice closes the menu");
-  });
-}
-
-test("T1250 phone bar at 390 px: Up, N need you and Find sit at the bottom of the first screen; the tree leaves, so switching projects is no longer 2400 px down", async t => {
-  const origin = await fixture(t), { page } = await newPage(t, 390);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(`${origin}/app/`);
-  await page.locator("main [data-level=all] [data-rung=question]").waitFor();
-  const bar = page.getByRole("navigation", { name: "Phone bar" });
-  const needs = (await page.locator("[data-part=projects] a.lv-prow").evaluateAll(rows => rows.map(row => row.children[2].innerText))).reduce((n, text) => n + [...text.matchAll(/(\d+) [a-z]+/g)].reduce((m, [, count]) => m + Number(count), 0), 0);
-  assert.ok(needs > 1, "the sample has questions");
-  assert.deepEqual(await bar.locator(":scope > a, :scope > button, .lv-mbtn").evaluateAll(list => list.map(item => [item.textContent, item.getAttribute("aria-label"), item.disabled ?? null])),
-    [["↑ Up", "Up one level", true], [`${needs} need you`, null, false], ["Find", "Find a project", false]]);
-  assert.equal(await page.locator(".side .tree").count(), 0, "the tree leaves: on All projects the table is the list of projects (Q5)");
-  const find = await bar.getByRole("button", { name: "Find a project" }).boundingBox();
-  assert.ok(find.y + find.height <= 844 && find.y > 700, `Find, the project switch, is at the bottom of the first screen, not 2400 px down: ${JSON.stringify(find)}`);
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "no sideways scroll");
-  await shot(page, "phone-bar-390");
-  await bar.getByRole("button", { name: "Find a project" }).click();
-  const menu = page.getByRole("menu", { name: "Find a project" });
-  await menu.waitFor();
-  const box = await menu.boundingBox();
-  assert.ok(box.y >= 0 && box.y + box.height <= find.y && box.x >= 0 && box.x + box.width <= 390, `the menu opens above the bar, on the screen: ${JSON.stringify(box)}`);
-  await shot(page, "phone-find-390");
-  await menu.getByRole("menuitem", { name: /sample-app/ }).click();
-  await page.locator("main h1", { hasText: "sample-app" }).waitFor();
-  await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
-  await bar.getByRole("button", { name: `${needs} need you` }).click();
-  await page.locator("main [data-level=project] [data-rung=question]").waitFor();
-  assert.equal(await page.evaluate(() => document.activeElement.closest("[data-need]") === document.querySelector("[data-part=needs] [data-need]")), true, "F-T1396-18: on a project's page, N need you counts and selects the project's own first question, in its big sentence");
   await page.goto(`${origin}/app/${LEVELS.l2}`);
   await page.locator("main h1", { hasText: "Board redesign" }).waitFor();
-  await bar.getByRole("button", { name: `${needs} need you` }).click();
-  await page.locator("main [data-level=all] [data-rung=question]").waitFor();
-  assert.equal(await page.evaluate(() => document.activeElement.closest("[data-need]") === document.querySelector("[data-part=needs] [data-need]")), true, "on a page with no big sentence, N need you opens All projects on its first question");
-  await page.goto(`${origin}/app/${LEVELS.l2}`);
-  await page.locator("main h1", { hasText: "Board redesign" }).waitFor();
-  await bar.getByRole("link", { name: "Up one level" }).click();
-  await page.locator("main h1", { hasText: "sample-app" }).waitFor();
-  assert.equal(await selected(page), `#milestone?key=${KEY("M1")}`, "Up keeps your place like u");
+  const row = page.locator("[data-part=lines] a[data-task]").last();
+  for (const [name, back] of [["Back", () => page.goBack()], ["u", () => page.keyboard.press("u")]]) {
+    await row.evaluate(item => item.scrollIntoView({ block: "center" }));
+    const y = await page.evaluate(() => scrollY), href = await row.getAttribute("href");
+    assert.ok(y > 0, `the page scrolls: ${y}`);
+    await row.click();
+    await page.locator(".taskpage h1").waitFor();
+    await back();
+    await page.locator("main h1", { hasText: "Board redesign" }).waitFor();
+    await page.waitForFunction(at => scrollY === at, y);
+    assert.equal(await selected(page), href, `${name} selects the row you opened`);
+    assert.equal(await row.evaluate(item => item.classList.contains("came")), true, "and marks it");
+  }
 });

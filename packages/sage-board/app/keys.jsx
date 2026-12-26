@@ -54,6 +54,6 @@ export function KeyList() {
   const writes = useAccess();
   return <>
     <dl className="kv">{KEYS.map(([keys, what]) => <div key={keys}><dt>{keys.split(" ").map(one => one === "then" ? " then " : <kbd key={one}>{one}</kbd>)}</dt><dd>{what}</dd></div>)}</dl>
-    <p className="muted">They work when no text field has the focus.{writes !== "paired" && " An answer needs a paired browser."}</p>
+    <p className="muted">They work when no text field has the focus.{writes === "unpaired" && " An answer needs a paired browser."}</p>
   </>;
 }

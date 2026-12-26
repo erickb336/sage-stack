@@ -1,9 +1,10 @@
 import { useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { nowLink, questionLink, taskLink } from "./address.js";
-import { LinkLost, PROJECT, answerOf, problemOf, when } from "./use-model.js";
+import { LinkLost, PROJECT, answerOf, problemOf } from "./use-model.js";
 import { DESIGN_OPTIONS, SCRIPT_PAGE_NOTE, UNKNOWN, WORDS_MAX, answerNames, chiefName, runWord } from "../../sage-core/state-words.mjs";
 import { RestoreButton, RestoreHint, day } from "./archive.jsx";
 import { chiefState, chiefSub, encodeKey } from "./task.jsx";
+import { clock, when } from "./time.js";
 
 const TOKEN_KEY = "board-token";
 const stored = { get: () => { try { return localStorage.getItem(TOKEN_KEY) ?? ""; } catch { return ""; } }, set: value => { try { value ? localStorage.setItem(TOKEN_KEY, value) : localStorage.removeItem(TOKEN_KEY); } catch {} } };
@@ -33,8 +34,7 @@ function readLink() {
 readLink();
 addEventListener("hashchange", readLink);
 const VIA = { board: "on the board", chat: "in the chat", "claude-card": "on a Claude card", "codex-card": "on a Codex card" };
-const clock = at => Number.isFinite(Date.parse(at)) ? new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) : "an unknown time";
-const clocks = text => String(text).replace(/\b\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?Z\b/g, clock);
+const clocks = text => String(text).replace(/\b\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?Z\b/g, at => clock(at));
 export const chiefOf = (chiefs, logbook, id) => chiefs.find(chief => chief.logbook === logbook && chief.id === id) ?? null;
 export const chiefLabel = (chiefs, logbook, id) => { const chief = chiefOf(chiefs, logbook, id); return chief ? `${chiefName(chief.id, chief.provider)} · ${chiefSub(chief)}` : id ?? "the chief"; };
 
@@ -359,12 +359,12 @@ function Fits({ gate, where }) {
   );
 }
 
-function Next({ model, gate }) {
-  const left = model.needs.filter(need => need.key !== gate.key), next = left.find(need => need.gate && need.logbook);
+function Next({ questions, gate }) {
+  const left = questions.filter(({ need }) => need.key !== gate.key), next = left.find(({ need }) => need.gate)?.need;
   return <p><a href={next ? questionLink(next.key) : "#needs"}>{left.length ? `Needs you · ${left.length} left${next ? `: ${next.gate}${next.owner ? ` from ${next.owner}` : ""}` : ""}` : "Nothing else needs you"}</a></p>;
 }
 
-export function QuestionView({ needKey, openId, model, theme, project }) {
+export function QuestionView({ needKey, openId, model, questions, theme, project }) {
   const { gate, problem } = useGate(needKey, model.at), writes = useAccess(), lost = useContext(LinkLost), archived = !!project?.archived;
   const [picked, setPicked] = useState(() => keptPick(needKey)), [words, setWords] = useState(""), [said, setSaid] = useState(null), [busy, setBusy] = useState(false), sending = useRef(false), closed = useRef(null), was = useRef(archived), bar = useRef(null);
   const setPick = n => { const option = n === null ? null : gate.options[n]; setPicked(option); keepPick(needKey, option); };
@@ -413,7 +413,7 @@ export function QuestionView({ needKey, openId, model, theme, project }) {
   const shelved = archived && <><p><b>{project.name} {project.archivedAt ? `was archived on ${day(project.archivedAt)}` : "is archived"}.</b> It takes no answer. Restore brings the project back where it was, and you answer here.</p>
     <p>{restore}</p></>;
   const sendBox = <div className="send" role="status">
-      {said?.ok ? <><p className="done" id="said" tabIndex={-1}>{result} {waiting}</p><Next model={model} gate={gate} /></>
+      {said?.ok ? <><p className="done" id="said" tabIndex={-1}>{result} {waiting}</p><Next questions={questions} gate={gate} /></>
         : !unanswered ? <p><span><Answered gate={gate} chiefs={model.chiefs} /></span>{gate.answered?.via === "board" && !gate.answer && <>{archived && <span>{kept}</span>} {waiting}</>}</p>
         : archived ? shelved
         : writes !== "paired" ? <PairBox />
@@ -465,7 +465,7 @@ export function QuestionView({ needKey, openId, model, theme, project }) {
           <button type="button" className="btn primary" disabled={cannotSend} onClick={send}>Send</button></>}</p>
         {wordsField}
         {archived && unanswered && !said ? <p className="said">{project.name} is archived: restore it to answer.</p>
-          : told && <><p className={`said ${tone}`}>{result} {said.ok && waiting}</p>{said.ok && <Next model={model} gate={gate} />}</>}</div>}
+          : told && <><p className={`said ${tone}`}>{result} {said.ok && waiting}</p>{said.ok && <Next questions={questions} gate={gate} />}</>}</div>}
     </article>
   );
 }

@@ -25,10 +25,10 @@ function Menu({ all, theme, flip }) {
 
 function Projects({ all, page, path }) {
   const [find, setFind] = useState(""), words = find.trim().toLowerCase(), paired = useAccess() === "paired";
-  const questions = new Map(page.projects.map(item => [item.key, item.questions])), found = all.projects.filter(project => project.name.toLowerCase().includes(words));
+  const questions = new Map(page.projects.map(item => [item.key, item.questions])), asks = project => project.archived ? project.needs : questions.get(project.key), found = all.projects.filter(project => project.name.toLowerCase().includes(words));
   const row = project => (
     <li key={project.key}>
-      <a className="mi" href={listLink(path, project.key)} onClick={closePanel} data-project={project.key}><span>{controlsShown(project.name)}<small className={questions.get(project.key) ? "am" : undefined}>{questions.get(project.key) ? plural(questions.get(project.key), "question") : plural(project.open, "open task")}</small></span></a>
+      <a className="mi" href={listLink(path, project.key)} onClick={closePanel} data-project={project.key}><span>{controlsShown(project.name)}<small className={asks(project) ? "am" : undefined}>{asks(project) ? plural(asks(project), "question") : plural(project.open, "open task")}</small></span></a>
       {project.archived ? <RestoreButton project={project} /> : <button type="button" className="lnk" aria-label={`Archive ${project.name}`} onClick={() => askArchive(project.key)}>Archive</button>}
     </li>
   );
@@ -64,9 +64,9 @@ const PAGES = {
 };
 
 function Dialog({ name, projectKey, all, ...rest }) {
-  const dialog = useRef(null), heading = useRef(null), project = all?.projects.find(item => item.key === projectKey), [title, Page] = PAGES[name];
+  const dialog = useRef(null), heading = useRef(null), access = useAccess(), project = all?.projects.find(item => item.key === projectKey), [title, Page] = PAGES[name];
   useLayoutEffect(() => { const box = dialog.current; box.showModal(); return () => box.close(); }, []);
-  useEffect(() => { heading.current.focus(); }, [name]);
+  useEffect(() => { heading.current.focus(); }, [name, access]);
   return (
     <dialog className="panel" ref={dialog} aria-labelledby="panel-h" onClose={closePanel} onClick={event => { if (event.target === dialog.current) closePanel(); }}>
       <div className="panel-top">{name === "menu" ? <span /> : <button type="button" className="b" onClick={() => openPanel("menu")}>‹ Board</button>}<button type="button" className="icb" aria-label="Close" onClick={closePanel}><Icon name="close" /></button></div>

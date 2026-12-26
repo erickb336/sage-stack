@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { AgentRing, AgentTile, Glyph, Ring, StateBadge, age, clock, runTokens, span, tokens } from "./agent.jsx";
+import { AgentRing, AgentTile, Glyph, Ring, StateBadge, age, runTokens, span, tokens } from "./agent.jsx";
 import { taskLink } from "./address.js";
 import { Name, chiefState, chiefSub, controlsShown, ofChief, readLink } from "./task.jsx";
-import { plural } from "./time.js";
-import { FLAGGED, LOOK_AT_IT, MARKS, STOPPED_NO_REPORT, chiefName, runWord } from "../../sage-core/state-words.mjs";
+import { clock, plural } from "./time.js";
+import { FLAGGED, LOOK_AT_IT, MARKS, STOPPED_NO_REPORT, chiefName, pickupNotes, runWord } from "../../sage-core/state-words.mjs";
 
 const MIN = 60_000, SEATS_MAX = 30;
 const BAR = { red: "failed", amber: "question" };
@@ -142,12 +142,13 @@ function ChiefBox({ chief, runs, failedMore, tasks, now }) {
         <span className={`badge${stopped ? "" : chief.stopped === false ? " done" : ""}`}>{chiefState(stopped ? "stopped" : chief.stopped === false ? "live" : "unknown")}</span>
         {chief.autopilot !== null && chief.autopilot !== undefined && !stopped && <span className={`badge${chief.autopilot ? " pick" : ""}`}>Autopilot {chief.autopilot ? "on" : "off"}</span>}
         {chief.waits && <span className="badge need">{MARKS["needs you"]} a question for you</span>}
+        <span className="faint">{pickupNotes(chief, at => clock(at, now))}</span>
         <span className="grow" />
         <span className="hint">{plural(leads.length, "lead")} · {running} {RUN}{queued.length > 0 && ` · ${queued.length} ${WAIT}`}</span>
       </div>
       {stopped && (
         <div className="stopped-note">
-          <p>{running || queued.length ? "No run of this chief shows activity, although the logbook lists the runs below." : "No agent is running."} Last event {clock(chief.heartbeat)}: the heartbeat stopped. Any free session can take its tasks.</p>
+          <p>{running || queued.length ? "No run of this chief shows activity, although the logbook lists the runs below." : "No agent is running."} Last event {clock(chief.heartbeat)}: the heartbeat stopped.{!chief.passedOn && " Any free session can take its tasks."}</p>
           {owned.length > 0 && <p>It owns {owned.map((task, i) => <span key={task.key}>{i > 0 && ", "}<a href={taskLink(task.key)} data-task={task.key}>{task.id} · <Name item={task} /></a></span>)}.</p>}
         </div>
       )}

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { AgentRing, age, otherCounts, span, stateText, tokens } from "./agent.jsx";
 import { MARKS, OBJECTS, UNKNOWN, chiefName as nameOf, markKept, prName, shown, taskWord } from "../../sage-core/state-words.mjs";
 import { milestoneLink, pageOf, questionLink, runLink, taskLink } from "./address.js";
+import { clock } from "./time.js";
 import { answerOf, problemOf } from "./use-model.js";
 
 export const Name = ({ item }) => <span className={item.named === false ? "tn fb" : "tn"} title={item.named === false ? "A name from the title: the chief has not named it yet" : undefined}>{controlsShown(item.name)}</span>;
@@ -14,14 +15,6 @@ const CHIEF_FACT = { live: "chief active", stopped: "chief stopped", unknown: "c
 export function ChiefDot({ stopped }) {
   const state = liveness(stopped);
   return state === "stopped" ? <span className="dot" aria-hidden="true" /> : <span className={`dot ${state}`} role="img" aria-label={`Chief ${chiefState(state)}`} title={`Chief ${chiefState(state)}`} />;
-}
-const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
-const pad = n => String(n).padStart(2, "0");
-function when(at, now) {
-  const date = new Date(at), today = new Date(now);
-  if (!at || Number.isNaN(date.getTime())) return "time not recorded";
-  const clock = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
-  return date.toDateString() === today.toDateString() ? clock : `${date.getDate()} ${MONTHS[date.getMonth()]} ${clock}`;
 }
 const hex = c => c.codePointAt(0).toString(16).padStart(4, "0");
 export const controlsShown = text => String(text ?? "").replace(/\u{1f3f4}[\u{e0030}-\u{e0039}\u{e0061}-\u{e007a}]{2,6}\u{e007f}|[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu, (c, at, all) =>
@@ -138,7 +131,7 @@ function Failed({ task }) {
     <div className="failed-run" key={run.id} role="note">
       <p className="lbl">Failed run</p>
       <p><strong>{run.role} {run.id} failed.</strong> {run.failure ? `"${controlsShown(run.failure.text)}"` : "No reason recorded."}</p>
-      {run.failure && <p className="faint">From {FROM[run.failure.from]}{run.ended && `, ${when(run.ended, task.at)}`}.</p>}
+      {run.failure && <p className="faint">From {FROM[run.failure.from]}{run.ended && `, ${clock(run.ended, task.at)}`}.</p>}
       {run.report && <a href={readLink(task.key, "report", run.id)}>Open the report of {run.id}</a>}
     </div>
   ));
@@ -300,14 +293,14 @@ function Artifacts({ task }) {
       </>}
       {files.recorded.length > 0 && <>
         <h4>Recorded pages</h4>
-        <ul className="files">{files.recorded.map((page, i) => <li key={i}>{page.state !== "gone" ? fileLink(page.file) : /\.md$/.test(page.file) ? <a href={read("page", page.file)}>{page.file}</a> : <span>{page.file}</span>}<span className={page.state === "same" ? "faint" : "need"}>{{ same: "the same as recorded", changed: "changed since it was recorded", gone: "gone from the pages folder" }[page.state]} · {when(page.at, task.at)}</span></li>)}</ul>
+        <ul className="files">{files.recorded.map((page, i) => <li key={i}>{page.state !== "gone" ? fileLink(page.file) : /\.md$/.test(page.file) ? <a href={read("page", page.file)}>{page.file}</a> : <span>{page.file}</span>}<span className={page.state === "same" ? "faint" : "need"}>{{ same: "the same as recorded", changed: "changed since it was recorded", gone: "gone from the pages folder" }[page.state]} · {clock(page.at, task.at)}</span></li>)}</ul>
       </>}
       {task.artifacts.length > 0 && <>
         <h4>Recorded artifacts</h4>
         <ul className="files">{task.artifacts.map(item => (
           <li key={item.id}>
             {item.url ? <a href={item.url} target="_blank" rel="noopener noreferrer">{controlsShown(item.label)}</a> : <span>{controlsShown(item.label)}</span>}
-            <span className="faint">{[item.type, item.run, when(item.at, task.at), item.path && (item.verified ? "in the logbook · digest checked" : "in the logbook · not checked")].filter(Boolean).join(" · ")}</span>
+            <span className="faint">{[item.type, item.run, clock(item.at, task.at), item.path && (item.verified ? "in the logbook · digest checked" : "in the logbook · not checked")].filter(Boolean).join(" · ")}</span>
             {item.path && <code>{controlsShown(item.path)}</code>}
           </li>
         ))}</ul>
@@ -318,7 +311,7 @@ function Artifacts({ task }) {
           <li key={item.run}>
             <a href={read("report", item.run)}>{item.run} · {item.role}{item.status && ` · ${controlsShown(item.status)}`}</a>
             {item.result && <span className="detail">{controlsShown(item.result)}</span>}
-            <span className="faint">{[when(item.at, task.at), item.sha && `on ${item.sha.slice(0, 7)}`].filter(Boolean).join(" · ")}</span>
+            <span className="faint">{[clock(item.at, task.at), item.sha && `on ${item.sha.slice(0, 7)}`].filter(Boolean).join(" · ")}</span>
           </li>
         ))}</ul>
       </>}
@@ -337,7 +330,7 @@ function Log({ task }) {
   if (!task.log.length) return <p className="none">No event recorded.</p>;
   return (
     <>
-      <ol className="log">{task.log.map((event, i) => <li key={i}><span className="t">{when(event.at, task.at)}</span><span className="who">{event.who}</span><span>{controlsShown(event.text)}</span></li>)}</ol>
+      <ol className="log">{task.log.map((event, i) => <li key={i}><span className="t">{clock(event.at, task.at)}</span><span className="who">{event.who}</span><span>{controlsShown(event.text)}</span></li>)}</ol>
       {task.logMore > 0 && <p className="none">{task.logMore} older events are not shown.</p>}
     </>
   );
@@ -350,7 +343,7 @@ function Decisions({ task }) {
       <li key={gate.id}>
         <p>{controlsShown(gate.question)}</p>
         <p className={gate.answer || gate.pending || !gate.waits ? "by" : "by need"}>{gate.answer ? `You answered: ${controlsShown(gate.answer)}` : gate.pending ? `You answered on the board: ${controlsShown(gate.pending)}. It waits for the chief to pick it up.` : gate.waits ? "Open: it waits for your answer." : "Not answered. No chief waits for this answer now."}{gate.recommendation && gate.waits && !gate.pending && ` Recommended: ${controlsShown(gate.recommendation)}.`}</p>
-        <p className="faint">{gate.id} · {when(gate.at, task.at)}</p>
+        <p className="faint">{gate.id} · {clock(gate.at, task.at)}</p>
       </li>
     ))}</ul>
   );

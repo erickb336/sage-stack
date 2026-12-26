@@ -48,12 +48,13 @@ const groups = page => page.locator("section.group h2").allTextContents();
 const ids = (page, group) => page.locator(`section[data-group="${group}"] li.prow .meta .mono`).allTextContents();
 const graphFile = url => /\/app\/graph-[A-Z0-9]{8}\.js$/.test(url);
 
-test("T1063: J5 is within two clicks of the Overview, and the graph's file loads only when the graph opens", async t => {
+test("T1063: J5 is within three clicks of Now, and the graph's file loads only when the graph opens", async t => {
   const { page, base, requests, problems } = await open(t);
   let clicks = 0;
   const click = async locator => { clicks++; await locator.click(); };
-  await click(page.getByRole("link", { name: /^Pull requests/ }));
-  await page.locator("main h1", { hasText: "Pull requests" }).waitFor();
+  await click(page.locator(".nav [data-bar=work]"));
+  await click(page.getByRole("link", { name: "Pull requests" }));
+  await page.locator("section.group").first().waitFor();
   assert.deepEqual(await groups(page), ["In review", "Repairing", "Ready to merge", "Waiting for another task", "Merged recently"], "T1120 S8: T8's failed checks are the chief's repair, so no PR needs you");
   assert.equal(await page.getByRole("status").filter({ hasText: /open PRs?$/ }).textContent(), "5 open PRs");
   const text = async id => (await row(page, id).innerText()).replace(/\s+/g, " ");
@@ -63,7 +64,7 @@ test("T1063: J5 is within two clicks of the Overview, and the graph's file loads
   assert.equal(requests.filter(graphFile).length, 0, "the list does not load the graph's file");
   await click(page.getByRole("button", { name: "Graph" }));
   await page.locator(".gnode").first().waitFor();
-  assert.equal(clicks, 2, "J5: Pull requests, then Graph");
+  assert.equal(clicks, 3, "J5: Work, Pull requests, then Graph");
   assert.equal(requests.filter(graphFile).length, 1, "the graph's file loads once, when the graph opens");
   assert.deepEqual(await page.locator(".gnode .g-head b").allTextContents(), ["T2 · no PR yet", "T10 · no PR yet", "PR 14 · T5", "PR 12 · T3", "PR 17 · T8", "T4 · no PR yet", "T11 · no PR yet", "PR 15 · T6", "T13 · no PR yet"]);
   assert.equal(await page.locator(".react-flow__edge.waits").count(), 4, "T6 waits for T5, T13 for T6, T4 for T2 and T11 for T10, which have no PR and are not on the page");
@@ -105,7 +106,7 @@ test("T1063: each link of the graph keeps its own line: two links never share a 
 });
 
 test("T1059, T1063: the chief filter holds on the Pull requests page: it lists only that chief's tasks, and All chiefs lists each again", async t => {
-  const { page } = await open(t, {}, "/app/#pull-requests");
+  const { page } = await open(t, {}, "/app/#pull-requests?project=sample-app-abc123");
   await row(page, "T8").waitFor();
   await page.locator('.chip[data-chief$="/C2"]').click();
   await row(page, "T8").waitFor({ state: "detached" });
@@ -126,7 +127,7 @@ test("T1063, T1083: each PR number links to GitHub, each title opens the task's 
   assert.equal(await page.evaluate(() => location.hash), `#task?key=${encodeURIComponent(KEY("T5"))}`);
   assert.equal(await page.locator(".taskpage .back").textContent(), "‹ Pull requests");
   await page.goBack();
-  assert.equal(await page.evaluate(() => location.hash), "#pull-requests?project=sample-app-abc123");
+  assert.equal(await page.evaluate(() => location.hash), "#pull-requests");
   await page.waitForFunction(key => document.activeElement?.dataset.task === key, KEY("T5"));
   await page.getByRole("button", { name: "Graph" }).click();
   await page.locator(`.gnode[data-task="${KEY("T6")}"]`).click();
@@ -162,7 +163,7 @@ test("T1063: the keyboard reaches each link of the list and the graph, and Enter
 test("T1063: text meets AA contrast on the list and the graph, in the dark and the light theme", async t => {
   const { page } = await open(t, {}, "/app/#pull-requests");
   for (const theme of ["dark", "light"]) {
-    if (theme === "light") await page.getByRole("button", { name: "Switch to the light theme" }).click();
+    if (theme === "light") await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
     await page.getByRole("button", { name: "List" }).click();
     await row(page, "T5").waitFor();
     assert.deepEqual((await page.evaluate(measureContrast)).filter(item => item.ratio < item.need), [], `${theme}, list`);
@@ -352,7 +353,7 @@ test("F-T1081-28: when the graph fails to draw, the page says so and the list st
   await page.evaluate(() => { window.ResizeObserver = class { constructor() { throw new Error("sample failure"); } }; });
   await page.getByRole("button", { name: "Graph" }).click();
   await page.getByRole("alert").filter({ hasText: "The board could not draw the graph. The list view shows each pull request." }).waitFor();
-  assert.equal(await page.locator("main h1").textContent(), "Pull requests", "the rest of the page stays");
+  assert.equal(await page.locator("main h1").textContent(), "Work", "the rest of the page stays");
   await page.getByRole("button", { name: "List" }).click();
   await row(page, "T5").waitFor();
 });

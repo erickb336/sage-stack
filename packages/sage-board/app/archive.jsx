@@ -34,7 +34,7 @@ async function send(kind, project) {
     : landed ? { kind: "partial", project, again: kind, logbooks, failed, head: `${kind === "archive" ? "Archived" : "Restored"} in ${landed} of ${logbooks} logbooks.` }
     : { kind: "failed", project, again: kind, text: result.text, head: `${word} did not save.` };
   set({ busy: null, note });
-  if (kind === "archive" && note.kind !== "failed") closePanel();
+  if (kind === "restore" || note.kind !== "failed") closePanel();
   if (result.ok) undoTimer = setTimeout(() => state.note === note && set({ note: null }), UNDO_MS);
 }
 

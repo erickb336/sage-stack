@@ -1,7 +1,8 @@
 const at24h = date => date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
+export const when = at => new Date(at).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 export const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
-export function clock(at, now) {
+export function clock(at, now = at) {
   const date = new Date(at);
   if (Number.isNaN(date.getTime())) return "a time not recorded";
   return date.toDateString() === new Date(now).toDateString() ? at24h(date) : `${date.toLocaleDateString([], { day: "numeric", month: "short" })} ${at24h(date)}`;

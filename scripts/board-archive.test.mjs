@@ -133,17 +133,14 @@ test("T1137: a paired browser archives and restores a shared, a Claude-only and 
     all = await readModel(w, all => projectOf(all, name).archived, `${name} shows archived`, join(w.dirs[name], "config.json"));
     assert.equal(projectOf(all, name).list, "archived");
     assert.ok(Date.parse(projectOf(all, name).archivedAt) > 0, "the board reads the archive date from the decisions row");
-    assert.equal(projectOf(all, name).welcome, null);
     assert.deepEqual(projectOf(all, name).kept, { tasks: 1, milestones: 0, findings: 0, answers: 0 });
-    assert.equal(projectOf(all, name).archives, 1, "the board counts each archive, so each restore has its own Welcome back");
 
     const restored = await call(w.port, "/api/restore", { headers, body: { project: key } });
     assert.equal(restored.status, 200, restored.text);
     assert.match(restored.json.text, /^Restored: the project takes new tasks and runs/);
     assert.equal(configOf(w.dirs[name]).archived, undefined);
     assert.deepEqual(archiveRows(w.dirs[name]), ["project archived", "project restored"]);
-    all = await readModel(w, all => !projectOf(all, name).archived && projectOf(all, name).welcome, `${name} shows restored`, join(w.dirs[name], "config.json"));
-    assert.ok(Date.parse(projectOf(all, name).welcome) >= Date.parse(projectOf(all, name).archivedAt), "Welcome back names the restore, after the archive");
+    all = await readModel(w, all => !projectOf(all, name).archived, `${name} shows restored`, join(w.dirs[name], "config.json"));
   }
 });
 
@@ -208,19 +205,6 @@ test("T1137: a provider write reaches only the logbook that its checkout locates
   const done = write(harbor);
   assert.equal(done.code, 0, done.text);
   assert.equal(configOf(w.dirs.harbor).archived, true);
-});
-
-test("T1137: Welcome back ends when a run starts after the restore", async t => {
-  const w = await withChanges(t), headers = await pair(w);
-  let all = await readModel(w, all => projectOf(all, "harbor"), "the board shows harbor");
-  const key = projectOf(all, "harbor").key;
-  assert.equal(projectOf(all, "harbor").welcome, null, "a project that was never archived has no Welcome back");
-  assert.equal((await call(w.port, "/api/archive", { headers, body: { project: key } })).status, 200);
-  assert.equal((await call(w.port, "/api/restore", { headers, body: { project: key } })).status, 200);
-  all = await readModel(w, all => projectOf(all, "harbor").welcome, "Welcome back shows", join(w.dirs.harbor, "config.json"));
-  claude.sage(["run", "add", "T1", "--role", "implementer", "--branch", "sage/t1-sample", "--project", w.checkouts.harbor], w.inClaude);
-  all = await readModel(w, all => projectOf(all, "harbor").welcome === null, "Welcome back ends", join(w.dirs.harbor, "runs.tsv"));
-  assert.ok(projectOf(all, "harbor").archivedAt);
 });
 
 test("T1137: a project with a Claude and a Codex logbook archives in both; when one refuses, the reply names the part that landed", async t => {

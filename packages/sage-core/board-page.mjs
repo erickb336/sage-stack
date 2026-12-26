@@ -67,7 +67,7 @@ export function headlineOf(model, clock) {
 
 const KIND_ORDER = ["problem", "asks", "moves", "still"];
 const problemOf = ({ kind, run }, clock) => kind === "run" ? `stopped ${run.ended ? clock(run.ended) : "with no report"}` : kind === "repair" ? "waits for a repair" : "has a problem";
-const quietDays = (task, now) => Math.floor((now - time(task.lastActivity)) / DAY);
+const quietDays = (task, now) => Math.floor((now - (time(task.lastActivity) ?? now)) / DAY);
 
 export function nowOf(model, { project = null, now = Date.now(), clock }) {
   const facts = factsOf(model), { live, agents } = facts, midnight = new Date(now).setHours(0, 0, 0, 0);
@@ -79,7 +79,7 @@ export function nowOf(model, { project = null, now = Date.now(), clock }) {
     : kind === "moves" ? doesNow(task) : [doesNow(task), NO_AGENT, quietDays(task, now) >= 1 && `last activity ${quietDays(task, now)} ${quietDays(task, now) === 1 ? "day" : "days"} ago`].filter(Boolean).join(" · ");
   const tasks = model.tasks.filter(task => live.has(task.project) || task.project === project).map(task => ({ task, kind: kindOf(task) })), counts = new Map([...live.keys()].map(key => [key, { moves: 0, still: 0, today: 0 }]));
   for (const { task, kind } of tasks) if (kind in (counts.get(task.project) ?? {})) counts.get(task.project)[kind]++;
-  const order = { asks: (a, b) => (asked.get(a.key) ?? Infinity) - (asked.get(b.key) ?? Infinity) || byPlan(a, b), still: (a, b) => time(a.lastActivity) - time(b.lastActivity) };
+  const order = { asks: (a, b) => (asked.get(a.key) ?? Infinity) - (asked.get(b.key) ?? Infinity) || byPlan(a, b), still: (a, b) => (time(a.lastActivity) ?? now) - (time(b.lastActivity) ?? now) };
   const of = kind => tasks.filter(item => item.kind === kind && (!project || item.task.project === project)).map(item => item.task).sort(order[kind] ?? byPlan);
   const mine = list => project ? list.filter(item => item.project === null || item.project === project) : list;
   return {

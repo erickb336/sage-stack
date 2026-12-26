@@ -54,12 +54,12 @@ function Question({ item, count, rows, now, onSent }) {
 }
 
 function Problem({ problem, count }) {
-  const { say, more, copy } = problemWords(problem), task = problem.task?.key ?? problem.need?.task?.key;
+  const { say, more, copy } = problemWords(problem), task = problem.task?.key ?? problem.need?.task?.key, milestone = problem.need?.milestone;
   return <>
     <div className="nh"><h2 className="rd">A problem</h2><span className="pill">1 of {count}</span></div>
     <p className="q">{controlsShown(say)}</p>
     {more && <p className="muted">{controlsShown(more)}</p>}
-    <div className="btns">{copy && <CopyButton text={copy} className="b calm">Copy a request for the chief</CopyButton>}{task && <a className="lnk" href={taskLink(task)}>Open the task</a>}</div>
+    <div className="btns">{copy && <CopyButton text={copy} className="b calm">Copy a request for the chief</CopyButton>}{task ? <a className="lnk" href={taskLink(task)}>Open the task</a> : milestone && <a className="lnk" href={milestoneLink(milestone)}>Open the milestone</a>}</div>
   </>;
 }
 
