@@ -210,44 +210,23 @@ test("T1159 F-T1159-41, F-T1159-43: Back to Now from a page that the bar opened 
   }
 });
 
-test("F-T1084-1: the walkthrough recorder stops at a frame with local text and writes no GIF; a clean run writes the GIF where it is told", async t => {
-  const dir = tempDir("sage-walk-record-"), fake = join(dir, "ffmpeg"), calls = join(dir, "ffmpeg.log");
-  writeFileSync(fake, `#!/usr/bin/env node\nconst fs = require("fs"), a = process.argv.slice(2);\nif (a.includes("-version")) { console.log("ffmpeg version 7.1 sample"); process.exit(0); }\nfs.appendFileSync(${JSON.stringify(calls)}, a.join(" ") + "\\n");\nfs.writeFileSync(a[a.length - 1], "GIF89a sample");\n`, { mode: 0o755 });
-  const saved = Object.fromEntries(["FFMPEG", "HOME", "USER", "LOGNAME"].map(name => [name, process.env[name]]));
-  t.after(() => { for (const [name, value] of Object.entries(saved)) if (value === undefined) delete process.env[name]; else process.env[name] = value; rmSync(dir, { recursive: true, force: true }); });
-  Object.assign(process.env, { FFMPEG: fake, HOME: join(dir, "home"), LOGNAME: "zz" });
-  const { record } = await import("./board-walkthrough.mjs");
-
-  process.env.USER = "Sample";
-  const refused = join(dir, "refused.gif");
-  await assert.rejects(record({ theme: "light", out: refused, framesDir: join(dir, "refused-frames") }), /a frame shows the local text "Sample"/);
-  assert.equal(existsSync(refused), false, "no GIF after the guard stops the run");
-  assert.equal(existsSync(calls), false, "ffmpeg never encoded");
-
-  process.env.USER = "nobody-on-the-board";
-  const out = join(dir, "walk.gif"), frames = join(dir, "frames");
-  const done = await record({ theme: "light", out, framesDir: frames });
-  assert.equal(readFileSync(out, "utf8"), "GIF89a sample", "the GIF is at the out path");
-  assert.equal(done.bytes, Buffer.byteLength("GIF89a sample"));
-  assert.equal(done.frames, readdirSync(frames).filter(name => name.endsWith(".png")).length, "the count is the frames kept");
-  assert.ok(done.frames > 100, `${done.frames} frames`);
-  assert.equal(readFileSync(calls, "utf8").trim().split("\n").length, 1, "one encode");
-});
-
-test("T1185: the tour shows every board page under its own caption, with sample data, and writes the video where it is told (at 2 fps, so CI stays fast)", async t => {
-  const dir = tempDir("sage-walk-tour-"), fake = join(dir, "ffmpeg"), calls = join(dir, "ffmpeg.log");
+test("F-T1084-1, T1185, T1649: the tour stops at a frame with local text; else it shows each view under its own caption, in at most 60 seconds, and writes the video where it is told", async t => {
+  const dir = tempDir("sage-tour-record-"), fake = join(dir, "ffmpeg"), calls = join(dir, "ffmpeg.log"), out = join(dir, "tour.mp4"), frames = join(dir, "frames");
   writeFileSync(fake, `#!/usr/bin/env node\nconst fs = require("fs"), a = process.argv.slice(2);\nif (a.includes("-version")) { console.log("ffmpeg version 7.1 sample"); process.exit(0); }\nfs.appendFileSync(${JSON.stringify(calls)}, a.join(" ") + "\\n");\nfs.writeFileSync(a[a.length - 1], "sample video");\n`, { mode: 0o755 });
   const saved = Object.fromEntries(["FFMPEG", "HOME", "USER", "LOGNAME"].map(name => [name, process.env[name]]));
   t.after(() => { for (const [name, value] of Object.entries(saved)) if (value === undefined) delete process.env[name]; else process.env[name] = value; rmSync(dir, { recursive: true, force: true }); });
-  Object.assign(process.env, { FFMPEG: fake, HOME: join(dir, "home"), USER: "nobody-on-the-board", LOGNAME: "zz" });
-  const { record } = await import("./board-walkthrough.mjs");
+  Object.assign(process.env, { FFMPEG: fake, HOME: join(dir, "home"), LOGNAME: "zz", USER: "Sample" });
+  const { record } = await import("./board-tour.mjs");
+  await assert.rejects(record({ fps: 2, out }), /a frame shows the local text "Sample"/);
+  assert.equal(existsSync(out) || existsSync(calls), false, "no video and no encode after the guard stops the run");
 
-  const out = join(dir, "tour.mp4"), done = await record({ tour: true, fps: 2, out, framesDir: join(dir, "frames") });
+  process.env.USER = "nobody-on-the-board";
+  const done = await record({ fps: 2, out, framesDir: frames });
   assert.equal(readFileSync(out, "utf8"), "sample video", "the video is at the out path");
   assert.equal(readFileSync(calls, "utf8").trim().split("\n").length, 1, "one encode");
-  const pages = { Now: "Now", "Needs you": "Now", Work: "Work", "A task": "Work", "The list": "Work", Agents: "Agents", Results: "Results", Archive: "Results" };
-  assert.deepEqual([...new Set(done.scenes.map(scene => scene.caption))], Object.keys(pages), "each page has its caption, in the order of the tour");
+  assert.equal(done.frames, readdirSync(frames).length, "the count is the frames kept");
+  const pages = { Now: "Now", "Needs you": "Now", "Your answer": "Needs you", Work: "Work", "A task": "Work", Time: "Work", Order: "Work", Jump: "Work" };
+  assert.deepEqual([...new Set(done.scenes.map(scene => scene.caption))], Object.keys(pages), "each view has its caption, in the order of the tour");
   for (const [caption, heading] of Object.entries(pages)) assert.ok(done.scenes.some(scene => scene.caption === caption && scene.heading.startsWith(heading)), `${caption}: the page ${heading} shows under its caption`);
-  assert.ok(done.scenes.some(scene => scene.caption === "Archive" && /^Sample notes/.test(scene.project)), "Archive: the tour opens the archived sample project");
-  assert.ok(done.seconds >= 30, `${done.seconds} s: a full tour, longer than the short GIF`);
+  assert.ok(done.seconds <= 60, `${done.seconds} s`);
 });

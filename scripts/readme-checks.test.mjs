@@ -204,7 +204,7 @@ test("each board picture of the README says SAMPLE DATA in its alt text, and the
   const alts = [...readme.matchAll(/<img alt="([^"]*)" src="docs\/assets\/board[^"]*"/g)].map((m) => m[1]);
   assert.ok(alts.length >= 2, "the README shows board pictures");
   for (const alt of alts) assert.match(alt, /with SAMPLE DATA/, alt);
-  assert.match(board, /\[full tour of the board\]\(docs\/assets\/board-tour\.mp4\) \(MP4, \d+ seconds, sample data\)/);
+  assert.match(board, /\[tour\]\(docs\/assets\/board-tour\.mp4\) \(\d+ seconds, sample data\)/);
 });
 
 test("the lead's helpers and the agent cap of the README and How sage works are the ones of the lead's steps and the state tool (T521, T1084, T1515)", async () => {

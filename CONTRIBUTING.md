@@ -24,7 +24,7 @@ Edit only the sources. The build makes everything else, and `npm run check` fail
 | `packages/` (shared code, and each provider's hooks, agents and skills) | `instructions/core.md` (built from `preferences/` and `writing/`) |
 | `scripts/graphics.mjs` (draws the README's graphics) | `docs/assets/*.svg` (drawn by the script) |
 | `scripts/board-shots.mjs` (takes the board screenshots) | `docs/assets/board-*.png` and `learn-*.png` (taken by the script) |
-| `scripts/board-walkthrough.mjs` (records the board walkthrough and the tour) | `docs/assets/board-walkthrough-*.gif` and `board-tour.mp4` (recorded by the script) |
+| `scripts/board-tour.mjs` (records the tour of the board) | `docs/assets/board-tour.mp4` (recorded by the script) |
 
 To add a principle, add `principles/<name>.md`. A principle adapted from pstack has `source: pstack principle-<name>`, with the credit and the pstack version and commit that it was checked against (see [Credit](#credit)).
 
@@ -126,7 +126,7 @@ To export a name from core, add one line to `packages/sage-core/index.mjs`, at i
 
 ## The board screenshots
 
-The board screenshots of the README, the [board guide](docs/guide/board.md) and [Learn sage in 5 minutes](docs/guide/learn-sage.md) come from `scripts/board-shots.mjs`. It writes sample logbooks (made-up data, from `scripts/fixtures/board-app.mjs` and `scripts/fixtures/board-walkthrough.mjs`) to a temporary folder, starts a board server on a free port with the built app, and opens each page in Playwright's Chromium. Each shot is at laptop width (1280 by 800 CSS pixels; the narrow shot is 390 by 844) and 2x, and carries a SAMPLE DATA label. It uses the same browser as the browser tests (step 7 above):
+The board screenshots of the README, the [board guide](docs/guide/board.md) and [Learn sage in 5 minutes](docs/guide/learn-sage.md) come from `scripts/board-shots.mjs`. It writes sample logbooks (made-up data, from `scripts/fixtures/board-app.mjs` and `scripts/fixtures/board-walkthrough.mjs`) to a temporary folder, starts a board server on a free port with the built app, and opens each page in Playwright's Chromium. Each shot is at laptop width (1280 by 800 CSS pixels; the narrow shot is 390 by 844) and 2x, and carries a SAMPLE DATA label. The three pictures of the README (`needs`, `moves` and `where`) show one part of a page, 560 pixels wide, so that the words stay large. It uses the same browser as the browser tests (step 7 above):
 
 ```sh
 node scripts/board-shots.mjs
@@ -134,30 +134,20 @@ node scripts/board-shots.mjs
 
 `npm run check` fails when a PNG is missing, or when the sample data changed after the last screenshots. It does not compare pixels.
 
-## The board walkthrough
+## The board tour
 
-The README's board walkthrough, `docs/assets/board-walkthrough-dark.gif`, comes from `scripts/board-walkthrough.mjs`. Make it again after a board change:
-
-```sh
-npm run walkthrough
-```
-
-The full tour of every board page, `docs/assets/board-tour.mp4`, comes from the same script. The README links it under the walkthrough. Make it again after a board change:
+The README links a film of the board, `docs/assets/board-tour.mp4`, because GitHub does not play a video of the repository in a README. Record it again after a board change:
 
 ```sh
 npm run tour
 ```
 
-- It writes the sample logbook of the screenshots (`scripts/fixtures/board-app.mjs`) to a temporary folder and starts a board server on a free port, with the built app.
-- It pairs a Playwright browser at 1320 by 800 pixels and plays one fixed path of four scenes: Now, a zoom on Needs you, the board of Work, and a click that opens one task beside it. The clip is about 12 s long and loops.
-- It records frame by frame, 20 frames a second: for each frame it sets the zoom, the cursor, the click ring, the caption and any fade, then takes one screenshot. So the clip does not depend on the speed of the machine, and the text stays sharp in a zoom.
-- ffmpeg puts a window frame around each frame: a title bar with a SAMPLE DATA label, and a caption band under the board. So the label and the caption never cover board text.
-- The board server of the walkthrough refuses every write, so the script never runs the state tool.
-- It stops when a frame shows the temporary folder, the home folder or the user name.
-- The tour adds an archived sample project, and plays eight scenes in the dark theme: Now, a zoom on Needs you, then the board of Work, one task, the list, Agents, Results and the archived project. It is about 48 s long, an H.264 MP4 of about 1.4 MB. A video in the repository does not play in a GitHub README, so the README links the file.
-- It needs ffmpeg 6 or later, to write the GIF and the MP4: on PATH, or its path in `FFMPEG` (macOS: `brew install ffmpeg`; Debian or Ubuntu: `sudo apt-get install ffmpeg`).
-- It uses Playwright's Chromium, or the browser in `--browser <path>` or `BOARD_BROWSER_PATH`. `--theme dark` or `--theme light` makes one GIF; `--frames <folder>` keeps the frames in a new or empty folder, to compare two runs.
-- Each GIF is about 5 MB. CI does not run it. Two runs make the same frames, except for the clock times on the board.
+- **What it shows:** eight scenes, each with its caption (`CAPTIONS` in `scripts/board-tour.mjs`): Now, a question on Needs you, the answer, then Work as a board, a task beside it, Time, Order and the jump box. It is an H.264 MP4 of at most 60 seconds. When its length changes, change the length in the README too.
+- **What it reads:** the sample logbook of the screenshots, in a temporary folder, through a board server on a free port with the built app.
+- **The answer is not written.** The film clicks an answer, and the board server gets a stand-in for the state tool that says yes and does nothing. So the film shows what a browser shows, and no logbook changes.
+- **It records frame by frame,** 20 frames a second, so the film does not depend on the speed of the computer. ffmpeg adds the window, with its SAMPLE DATA label, and the caption under the board.
+- **It stops** when a frame shows the temporary folder, the home folder or the user name.
+- **It needs** ffmpeg 6 or later on PATH, or its path in `FFMPEG` (macOS: `brew install ffmpeg`; Debian or Ubuntu: `sudo apt-get install ffmpeg`). It uses Playwright's Chromium, or the browser in `--browser <path>` or `BOARD_BROWSER_PATH`. `--frames <folder>` keeps the frames in a new or empty folder. CI does not record it.
 
 For board QA, `node scripts/board-sample.mjs <empty folder>` writes sample logbooks (made-up data), with sample agent slots for the Agents page. It prints the board sources as JSON.
 
