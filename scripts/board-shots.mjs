@@ -26,9 +26,9 @@ const PAGES = {
   task: [`/app/#work?open=${KEY("T3")}`, "dark", WIDE],
   design: [`/read/${b64("shared/sample-app-abc123/T10")}/design`, "dark"],
   agents: ["/app/#agents", "dark"],
-  question: [`/app/#question?key=${KEY("G4")}`, "dark"],
+  question: [`/app/#needs?q=${KEY("G4")}`, "dark"],
   reader: [`/read/${b64("shared/sample-app-abc123/T10")}/question/G4`, "dark"],
-  narrow: [`/app/#question?key=${KEY("G4")}`, "dark", PHONE],
+  narrow: [`/app/#needs?q=${KEY("G4")}`, "dark", PHONE],
   phone: ["/app/", "dark", PHONE],
 };
 for (const name of ["question", "work", "design", "agents"]) PAGES[`${name}-light`] = [PAGES[name][0].replace(/^\/read\/.*/, "$&?theme=light"), "light", ...PAGES[name].slice(2)];

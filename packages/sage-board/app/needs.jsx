@@ -5,7 +5,7 @@ import { RestoreButton } from "./archive.jsx";
 import { Ask, SentLine, UndoButton, Unsent, subjectOf } from "./answers.jsx";
 import { FilePanel, Material, designOf } from "./material.jsx";
 import { Calm, Waits } from "./now.jsx";
-import { controlsShown, encodeKey } from "./task.jsx";
+import { controlsShown, encodeKey, readLink } from "./task.jsx";
 import { ago, clock, plural } from "./time.js";
 import { answerOf, problemOf } from "./use-model.js";
 import { ANSWERED_ON, isDesign, problemWords, questionText } from "../../sage-core/state-words.mjs";
@@ -27,14 +27,15 @@ function useGate(key, at) {
 }
 
 function usePlace(q, items, all) {
-  const answered = useMemo(() => new Set(all.answered.map(item => item.key)), [all.answered]), [was, setWas] = useState({ q: null, key: null, open: null, answered });
+  const answered = useMemo(() => new Set(all.answered.map(item => item.key)), [all.answered]), [was, setWas] = useState({ q: null, key: null, open: null, answered, order: "" });
+  const order = items.map(item => item.key).join("\n"), before = was.order.split("\n");
   const isOpen = key => items.some(item => item.key === key), back = items.find(item => was.answered.has(item.key)), movesOn = was.open === "at once" || was.open && answered.has(was.key);
   let { key } = was;
-  if (q && q !== was.q) key = q;
+  if (q !== was.q) key = q ?? items[0]?.key ?? null;
   else if (back) key = back.key;
-  else if (!isOpen(key) && (!key || movesOn)) key = items[0]?.key ?? null;
+  else if (!isOpen(key) && (!key || movesOn)) key = before.slice(before.indexOf(key) + 1).find(isOpen) ?? items[0]?.key ?? null;
   const item = items.find(item => item.key === key), open = item ? item.need?.gate ? "after my answer" : "at once" : key === was.key ? was.open : null;
-  if (q !== was.q || key !== was.key || open !== was.open || answered !== was.answered) setWas({ q, key, open, answered });
+  if (q !== was.q || key !== was.key || open !== was.open || answered !== was.answered || order !== was.order) setWas({ q, key, open, answered, order });
   return key;
 }
 
@@ -73,7 +74,7 @@ function Question({ item, gate, problem, all, task, project, archived, full, now
     <Ask need={need} task={task} project={project} archived={!!archived} full={full} />
     {archived && <div className="btns"><RestoreButton project={archived} /></div>}
     {problem && <p className="muted then" role="status">The board cannot read the rest of this question now.</p>}
-    {blocks.length > 0 ? <div className="back"><Blocks blocks={blocks} /></div> : gate?.default && <p className="muted then">If you do not answer, the chief takes: {controlsShown(gate.default)}.</p>}
+    {gate?.message ? <div className="back"><Blocks blocks={blocks} /><p><a className="lnk" href={readLink(gate.task.key, "question", gate.id)}>Read the full question</a></p></div> : gate?.default && <p className="muted then">If you do not answer, the chief takes: {controlsShown(gate.default)}.</p>}
   </>;
 }
 
@@ -101,14 +102,14 @@ const Group = ({ name, children }) => children.length > 0 && <><h2 className="la
 export function Needs({ page, facts, all, project, q, file, elsewhere, now, theme, side }) {
   const { questions } = page, problems = page.problems.map(problem => ({ ...problem, say: problemWords(problem, { clock: facts.clock }).say })), items = [...questions, ...problems], key = usePlace(q, items, all), card = useRef(null), first = useRef(true);
   const item = items.find(item => item.key === key) ?? facts.asking.find(item => item.key === key), need = item?.say ? null : item?.need, asks = need?.gate || key && !item;
-  const { gate, problem } = useGate(asks ? key : null, all.at), about = item ? item.about : gate?.task.key, task = facts.tasks.get(about);
+  const { gate, problem } = useGate(asks ? key : null, `${all.at} ${!!need}`), about = item ? item.about : gate?.task.key, task = facts.tasks.get(about);
   const archived = all.projects.find(entry => entry.archived && entry.key === (item ?? task)?.project);
   const table = useMemo(() => gate && answersIn(gate.message?.blocks ?? []), [gate]), full = { gate, reading: !gate && !problem, rows: gate ? { head: table[0]?.head, rows: table.flatMap(block => block.rows) } : problem ? { rows: [] } : null };
   const sent = all.answered.filter(item => !project || item.project === project);
   useEffect(() => { if (q && key !== q) side.move(needsLink({ project, q: key })); }, [q, key]);
   useEffect(() => {
     if (!first.current) {
-      if (document.activeElement === document.body || document.activeElement?.closest(".inbox")) card.current.focus({ preventScroll: true });
+      if (document.activeElement?.matches("body, main, .inbox *")) card.current.focus({ preventScroll: true });
       if (card.current.getBoundingClientRect().top < 0) card.current.scrollIntoView({ block: "start" });
     }
     first.current = false;

@@ -72,13 +72,13 @@ test("T1061, T1064, T1644: from Now a task is one click away and what its agents
 
   await page.goto(`${base}/app/#now`);
   await page.locator(".nav [data-bar=needs]").click();
-  await page.locator("#question-h").filter({ hasText: "Can a viewer copy a shared list into their own lists?" }).waitFor();
+  await page.locator("#ask .q").filter({ hasText: "Can a viewer copy a shared list into their own lists?" }).waitFor();
   await page.getByRole("link", { name: "Read the full question" }).click();
   await page.waitForURL(new RegExp(`/read/${Buffer.from(KEY("T10")).toString("base64url")}/question/G\\d+$`));
   await page.locator("main h1").filter({ hasText: "Can a viewer copy a shared list into their own lists?" }).waitFor();
   assert.match(await page.locator("main").textContent(), /Answers.*A: yes, as a new private list.*C1's pick.*B: no/s, "the chief's pick first");
   await page.getByRole("link", { name: /Back to the question/ }).click();
-  await page.locator("#question-h").filter({ hasText: "Can a viewer copy a shared list into their own lists?" }).waitFor();
+  await page.locator("#ask .q").filter({ hasText: "Can a viewer copy a shared list into their own lists?" }).waitFor();
   assert.deepEqual(requests.filter(url => !url.startsWith(`${base}/`)), [], "no request outside 127.0.0.1");
   assert.deepEqual(problems, [], "no script error and no CSP refusal");
 });

@@ -20,6 +20,7 @@ const setLetters = value => { root.dataset.keys = value; try { localStorage.setI
 const G_WAIT = 1500;
 const typing = el => !!el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
 const shown = el => el.getClientRects().length > 0;
+const atQuestion = () => { const card = document.getElementById("ask"); card?.focus({ preventScroll: true }); return card; };
 const rows = () => [...document.querySelectorAll(".main [data-nav]")].filter(shown);
 export const rowOf = el => el?.closest?.(".main [data-nav], .panel [data-nav]") ?? null;
 export function neighbours(key) {
@@ -44,7 +45,10 @@ export function useKeys(up, side) {
       if (event.defaultPrevented || event.altKey) return;
       if (mod && key.toLowerCase() === "k") { event.preventDefault(); return openPanel("jump"); }
       if (event.ctrlKey || event.metaKey || typing(event.target) || key.length === 1 && root.dataset.keys === "off") return;
-      const over = document.querySelector("dialog[open]:not([data-home=''])"), choose = place => /^[1-3]$/.test(key) && !event.repeat && place?.querySelector(`[data-key="${key}"]`)?.click();
+      const over = document.querySelector("dialog[open]:not([data-home=''])"), choose = place => {
+        const answer = /^[1-3]$/.test(key) && !event.repeat && place?.querySelector(`[data-key="${key}"]`);
+        if (answer) { event.preventDefault(); answer.click(); }
+      };
       if (over) return choose(over);
       const open = now.current.side, g = Date.now() - now.current.g < G_WAIT, row = rowOf(document.activeElement);
       now.current.g = key === "g" && !g ? Date.now() : 0;
@@ -56,13 +60,13 @@ export function useKeys(up, side) {
       if (key === "j" || key === "k") {
         const step = key === "j" ? 1 : -1, asked = [...document.querySelectorAll(".qi")];
         if (open) { const to = neighbours(open.key)[step === 1 ? 1 : 0]; return to && open.swap(to); }
-        if (asked.length) return asked[asked.findIndex(link => link.ariaCurrent) + step]?.click();
+        if (asked.length) { atQuestion(); return asked[asked.findIndex(link => link.ariaCurrent) + step]?.click(); }
         const all = rows(), i = all.indexOf(row);
         return selectRow(all[i < 0 ? (step === 1 ? 0 : all.length - 1) : Math.max(0, Math.min(all.length - 1, i + step))]);
       }
       if (key === "u" && now.current.up) { location.hash = now.current.up; return; }
       if (row && (key === "o" || (key === "Enter" && !document.activeElement.matches("a, button")))) { event.preventDefault(); return (row.matches("a, button") ? row : row.querySelector("a"))?.click(); }
-      choose(row ?? (open ? null : document.getElementById("ask")));
+      choose(row ?? (open || !/^[1-3]$/.test(key) ? null : atQuestion()));
     };
     addEventListener("keydown", press);
     return () => removeEventListener("keydown", press);
