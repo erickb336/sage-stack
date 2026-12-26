@@ -3,8 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
 import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
-import { boardOverview, taskPanel } from "../packages/sage-core/board-overview.mjs";
-import { rowsByState } from "../packages/sage-core/board-page.mjs";
+import { boardOverview, milestoneSays, taskPanel } from "../packages/sage-core/board-overview.mjs";
 import { boardChiefs } from "../packages/sage-core/chief-live.mjs";
 import { appTables } from "./fixtures/board-app.mjs";
 
@@ -33,15 +32,8 @@ test("T1054: a milestone problem that is not a gate is in Needs you too, with no
   assert.equal(stuck.milestone, "claude/sample-app-abc123/M3", "F-T1061-26: the need names its milestone, so it can link to it");
 });
 
-test("T1054: milestones come by the top priority of their open tasks, with progress; a done milestone shows for 7 days", () => {
-  const rows = overview().milestones.map(m => [m.id, m.priority, m.state, m.merged, m.total, m.moving, m.waiting, m.needsYou]);
-  assert.deepEqual(rows, [
-    ["M2", "P0", "active", 0, 2, 0, 1, 1],
-    ["M1", "P1", "active", 1, 4, 1, 1, 0],
-    ["M3", null, "done", 2, 2, 0, 0, 0],
-  ], "T1223: a row has one state, so T10, which needs you, is not in progress too; T1263: at work counts only M1's task with a running agent");
-  const later = overview(undefined, "2026-11-19T12:00:00.000Z");
-  assert.deepEqual(later.milestones.map(m => m.id), ["M2", "M1"], "M3's last task merged 30 h before NOW, so it leaves after 7 days");
+test("T1644: the page gets each milestone with its name, goal and project, also one that is done or dropped, so a link to it always opens", () => {
+  assert.deepEqual(overview().milestones, [["M1", "Board redesign", "One board for every chief"], ["M2", "Offline sync", "Edits made offline reach the server safely"], ["M3", "Sign-in rework", "Passkeys and clearer session messages"]].map(([id, name, goal]) => ({ key: `claude/sample-app-abc123/${id}`, id, name, goal, project: "sample-app-abc123" })));
 });
 
 test("T1054, T1224: the board reads again when a merge leaves the last 24 hours; a failed run of the last 24 hours counts as flagged", () => {
@@ -98,14 +90,6 @@ test("F-T1062-29, T1135 R11: a run that failed after the model's time does not c
   assert.deepEqual(archived.projects.map(project => [project.key, project.list, project.archived]), [["sample-app-abc123", "archived", true]]);
   assert.deepEqual(archived.agents.map(book => [book.project, lookRuns(book)]), [["sample-app-abc123", ["R50"]]], "the silent lead shows on the archived project's Agents page; its failed run R1 needs no look there");
   assert.deepEqual(lookRuns(hooked({ runs: [["R50", "T2", "lead", "running", 90], ...done("lead", 80)], slots: [["R50", 40], ["R2", 1]] }).agents[0]), ["R1", "R50"], "the same lead and the failed run when the project is not archived");
-});
-
-test("F-T1065-1: a milestone names its abandoned tasks", () => {
-  const tables = appTables(NOW);
-  tables.tasks = tables.tasks.map(task => ["T3", "T4"].includes(task.id) ? { ...task, state: "abandoned" } : task);
-  const m1 = overview(tables).milestones.find(milestone => milestone.id === "M1");
-  assert.deepEqual([m1.merged, m1.total, m1.abandoned], [1, 4, ["T3", "T4"]]);
-  assert.deepEqual(overview().milestones.find(milestone => milestone.id === "M1").abandoned, []);
 });
 
 test("T1054: a stale model says so, with its problems", () => {
@@ -202,11 +186,6 @@ test("T1223: each move of the row's state chart, and abandoned goes to done from
     [["waits", "waits", "done"], ["work", "work", "done"], ["needs", "needs", "done"], ["merge", "needs", "done"]]);
 });
 
-test("T1223: a list of tasks in groups: needs you, at work and waits by priority, done newest first", () => {
-  const groups = rowsByState(overview().tasks);
-  assert.deepEqual(Object.fromEntries(Object.entries(groups).map(([state, rows]) => [state, rows.map(row => row.id)])), { needs: ["T10", "T30"], work: ["T3"], waits: ["T11", "T2", "T4"], done: ["T1", "T21", "T20"] });
-});
-
 test("T1216: a design question's need says so, so the board opens its page first; a plain question's need does not", () => {
   const tables = appTables(NOW);
   tables.gates.push({ id: "G8", task: "T30", question: "Approve design v1 of the crash screen?", options: "Approve|Approve with your words|New version", recommendation: "Approve", default: "", answer: "", at: new Date(Date.parse(NOW) - 3_600_000).toISOString(), kind: "design" });
@@ -236,24 +215,23 @@ test("F-T1216-17: a failed run that needs a look gets its red flag from the mode
   assert.equal(book.runs.filter(run => !run.look && run.status === "failed" && run.flag).length, 0, "a failed run that needs no look has no flag");
 });
 
-test("T1257: a milestone keeps every task, merged ones of any age too, in its waits-for order", () => {
+test("T1257: a milestone keeps every task, merged ones of any age too, in its waits-for order, and says its counts", () => {
   const tables = appTables(NOW);
   tables.tasks.push({ ...tables.tasks[0], id: "T14", name: "Old budget", title: "Sample old budget", state: "merged" });
   tables.decisions.push({ at: "2026-10-20T12:00:00.000Z", task: "T14", decision: "state merged", why: "sample" });
-  const { milestones, tasks } = overview(tables), m1 = milestones.find(m => m.id === "M1");
-  assert.deepEqual(m1.tasks.map((task, i) => [task.split("/").at(-1), m1.depths[i]]), [["T1", 0], ["T2", 1], ["T3", 1], ["T14", 1], ["T4", 2]], "the pilot first, then each task one line below what it waits for");
-  assert.deepEqual([m1.name, m1.says, m1.need, m1.mark], ["Board redesign", "2 of 5 tasks merged, 1 at work, 1 waiting", null, "◫"], "T1263: at work counts only the task that an agent works on");
+  const model = buildBoardModel([source(tables)], { now: NOW }), { tasks } = boardOverview(model), m1 = model.milestones.find(m => m.id === "M1");
+  assert.deepEqual(m1.tasks.map(task => task.split("/").at(-1)), ["T1", "T2", "T3", "T14", "T4"], "the pilot first, then each task after what it waits for");
+  assert.deepEqual(milestoneSays(m1, m1.tasks.map(key => model.tasks.find(task => task.key === key))), { says: "2 of 5 tasks merged, 1 at work, 1 waiting", needsYou: false }, "T1263: at work counts only the task that an agent works on");
   const t14 = tasks.find(row => row.id === "T14"), merged = new Date("2026-10-20T12:00:00.000Z");
   assert.deepEqual([t14.name, t14.named, t14.says, t14.milestone.name], ["Old budget", true, `merged ${merged.getDate()} ${merged.toLocaleString("en-US", { month: "short" })}`, "Board redesign"], "F-T1263-3: the day in the local zone, as the board makes it");
   const t4 = tasks.find(row => row.id === "T4");
-  assert.deepEqual([t4.name, t4.named, t4.says, t4.mark], ["Sample queue", false, "waits for Sample chief records", "⧗"], "a task with no name: the name from its title, and its waits by name");
-  assert.deepEqual(milestones.find(m => m.id === "M2").need, "Sample sync design needs you.");
+  assert.deepEqual([t4.name, t4.named, t4.says], ["Sample queue", false, "waits for Sample chief records"], "a task with no name: the name from its title, and its waits by name");
 });
 
-test("T1263: a merged task with an open question needs you on its row and on its milestone's need line", () => {
+test("T1263: a merged task with an open question needs you", () => {
   const tables = appTables(NOW);
   tables.tasks.push({ ...tables.tasks[0], id: "T14", name: "Old budget", title: "Sample old budget", state: "merged" });
   tables.gates.push({ id: "G14", task: "T14", question: "Keep the old budget?", options: "yes|no", recommendation: "yes", default: "", answer: "", at: NOW });
-  const { milestones, tasks } = overview(tables), m1 = milestones.find(m => m.id === "M1");
-  assert.deepEqual([tasks.find(row => row.id === "T14").mark, m1.need, m1.needsYou], ["?", "Old budget needs you.", 1]);
+  const { tasks } = overview(tables);
+  assert.equal(tasks.find(row => row.id === "T14").needsYou, true);
 });

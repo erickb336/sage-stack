@@ -134,7 +134,7 @@ function blockedGitWorld(verified, others = []) {
   return w;
 }
 const UNCHECKED = /^The merge check is not checked yet on [0-9a-f]{7}: the board is still reading the project's checkout\.$/;
-const merges = (model, name = "blocked") => model.tasks.filter(task => task.project === `${name}-abc123`).map(task => task.why);
+const merges = (model, name = "blocked") => model.tasks.filter(task => task.project === `${name}-abc123`).map(task => task.ready ? "ready" : task.merge);
 
 test("T1321 (F-T1321-2): while a checkout's files wait, a board with two verified tasks there starts in its normal time, says that the merge check is not checked yet, and checks it when the read ends", async t => {
   const w = blockedGitWorld(2);
@@ -146,7 +146,7 @@ test("T1321 (F-T1321-2): while a checkout's files wait, a board with two verifie
   const ONE_READER_START_AND_THE_CHECKS_GIT_READS_ON_A_BUSY_RUNNER = 3 * START_MS;
   w.release();
   const checked = await board.until(model => merges(model).every(why => why && !UNCHECKED.test(why)), ONE_READER_START_AND_THE_CHECKS_GIT_READS_ON_A_BUSY_RUNNER, "the model with the merge checks after the read ended");
-  for (const why of merges(checked.model)) assert.match(why, /^The merge check (?:refuses|passes on) [0-9a-f]{7}/, "the board ran the merge check when the checkout's read ended");
+  for (const why of merges(checked.model)) assert.match(why, /^(?:ready$|The merge check refuses [0-9a-f]{7})/, "the board ran the merge check when the checkout's read ended");
 });
 
 test("T1321 (F-T1321-6): a checkout whose read was stopped at the time limit is read again when its wait ends, with no other build of the board", async t => {
@@ -224,5 +224,5 @@ test("T1323 (F-T1323-4): a stop at the limit sets aside the whole slow checkout,
   const board = await startBoard(t, w, { SAGE_TEST_OUTSIDE_FOR: String(LIMIT_MS), SAGE_TEST_OUTSIDE_AGAIN: NO_LATER_READ });
   const ONE_STOP_AND_TWO_READER_STARTS_ON_A_BUSY_RUNNER_WHERE_ONE_STOP_FOR_EACH_OF_THE_6_SLOW_READS_TAKES_12_S = 2 * LIMIT_MS + START_MS;
   const checked = await board.until(model => merges(model, "zfast").length === 1 && !UNCHECKED.test(merges(model, "zfast")[0]), ONE_STOP_AND_TWO_READER_STARTS_ON_A_BUSY_RUNNER_WHERE_ONE_STOP_FOR_EACH_OF_THE_6_SLOW_READS_TAKES_12_S, "the model with the other project's merge check");
-  assert.match(merges(checked.model, "zfast")[0], /^The merge check (?:refuses|passes on) [0-9a-f]{7}/);
+  assert.match(merges(checked.model, "zfast")[0], /^(?:ready$|The merge check refuses [0-9a-f]{7})/);
 });

@@ -1,4 +1,4 @@
-import { LAPSED, LINE, PRIORITIES, boardAnswer } from "./logbook-fields.mjs";
+import { LAPSED, LINE, boardAnswer } from "./logbook-fields.mjs";
 import { milestoneName } from "./milestone-rules.mjs";
 import { isOpen, rowState } from "./board-model.mjs";
 import { needsLook } from "./agent-flag.mjs";
@@ -6,15 +6,12 @@ import { TEAM } from "./role-policy.mjs";
 import { STOP_STATES } from "./routes.mjs";
 import { cap, isKnown, milestoneSentence, runWord, taskSentence, waitText } from "./state-words.mjs";
 import { measureTotals, runMeasure } from "./usage.mjs";
-import { DAY, DONE_MS, time } from "./board-page.mjs";
+import { DAY, time } from "./board-page.mjs";
 
 const ENDED = ["merged", "concluded", "abandoned"];
 export const isMoving = task => { const row = rowState(task); return row === "work" || row === "waits" && task.state !== "framed" && isKnown(task.state); };
 const iso = value => { const at = time(value); return at === null ? null : new Date(at).toISOString(); };
 const title = text => text ? `${String(text).charAt(0).toUpperCase()}${String(text).slice(1)}` : text;
-const rank = priority => priority ? PRIORITIES.indexOf(priority) : PRIORITIES.length;
-const STATE_ORDER = ["stuck", "lost", "active", "changing", "proposed", "done"];
-const stateRank = state => STATE_ORDER.includes(state) ? STATE_ORDER.indexOf(state) : STATE_ORDER.length;
 const number = id => Number(String(id).replace(/^\D+/, "")) || 0;
 
 function everyAgent(agents) {
@@ -80,11 +77,9 @@ export function projectNames(model) {
   return new Map(projects.map(project => [project.key, count(project.name) > 1 ? `${project.name} (${project.key})` : project.name]));
 }
 
-export function milestoneSays(milestone, own, needs = true) {
+export function milestoneSays(milestone, own) {
   const lastDone = Math.max(-Infinity, ...own.map(task => time(task.completedAt)).filter(when => when !== null));
-  const counts = { state: milestone.state, merged: milestone.progress.merged, total: milestone.progress.total, abandoned: milestone.progress.abandoned, moving: own.filter(task => rowState(task) === "work").length, waiting: milestone.waiting, cannotStart: milestone.cannotStart,
-    doneAt: milestone.state === "done" && Number.isFinite(lastDone) ? new Date(lastDone).toISOString() : null };
-  return { ...counts, lastDone, ...milestoneSentence(counts, needs ? own.filter(task => rowState(task) === "needs").map(task => task.name) : []) };
+  return milestoneSentence({ state: milestone.state, merged: milestone.progress.merged, total: milestone.progress.total, abandoned: milestone.progress.abandoned, moving: own.filter(task => rowState(task) === "work").length, waiting: milestone.waiting, cannotStart: milestone.cannotStart, doneAt: lastDone });
 }
 
 const milestoneOf = milestone => milestone ? { key: milestone.key, id: milestone.id, title: milestoneName({ id: milestone.id, name: milestone.name ?? "" }), name: milestone.name || milestoneName({ id: milestone.id }) } : null;
@@ -103,7 +98,7 @@ function taskRow(task, chiefs, names) {
   const chief = chiefTag(task, chiefs), nameOf = nameIn(task, names), kept = rowsKept.get(task);
   if (kept && JSON.stringify(chief) === kept.chief && kept.names.every(([id, name]) => nameOf(id) === name)) return kept.row;
   const read = [], row = rowState(task), open = isOpen(task), nameRead = id => { const name = nameOf(id); read.push([id, name]); return name; };
-  const { says } = taskSentence(task, nameRead, row === "needs");
+  const { says } = taskSentence(task, nameRead);
   const value = {
     ...named(task), project: task.group, state: task.state, row, ended: !open, chiefMayAct: open && !STOP_STATES.includes(task.state), says,
     priority: task.priority || null, kind: task.kind || null, investigates: task.route.split(",").includes("investigate") || undefined, parts: open ? partsOf(task) : undefined, pr: task.pr || null,
@@ -184,38 +179,12 @@ export function boardOverview(model) {
   const at = time(model.at);
   const since = at - DAY;
   const recent = value => { const when = time(value); return when !== null && when > since && when <= at; };
-  const tasks = model.tasks, byKey = new Map(tasks.map(task => [task.key, task])), names = projectNames(model), taskNames = namesOf(model);
+  const tasks = model.tasks, names = projectNames(model), taskNames = namesOf(model);
 
   const needs = [...tasks.filter(task => task.visible && isKnown(task.state)).flatMap(gateNeeds), ...(model.milestoneNeeds ?? []).map(milestoneNeed)]
     .sort((a, b) => (time(a.askedAt) ?? -Infinity) - (time(b.askedAt) ?? -Infinity));
 
-  const milestones = model.milestones.filter(milestone => milestone.state !== "dropped").flatMap(milestone => {
-    const own = milestone.tasks.map(key => byKey.get(key)).filter(Boolean);
-    const open = own.filter(task => !ENDED.includes(task.state)), { lastDone, moving, doneAt, says, need, mark, tone } = milestoneSays(milestone, own);
-    if (milestone.state === "done" && !(lastDone > at - DONE_MS)) return [];
-    return [{
-      key: milestone.key,
-      id: milestone.id,
-      title: milestoneName(milestone),
-      name: milestone.name || milestoneName({ id: milestone.id }),
-      says, need, mark, tone,
-      tasks: milestone.tasks,
-      depths: milestone.depths,
-      goal: milestone.goal || null,
-      project: milestone.group,
-      state: milestone.state,
-      word: milestone.word,
-      priority: PRIORITIES.find(priority => open.some(task => task.priority === priority)) ?? null,
-      merged: milestone.progress.merged,
-      total: milestone.progress.total,
-      abandoned: milestone.progress.abandoned,
-      moving,
-      waiting: milestone.waiting,
-      needsYou: own.filter(task => rowState(task) === "needs").length + (milestone.need ? 1 : 0),
-      pilot: milestone.pilot,
-      doneAt,
-    }];
-  }).sort((a, b) => rank(a.priority) - rank(b.priority) || stateRank(a.state) - stateRank(b.state) || number(a.id) - number(b.id));
+  const milestones = model.milestones.map(milestone => ({ key: milestone.key, id: milestone.id, name: milestone.name || milestoneName({ id: milestone.id }), goal: milestone.goal || null, project: milestone.group }));
 
   const merged = tasks.filter(task => task.state === "merged" && recent(task.completedAt));
   const chiefs = (model.projects ?? []).flatMap(project => (project.chiefs ?? []).map(chief => ({ ...chief, project: project.key, logbook: chief.key.slice(0, chief.key.lastIndexOf("/")) })));

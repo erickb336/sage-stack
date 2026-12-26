@@ -37,29 +37,26 @@ async function serve(t, sources, more = {}) {
   return `http://127.0.0.1:${port}`;
 }
 
-test("T1061: the stream lists every task with its state word, priority, kind, chief tag and may-conflict flag; ended tasks are marked", t => {
+test("T1061: the stream lists every task with its priority, kind, chief tag and may-conflict flag; ended tasks are marked", t => {
   const { tasks } = boardOverview(modelOf(world(t).sources));
   const row = id => tasks.find(task => task.id === id);
   assert.deepEqual(tasks.map(task => task.id).sort(), ["T1", "T10", "T11", "T2", "T20", "T21", "T3", "T30", "T4", "T40"], "every task, ended ones too");
-  assert.deepEqual([row("T3").word, row("T3").priority, row("T3").kind, row("T3").chief, row("T3").pr, row("T3").ended], ["in progress", "P2", "providers", { id: "C2", provider: "Codex", stopped: false, waits: false }, "12", false]);
+  assert.deepEqual([row("T3").priority, row("T3").kind, row("T3").chief, row("T3").pr, row("T3").ended], ["P2", "providers", { id: "C2", provider: "Codex", stopped: false, waits: false }, "12", false]);
   assert.deepEqual(row("T3").conflicts, [{ key: KEY("T40"), id: "T40", chief: "Claude · C1" }], "T3 (C2) and T40 (C1) change src/shared.js; the chief reads as on its row (F-T1080-17)");
   assert.deepEqual(row("T40").conflicts.map(other => other.id), ["T3"]);
   assert.deepEqual(row("T2").conflicts, [], "a task with no files record has no flag");
-  assert.deepEqual([row("T1").word, row("T1").ended], ["done", true]);
-  assert.deepEqual([row("T10").word, row("T10").needsYou], ["needs you", true]);
-  assert.equal(row("T4").waits, "Waits for T2 (in progress).");
-  assert.deepEqual(row("T3").step, { label: "Review 1 of 1", status: "run" });
+  assert.equal(row("T1").ended, true);
+  assert.equal(row("T10").needsYou, true);
+  assert.equal(row("T4").waits, "after Sample chief records");
+  assert.deepEqual([row("T3").parts, row("T1").parts], [[["Review", "Checks", "done"], ["Review", "Code review", "done"], ["Review", "QA", "now"]], undefined], "the parts of its steps, for an open task only");
   assert.equal(row("T3").milestone.title, "Milestone 1: Board redesign");
   assert.equal(row("T40").milestone, null);
   assert.equal(row("T3").log, undefined, "the panel's detail is not in the stream");
 });
 
-test("T1061: the panel gives the route's steps with the current step, the clean-cycle count, the last event, the log, the decisions and the artifacts", t => {
+test("T1061: the panel gives the clean-cycle count, the log, the decisions and the artifacts", t => {
   const panel = taskPanel(modelOf(world(t).sources), KEY("T3"));
-  assert.deepEqual(panel.steps.map(step => [step.label, step.status]), [["Plan", "done"], ["Build", "done"], ["Review 1 of 1", "run"], ["Merge", "wait"]]);
-  assert.deepEqual(panel.steps[2].parts, [{ name: "checks", status: "done" }, { name: "code review", status: "done" }, { name: "QA", status: "run" }]);
   assert.deepEqual(panel.cycles, { required: 1, clean: 0, reviews: true });
-  assert.deepEqual(panel.lastEvent, { at: "2026-11-13T11:30:00.000Z", who: "R6", text: "qa started" });
   assert.deepEqual(panel.log.map(event => event.text), ["qa started", "review-clean · cycle 1 on bbbbbbb", "code-reviewer ended: done", "checks-pass · cycle 1 on bbbbbbb", "code-reviewer started", "implementer ended: done", "implementer started", "state reviewing · the PR is open", "task added · framed"], "newest first");
   assert.deepEqual(panel.decisions, [{ id: "G6", question: "Keep one limit for both providers?", answer: "A: yes", pending: null, recommendation: "A: yes", waits: false, at: "2026-11-13T04:00:00.000Z" }]);
   assert.deepEqual(panel.artifacts.map(item => [item.label, item.run, item.url]), [["Limits design note", "R7", "https://github.com/sample-owner/sample-app/pull/12"]]);
@@ -68,25 +65,13 @@ test("T1061: the panel gives the route's steps with the current step, the clean-
   assert.equal(taskPanel(modelOf(world(t).sources), KEY("T999")), null);
 });
 
-test("T1061: unknown shows as unknown: no clean-cycle count without the PR's last commit, and no last event when nothing is recorded", () => {
+test("T1061: unknown shows as unknown: no clean-cycle count without the PR's last commit", () => {
   const source = { id: "claude", label: "claude", provider: null, config: {}, diagnostics: [], hooks: { present: false, slots: [], helpers: [], problem: null },
     projects: [{ key: "claude/sample-app-abc123", source: "claude", name: "sample-app-abc123", checkout: "/sample/app", diagnostics: [], warnings: [], tables: appTables(NOW), observations: { version: 1, records: [] } }] };
   const model = buildBoardModel([source], { now: NOW });
   const review = taskPanel(model, "claude/sample-app-abc123/T3");
   assert.deepEqual(review.cycles, { required: 1, clean: null, reviews: true }, "the board does not know PR 12's head");
-  assert.equal(taskPanel(model, "claude/sample-app-abc123/T4").lastEvent, null);
   assert.equal(boardOverview(model).tasks.find(task => task.id === "T4").chief.id, null, "a logbook with no chiefs names only the provider");
-});
-
-test("T1061 (F-T1061-13): a task with no route has no steps in its row or its panel, and says why", () => {
-  const tables = appTables(NOW);
-  tables.tasks.find(task => task.id === "T2").route = "";
-  const source = { id: "claude", label: "claude", provider: null, config: {}, diagnostics: [], hooks: { present: false, slots: [], helpers: [], problem: null },
-    projects: [{ key: "claude/sample-app-abc123", source: "claude", name: "sample-app-abc123", checkout: "/sample/app", diagnostics: [], warnings: [], tables, observations: { version: 1, records: [] } }] };
-  const model = buildBoardModel([source], { now: NOW }), panel = taskPanel(model, "claude/sample-app-abc123/T2");
-  assert.deepEqual([panel.route, panel.steps, panel.now, panel.next], [[], [], ["The logbook records no route for this task, so the board shows no steps."], null]);
-  assert.equal(boardOverview(model).tasks.find(task => task.id === "T2").step, null);
-  assert.equal(boardOverview(model).tasks.find(task => task.id === "T3").step.label, "Review 1 of 1", "a task with a route keeps its step");
 });
 
 test("T1061: /app/task/<key> sends one task's panel with its pages, its own kept reports and briefs, and nothing of another task", async t => {
@@ -154,15 +139,12 @@ test("T1061 (F-T1061-29): a throw while the task route builds its answer is a 50
   assert.equal((await next.json()).id, "T3");
 });
 
-test("T1062 F-T1062-5, F-T1062-6: a queued run shows once in the task's log, as queued with its place, and the task's step names it", t => {
+test("T1062 F-T1062-5, F-T1062-6: a queued run shows once in the task's log, as queued with its place", t => {
   const { sources } = world(t, { agents: true });
   const model = modelOf(sources), panel = taskPanel(model, KEY("T41"));
   assert.deepEqual(panel.log.filter(event => event.who === "R33").map(event => [event.at, event.text]), [[new Date(Date.parse(NOW) - 2 * 60_000).toISOString(), "implementer queued for an agent slot, place 3"]],
     "one line, when it was queued: no 'started' and no 'ended' for a run that has not started");
-  assert.equal(panel.steps.find(step => step.key === "build").detail, "The implementer (run R33) waits for an agent slot: place 3 in the project's queue. It starts when a running agent ends.");
-  assert.deepEqual(panel.now, [], "the build step says it, so the panel's now lines do not repeat it");
   assert.deepEqual(taskPanel(model, KEY("T2")).log.filter(event => event.who === "R24").map(event => event.text), ["qa queued for an agent slot, place 1"]);
-  assert.match(taskPanel(model, KEY("T2")).now.join(" "), /at work/, "a running agent of the task still comes first");
 });
 
 test("T1062, T1515: the stream's agents hold running and queued runs, recent failures, and the ended helpers of running leads only, with each chief's count against the root's one limit", t => {
@@ -248,15 +230,6 @@ test("T1080 (F-T1080-4): the model gives a task with no route no steps, so the c
   assert.match(renderTaskText(model.tasks.find(item => item.id === "T3")), /Plan/, "a task with a route keeps its steps");
 });
 
-test("T1080 (F-T1080-3): the panel gives the question, the recommendation and the next step as separate lines, and does not repeat a step's own line", t => {
-  const model = modelOf(world(t).sources), waiting = taskPanel(model, KEY("T30"));
-  assert.deepEqual(waiting.now, ["Crash reports: send them on their own, or ask each time?", "I recommend: A: ask each time"]);
-  assert.ok(waiting.next, "the next step is its own field");
-  const merged = taskPanel(model, KEY("T1"));
-  assert.equal(merged.steps.at(-1).detail, "Merged.");
-  assert.deepEqual(merged.now, [], "\"Merged.\" shows once, in the Merge step");
-});
-
 test("T1080 (F-T1080-11, F-T1080-16): a task of an old logbook is marked old and read-only, and its unanswered gate waits for no one", () => {
   const old = appTables(NOW);
   old.tasks = [{ ...old.tasks.find(task => task.id === "T1"), id: "T5", title: "Sample old finished task" }, { ...old.tasks.find(task => task.id === "T2"), id: "T6", title: "Sample old open task" }];
@@ -281,13 +254,10 @@ test("T1080 (F-T1080-10, F-T1080-18): the panel lists a kept report of nearly 1 
   assert.deepEqual([panel.files.briefs.length, panel.files.unlisted], [100, { briefs: 4, reports: 0 }], "104 brief files: 100 listed, 4 counted");
 });
 
-test("T1083: /app/task/<key> gives the task page its parts: your request, the milestone's count, the tasks before and after, the brief's goal, criteria and budget, and the cost", async t => {
+test("T1083: /app/task/<key> gives the task panel its parts: your request, the brief's goal, criteria and budget, and the cost", async t => {
   const w = world(t, { agents: true, about: true }), base = await serve(t, w.sources);
   const page = await (await fetch(`${base}/app/task/${b64(KEY("T2"))}`)).json();
   assert.equal(page.request, ABOUT.request);
-  assert.deepEqual(page.progress, { goal: "One board for every chief", merged: 1, total: 4, abandoned: 0 }, "M1 has T1 to T4, and T1 is merged");
-  assert.deepEqual(page.before.map(item => [item.id, item.title, item.word]), [["T1", "Sample pinned bundle", "done"]], "T2 waits for T1");
-  assert.deepEqual(page.after.map(item => [item.id, item.title]), [["T4", "Sample queue"]], "T4 waits for T2, so T2 is needed by T4");
   assert.deepEqual([page.brief.state, page.brief.run, page.brief.goal], ["kept", "R20", ABOUT.goal], "the goal comes from the lead's brief");
   assert.deepEqual(page.brief.criteria, [{ text: ABOUT.criteria[0], by: "R45" }, { text: ABOUT.criteria[1], by: null }, { text: ABOUT.criteria[2], by: null }], "a line is met only when a passing QA or review report names it");
   assert.deepEqual([page.brief.budget.ms, page.brief.budget.tokens], [2 * 3_600_000, 1_500_000], "About 2 hours of agent time and 1.5 M tokens");
@@ -323,13 +293,4 @@ test("T1083 (F-T1083-2): a passing report meets a line only in its RESULT or EVI
 test("T1083 (F-T1083-4): a budget reads thousands separators and k or M before tokens", () => {
   for (const [text, tokens] of [["About 1 hour and 1,000,000 tokens.", 1_000_000], ["7 M tokens", 7_000_000], ["400 k tokens", 400_000], ["1.5 M tokens", 1_500_000], ["12,000 tokens", 12_000]]) assert.equal(budgetOf(text).tokens, tokens, text);
   assert.equal(budgetOf("About 1 hour and 1,000,000 tokens.").ms, 3_600_000);
-});
-
-test("T1224 (F-T1224-8): the Tasks page colours a Look at it step amber, as a step that needs you, and a Stopped without a report step red", () => {
-  const css = readFileSync(join(ROOT, "packages/sage-board/app/board.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-  const colour = selector => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, selectors]) => selectors.split(",").map(item => item.trim()).includes(selector))
-    .flatMap(([, , body]) => [...body.matchAll(/(?:^|;)\s*color\s*:\s*([^;]+)/g)].map(match => match[1].trim())).at(-1);
-  const step = status => colour(`.step.${status}`);
-  assert.deepEqual([step("stale"), step("lost")], [step("need"), step("fail")], "stale is the step status of Look at it, lost of Stopped without a report");
-  assert.notEqual(step("need"), step("fail"));
 });

@@ -46,19 +46,18 @@ async function models(url, count, change = () => {}, wait = 30_000) {
   return seen;
 }
 
-test("T1054, T1063: each plugin carries one script, one style, one vendor file and one graph file, each under its own size budget", () => {
+test("T1054, T1063, T1644: each plugin carries one script, one style and one vendor file, each under its own size budget", () => {
   for (const plugin of PLUGINS) {
     const dir = join(ROOT, plugin, "board/app"), manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
-    assert.deepEqual(readdirSync(dir).sort(), [manifest.script, manifest.style, "manifest.json", manifest.vendor, manifest.graph].sort());
-    const sizes = Object.fromEntries(["script", "style", "vendor", "graph"].map(part => [part, statSync(join(dir, manifest[part])).size]));
-    assert.ok(sizes.graph > 100_000, "the graph file holds React Flow, so the app script does not");
+    assert.deepEqual(readdirSync(dir).sort(), [manifest.script, manifest.style, "manifest.json", manifest.vendor].sort());
+    const sizes = Object.fromEntries(["script", "style", "vendor"].map(part => [part, statSync(join(dir, manifest[part])).size]));
     assert.deepEqual(budgetProblems(sizes), [], `${plugin}: ${JSON.stringify(sizes)}`);
   }
 });
 
 test("T1054, T1063: the size budget refuses a file one byte over it, and names the part", () => {
-  for (const part of ["vendor", "graph"]) {
-    const problems = budgetProblems({ vendor: BUDGET.vendor, script: BUDGET.script, style: BUDGET.style, graph: BUDGET.graph, [part]: BUDGET[part] + 1 });
+  for (const part of ["vendor", "script", "style"]) {
+    const problems = budgetProblems({ ...BUDGET, [part]: BUDGET[part] + 1 });
     assert.equal(problems.length, 1);
     assert.match(problems[0], new RegExp(`${part} file is ${BUDGET[part] + 1} bytes, over its budget of ${BUDGET[part]} bytes`));
   }
@@ -77,14 +76,14 @@ test("T1054: /app/ serves the shell under a CSP with no inline code, no eval and
   assert.equal(policy, `default-src 'none'; script-src ${base}/app/; style-src ${base}/app/; connect-src 'self'; img-src 'self'; frame-src ${base}/read/ ${base}/pages/; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'none'`, "T1121: frames only for the reader and the pages folder");
   assert.doesNotMatch(html, /<script>|<style>|\son[a-z]+=/i, "no inline script, style or handler");
   const manifest = JSON.parse(readFileSync(join(ROOT, "plugins/sage/board/app/manifest.json"), "utf8"));
-  for (const [part, type] of [["script", "text/javascript"], ["style", "text/css"], ["vendor", "text/javascript"], ["graph", "text/javascript"]]) {
+  for (const [part, type] of [["script", "text/javascript"], ["style", "text/css"], ["vendor", "text/javascript"]]) {
     const file = await fetch(`${base}/app/${manifest[part]}`);
     assert.equal(file.status, 200);
     assert.equal(file.headers.get("content-type"), `${type}; charset=utf-8`);
     assert.equal(file.headers.get("x-content-type-options"), "nosniff");
     assert.equal(await file.text(), readFileSync(join(ROOT, "plugins/sage/board/app", manifest[part]), "utf8"));
   }
-  for (const path of ["/app/manifest.json", "/app/../server.mjs", "/app/app.jsx", "/app/graph.jsx", "/app/vendor-AAAAAAAA.js", "/app/graph-AAAAAAAA.js"]) assert.equal((await fetch(`${base}${path}`)).status, 404, path);
+  for (const path of ["/app/manifest.json", "/app/../server.mjs", "/app/app.jsx", "/app/vendor-AAAAAAAA.js"]) assert.equal((await fetch(`${base}${path}`)).status, 404, path);
   const bare = await fetch(`${base}/app`, { redirect: "manual" });
   assert.equal(bare.status, 301);
   assert.equal(bare.headers.get("location"), "/app/");
@@ -114,7 +113,7 @@ test("T1054: the event stream sends the Overview model as JSON, and again when t
     notify(project, "change", "gates.tsv");
   });
   assert.deepEqual(first.needs.map(need => need.gate), ["G4", "G5"]);
-  assert.deepEqual(first.milestones.map(milestone => milestone.id), ["M2", "M1", "M3"]);
+  assert.deepEqual(first.milestones.map(milestone => milestone.id), ["M1", "M2", "M3"]);
   assert.equal(first.agents.reduce((n, book) => n + book.look, 0), 1, "one run with a problem flag");
   assert.equal(first.stale, false);
   assert.equal(second.needs[1].question, "Crash reports: <b>send</b> them?", "the model carries text, never HTML");
@@ -136,8 +135,8 @@ test("F-T1065-4, -12: a manifest that names a missing file leaves /app/ off, wit
   const dir = tempDir("sage-board-app-copy-", t), plugin = join(ROOT, "plugins/sage/board/app");
   const manifest = JSON.parse(readFileSync(join(plugin, "manifest.json"), "utf8"));
   mkdirSync(join(dir, "app"));
-  for (const name of ["manifest.json", manifest.script, manifest.style, manifest.vendor]) copyFileSync(join(plugin, name), join(dir, "app", name));
-  assert.equal(loadBoardApp(join(dir, "app")), null, "the graph file is missing");
+  for (const name of ["manifest.json", manifest.script, manifest.style]) copyFileSync(join(plugin, name), join(dir, "app", name));
+  assert.equal(loadBoardApp(join(dir, "app")), null, "the vendor file is missing");
   const { base } = await board(t, { app: loadBoardApp(join(dir, "app")) });
   const app = await fetch(`${base}/app/`);
   assert.equal(app.status, 503);
@@ -189,13 +188,13 @@ test("F-T1065-15, -16: a package that npm puts inside another package's folder g
   assert.deepEqual([...licencesOf(root, inputs, "the board app")], [["react-dom.txt", "react-dom 1.0.0\n\nreact-dom licence"], ["scheduler.txt", "scheduler 2.0.0\n\nnested scheduler licence"]]);
 });
 
-test("F-T1310-2: the build refuses a core file that is not the page's, also when only the graph file, which loads on demand, imports it", t => {
-  const root = tempDir("sage-board-graph-core-", t);
+test("F-T1310-2: the build refuses a core file that is not the page's", t => {
+  const root = tempDir("sage-board-core-", t);
   for (const dir of [APP_SOURCE, "packages/sage-core"]) cpSync(join(ROOT, dir), join(root, dir), { recursive: true });
   copyFileSync(join(ROOT, "package.json"), join(root, "package.json"));
   symlinkSync(join(ROOT, "node_modules"), join(root, "node_modules"));
   assert.doesNotThrow(() => buildBoardApp(root), "the copy builds as it is");
   writeFileSync(join(root, "packages/sage-core/sample-not-the-page.mjs"), "export const SAMPLE_FIELDS = [];\n");
-  appendFileSync(join(root, APP_SOURCE, "graph.jsx"), 'import { SAMPLE_FIELDS } from "../../sage-core/sample-not-the-page.mjs";\nexport const sampleFields = SAMPLE_FIELDS.length;\n');
+  appendFileSync(join(root, APP_SOURCE, "work.jsx"), 'import { SAMPLE_FIELDS } from "../../sage-core/sample-not-the-page.mjs";\nexport const sampleFields = SAMPLE_FIELDS.length;\n');
   assert.throws(() => buildBoardApp(root), { message: /^the board app imports packages\/sage-core\/sample-not-the-page\.mjs; the page may import only / });
 });

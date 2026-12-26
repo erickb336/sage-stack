@@ -146,7 +146,7 @@ test("Needs you: an open takeover gate asks its question in one line, and a stal
 
 test("old logbooks: finished tasks show in Done with their old label, a moved row is hidden, and a path that is not an old logbook folder is never read", t => {
   const w = world(t), model = modelOf(w.sources);
-  assert.deepEqual(["T316", "T96"].map(id => [card(model, id).holder, card(model, id).who, card(model, id).column]), [["Old · Claude · read-only", "claude", "done"], ["Old · Codex · read-only", "codex", "done"]]);
+  assert.deepEqual(["T316", "T96"].map(id => [card(model, id).holder, card(model, id).who, card(model, id).visible]), [["Old · Claude · read-only", "claude", true], ["Old · Codex · read-only", "codex", true]]);
   assert.ok(!model.tasks.some(item => item.id === "T90"), "the moved row shows only in the shared logbook");
   assert.match(renderTaskText(card(model, "T316")), /A finished task of the old Claude logbook\\\. It stays there, read-only/);
   writeFileSync(join(w.codexRoot, FOLDER, "decisions.tsv"), sheet(COLS.decisions, [{ at: iso(-8 * DAY), task: "T96", decision: "state concluded" }]));
@@ -521,7 +521,7 @@ test("F-T624-15 and F-T624-25: an open gate on a finished old task does not need
   assert.ok(!renderBoardText(model).includes("An open plain gate on a finished old task"), "not in Needs you");
   assert.ok(model.needsOwner.some(item => item.id === "T320"), "a gate of the shared logbook still needs you");
   const open = card(model, "T91");
-  assert.deepEqual([open.holder, open.column, open.old.finished], ["Old · Claude · read-only", "building", false]);
+  assert.deepEqual([open.holder, open.old.finished], ["Old · Claude · read-only", false]);
   assert.match(renderTaskText(open), /An open task of the old Claude logbook\\\. The move did not take it to the shared logbook\\\. It stays there/);
 });
 

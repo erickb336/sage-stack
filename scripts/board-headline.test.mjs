@@ -8,7 +8,7 @@ import { WATCH_ERROR } from "../packages/sage-board/server.mjs";
 import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
 import { readBoardSources } from "../packages/sage-core/board-reader.mjs";
 import { boardOverview, taskPanel } from "../packages/sage-core/board-overview.mjs";
-import { applyDelta, headlineOf, missingOf, modelDelta, modelParts, nowOf } from "../packages/sage-core/board-page.mjs";
+import { applyDelta, boardFacts, headlineOf, missingOf, modelDelta, modelParts, nowOf } from "../packages/sage-core/board-page.mjs";
 import { renderBoardText } from "../packages/sage-core/board-render.mjs";
 import { textProblems } from "../packages/sage-core/message-checks.mjs";
 import { TABLES } from "../packages/sage-core/logbook-fields.mjs";
@@ -30,7 +30,7 @@ const ALL_IS_WELL = ["moving", "quiet"];
 const clock = when => `clock ${when}`;
 const rungOf = label => Object.entries(HEADLINE_LABELS).find(([, words]) => label.split(" · ")[0] === words)[0];
 const headline = model => { const { label, say } = headlineOf(model, clock); return { rung: rungOf(label), label, say }; };
-const page = (model, project = null) => nowOf(model, { project, now: Date.parse(model.at), clock });
+const page = (model, project = null, now = Date.parse(model.at)) => nowOf(boardFacts({ answered: [], ...model }, { now, clock }), project);
 const problem = model => page(model).problems[0];
 const kindOf = (model, id) => page(model).rows.find(row => row.key.endsWith(`/${id}`))?.kind ?? null;
 const hasProblem = model => page(model).projects[0].problem;
@@ -226,13 +226,12 @@ test("F-T1374-84, F-T1374-88, owner G438, G439: every task state, kind of item, 
 });
 
 function ownerTextsAsTheAppReadsThem(model, raw, key) {
-  const panel = taskPanel(raw, key);
-  return { row: model.tasks.find(task => task.key === key).says, subtitle: [panel.says, panel.need].filter(Boolean).join(" "), status: panel.ended ? taskWord(panel).reason : null };
+  return { row: model.tasks.find(task => task.key === key).says, panel: taskPanel(raw, key).says };
 }
 
 const toldMoved = text => /moved to the shared logbook/.test(text ?? "") && /read-only/.test(text) && !/answer|ready|merge|needs you|waits for/i.test(text);
 
-test("T1393, F-T1393-2, F-T1393-4, F-T1393-6, F-T1393-7: the read-only old copy of a moved task asks the owner nothing, also with an open question: no need, no Needs you row or count, no headline ask, no chat board line, no \"needs you\" word and no ask in its step line, with or without a live chief; its row, task page subtitle and Status say that it moved and is read-only; its live copy's real ask still shows", () => {
+test("T1393, F-T1393-2, F-T1393-4, F-T1393-6, F-T1393-7: the read-only old copy of a moved task asks the owner nothing, also with an open question: no need, no Needs you row or count, no headline ask, no chat board line, no \"needs you\" word and no ask in its step line, with or without a live chief; its row and its panel say that it moved and is read-only; its live copy's real ask still shows", () => {
   const gates = [{ id: "G1", task: "T1", question: "Old copy question?", options: "ship|wait", recommendation: "ship", default: "", answer: "", at: at(1) }];
   const cycle = { ledger: ["checks-pass", "review-clean", "qa-pass"], gates }, OLD = `claude/${MATRIX_FOLDER}/T1`, LIVE = `shared/${MATRIX_FOLDER}/T1`, STATES = ["awaiting-you", "building", "held", "verified", "pr-ready"], failures = [];
   for (const state of STATES) for (const session of ["live", "ended"]) for (const liveState of ["building", "awaiting-you"]) {
@@ -240,8 +239,8 @@ test("T1393, F-T1393-2, F-T1393-4, F-T1393-6, F-T1393-7: the read-only old copy 
     const old = raw.tasks.find(task => task.key === OLD), loop = [old.loop.now.text, old.loop.next, ...old.loop.steps.map(step => step.detail)].join(" ");
     const got = { needs: model.needs.map(need => need.task?.key), rows: raw.needsOwner.map(task => task.key), counts: [raw.counts.needsOwner, raw.projects[0].needsOwner, model.projects[0].needs], project: page(model).projects[0].questions,
       oldRow: model.tasks.find(task => task.key === OLD).needsYou, asked: rung === "question", merge: /merge check is not checked/.test(chat), design: chat.match(/design waits for your answer/g)?.length ?? 0,
-      oldReasons: old.reasons.length, oldWord: model.tasks.find(task => task.key === OLD).word, oldNeedStep: old.loop.now.needs || old.loop.steps.some(step => step.status === "need"), oldAsksInLoop: /your answer|waits for you|question above/i.test(loop),
-      liveWord: model.tasks.find(task => task.key === LIVE).word, oldTexts: Object.entries(ownerTextsAsTheAppReadsThem(model, raw, OLD)).filter(([, text]) => !toldMoved(text)) };
+      oldReasons: old.reasons.length, oldWord: taskWord(old).word, oldNeedStep: old.loop.now.needs || old.loop.steps.some(step => step.status === "need"), oldAsksInLoop: /your answer|waits for you|question above/i.test(loop),
+      liveWord: taskWord(raw.tasks.find(task => task.key === LIVE)).word, oldTexts: Object.entries(ownerTextsAsTheAppReadsThem(model, raw, OLD)).filter(([, text]) => !toldMoved(text)) };
     const want = { needs: asks ? [LIVE] : [], rows: asks ? [LIVE] : [], counts: [asks, asks, asks], project: asks, oldRow: false, asked: !!asks, merge: false, design: asks,
       oldReasons: 0, oldWord: "in progress", oldNeedStep: false, oldAsksInLoop: false, liveWord: asks ? "needs you" : "in progress", oldTexts: [] };
     if (JSON.stringify(got) !== JSON.stringify(want)) failures.push(`old copy ${state}, chief ${session}, live copy ${liveState}: got ${JSON.stringify(got)}`);
@@ -262,14 +261,14 @@ test("T1393, F-T1393-6, F-T1393-7: the moved text is only for a moved copy: a li
   const gates = answer => [{ id: "G1", task: "T1", question: "Ship the sample change?", options: "ship|wait", recommendation: "ship", default: "", answer, at: at(1) }];
   for (const [answer, says] of [["", "in design"], ["ship", "you answered; the chief moves it on"]]) {
     const { model, raw, card } = matrixBoard("awaiting-you", { gates: gates(answer) }, "live");
-    assert.deepEqual(ownerTextsAsTheAppReadsThem(model, raw, card.key), { row: says, subtitle: answer ? says : `${says} Needs your answer.`, status: null }, answer ? "answered" : "not answered");
+    assert.deepEqual(ownerTextsAsTheAppReadsThem(model, raw, card.key), { row: says, panel: says }, answer ? "answered" : "not answered");
   }
-  const ENDED_TEXT = { merged: [/^merged \d+ \w+$/, "Merged."], concluded: [/^closed with no merge \d+ \w+$/, "Concluded."], abandoned: [/^stopped for good$/, "Stopped for good."] };
+  const ENDED_TEXT = { merged: /^merged \d+ \w+$/, concluded: /^closed with no merge \d+ \w+$/, abandoned: /^stopped for good$/ };
   for (const state of ENDED_STATES) {
     const { model, raw, card } = matrixBoard(state, { decisions: [{ at: at(0.5), task: "T1", decision: `state ${state}`, why: "" }] }, "live", "old"), told = ownerTextsAsTheAppReadsThem(model, raw, card.key);
     assert.ok(raw.tasks.find(task => task.key === card.key).old && !raw.tasks.find(task => task.key === card.key).moved, `${state}: an old task that never moved`);
-    assert.match(told.row, ENDED_TEXT[state][0], state);
-    assert.deepEqual([told.subtitle, told.status], [told.row, ENDED_TEXT[state][1]], state);
+    assert.match(told.row, ENDED_TEXT[state], state);
+    assert.equal(told.panel, told.row, state);
   }
 });
 
@@ -579,7 +578,7 @@ test("T1631 Now: the order of the rows, the words of each, and the counts", () =
 });
 
 test("T1631 Now: a started task with no agent comes last, says so, and names its last activity after one day", () => {
-  const model = shown([book(quiet())]), later = nowOf(model, { now: Date.parse(NOW) + 49 * 3_600_000, clock });
+  const model = shown([book(quiet())]), later = page(model, null, Date.parse(NOW) + 49 * 3_600_000);
   const textIn = ({ rows }, name) => rows.find(row => row.name === name).text;
   assert.deepEqual(page(model).rows.map(row => row.kind), ["still", "still", "still", "still"]);
   assert.equal(textIn(page(model), "Sample shared limits"), "in Review · no agent works on it now");
@@ -598,7 +597,7 @@ test("T1631 Now: done today starts at midnight, not 24 hours ago, and leaves out
   const midnight = new Date(2026, 10, 13).getTime(), hour = 3_600_000, when = hours => new Date(midnight + hours * hour).toISOString();
   const model = shown([book(quiet())]), done = { T1: when(-1), T20: when(1), T21: when(2) };
   const tasks = model.tasks.map(task => done[task.id] ? { ...task, doneAt: done[task.id], ...task.id === "T20" && { state: "abandoned" } } : task);
-  assert.deepEqual(nowOf({ ...model, tasks }, { now: midnight + 5 * hour, clock }).done.map(task => task.id), ["T21"]);
+  assert.deepEqual(page({ ...model, tasks }, null, midnight + 5 * hour).done.map(task => task.id), ["T21"]);
 });
 
 test("T1631 Now: a sent answer leaves the questions and keeps its row, which says that the answer is sent", () => {

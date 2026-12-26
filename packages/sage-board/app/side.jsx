@@ -58,11 +58,12 @@ const RunLine = ({ run, now }) => (
 
 function AtWork({ card, all, projectName, blind, now }) {
   const { task, quiet, kind, problem } = card, runs = all.agents.flatMap(book => book.runs).filter(run => run.task.key === task.key && (["running", "queued"].includes(run.status) || run.look && !problem));
-  if (!runs.length && !blind && kind !== "still") return null;
+  const still = kind === "still" && !runs.some(run => run.status === "queued");
+  if (!runs.length && !blind && !still) return null;
   return <Section label="At work now">
-    {blind ? <p>{CANNOT_TELL}</p> : kind === "still" && <p>{cap(NO_AGENT)}.{quiet && ` The ${quiet.replace("activity", "activity was")}.`}</p>}
+    {blind ? <p>{CANNOT_TELL}</p> : still && <p>{cap(NO_AGENT)}.{quiet && ` The ${quiet.replace("activity", "activity was")}.`}</p>}
     {runs.length > 0 && <ul>{runs.map(run => <RunLine key={run.id} run={run} now={now} />)}</ul>}
-    {!blind && kind === "still" && <CopyButton text={goOnRequest({ project: projectName, task, quiet })} className="b">Copy a request for the chief</CopyButton>}
+    {!blind && still && <CopyButton text={goOnRequest({ project: projectName, task, quiet })} className="b">Copy a request for the chief</CopyButton>}
   </Section>;
 }
 

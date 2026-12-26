@@ -92,7 +92,7 @@ function stateOf(task, kind, { problem, asked, clock }) {
 
 const NEEDS_YOU = 0, PROBLEM = 1, REPAIR = 2, MOVES = 3, NO_ONE = 4, NEXT = 5, ENDED = 6;
 export const neverHidden = card => card.rank <= REPAIR;
-const rankOf = (task, kind, asked) => task.ended ? ENDED : asked ? NEEDS_YOU : kind === "problem" || kind === "next" && task.cannotStart ? PROBLEM : task.state === "repairing" ? REPAIR : kind === "still" ? NO_ONE : kind === "next" ? NEXT : MOVES;
+const rankOf = (task, kind, asked) => asked ? NEEDS_YOU : task.ended ? ENDED : kind === "problem" || kind === "next" && task.cannotStart ? PROBLEM : task.state === "repairing" ? REPAIR : kind === "still" ? NO_ONE : kind === "next" ? NEXT : MOVES;
 const byActivity = (a, b) => b.at - a.at;
 function byCard(a, b) {
   return a.rank - b.rank || (a.rank === NEEDS_YOU ? a.turn - b.turn : a.rank === NEXT ? rank(a.task.priority) - rank(b.task.priority) || b.waiters - a.waiters
@@ -108,7 +108,7 @@ export function boardFacts(model, { now = Date.now(), clock }) {
   const countOf = task => task.ended ? "ended" : agents.get(task.key) > 0 ? "moves" : stepOf(task) === UP_NEXT ? "next" : noRuns.has(task.project) ? "unseen" : "still";
   const cards = model.tasks.map(task => {
     const count = countOf(task), problem = task.ended ? undefined : problems.get(task.key), turn = asked.get(task.key), asks = turn !== undefined;
-    const kind = task.ended ? count : problem ? "problem" : asks || answered.has(task.key) ? "asks" : count, [tag, tone] = task.ended ? [null, ""] : cardTag(task, { asked: asks, problem: problem?.kind });
+    const kind = task.ended && !asks ? count : problem ? "problem" : asks || answered.has(task.key) ? "asks" : count, [tag, tone] = task.ended && !asks ? [null, ""] : cardTag(task, { asked: asks, problem: problem?.kind });
     const today = task.ended && task.state !== "abandoned" && time(task.doneAt) >= midnight;
     return { task, count, kind, today, step: stepOf(task), rank: rankOf(task, kind, asks), turn, waiters: waiters.get(task.key) ?? 0, at: task.ended ? time(task.doneAt) ?? 0 : time(task.lastActivity) ?? now, working: agents.get(task.key) ?? 0,
       tag, tone, text: stateOf(task, kind, { problem, asked: asks, clock }), quiet: kind === "still" ? quietOf(task, now) : null, question: asks ? facts.asking[turn] : null, problem };

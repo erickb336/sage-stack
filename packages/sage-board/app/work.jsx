@@ -129,10 +129,10 @@ const Row = memo(function Row({ task, place, step, look, text, quiet, open }) {
 });
 
 const STEP_GROUPS = [
+  ["Needs you", "am", card => card.question],
   ["Stopped by you", "", card => card.task.state === "abandoned"],
   [DONE_TODAY, "", card => card.today],
   ["Done earlier", "", card => card.task.ended],
-  ["Needs you", "am", card => card.question],
   ["Stopped or cannot start", "rd", card => card.rank === PROBLEM],
   ["Ready to merge", "", card => card.task.ready],
   ["No agent works on it now", "", card => card.kind === "still"],

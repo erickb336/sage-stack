@@ -105,7 +105,7 @@ function problemLine(model, need, ref) {
 }
 function movingLine(task, tasks, ref) {
   const run = task.runs.filter(run => run.status === "running").sort((a, b) => flagRank(a.flag) - flagRank(b.flag))[0];
-  const { says, mark } = taskSentence(task, id => tasks.get(`${task.project}/${id}`)?.name ?? id, false);
+  const { says, mark } = taskSentence(task, id => tasks.get(`${task.project}/${id}`)?.name ?? id);
   const problem = task.problems?.length ? ownText(task, task.problems[0].text).split(/(?<=\.)\s/)[0].replace(/\.$/, "") : null;
   if (run && needsLook(run.flag)) ref([`${task.key}/${run.id}`, run.id]);
   const clock = !run ? "" : needsLook(run.flag) ? run.flag.text : run.flag ? run.flag.why : task.runClocks?.[run.id]?.text;
@@ -117,11 +117,11 @@ function doneText(task, today) {
 }
 function milestoneText(milestone, tasks) {
   const name = milestone.name ? cut(milestone.name) : "A milestone with no name";
-  const { says, need, mark } = milestoneSays(milestone, milestone.tasks.map(key => tasks.get(key)).filter(Boolean), false);
+  const { says, needsYou } = milestoneSays(milestone, milestone.tasks.map(key => tasks.get(key)).filter(Boolean));
   const next = milestone.state === "active" && (milestone.next ? tasks.get(milestone.next.key) : null);
   const more = milestone.state === "dropped" ? ` ${plural(milestone.open, "task")} ${milestone.open === 1 ? "is" : "are"} still in it. Ask the chief to take ${milestone.open === 1 ? "the task" : "each task"} out of the milestone.`
-    : need ? " See Needs you." : milestone.state !== "active" ? "" : next ? ` Next, ${sentence(cut(next.name))}` : " No task can move now.";
-  return `- ${mark} ${name}: ${plain(says)}.${more}`;
+    : needsYou ? " See Needs you." : milestone.state !== "active" ? "" : next ? ` Next, ${sentence(cut(next.name))}` : " No task can move now.";
+  return `- ${MARKS.milestone} ${name}: ${plain(says)}.${more}`;
 }
 const part = (label, groups, empty, grouped, extra = "") => {
   const shownGroups = groups.filter(group => group.lines.length);

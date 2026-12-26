@@ -24,22 +24,15 @@ test("T1120 S3: the problem count counts a failed run only while its task is ope
 
 test("T1120 S6: a task that waits for an abandoned task says that it cannot start, on its row and its page", t => {
   const { model, row } = sample(t);
-  assert.deepEqual([row("T211").waits, row("T211").cannotStart], ["Waits for T208 (stopped): it cannot start.", true]);
+  assert.deepEqual([row("T211").waits, row("T211").cannotStart], ["because Sample an abandoned task… was abandoned", true]);
   assert.deepEqual([row("T6")?.cannotStart ?? false, row("T305").cannotStart], [false, false], "a task with no wait that never ends is not marked");
   assert.equal(taskPanel(model, row("T211").key).cannotStart, true);
 });
 
 test("T1120 S8: failed checks on the PR head are the chief's repair: in progress, with the reason, and not in Needs you", t => {
   const { overview, row } = sample(t);
-  assert.deepEqual([row("T212").word, row("T212").needsYou, row("T212").why], ["in progress", false, "Checks failed on the recorded PR head; the chief repairs it."]);
+  assert.deepEqual([row("T212").needsYou, row("T212").repairs.map(repair => repair.text)], [false, ["Checks failed on the recorded PR head; the chief repairs it."]]);
   assert.ok(!overview.needs.some(need => need.task?.id === "T212"), "Needs you has no row that asks nothing");
-});
-
-test("T1120 S10: the task page of a task that needs an answer names the question to open", t => {
-  const { model, row } = sample(t);
-  const panel = taskPanel(model, row("T305").key);
-  assert.deepEqual([panel.question, panel.now[0]], [`${row("T305").key.slice(0, -"/T305".length)}/G4`, "Sample: picker design A, B or C?"]);
-  assert.equal(taskPanel(model, row("T212").key).question, null, "a task with no open question names none");
 });
 
 test("T1120 S11: a merged PR counts the clean cycle that the merge check carried over a clean merge of main", t => {
