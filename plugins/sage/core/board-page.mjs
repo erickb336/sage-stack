@@ -65,7 +65,7 @@ export function headlineOf(model, clock) {
   return HEADLINE[RULES.find(([, when]) => when(shown))[0]](shown);
 }
 
-const KIND_ORDER = ["problem", "asks", "moves", "still", "unseen"];
+const KIND_ORDER = ["problem", "asks", "moves", "unseen", "still"];
 const problemOf = ({ kind, run }, clock) => kind === "run" ? `stopped ${run.ended ? clock(run.ended) : "with no report"}` : kind === "repair" ? "waits for a repair" : "has a problem";
 const quietDays = (task, now) => Math.floor((now - (time(task.lastActivity) ?? now)) / DAY);
 

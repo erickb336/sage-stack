@@ -121,8 +121,8 @@ In *Naruto*, a sage stays still to gather natural energy, and sees more than in 
 
 The board shows the work of every chief, in the chat and in a browser on your Mac. Send `show board` in a chief's chat: you get a short digest, and a link that opens the board and pairs the browser. A paired browser can answer questions; until you pair, the board only reads.
 
-<img alt="The page Now of the board, with SAMPLE DATA: your work now, the oldest question with its answer buttons, the projects, and what you got today." src="docs/assets/board-light.png#gh-light-mode-only" width="100%">
-<img alt="The page Now of the board, with SAMPLE DATA: your work now, the oldest question with its answer buttons, the projects, and what you got today." src="docs/assets/board-dark.png#gh-dark-mode-only" width="100%">
+<img alt="The board, with SAMPLE DATA: your work now, a question with its answer buttons, and what you got today." src="docs/assets/board-light.png#gh-light-mode-only" width="100%">
+<img alt="The board, with SAMPLE DATA: your work now, a question with its answer buttons, and what you got today." src="docs/assets/board-dark.png#gh-dark-mode-only" width="100%">
 
 **Questions**\
 Each question shows its answers, the cost of each and the chief's pick.
