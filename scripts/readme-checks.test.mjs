@@ -198,13 +198,15 @@ test("the README names the system and Node version that CI runs, and the minimum
   assert.ok(readme.includes(`Node.js ${min20} or later (or ${min22} or later on Node ${line22}; CI runs the tests on Node ${ciNode})`), "the install steps give the minimum and the CI version");
 });
 
-test("each board picture of the README says SAMPLE DATA in its alt text, and the tour link says sample data (T467-3, G226, T1392)", () => {
+test("each board picture of the README says SAMPLE DATA in its alt text, and the tour link says sample data and the true length of the film (T467-3, G226, T1392, T1649)", () => {
   const readme = realReadme();
   const board = readme.slice(readme.indexOf("## The board"), readme.indexOf("## Learn more"));
   const alts = [...readme.matchAll(/<img alt="([^"]*)" src="docs\/assets\/board[^"]*"/g)].map((m) => m[1]);
   assert.ok(alts.length >= 2, "the README shows board pictures");
   for (const alt of alts) assert.match(alt, /with SAMPLE DATA/, alt);
-  assert.match(board, /\[full tour of the board\]\(docs\/assets\/board-tour\.mp4\) \(MP4, \d+ seconds, sample data\)/);
+  const [, says] = board.match(/\[tour\]\(docs\/assets\/board-tour\.mp4\) \((\d+) seconds, sample data\)/);
+  const film = readFileSync(join(ROOT, "docs/assets/board-tour.mp4")), header = film.indexOf("mvhd"), seconds = film.readUInt32BE(header + 20) / film.readUInt32BE(header + 16);
+  assert.ok(seconds <= 60 && Math.round(seconds) === Number(says), `the film is ${seconds} s long, and the README says ${says}`);
 });
 
 test("the lead's helpers and the agent cap of the README and How sage works are the ones of the lead's steps and the state tool (T521, T1084, T1515)", async () => {

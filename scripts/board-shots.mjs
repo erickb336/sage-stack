@@ -16,7 +16,7 @@ import { boardCommandPort } from "./fixtures/board-port.mjs";
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const KEY = id => encodeURIComponent(`shared/sample-app-abc123/${id}`);
 const b64 = text => Buffer.from(text).toString("base64url");
-const WIDE = { width: 1440, height: 900 }, PHONE = { width: 390, height: 844 };
+const WIDE = { width: 1440, height: 900 }, PHONE = { width: 390, height: 844 }, CROP = 560;
 const PAGES = {
   dark: ["/app/", "dark", "whole"],
   light: ["/app/", "light", "whole"],
@@ -33,6 +33,11 @@ const PAGES = {
   jump: ["/app/#work", "dark", WIDE, "shared"],
   narrow: [`/app/#needs?q=${KEY("G4")}`, "dark", PHONE],
   phone: ["/app/", "dark", PHONE],
+  ...Object.fromEntries(["dark", "light"].flatMap(theme => [
+    ["needs", `/app/#needs?q=${KEY("G4")}`, { width: CROP, height: 1400, part: "#ask", high: 536 }],
+    ["moves", "/app/", { width: CROP, height: 1400, part: "[data-part=work]", high: 450 }],
+    ["where", "/app/#work", { width: 961, height: 900, part: ".kan", high: 490 }],
+  ].map(([name, path, size]) => [`${name}${theme === "light" ? "-light" : ""}`, [path, theme, size]]))),
 };
 for (const name of ["question", "work", "work-time", "design", "agents"]) PAGES[`${name}-light`] = [PAGES[name][0].replace(/^\/read\/.*/, "$&?theme=light"), "light", ...PAGES[name].slice(2)];
 export const SHOTS = {
@@ -55,6 +60,13 @@ export const sampleHash = () => createHash("sha256").update(SOURCES.map(file => 
 const LABEL = `const b = document.createElement("div"); b.textContent = "SAMPLE DATA: every project, task and agent in this picture is invented.";
 b.style.cssText = "padding:6px 12px;font:600 13px system-ui,sans-serif;text-align:left;background:#b3261e;color:#fff";
 document.body.prepend(b);`;
+const labelledCrop = (part, { width, high }) => {
+  const label = document.body.firstElementChild;
+  label.style.position = "fixed";
+  const box = part.getBoundingClientRect(), x = box.x - 12, y = box.y - 12 - label.offsetHeight;
+  Object.assign(label.style, { left: `${x}px`, top: `${y}px`, width: `${width}px`, boxSizing: "border-box", zIndex: 99 });
+  return { x, y, width, height: box.y + high - y };
+};
 const LAPTOP = { width: 1280, height: 800 };
 
 function writeWalkthrough(root, stage, now) {
@@ -99,7 +111,8 @@ async function shoot(browser, { base, pair }, path, theme, size, find, file) {
     if (find) { await page.keyboard.press("/"); await page.keyboard.type(find); }
     await page.evaluate(LABEL);
     if (size === "whole") await page.setViewportSize({ ...LAPTOP, height: await page.evaluate(() => document.documentElement.scrollHeight) });
-    await page.screenshot({ path: join(ROOT, file) });
+    const clip = size.part && await page.locator(size.part).evaluate(labelledCrop, { width: CROP, high: size.high });
+    await page.screenshot({ path: join(ROOT, file), ...(clip && { clip }) });
   } finally { await context.close(); }
 }
 
