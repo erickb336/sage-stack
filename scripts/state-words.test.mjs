@@ -16,7 +16,7 @@ const failed = kind => [...clean, { task: "T1", pr: "41", sha: head, kind, cycle
 const passes = () => ({ ok: true, reason: "" });
 const refuses = () => ({ ok: false, reason: "T1 has open findings: F-T1-1. Fix them." });
 const model = ({ row, others = [], gates = [], ledger = [], records = [], landing = passes }) =>
-  buildBoardModel([{ id: "one", label: "one", diagnostics: [], config: {}, projects: [{ key: "one/sample-abcdef", name: "sample-abcdef", diagnostics: [], tables: { tasks: [row, ...others], gates, ledger }, observations: { version: 1, records } }] }], { now, landing });
+  buildBoardModel([{ id: "one", label: "one", diagnostics: [], config: {}, projects: [{ key: "one/sample-abcdef", name: "sample-abcdef", diagnostics: [], tables: { tasks: [row, ...others], gates, ledger, decisions: [] }, observations: { version: 1, records } }] }], { now, landing });
 
 const CASES = [
   ["framed: no agent works on it", { row: task("T1", "framed") }, "not started"],

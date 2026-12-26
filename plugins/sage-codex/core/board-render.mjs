@@ -160,7 +160,8 @@ export function renderBoardText(model, { port = BOARD_PORT } = {}) {
     const lines = {
       needs,
       moving: capped(moving, task => (ref([task.key, task.id], ...(task.pr ? [[`${task.key}/pr`, `PR ${task.pr}`]] : [])), [movingLine(task, tasks, ref)])),
-      done: capped(done, task => (ref([task.key, task.id], ...(task.pr ? [[`${task.key}/pr`, `PR ${task.pr}`]] : [])), [`- ${doneText(task, now.date)}`])),
+      done: [...capped(done, task => (ref([task.key, task.id], ...(task.pr ? [[`${task.key}/pr`, `PR ${task.pr}`]] : [])), [`- ${doneText(task, now.date)}`])),
+        ...(group.project?.unread ?? []).flatMap(book => book.tables.includes("decisions") ? [`- The board cannot say when a task of the ${plain(book.logbook)} logbook was done, because it cannot read decisions.tsv.`] : [])],
       milestones: [...releases.map(release => `- ${MARKS.release} Release ${cut(release.name)}: ${release.done} of ${plural(release.total, "task")} done.${release.missing ? " It is not in the logbook. Ask the chief to add it." : ""}`),
         ...milestones.map(milestone => (ref([milestone.key, milestone.id]), milestoneText(milestone, tasks)))],
     };

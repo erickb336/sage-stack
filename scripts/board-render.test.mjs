@@ -356,11 +356,11 @@ test("T1217: project headings appear only for multiple active projects, with the
   assert.match(two, /Quiet: 1 other project/);
   assert.match(partOf(two, "Needs you"), /^sage-stack\n- [\s\S]+\n\nsample-shop\n- Checkout layout\./);
   assert.equal(partOf(two, "Moving now").split("\n").filter(line => !line.startsWith("- ")).join("|"), "sage-stack||sample-shop", "Moving now names each project too");
-  projects[1].tables = { tasks: [] };
+  projects[1].tables = { tasks: [], decisions: [] };
   const one = digest(sources);
   for (const label of ["Needs you", "Moving now", "Done since yesterday", "Milestones"]) assert.ok(partOf(one, label).split("\n").every(line => /^(- |  )/.test(line)), label);
   assert.doesNotMatch(one, /Ref: sage-stack/);
-  for (const project of projects) project.tables = { tasks: [] };
+  for (const project of projects) project.tables = { tasks: [], decisions: [] };
   const empty = digest(sources);
   assert.match(empty, /### Needs you\nNothing waits for you\.\n\n### Moving now\nNo task moves now\./);
   assert.match(empty, /Quiet: 3 projects have nothing that moves or needs you\./);

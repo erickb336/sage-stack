@@ -3,11 +3,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import fs, { chmodSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, { chmodSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { syncBuiltinESMExports } from "node:module";
-import { readBoardSources } from "../packages/sage-core/board-reader.mjs";
+import { READ_LIMIT, readBoardSources } from "../packages/sage-core/board-reader.mjs";
 import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
 import { boardOverview } from "../packages/sage-core/board-overview.mjs";
 import { renderBoardText, renderTaskText } from "../packages/sage-core/board-render.mjs";
@@ -241,15 +241,13 @@ test("the server keeps its last good read, not stale, while the logbook changes,
   assert.match(JSON.stringify(await afterRename(dir, "tasks.tsv")), /Calm title/);
 });
 
-test("T1289: the server stays live while one logbook is over its read limit: the red note and Needs you name it, and a change of another project shows", async t => {
-  const w = world(t), harbor = join(w.claudeRoot, HARBOR), body = "sample proof\n".repeat(22000), sha256 = createHash("sha256").update(body).digest("hex"), at = iso(-MIN);
-  mkdirSync(join(harbor, "artifacts"));
-  writeFileSync(join(harbor, "artifacts", "proof.txt"), body);
-  writeFileSync(join(harbor, "observations.json"), JSON.stringify({ version: 1, records: Array.from({ length: 80 }, (_, i) => ({ id: `O${i + 1}`, task: "T41", kind: "artifact", source: "fixture", basis: "observed", observedAt: at, recordedAt: at, data: { type: "proof", label: `Proof ${i + 1}`, path: "artifacts/proof.txt", sha256 } })) }));
+test("T1634: the server stays live while one logbook has a file over the read limit: the red note and Needs you name it, and a change of another project shows", async t => {
+  const w = world(t), harbor = join(w.claudeRoot, HARBOR);
+  truncateSync(join(harbor, "decisions.tsv"), READ_LIMIT.file + 1);
   const { port, afterRename } = await changingBoard(t, w.sources);
   const first = await boardModel(port), group = first.projects.find(project => project.books.includes(`claude/${HARBOR}`));
   assert.deepEqual([first.stale, first.problems], [false, []], "a logbook over its limit does not hold the board at its last good read");
-  assert.deepEqual(group.unread.map(book => book.overLimit), ["its Claude logbook is larger than the board's read limit of 16 MiB for one logbook, so the board shows only the part that fits. Ask the chief to open a task that raises the limit."]);
+  assert.deepEqual(group.unread.map(book => book.overLimit), ["its Claude logbook holds decisions.tsv (32.1 MiB), over the board's read limit of 32 MiB for one file, so the board does not show the done times and decisions of its tasks. Ask the chief to open a task that raises the limit."]);
   assert.ok(first.needs.some(need => need.question === `The Claude logbook of ${group.name} is too large to read`));
   assert.match(JSON.stringify(first), /Legacy task at work/, "the part that fits shows");
   const tasks = join(w.shared, FOLDER, "tasks.tsv");

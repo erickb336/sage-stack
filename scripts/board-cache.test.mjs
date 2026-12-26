@@ -2,7 +2,7 @@ import { tempDir } from "./test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import fs, { appendFileSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import fs, { appendFileSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { join, relative, sep } from "node:path";
 import * as reader from "../packages/sage-core/board-reader.mjs";
@@ -36,7 +36,6 @@ const sheet = (columns, rows = []) => `${[columns.split(" ").join("\t"), ...rows
 const task = (id, title, state, fields = {}) => ({ id, title, size: "small", route: "build,code-review,qa", state, branch: `sage/${id.toLowerCase()}`, round: "0", priority: "P2", ...fields });
 const run = (id, taskId, role, status, started, fields = {}) => ({ id, task: taskId, role, round: "0", status, started: iso(started), ...fields });
 const live = at => `${JSON.stringify({ provider: "claude", checkout: "/sample/lantern", sageMode: true, autopilot: false, at: iso(at), onAt: iso(T0 - HOUR) })}\n`;
-const proof = "sample proof\n".repeat(22000), proofDigest = createHash("sha256").update(proof).digest("hex");
 
 function logbook(dir, rows, files = {}) {
   mkdirSync(dir, { recursive: true });
@@ -106,11 +105,10 @@ function steps(w) {
     { name: "a heartbeat", expect: "live", change: () => { const file = join(w.book, "live", "C1.json"), temp = `${file}.tmp`; writeFileSync(temp, live(w.now)); renameSync(temp, file); } },
     { name: "a write with the same bytes", expect: "same", change: () => writeFileSync(join(w.book, "decisions.tsv"), readFileSync(join(w.book, "decisions.tsv"))) },
     { name: "a damaged header", expect: "cards", change: () => { damaged = !damaged; writeFileSync(tasks, damaged ? `id\ttitle\n${harborTasks}` : harborTasks); } },
-    { name: "a logbook over the read limit", expect: "cards", change: () => {
+    { name: "a logbook with a file over the read limit", expect: "cards", change: () => {
       over = !over;
-      mkdirSync(join(w.harbor, "artifacts"), { recursive: true }); writeFileSync(join(w.harbor, "artifacts", "big.txt"), proof);
-      const records = over ? Array.from({ length: 80 }, (_, i) => ({ id: `O${i + 1}`, task: "T4", kind: "artifact", source: "fixture", basis: "observed", observedAt: iso(T0 - HOUR), recordedAt: iso(T0 - HOUR), data: { type: "proof", label: `Sample ${i + 1}`, path: "artifacts/big.txt", sha256: proofDigest } })) : [];
-      writeFileSync(join(w.harbor, "observations.json"), JSON.stringify({ version: 1, records }));
+      const file = join(w.harbor, "findings.tsv");
+      if (over) truncateSync(file, reader.READ_LIMIT.file + 1); else writeFileSync(file, sheet(COLS.findings));
     } },
     { name: "a new moved.json", expect: "cards", change: () => { moved = !moved; if (moved) writeFileSync(join(w.old, "moved.json"), "{}\n"); else rmSync(join(w.old, "moved.json")); } },
     { name: "a move record of the shared root", expect: () => moved ? "cards" : "same", change: () => {

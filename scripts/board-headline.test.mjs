@@ -570,7 +570,7 @@ test("F-T1374-28, F-T1374-29: a problem with no project shows what the board saw
   const folder = { key: "claude/source", kind: "source", question: "The Claude logbooks cannot be read", more: ["Its folder has no read permission."], project: null, task: null, askedAt: null };
   const none = headlineOf({ ...shown([book(calm())]), needs: [folder] });
   assert.deepEqual([none.rung, none.say, none.action], ["problem", "The Claude logbooks cannot be read, so the board cannot say what needs you.", { kind: "problems", label: "What the board saw" }]);
-  const big = headlineOf(shown([{ ...book(calm()), overLimit: 4 * 1048576 }]));
+  const big = headlineOf(shown([{ ...book(calm()), overLimit: [{ name: "proof.txt", size: 1048576 }] }]));
   assert.equal(big.rung, "problem", big.say);
   assert.equal(big.action.label, "Copy the request for the chief");
   assert.match(big.action.text, /^The logbook of sample app is larger than the board's read limit/);
