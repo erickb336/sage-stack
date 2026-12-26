@@ -17,7 +17,9 @@ When a line says that a report `is kept, but not recorded yet` (the logbook was 
 2. End the run with the STATUS of its report: `sage run done <R> --status <done, blocked, question or failed>`. `failed` also needs `--why "<the reason>"`.
 3. Only for a report whose STATUS is done and whose RESULT is CLEAN, PASS, FINDINGS or FAIL: after the proof check and the triage, record its verdict on the commit that the report names: `sage verdict <T> --sha <sha> --kind <kind> --cycle <n> --pr <n> --run <R>`.
 
-A report with another STATUS, a RESULT such as INCOMPLETE, or a QA PASS whose EVIDENCE says that a check `could not run`, says that its check did not finish, so it backs no verdict, and the state tool refuses one. Run the review or QA again under a new run.
+A report with another STATUS or with RESULT INCOMPLETE says that its check did not finish, so it backs no verdict, and the state tool refuses one. A QA PASS is refused in the same way when its EVIDENCE has the line `- <key> could not run`, where the key is one word, such as `3`, `A3` or `dark-mode`. The state tool finds only this form. When a QA PASS says in other words that a check of the acceptance did not run, the state tool records `qa-pass`. Run QA again yourself, and do not report the task as ready before that result.
+
+Run the review or QA again under a new run. When the check cannot run on this machine, the chief takes it out of the acceptance, and the brief of the new run says so.
 
 In Codex, the tools of the same names do the same (`finding_add`, `run_done`, `verdict`).
 

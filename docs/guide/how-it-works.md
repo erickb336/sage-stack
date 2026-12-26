@@ -195,9 +195,11 @@ A task is **verified** after 1 clean cycle. With autopilot on, it **merges** aft
 A cycle whose findings you moved or dismissed, by your answer to the question that names each one, is **cleared**. A large task without a risk flag can count one cleared cycle as its second, next to one fully clean cycle:
 
 - Your answer must be that move or that dismissal, and the chief's move or dismissal names your question.
-- A cycle that the chief cleared alone does not count, also when its review then gave a clean verdict.
+- A cycle that the chief cleared alone does not count, also when its review then gave a clean verdict, or when the chief first gave the finding a lower severity.
 - A finding that the proof check did not reproduce keeps its cycle fully clean.
 - A task with a risk flag needs 2 fully clean cycles.
+
+A problem that a review marked for repair holds the merge until a review of a newer commit confirms the repair. A close by hand is not enough.
 
 **The table of moves.** The state tool keeps one table of the moves that a task can make in one step. The picture above is drawn from that table, so it changes with it; it leaves out five moves back: awaiting you to designing, held to briefed, and verifying, verified or pr-ready to reviewing.
 

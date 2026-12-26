@@ -223,7 +223,7 @@ test("T1369 (2): the source reviewer joins the first cycle when its role is not 
   assert.match(s.moved, / · in the brief: F-T2-1 \(medium, security-reviewer, not on the route: add it to the first cycle\)$/);
   for (const [role, kind] of [["code-reviewer", "review-clean"], ["qa", "qa-pass"]]) s.asLead.ok(...s.review(role, kind).verdict);
   s.ok("verdict", "T2", "--sha", SHA, "--kind", "checks-pass");
-  assert.match(s.no("merge-check", "--sha", SHA), /T2 has open findings: F-T2-1\. Triage and close them first\. In the brief, each closed by the first verdict of its role: F-T2-1 \(medium, security-reviewer, not on the route: add it to the first cycle\)/, "the route's clean cycle alone does not merge");
+  assert.match(s.no("merge-check", "--sha", SHA), /T2 has open findings: F-T2-1\. Triage each one, and repair each fix in a round \(sage round T2\)\. In the brief, each closed by the first verdict of its role: F-T2-1 \(medium, security-reviewer, not on the route: add it to the first cycle\)/, "the route's clean cycle alone does not merge");
   assert.match(s.no("finding", "close", "T2", "F-T2-1"), /F-T2-1 is in the brief of T2: the first security-reviewer verdict on its build closes it when clean, or makes it a fix\. Nothing changed\./);
   assert.match(s.asLead.ok(...s.review("security-reviewer", "security-clean").verdict), / · F-T2-1 moved in before the build: closed, confirmed fixed$/);
   assert.equal(s.ok("merge-check", "--sha", SHA), MAY_MERGE_T2);
