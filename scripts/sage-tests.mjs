@@ -1119,7 +1119,7 @@ test("T294: one finding of a verdict that is still open or closed keeps the bloc
   s.ok("finding", "triage", "T3", "F-T3-2", "dismiss", "--reason", "not a real problem");
   assert.equal(s.ok("merge-check", "--sha", other), "T3 may merge: 1 clean cycle on this SHA");
   s.ok("finding", "triage", "T3", "F-T3-2", "fix");
-  assert.equal(s.no("merge-check", "--sha", other), "sage: T3: cycle 1 found problems on this SHA (findings). Repair, then review the new SHA.", "dismissed, then triaged fix: the block comes back");
+  assert.equal(s.no("merge-check", "--sha", other), "sage: T3 has 2 gaps on this SHA:\n- T3 has open findings: F-T3-2. Triage each one, and repair each fix in a round (sage round T3).\n- T3: cycle 1 found problems on this SHA (findings). Repair, then review the new SHA.", "dismissed, then triaged fix: the finding is open again and the block comes back");
 });
 
 test("T294: a verdict with no link to its findings keeps blocking, and a checks-fail always does", () => {
