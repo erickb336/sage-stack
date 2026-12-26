@@ -27,7 +27,7 @@ async function send(need, option, words) {
 
 export const subjectOf = (model, { milestone, task }) => controlsShown((model.milestones.find(item => item.key === milestone) ?? task)?.name);
 function withSent(model, answers) {
-  const open = ({ need }) => model.needs.some(item => item.key === need.key);
+  const asked = new Set(model.projects.filter(project => !project.archived).map(project => project.key)), open = ({ need }) => asked.has(need.project) && model.needs.some(item => item.key === need.key);
   const shown = [...answers.values()].filter(answer => !answer.refused && open(answer)), unsent = [...answers.values()].filter(answer => answer.refused && !open(answer));
   if (!shown.length) return { ...model, unsent };
   const keys = new Set(shown.map(({ need }) => need.key));
@@ -81,7 +81,7 @@ function Choices({ need, archived, full, children }) {
         <div><h3>{controlsShown(option)}{option === need.recommendation && <span className="pill">the chief's pick</span>}</h3><Leads need={need} option={option} rows={full.rows} gate={full.gate} /></div>{canAnswer && button(option, i, place, "Choose")}
       </li>)}</ul>
       : canAnswer && <div className="btns">{orderOf(need).map(([option, i], place) => button(option, i, place))}{children}</div>}
-    {archived ? <p className="muted then">Restore the project to answer.</p>
+    {archived ? <p className="muted then">This project is archived. Restore it to answer.</p>
       : writes !== "paired" ? <PairLine />
       : lost ? <p className="muted then">You can answer again when the link is back.</p>
       : full && words === null && <p className="muted then">One click sends it. You can undo until the chief picks it up.</p>}

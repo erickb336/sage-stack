@@ -100,7 +100,7 @@ export function App() {
   useEffect(() => { document.title = `${questions ? `(${questions}) ` : ""}${page.name} · sage board`; }, [questions, page.name]);
   if (stopped) return <Stopped at={stopped} />;
   if (held) return null;
-  const start = here?.start && !project, beside = open && all && path === "work" && !start && wide;
+  const start = here?.start && !project && !page.q && !all.unsent.length, beside = open && all && path === "work" && !start && wide;
   const onAgents = () => {
     const model = projectView(all, project), chief = project && model.chiefs.find(item => item.key === chosen) || null;
     return <>{project && <ChiefChips chiefs={model.chiefs} filter={chief?.key ?? null} setFilter={setChief} />}<Agents model={model} chief={chief} /></>;

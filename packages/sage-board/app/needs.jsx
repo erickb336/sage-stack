@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CopyButton } from "./actions.jsx";
 import { listLink, needsLink } from "./address.js";
-import { Archived } from "./archive.jsx";
+import { RestoreButton } from "./archive.jsx";
 import { Ask, SentLine, UndoButton, Unsent, subjectOf } from "./answers.jsx";
 import { FilePanel, Material, designOf } from "./material.jsx";
 import { Calm, Waits } from "./now.jsx";
@@ -71,7 +71,7 @@ function Question({ item, gate, problem, all, task, project, archived, full, now
     <Waits all={all} item={item} task={task} />
     {isDesign(need) && design && <div className="btns"><a className="b" href={needsLink({ project, q: need.key, file: "design" })}>Open the design</a></div>}
     <Ask need={need} task={task} project={project} archived={!!archived} full={full} />
-    {archived && <Archived project={archived} />}
+    {archived && <div className="btns"><RestoreButton project={archived} /></div>}
     {problem && <p className="muted then" role="status">The board cannot read the rest of this question now.</p>}
     {blocks.length > 0 ? <div className="back"><Blocks blocks={blocks} /></div> : gate?.default && <p className="muted then">If you do not answer, the chief takes: {controlsShown(gate.default)}.</p>}
   </>;
@@ -117,7 +117,7 @@ export function Needs({ page, facts, all, project, q, file, elsewhere, now, them
   return <div className={items.length + sent.length ? "inbox" : "inbox alone"}>
     <div>
       <Unsent all={all} />
-      <section className={`nc hero ${item?.say ? "bad" : need ? "need" : "calm"}`} id="ask" ref={card} tabIndex={-1} data-home="#ask" data-nav={need ? "" : undefined} aria-label={key ? "The question" : "Needs you"}>
+      <section className={`nc hero ${item?.say ? "bad" : need ? "need" : key ? "calm" : "calm clear"}`} id="ask" ref={card} tabIndex={-1} data-home="#ask" data-nav={need ? "" : undefined} aria-label={key ? "The question" : "Needs you"}>
         {item?.say ? <Problem item={item} /> : need ? <Question key={key} item={item} gate={gate} problem={problem} all={all} task={task} project={project} archived={archived} full={full} now={now} />
           : key ? <Closed gate={gate} problem={problem} task={task} archived={archived} next={questions[0]} project={project} />
           : <><Calm moving={page.moving} still={page.still} blind={page.blind} />{elsewhere > 0 && <a className="lnk" href={listLink("needs")}>{plural(elsewhere, "question waits", "questions wait")} in other projects</a>}</>}
