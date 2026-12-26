@@ -22,7 +22,7 @@ const cardOf = (t, task, edit = () => {}) => { const raw = read(t, shop([task]))
 test("T1644: each state is in its column with its mark, and a column starts with what needs you, then a problem, a repair, what moves and what no agent works on", t => {
   const still = "no agent works on it now";
   assert.deepEqual(columns(factsOf(read(t, "each"))), {
-    "Up next": ["Gift notes | Cannot start | because Badges was abandoned", "Order history | after Checkout fix", "Trip notes | after Shared lists"],
+    "Up next": ["Gift notes | Cannot start | because Badges was stopped", "Order history | after Checkout fix", "Trip notes | after Shared lists"],
     Plan: ["Shared lists | Needs you | waits for you", "Share by link | 1 at work", `Tag colours | ${still} | last activity 2 days ago`],
     Build: ["Price alerts | Fixing a problem | 2 at work", `Map legend | A problem to fix | ${still} | last activity 1 day ago`, "Slow uploads | 1 at work", `Old map tiles | On hold by the chief | ${still} | last activity 2 days ago`, `Search filters | ${still}`, `Photo upload | ${still}`],
     Review: ["Offline maps | Needs you | waits for you", "Checkout fix | 2 at work", `Map colours | ${still} | last activity 3 days ago`],

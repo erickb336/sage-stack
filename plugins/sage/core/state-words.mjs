@@ -1,4 +1,5 @@
 const BUILT = "built", MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+const checked = ({ ready }) => ready ? "ready to merge" : "checks passed";
 const PHRASE = {
   __proto__: null,
   framed: f => f.agents ? `in ${f.step ?? "the plan"}` : "not started",
@@ -12,7 +13,7 @@ const PHRASE = {
   repairing: f => f.made && f.step ? `${f.made}, in ${f.step}` : "in repair",
   replan: () => "the chief makes a new plan",
   verifying: f => f.step ? `the last checks before ${f.step}` : "the last checks",
-  verified: f => f.review ? "waits for review" : f.made === BUILT ? "ready to merge" : f.made ? "ready to conclude" : "ready",
+  verified: f => f.review ? "waits for review" : f.made === BUILT ? checked(f) : f.made ? "ready to conclude" : "ready",
   "pr-ready": f => PHRASE.verified(f),
   merged: f => `merged${f.day}`,
   concluded: f => f.made === BUILT ? `closed with no merge${f.day}` : `concluded${f.day}`,
@@ -25,7 +26,7 @@ export const cap = text => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 const andOf = list => list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)}` : list[0] ?? "";
 const dayOf = at => { const when = typeof at === "number" ? at : Date.parse(at); return Number.isFinite(when) ? ` ${new Date(when).getDate()} ${MONTHS[new Date(when).getMonth()]}` : ""; };
 const factsOf = card => ({ asked: !!card?.reasons?.length, step: card?.loop?.name || null, made: card?.loop?.build ? BUILT : card?.loop?.investigate ? "report written" : null,
-  clean: card?.loop?.cycles?.clean ?? null, required: card?.loop?.cycles?.required ?? 1, day: dayOf(card?.completedAt), agents: (card?.agents ?? []).length, review: !!card?.mergeCheck?.review });
+  clean: card?.loop?.cycles?.clean ?? null, required: card?.loop?.cycles?.required ?? 1, day: dayOf(card?.completedAt), agents: (card?.agents ?? []).length, review: !!card?.mergeCheck?.review, ready: !!card?.mergeCheck?.ok });
 export const MOVED_COPY = "the task moved to the shared logbook, and its work goes on there. This old copy is read-only";
 const phraseOf = card => card.moved ? MOVED_COPY : PHRASE[card.state](factsOf(card));
 
@@ -62,7 +63,7 @@ const OTHER_NEED = { rung: "question" };
 export const needRow = need => NEEDS[need?.kind] ?? OTHER_NEED;
 export const nextStep = need => { const { rung, next } = needRow(need); return next ?? (rung === "question" && !(need.gate && need.options?.length) ? IN_CHAT : null); };
 const neverOf = (wait, nameOf) => wait.odd ? "its waits cell is not a task id" : wait.breakdown ? `the breakdown of its milestone is ${wait.breakdown.state === "dropped" ? "dropped" : "lost"}`
-  : wait.loop ? `its waits make a loop through ${nameOf(wait.id)}` : wait.state === null ? `${wait.id} is not in the logbook` : `${nameOf(wait.id)} was abandoned`;
+  : wait.loop ? `its waits make a loop through ${nameOf(wait.id)}` : wait.state === null ? `${wait.id} is not in the logbook` : `${nameOf(wait.id)} was stopped`;
 export function waitText({ waits = [] }, nameOf, before = "after") {
   const never = waits.filter(wait => wait.never);
   if (never.length) return `because ${andOf(never.map(wait => neverOf(wait, nameOf)))}`;
@@ -173,7 +174,6 @@ export const UP_NEXT = "Up next";
 export const stepOf = task => STEP[task.state] === "Done" || task.state === "abandoned" ? "Done" : !task.agents && (task.state === "framed" || task.waits) ? UP_NEXT : task.state === "framed" ? "Plan" : STEP[task.state] ?? UP_NEXT;
 export const NO_AGENT = "no agent works on it now";
 export const isKnown = state => state === "framed" || !!STEP[state];
-const checked = task => task.ready ? "ready to merge" : "checks passed";
 const DOES = { __proto__: null, repairing: task => task.agents ? "fixing a problem" : "a problem to fix", held: () => "on hold by the chief", verified: checked, "pr-ready": checked };
 export const doesMore = task => DOES[task.state]?.(task) ?? null;
 export const doesNow = task => doesMore(task) ?? `in ${stepOf(task)}`;

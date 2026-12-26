@@ -24,7 +24,7 @@ test("T1120 S3: the problem count counts a failed run only while its task is ope
 
 test("T1120 S6: a task that waits for an abandoned task says that it cannot start, on its row and its page", t => {
   const { model, row } = sample(t);
-  assert.deepEqual([row("T211").waits, row("T211").cannotStart], ["because Sample an abandoned task… was abandoned", true]);
+  assert.deepEqual([row("T211").waits, row("T211").cannotStart], ["because Sample an abandoned task… was stopped", true]);
   assert.deepEqual([row("T6")?.cannotStart ?? false, row("T305").cannotStart], [false, false], "a task with no wait that never ends is not marked");
   assert.equal(taskPanel(model, row("T211").key).cannotStart, true);
 });

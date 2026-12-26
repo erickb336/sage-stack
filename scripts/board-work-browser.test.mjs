@@ -88,6 +88,9 @@ test("T1644 panel: it shows the state, the steps, the purpose with the checked c
   await page.evaluate(() => { navigator.clipboard.writeText = async text => { window.copied = text; }; });
   await panel(page).getByRole("button", { name: "Copy a request for the chief" }).click();
   assert.equal(await page.evaluate(() => window.copied), 'No agent works on task T13 "Map colours" in Sample shop. The last activity was 3 days ago. Go on with it, or tell me what stops it.');
+  await page.goto(page.url().replace("T13", "T17"));
+  await shows(page, "Badges");
+  assert.equal(await panel(page).getByText("Review", { exact: true }).count(), 0, "a task that stopped shows no steps as done");
 });
 
 test("T1644 panel: a click on another card changes the task, the arrows and j and k go through the cards on screen, and one Back leaves the panel", async t => {

@@ -152,7 +152,7 @@ function TaskPanel({ card, facts, all, side, now }) {
   return (
     <Frame open={task.key} side={side} name={task.name} crumb={<>{controlsShown(project.name)}{task.milestone && <> › <a href={milestoneLink(task.milestone.key)}>{controlsShown(task.milestone.name)}</a></>}</>}>{focus => <>
       <p>{saying(card, all.answered.some(mine))}</p>
-      <StepBars task={task} step={card.step} look={barLook(card)}>{name => <>{name}{task.parts?.filter(([step]) => step === name).map(([, part, mark]) => <small key={part}>{part}{marks[mark]}</small>)}</>}</StepBars>
+      {task.state !== "abandoned" && <StepBars task={task} step={card.step} look={barLook(card)}>{name => <>{name}{task.parts?.filter(([step]) => step === name).map(([, part, mark]) => <small key={part}>{part}{marks[mark]}</small>)}</>}</StepBars>}
       <Answers all={all} facts={facts} mine={mine} archived={project.archived} now={now} onSent={focus} />
       <Problems problems={problems} />
       {project.archived && <div className="btns"><p>This project is archived, so its work waits.</p><RestoreButton project={project} /></div>}
