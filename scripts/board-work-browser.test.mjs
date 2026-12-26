@@ -1,5 +1,6 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { largeFolder } from "./fixtures/board-large.mjs";
@@ -20,6 +21,7 @@ const closed = page => panel(page).waitFor({ state: "detached" });
 const focused = page => page.evaluate(() => document.activeElement.dataset.task ?? document.activeElement.textContent);
 const find = page => page.getByRole("searchbox", { name: "Filter" });
 const groups = page => page.locator(".wgroup h2").evaluateAll(all => all.map(h2 => h2.firstChild.textContent));
+const visible = locator => locator.innerText().then(text => text.replace(/\s+/g, " ").trim());
 const until = async (read, expected, message) => {
   let last;
   for (let i = 0; i < 100; i++) { last = await read(); if (JSON.stringify(last) === JSON.stringify(expected)) return; await new Promise(done => setTimeout(done, 50)); }
@@ -343,4 +345,116 @@ test("T1644 states: a lost link keeps the panel and stops its answers; a project
   await panel(put).getByText("This project is archived, so its work waits.").waitFor();
   const reading = await open(t, await board(t, "each"), { hash: WORK, hold: true });
   await reading.locator(".kan .sk").first().waitFor();
+});
+
+test("F-T1644-18: the old copy of a moved task says that it moved, never that it is done: the filter and each group give the live task first, and the copy's panel leads to it", async t => {
+  const page = await open(t, await board(t, "moved"), { hash: LIST }), copy = page.locator(`.main [data-task="claude/${SHOP}/T2"]`), order = () => page.locator(".main .wr").evaluateAll(all => all.map(row => row.dataset.task));
+  await copy.waitFor();
+  assert.deepEqual(await groups(page), ["Building", "Not started", "Done today", "Done earlier", "Moved to the shared logbook"]);
+  assert.equal(await visible(copy), "Gift notes Sample shop · Checkout P1 · ui moved to the shared logbook");
+  await find(page).fill("gift notes");
+  assert.deepEqual(await order(), [key("T3"), `claude/${SHOP}/T2`]);
+  await find(page).fill("done");
+  assert.deepEqual(await order(), [key("T4"), `claude/${SHOP}/T3`], "only the tasks that are done, each one time");
+  await find(page).fill("");
+  await copy.click();
+  await shows(page, "Gift notes");
+  await panel(page).locator(".folds").waitFor();
+  assert.match(await visible(panel(page).locator(".side")), /^Gift notes The task moved to the shared logbook, and its work goes on there\. This old copy is read-only\. Open the live task What it is for/);
+  assert.equal(await panel(page).locator(".bars").count(), 0, "no step shows as passed");
+  await panel(page).getByRole("link", { name: "Checkout", exact: true }).click();
+  await shows(page, /^Checkout$/);
+  assert.match(await visible(panel(page).locator(".side")), /1 of 1 task done, 3 moved to the shared logbook .*Checkout fix moved moved to the shared logbook/);
+  await panel(page).getByRole("link", { name: /^Gift notes/ }).click();
+  await panel(page).getByRole("link", { name: "Open the live task" }).click();
+  await panel(page).getByText("Waits for Checkout fix.").waitFor();
+  assert.equal(await hashOf(page), `${LIST}&${opened("T3")}`);
+});
+
+test("F-T1644-25: the filter of the board says how many matches are only in the list, and its link opens the list with the same filter", async t => {
+  const page = await open(t, await board(t, "each"), { hash: WORK }), main = page.locator("main"), toList = main.getByRole("link", { name: "Open the list" });
+  await item(page, "T9").waitFor();
+  for (const [text, board, says, list] of [["why uploads", [], "1 match is only in the list.", ["Why uploads stop"]], ["badges", ["Gift notes"], "1 more match is only in the list.", ["Gift notes", "Badges"]], ["T1", null, "2 more matches are only in the list.", null]]) {
+    await find(page).fill(text);
+    await main.getByText(says).waitFor();
+    if (board) assert.deepEqual(await names(page.locator(".kan [data-task]")), board, text);
+    assert.equal(await main.getByText("No task matches.").count(), 0, text);
+    await toList.click();
+    await page.locator(".main .wr").first().waitFor();
+    assert.deepEqual([await hashOf(page), await find(page).inputValue(), await toList.count()], [LIST, text, 0]);
+    if (list) assert.deepEqual(await names(page.locator(".main .wr")), list, text);
+    await page.getByRole("link", { name: "Board", exact: true }).click();
+    await page.locator(".kan, .none-found").first().waitFor();
+  }
+  await find(page).fill("map");
+  assert.equal(await toList.count(), 0, "each match is on the board");
+});
+
+test("F-T1644-33: each text on a card, on a row and in the title of a group finds its task; the words of a state count together, and each more word narrows", async t => {
+  const page = await open(t, await board(t, "each"), { hash: WORK }), found = () => page.locator(".main [data-task]").evaluateAll(all => all.map(one => one.dataset.task));
+  await item(page, "T9").waitFor();
+  const texts = selector => page.locator(selector).evaluateAll(all => all.flatMap(one => {
+    const walk = document.createTreeWalker(one, NodeFilter.SHOW_ELEMENT, node => [...node.childNodes].some(child => child.nodeType === 3) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP), own = [];
+    while (walk.nextNode()) own.push(walk.currentNode.innerText);
+    const title = one.closest(".wgroup, .kcol").querySelector("h2").firstChild.textContent;
+    return [...own, title].map(text => [text, one.dataset.task]);
+  }));
+  const each = async selector => {
+    await page.locator(selector).first().waitFor();
+    const pairs = await texts(selector), missed = [];
+    assert.ok(pairs.length > 30, "the page shows its tasks");
+    for (const text of new Set(pairs.map(([text]) => text))) {
+      await find(page).fill(text);
+      const got = await found();
+      missed.push(...pairs.filter(([own, task]) => own === text && !got.includes(task)));
+    }
+    await find(page).fill("");
+    assert.deepEqual(missed, [], selector);
+  };
+  await each(".kc");
+  await page.getByRole("link", { name: "List", exact: true }).click();
+  for (const by of ["Step", "Milestone", "Priority", "Chief"]) { await page.getByRole("button", { name: by, exact: true }).click(); await each(".wr"); }
+  await page.getByRole("button", { name: "Step", exact: true }).click();
+  for (const [text, tasks] of [["not started", ["Order history", "Trip notes"]], ["Building", ["Slow uploads"]], ["planning", ["Share by link"]], ["at work", ["Price alerts", "Checkout fix", "Slow uploads", "Share by link"]],
+    ["in review", ["Checkout fix", "Map colours"]], ["in revi", ["Checkout fix", "Map colours"]], ["in review checkout", ["Checkout fix"]], ["checkout in review", ["Checkout fix"]], ["#28", ["Checkout fix"]], ["pr28", ["Checkout fix"]], ["PR 28", ["Checkout fix"]], ["fix checkout", ["Order history", "Checkout fix", "Price alerts"]]]) {
+    await find(page).fill(text);
+    assert.deepEqual((await names(page.locator(".main .wr"))).sort(), [...tasks].sort(), text);
+  }
+});
+
+const asksAgain = logbooks => editTable(join(logbooks, SHOP), "gates", rows => rows.map(row => row.id === "G92" ? { ...row, answer: "" } : row));
+const stuck = logbooks => editTable(join(logbooks, SHOP), "tasks", rows => rows.map(row => row.id === "T5" ? { ...row, state: "abandoned" } : row.id === "T14" ? { ...row, state: "building" } : row));
+const archive = logbooks => writeFileSync(join(logbooks, SHOP, "config.json"), JSON.stringify({ name: "Sample shop", archived: true }));
+const M2 = `${WORK}?open=${q(`m.${key("M2")}`)}`, STUCK = /Milestone 2: Sharing is stuck\. The pilot T5 was abandoned\. Choose a new pilot, or drop the milestone\. Answer in the chief's chat\./;
+
+test("F-T1644-34: a milestone's panel shows its problem, also when you open it from Now, and in an archived project", async t => {
+  const page = await open(t, await board(t, "each", { edit: logbooks => { editTable(join(logbooks, SHOP), "gates", rows => rows.filter(row => row.id !== "G5")); stuck(logbooks); } }), { hash: "#now" });
+  await page.getByRole("link", { name: "Open the milestone" }).click();
+  await shows(page, "Sharing");
+  assert.match(await visible(panel(page).locator(".askbox.bad")), STUCK);
+  const put = await open(t, await board(t, "each", { edit: logbooks => { stuck(logbooks); archive(logbooks); } }), { hash: M2 });
+  await shows(put, "Sharing");
+  assert.match(await visible(panel(put).locator(".askbox.bad")), STUCK);
+  await panel(put).getByText("This project is archived, so its work waits.").waitFor();
+  const gone = await open(t, await board(t, "each", { edit: logbooks => editTable(join(logbooks, SHOP), "milestones", rows => rows.filter(row => row.id !== "M2")) }), { hash: M2 });
+  assert.match(await visible(panel(gone).locator(".askbox.bad")), /^A milestone is missing from the logbook\. T\d.* name M2, so they cannot go on\..*Copy a request for the chief$/);
+});
+
+test("F-T1644-34: a milestone that waits for your approval asks in its panel: you answer there, Undo asks again, also after a reload; a browser that is not paired and an archived project say what to do first", async t => {
+  const f = await board(t, "each", { edit: asksAgain }), page = await openPaired(t, f, SHOP, M2), ask = panel(page).locator("[data-need]");
+  await ask.getByText("Approve milestone M2?").waitFor();
+  await ask.getByRole("button", { name: "approve" }).click();
+  await panel(page).getByText("Sent: approve for Shared lists").waitFor();
+  assert.deepEqual([await ask.count(), await focused(page)], [0, "Sharing"]);
+  await f.server.idle();
+  await page.reload();
+  await panel(page).getByText("Sent: approve for Shared lists").waitFor();
+  await panel(page).getByRole("button", { name: "Undo" }).click();
+  await ask.getByRole("button", { name: "approve" }).waitFor();
+  const reader = await open(t, f, { hash: M2 });
+  await panel(reader).getByText("Approve milestone M2?").waitFor();
+  assert.deepEqual([await panel(reader).getByRole("button", { name: "approve" }).count(), await panel(reader).getByText("Pair it once, then answer here.").count()], [0, 1]);
+  const put = await openPaired(t, await board(t, "each", { edit: logbooks => { asksAgain(logbooks); archive(logbooks); } }), SHOP, M2);
+  await panel(put).getByText("Restore the project to answer.").waitFor();
+  assert.equal(await panel(put).getByRole("button", { name: "approve" }).isDisabled(), true);
 });

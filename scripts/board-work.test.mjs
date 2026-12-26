@@ -1,12 +1,14 @@
 import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { test } from "node:test";
 import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
 import { boardOverview } from "../packages/sage-core/board-overview.mjs";
-import { boardFacts, neverHidden } from "../packages/sage-core/board-page.mjs";
+import { boardFacts, neverHidden, nowOf } from "../packages/sage-core/board-page.mjs";
 import { readBoardSources } from "../packages/sage-core/board-reader.mjs";
+import { renderTaskText } from "../packages/sage-core/board-render.mjs";
 import { questionText } from "../packages/sage-core/state-words.mjs";
-import { writeNowState } from "./fixtures/board-now.mjs";
+import { writeMovedState, writeNowState } from "./fixtures/board-now.mjs";
 
 const NOW = new Date(new Date().setHours(12, 0, 0, 0)), clock = () => "10:00";
 function read(t, state) {
@@ -73,4 +75,16 @@ test("T1644: with 20 moving tasks before them in the logbook, the questions, the
   const { cards } = factsOf(read(t, shop([...busy, { name: "Repair", state: "repairing", agents: ["implementer"] }, { name: "Ask", state: "building", asks: { question: "Two?", options: "yes|no", recommendation: "yes" }, asked: 1 }])));
   assert.deepEqual(cards.filter(neverHidden).map(card => card.task.name), ["Ask", "Repair"]);
   assert.deepEqual(cards.slice(0, 2).map(card => card.task.name), ["Ask", "Repair"], "they come first, so a fold of the column cannot hold them");
+});
+
+test("F-T1644-18: the old copy of a moved task is never done: it counts in no number of Now and in no progress, it names its live task, and the chat says that it moved", t => {
+  const dir = tempDir("sage-board-moved-", t), old = join(dir, "old"), root = join(dir, "logbooks"), book = "sample-shop-5a0b1c";
+  writeMovedState(root, old, NOW.toISOString());
+  const raw = buildBoardModel(readBoardSources([{ id: "claude", path: old, label: "Claude", provider: "claude" }, { id: "shared", path: root, label: "Shared" }], { now: NOW.getTime() }), { now: NOW.toISOString() });
+  const facts = factsOf(raw), page = nowOf(facts), copies = facts.cards.filter(card => card.task.moved);
+  assert.deepEqual(copies.map(card => [card.task.name, card.end, card.text, card.task.moved]), [["Price labels", "T4"], ["Checkout fix", "T1"], ["Gift notes", "T3"]].map(([name, live]) => [name, "moved", "moved to the shared logbook", `shared/${book}/${live}`]));
+  assert.deepEqual(facts.cards.slice(-3), copies, "the live tasks come first");
+  assert.deepEqual([page.rows.map(row => row.key), page.next, page.done.map(task => task.key)], [[`shared/${book}/T1`, `shared/${book}/T2`], 1, [`shared/${book}/T4`]]);
+  assert.deepEqual(["shared", "claude"].map(from => { const { done, total, stopped, moved } = facts.progress(`${from}/${book}/M1`); return [done, total, stopped, moved]; }), [[1, 3, 0, 0], [1, 1, 0, 3]]);
+  assert.doesNotMatch(renderTaskText(raw.tasks.find(task => task.key === `claude/${book}/T2`)), /did not take it/);
 });

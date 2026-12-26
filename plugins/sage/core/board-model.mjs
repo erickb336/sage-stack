@@ -236,7 +236,7 @@ const namesOf = memo(tasks => taskNames(taskRows(tasks)));
 const graphIn = memo((tasks, milestones, gates, decisions) => shownGraph(waitGraph(taskRows(tasks), milestones, gates, decisions), gates));
 const graphOf = ({ tables }) => graphIn(tables.tasks ?? NONE, tables.milestones ?? NONE, tables.gates ?? NONE, tables.decisions ?? NONE);
 const waitsIn = memo(() => new Map());
-const movedFroms = memo(tasks => taskRows(tasks).map(task => movedIn({ shared: true }, task).movedFrom).filter(Boolean));
+const movedFroms = memo(tasks => taskRows(tasks).map(task => [movedIn({ shared: true }, task).movedFrom, task.id]).filter(([from]) => from));
 const cardWaits = (task, graph) => { const kept = waitsIn(graph); if (!kept.has(task.id)) kept.set(task.id, waitsFor(task, graph)); return kept.get(task.id); };
 const LOST_FIX = id => `ask the chief to repair the logbook, or to propose ${id} again.`;
 const gateGraph = (gate, graph) => {
@@ -311,7 +311,8 @@ function card(source, project, group, task, now, graph, landing, waits, moved) {
     return { kind: "gate", ...(replace && { replace: true }), ...(more && { tasks: replace.tasks.map(id => ({ key: `${project.key}/${id}`, id })) }), ...(gate.kind === DESIGN_GATE && { design: true }), key: `${project.key}/${gate.id}`, text, recommendation, gateId: gate.id, options, digest: gateDigest(gate), owner: shared ? gateOwner(gate) : null, logbook: project.key,
       breakdown: breakdown ? { key: `${project.key}/${breakdown}`, id: breakdown, name } : null };
   });
-  const boardAnswers = allGates.filter(boardAnswer).map(gate => ({ key: `${project.key}/${gate.id}`, gateId: gate.id, logbook: project.key, question: String(gate.question ?? "").split(LINE)[0], answer: boardAnswer(gate).answer, at: boardAnswer(gate).at, owner: shared ? gateOwner(gate) : null, takeover: gate.kind === "replace", ...(gate.kind === DESIGN_GATE && { design: true }) }));
+  const milestoneOf = gate => { const { breakdown } = gateGraph(gate, graph); return breakdown && `${project.key}/${breakdown}`; };
+  const boardAnswers = allGates.filter(boardAnswer).map(gate => ({ key: `${project.key}/${gate.id}`, gateId: gate.id, logbook: project.key, milestone: milestoneOf(gate), question: String(gate.question ?? "").split(LINE)[0], answer: boardAnswer(gate).answer, at: boardAnswer(gate).at, owner: shared ? gateOwner(gate) : null, takeover: gate.kind === "replace", ...(gate.kind === DESIGN_GATE && { design: true }) }));
   if (task.state === "awaiting-you" && !gates.length && !allGates.at(-1)?.answer && !boardAnswer(allGates.at(-1))) reasons.push({ kind: "design", text: "The design waits for your answer." });
   const unknown = shared && !reasons.some(reason => reason.replace) ? unknownChief(task, runs, label) : null;
   if (unknown) reasons.push(unknown);
@@ -706,7 +707,7 @@ function missingMilestones(source, project, group, graph) {
     const one = live.length === 1, names = id === "?" ? `The milestone cell of ${and(live)} ${one ? "is" : "are"} not a milestone id` : `${and(live)} ${one ? "names" : "name"} ${id}`;
     items.push({ kind: "missing", title: id === "?" ? "A milestone cell is not a milestone id" : `The milestone ${id} is not in the logbook`,
       text: `${names}, so ${one ? "it cannot" : "they cannot"} go on. Ask the chief to repair the logbook, or to take ${one ? "the task" : "each task"} out of the milestone.`,
-      key: `${project.key}/${id}`, source: source.id, sourceLabel: source.label, projectName: group.name, group: group.key, archived: group.archived });
+      key: `${project.key}/${id}`, milestone: id, source: source.id, sourceLabel: source.label, projectName: group.name, group: group.key, archived: group.archived });
   }
   return items;
 }
@@ -816,7 +817,7 @@ const contextOf = (source, project, group) => JSON.stringify([source.id, source.
 const TASK_TABLES = ["runs", "ledger", "decisions", "gates", "findings"];
 function inputsOf(project, task, graph, waits, context, moved) {
   const records = byTask(project.observations?.records ?? NONE).get(task.id) ?? NONE, moves = movesOf(project.tables.decisions ?? NONE), from = moves.from.get(task.id) ?? NONE;
-  const milestone = task.milestone ? graph.milestones.get(task.milestone) : null, open = rows(project, "gates", task).filter(gate => openGate(gate, task));
+  const milestone = task.milestone ? graph.milestones.get(task.milestone) : null, open = rows(project, "gates", task).filter(gate => !gate.answer);
   return [context, task, ...TASK_TABLES.map(name => rows(project, name, task)), records,
     placesOf(project.tables.runs ?? NONE).get(task.id) ?? NONE, moves.to.get(task.id) ?? NONE, from, from.length ? from.map(({ move }) => rows(project, "findings", { id: move.to }).find(row => row.key === move.key)) : NONE,
     waits, moved, milestone?.name, milestone?.pilot, open.length ? open.map(gate => gateGraph(gate, graph)) : NONE];
@@ -840,7 +841,7 @@ function cardsOf(sources, at, landing, cache) {
     ...source.projects.flatMap(project => (project.notes ?? NONE).map(message => ({ source: source.id, project: groupOf.get(project.key)?.name ?? project.name, message })))])];
   const graphs = new Map(sources.flatMap(source => source.projects.map(project => [project.key, graphOf(project)])));
   const kept = cache?.entries, contexts = new Map(), entries = [], names = [];
-  const movedOut = new Set(sources.flatMap(source => source.projects.filter(project => project.shared).flatMap(project => movedFroms(project.tables.tasks ?? NONE).map(from => `${groupOf.get(project.key)?.key} ${from}`))));
+  const movedOut = new Map(sources.flatMap(source => source.projects.filter(project => project.shared).flatMap(project => movedFroms(project.tables.tasks ?? NONE).map(([from, id]) => [`${groupOf.get(project.key)?.key} ${from}`, `${project.key}/${id}`]))));
   let built = 0;
   for (const source of sources) for (const project of source.projects) {
     const group = groupOf.get(project.key), graph = graphs.get(project.key), named = namesOf(project.tables.tasks ?? NONE);
@@ -853,7 +854,7 @@ function cardsOf(sources, at, landing, cache) {
     let context = kept && contextOf(source, project, group);
     if (kept) contexts.set(project.key, context = cache.contexts.get(project.key) === context ? cache.contexts.get(project.key) : context);
     for (const task of taskRows(project.tables.tasks ?? NONE)) {
-      const waits = cardWaits(task, graph), moved = !!project.old && movedOut.has(`${group?.key} ${project.old.provider} ${task.id}`);
+      const waits = cardWaits(task, graph), moved = project.old ? movedOut.get(`${group?.key} ${project.old.provider} ${task.id}`) : undefined;
       const inputs = kept && inputsOf(project, task, graph, waits, context, moved), old = kept?.get(`${project.key}/${task.id}`);
       let entry = old && old.at <= at && at < old.until && same(old.inputs, inputs) ? Object.assign(old, { inputs }) : null;
       if (!entry) {

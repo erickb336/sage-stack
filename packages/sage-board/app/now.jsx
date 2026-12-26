@@ -53,7 +53,7 @@ function Question({ item, count, rows, now, onSent }) {
 }
 
 function Problem({ problem, count }) {
-  const { say, more, copy } = problem, task = problem.task?.key ?? problem.need?.task?.key, milestone = problem.need?.milestone, next = problem.need && nextStep(problem.need);
+  const { say, more, copy, next } = problem, task = problem.task?.key ?? problem.need?.task?.key, milestone = problem.need?.milestone;
   return <>
     <div className="nh"><h2 className="rd">A problem</h2><span className="pill">1 of {count}</span></div>
     <p className="q">{controlsShown(say)}</p>

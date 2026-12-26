@@ -33,7 +33,7 @@ test("T1054: a milestone problem that is not a gate is in Needs you too, with no
 });
 
 test("T1644: the page gets each milestone with its name, goal and project, also one that is done or dropped, so a link to it always opens", () => {
-  assert.deepEqual(overview().milestones, [["M1", "Board redesign", "One board for every chief"], ["M2", "Offline sync", "Edits made offline reach the server safely"], ["M3", "Sign-in rework", "Passkeys and clearer session messages"]].map(([id, name, goal]) => ({ key: `claude/sample-app-abc123/${id}`, id, name, goal, project: "sample-app-abc123" })));
+  assert.deepEqual(overview().milestones, [["M1", "Board redesign", "One board for every chief"], ["M2", "Offline sync", "Edits made offline reach the server safely"], ["M3", "Sign-in rework", "Passkeys and clearer session messages"]].map(([id, name, goal]) => ({ key: `claude/sample-app-abc123/${id}`, id, name, goal, project: "sample-app-abc123", need: null })));
 });
 
 test("T1054, T1224: the board reads again when a merge leaves the last 24 hours; a failed run of the last 24 hours counts as flagged", () => {

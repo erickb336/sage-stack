@@ -32,6 +32,7 @@ function gateNeeds(task) {
       recommendation: reason.recommendation ?? null,
       gate: reason.gateId ?? null,
       task: named(task),
+      milestone: reason.breakdown?.key ?? null,
       chief: task.holder ?? title(task.sourceLabel) ?? null,
       ...(reason.gateId && { logbook: reason.logbook, options: reason.options, digest: reason.digest, owner: reason.owner, takeover: !!reason.replace, design: !!reason.design }),
       project: task.group,
@@ -100,9 +101,9 @@ function taskRow(task, chiefs, names) {
   const read = [], row = rowState(task), open = isOpen(task), nameRead = id => { const name = nameOf(id); read.push([id, name]); return name; };
   const { says } = taskSentence(task, nameRead);
   const value = {
-    ...named(task), project: task.group, state: task.state, row, ended: !open, chiefMayAct: open && !STOP_STATES.includes(task.state), says,
+    ...named(task), project: task.group, state: task.state, row, ended: !open, moved: task.moved || undefined, chiefMayAct: open && !STOP_STATES.includes(task.state), says,
     priority: task.priority || null, kind: task.kind || null, investigates: task.route.split(",").includes("investigate") || undefined, parts: open ? partsOf(task) : undefined, pr: task.pr || null,
-    ready: task.mergeCheck?.ok || undefined, merge: task.mergeCheck?.ok === false ? task.mergeCheck.text : undefined,
+    ready: open && task.mergeCheck?.ok || undefined, merge: open && task.mergeCheck?.ok === false ? task.mergeCheck.text : undefined,
     chief, needsYou: row === "needs", waits: task.waitLine ? waitText(task.waitLine, nameRead) : null, cannotStart: !!task.waitLine?.never,
     waitsFor: task.waits.filter(wait => wait.id).map(wait => ({ key: `${task.project}/${wait.id}`, id: wait.id, met: wait.met })),
     repairs: (task.problems ?? []).map(({ kind, text }) => ({ kind, text })),
@@ -184,7 +185,7 @@ export function boardOverview(model) {
   const needs = [...tasks.filter(task => task.visible && isKnown(task.state)).flatMap(gateNeeds), ...(model.milestoneNeeds ?? []).map(milestoneNeed)]
     .sort((a, b) => (time(a.askedAt) ?? -Infinity) - (time(b.askedAt) ?? -Infinity));
 
-  const milestones = model.milestones.map(milestone => ({ key: milestone.key, id: milestone.id, name: milestone.name || milestoneName({ id: milestone.id }), goal: milestone.goal || null, project: milestone.group }));
+  const milestones = model.milestones.map(milestone => ({ key: milestone.key, id: milestone.id, name: milestone.name || milestoneName({ id: milestone.id }), goal: milestone.goal || null, project: milestone.group, need: milestone.need && milestoneNeed(milestone.need) }));
 
   const merged = tasks.filter(task => task.state === "merged" && recent(task.completedAt));
   const chiefs = (model.projects ?? []).flatMap(project => (project.chiefs ?? []).map(chief => ({ ...chief, project: project.key, logbook: chief.key.slice(0, chief.key.lastIndexOf("/")) })));

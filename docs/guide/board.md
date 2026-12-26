@@ -126,11 +126,15 @@ In Up next, the priority comes first, then the tasks that others wait for. A lon
 
 "Same file as Shared limits" is only a note: two open branches change one file, and the second one to merge may need one more step.
 
-**The list** shows each task in one line, by step, milestone, priority or chief. It also has the older tasks, and those that you stopped.
+**The list** shows each task in one line, by step, milestone, priority or chief. It also has the older tasks, and those that you stopped. The old copy of a task that [moved to a shared logbook](#a-shared-project-on-the-board) comes last.
 
 <img alt="The list of the page Work, with SAMPLE DATA: the groups Needs you, Ready to merge and more, with one line for each task: its name, its step, its pull request and what it waits for." src="../assets/board-work-list.png" width="100%">
 
-**The filter** finds a task by any word on its card, and also by its number, priority, kind or chief: `T32`, `P0`, `bug-fix`, `Codex`. Each more word finds fewer tasks.
+**The filter** finds a task by any word on its card, on its line or in the title of its group, and also by its number, pull request, priority, kind or chief: `T32`, `#28`, `P0`, `bug-fix`, `Codex`.
+
+- The words of a state count together: `in review` finds the tasks in review, and `not started` those that did not start.
+- Each more word finds fewer tasks: `in review checkout`.
+- The board shows only the open tasks and those done today. When the filter also finds others, it says so, for example "1 more match is only in the list", with a link that opens the list with the same filter.
 
 ### A task or a milestone
 
@@ -150,7 +154,7 @@ It shows, in this order:
 
 **Files and history** opens what the agents made (designs, briefs, reports) and the log of the task.
 
-The name of the milestone opens the milestone in the same place: its goal, how much is done, and its tasks. The heading of a milestone in the list opens it too.
+The name of the milestone opens the milestone in the same place: its goal, how much is done, its problem or the question that waits for your approval, and its tasks. You can answer the question there. The heading of a milestone in the list opens it too.
 
 ### On a phone
 
@@ -223,7 +227,7 @@ Archive puts a project away when you stop work on it. Open the board's menu, cho
 
 A project with a [shared logbook](shared-logbooks.md) shows as one project, from Claude and from Codex. Each task shows the chief that works on it, for example `Claude · C1`. Any free session takes a free task itself ([One list of work](shared-logbooks.md#one-list-of-work)).
 
-A task that the move took to the shared logbook shows its old number, for example `was Claude T640`. A finished task that stayed in its old logbook shows `Old · Claude · read-only`, and asks you nothing.
+A task that the move took to the shared logbook shows its old number, for example `was Claude T640`. The old copy of that task says that it moved, shows no steps, and has the link "Open the live task". A finished task that stayed in its old logbook shows `Old · Claude · read-only`, and asks you nothing.
 
 ## The pages of a task
 

@@ -1,4 +1,4 @@
-import { HEADLINE, NO_AGENT, PRIORITIES, UNKNOWN, UP_NEXT, cardTag, chiefMark, doesNow, isKnown, missingWords, needRow, problemWords, stepOf } from "./state-words.mjs";
+import { HEADLINE, NO_AGENT, PRIORITIES, UNKNOWN, UP_NEXT, cardTag, chiefMark, doesNow, endOf, isKnown, missingWords, needRow, problemWords, stepOf } from "./state-words.mjs";
 
 export const DAY = 86_400_000, DONE_MS = 7 * DAY;
 export const time = value => {
@@ -86,13 +86,15 @@ function stateOf(task, kind, { problem, asked, clock }) {
   if (kind === "still") return NO_AGENT;
   if (kind === "unseen") return "agents not known";
   if (kind === "next") return !isKnown(task.state) ? "state not known" : task.waits ?? "not started";
-  if (kind === "ended") return task.state === "abandoned" ? "stopped by you" : task.doneAt ? `done ${clock(task.doneAt)}` : "done, time not recorded";
+  if (kind === "moved") return "moved to the shared logbook";
+  if (kind === "stopped") return "stopped by you";
+  if (kind === "done") return task.doneAt ? `done ${clock(task.doneAt)}` : "done, time not recorded";
   return null;
 }
 
-const NEEDS_YOU = 0, PROBLEM = 1, REPAIR = 2, MOVES = 3, NO_ONE = 4, NEXT = 5, ENDED = 6;
+const NEEDS_YOU = 0, PROBLEM = 1, REPAIR = 2, MOVES = 3, NO_ONE = 4, NEXT = 5, ENDED = 6, MOVED = 7;
 export const neverHidden = card => card.rank <= REPAIR;
-const rankOf = (task, kind, asked) => asked ? NEEDS_YOU : task.ended ? ENDED : kind === "problem" || kind === "next" && task.cannotStart ? PROBLEM : task.state === "repairing" ? REPAIR : kind === "still" ? NO_ONE : kind === "next" ? NEXT : MOVES;
+const rankOf = (task, kind, asked) => asked ? NEEDS_YOU : task.moved ? MOVED : task.ended ? ENDED : kind === "problem" || kind === "next" && task.cannotStart ? PROBLEM : task.state === "repairing" ? REPAIR : kind === "still" ? NO_ONE : kind === "next" ? NEXT : MOVES;
 const byActivity = (a, b) => b.at - a.at;
 function byCard(a, b) {
   return a.rank - b.rank || (a.rank === NEEDS_YOU ? a.turn - b.turn : a.rank === NEXT ? rank(a.task.priority) - rank(b.task.priority) || b.waiters - a.waiters
@@ -105,17 +107,17 @@ export function boardFacts(model, { now = Date.now(), clock }) {
   for (const [i, { need }] of facts.asking.entries()) if (need.task && !asked.has(need.task.key)) asked.set(need.task.key, i);
   const noRuns = new Set(model.projects.filter(item => unseen([item], "runs")).map(item => item.key)), waiters = new Map();
   for (const wait of model.tasks.filter(task => !task.ended).flatMap(task => task.waitsFor)) if (!wait.met) waiters.set(wait.key, (waiters.get(wait.key) ?? 0) + 1);
-  const countOf = task => task.ended ? "ended" : agents.get(task.key) > 0 ? "moves" : stepOf(task) === UP_NEXT ? "next" : noRuns.has(task.project) ? "unseen" : "still";
+  const countOf = task => endOf(task) ?? (agents.get(task.key) > 0 ? "moves" : stepOf(task) === UP_NEXT ? "next" : noRuns.has(task.project) ? "unseen" : "still");
   const cards = model.tasks.map(task => {
-    const count = countOf(task), problem = task.ended ? undefined : problems.get(task.key), turn = asked.get(task.key), asks = turn !== undefined;
-    const kind = task.ended && !asks ? count : problem ? "problem" : asks || answered.has(task.key) ? "asks" : count, [tag, tone] = task.ended && !asks ? [null, ""] : cardTag(task, { asked: asks, problem: problem?.kind });
-    const today = task.ended && task.state !== "abandoned" && time(task.doneAt) >= midnight;
-    return { task, count, kind, today, step: stepOf(task), rank: rankOf(task, kind, asks), turn, waiters: waiters.get(task.key) ?? 0, at: task.ended ? time(task.doneAt) ?? 0 : time(task.lastActivity) ?? now, working: agents.get(task.key) ?? 0,
+    const count = countOf(task), end = endOf(task), problem = task.ended ? undefined : problems.get(task.key), turn = asked.get(task.key), asks = turn !== undefined;
+    const kind = end && !asks ? end : problem ? "problem" : asks || answered.has(task.key) ? "asks" : count, [tag, tone] = end && !asks ? [null, ""] : cardTag(task, { asked: asks, problem: problem?.kind });
+    const today = end === "done" && time(task.doneAt) >= midnight;
+    return { task, count, end, kind, today, step: stepOf(task), rank: rankOf(task, kind, asks), turn, waiters: waiters.get(task.key) ?? 0, at: task.ended ? time(task.doneAt) ?? 0 : time(task.lastActivity) ?? now, working: agents.get(task.key) ?? 0,
       tag, tone, text: stateOf(task, kind, { problem, asked: asks, clock }), quiet: kind === "still" ? quietOf(task, now) : null, question: asks ? facts.asking[turn] : null, problem };
   }).sort(byCard);
   const byMilestone = new Map();
   for (const card of cards) { const key = card.task.milestone?.key; if (key) (byMilestone.get(key) ?? byMilestone.set(key, []).get(key)).push(card); }
-  const progress = key => { const own = byMilestone.get(key) ?? [], stopped = own.filter(card => card.task.state === "abandoned").length; return { own, stopped, total: own.length - stopped, done: own.filter(card => card.task.ended).length - stopped }; };
+  const progress = key => { const own = byMilestone.get(key) ?? [], count = end => own.filter(card => card.end === end).length, stopped = count("stopped"), moved = count("moved"); return { own, stopped, moved, total: own.length - stopped - moved, done: count("done") }; };
   return { ...facts, cards, byKey: new Map(cards.map(card => [card.task.key, card])), progress, clock };
 }
 

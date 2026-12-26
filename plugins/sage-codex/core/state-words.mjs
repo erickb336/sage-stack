@@ -28,6 +28,7 @@ const dayOf = at => { const when = typeof at === "number" ? at : Date.parse(at);
 const factsOf = card => ({ asked: !!card?.reasons?.length, step: card?.loop?.name || null, made: card?.loop?.build ? BUILT : card?.loop?.investigate ? "report written" : null,
   clean: card?.loop?.cycles?.clean ?? null, required: card?.loop?.cycles?.required ?? 1, day: dayOf(card?.completedAt), agents: (card?.agents ?? []).length, review: !!card?.mergeCheck?.review, ready: !!card?.mergeCheck?.ok });
 export const MOVED_COPY = "the task moved to the shared logbook, and its work goes on there. This old copy is read-only";
+export const endOf = task => task.moved ? "moved" : ENDS[task.state] ?? null;
 const phraseOf = card => card.moved ? MOVED_COPY : PHRASE[card.state](factsOf(card));
 
 export function taskWord(card) {
@@ -213,7 +214,7 @@ const PROBLEM = {
 };
 export function problemWords(problem, { clock, named }) {
   const { project, say, more = null, copy = null } = PROBLEM[problem.kind](problem, clock);
-  return { say: named && project ? `${project}: ${say}` : cap(say), more, copy };
+  return { say: named && project ? `${project}: ${say}` : cap(say), more, copy, next: problem.need ? nextStep(problem.need) : null };
 }
 export const TABLE_FACTS = { tasks: "its tasks", runs: "its agents", findings: "the findings", ledger: "the review results", gates: "the questions", decisions: "the done times and decisions of its tasks", milestones: "the milestones" };
 export function missingWords({ name, unread = [], problem, books }, kinds) {

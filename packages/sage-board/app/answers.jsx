@@ -31,7 +31,7 @@ function withSent(model, answers) {
   if (!shown.length) return { ...model, unsent };
   const keys = new Set(shown.map(({ need }) => need.key));
   return { ...model, unsent, needs: model.needs.filter(need => !keys.has(need.key)),
-    answered: [...model.answered, ...shown.map(({ need, text, at, sending }) => ({ key: need.key, gateId: need.gate, logbook: need.logbook, owner: need.owner, question: need.question, design: need.design, task: need.task, project: need.project, answer: text, at, sending }))] };
+    answered: [...model.answered, ...shown.map(({ need, text, at, sending }) => ({ key: need.key, gateId: need.gate, logbook: need.logbook, owner: need.owner, question: need.question, design: need.design, task: need.task, milestone: need.milestone, project: need.project, answer: text, at, sending }))] };
 }
 
 export function useAnswers(model) {

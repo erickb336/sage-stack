@@ -45,9 +45,12 @@ function Problems({ problems }) {
   return problems.map(problem => <div className="askbox bad" key={problem.run?.id ?? problem.need?.key ?? problem.kind}>
     <p className="askq">{controlsShown(problem.say)}</p>
     {problem.more && <p className="muted">{controlsShown(problem.more)}</p>}
+    {problem.next && <p><b>{problem.next}</b></p>}
     {problem.copy && <CopyButton text={problem.copy} className="b">Copy a request for the chief</CopyButton>}
   </div>);
 }
+
+const Archived = ({ project }) => project.archived && <div className="btns"><p>This project is archived, so its work waits.</p><RestoreButton project={project} /></div>;
 
 const RunLine = ({ run, now }) => (
   <li><a className="hp" href={runLink(run.task.key, run.id)} data-run={run.id}>
@@ -85,7 +88,7 @@ function Around({ card, facts, detail }) {
   if (!before.length && !after.length && !detail.conflicts.length) return null;
   return <Section label="Before and after it">
     <ul>
-      {before.map(({ key, id, card: other }) => other ? line(key, `${card.step === UP_NEXT ? "Starts" : "Comes"} after ${controlsShown(other.task.name)}`, stepText(other)) : <li key={key} className="hp">Starts after {id}, which is not on the board</li>)}
+      {before.map(({ key, id, card: other }) => other ? line(key, `${card.step === UP_NEXT && !card.end ? "Starts" : "Comes"} after ${controlsShown(other.task.name)}`, stepText(other)) : <li key={key} className="hp">Starts after {id}, which is not on the board</li>)}
       {after.map(({ task: other }) => line(other.key, `${controlsShown(other.name)} waits for it`))}
     </ul>
     {detail.conflicts.map(({ key, id, paths }) => <div key={key}>
@@ -139,10 +142,10 @@ function Facts({ task }) {
   return <p className="lab side-facts">{parts.map((part, i) => <Fragment key={i}> <span>{part}{i < parts.length - 1 && " ·"}</span></Fragment>)}</p>;
 }
 
-const stepText = ({ task, step }) => task.state === "abandoned" ? "stopped" : task.ended ? "done" : step === UP_NEXT ? "not started" : step;
-function saying({ task, text }, sent) {
+const stepText = ({ end, step }) => end ?? (step === UP_NEXT ? "not started" : step);
+function saying({ task, end, text }, sent) {
   if (sent) return "Your answer is sent. The chief goes on when it picks it up.";
-  return `${cap(controlsShown(task.ended ? text : task.says))}.${task.merge ? ` ${controlsShown(task.merge)}` : ""}`;
+  return `${cap(controlsShown(end && !task.moved ? text : task.says))}.${task.merge ? ` ${controlsShown(task.merge)}` : ""}`;
 }
 
 function TaskPanel({ card, facts, all, side, now }) {
@@ -152,10 +155,11 @@ function TaskPanel({ card, facts, all, side, now }) {
   return (
     <Frame open={task.key} side={side} name={task.name} crumb={<>{controlsShown(project.name)}{task.milestone && <> › <a href={milestoneLink(task.milestone.key)}>{controlsShown(task.milestone.name)}</a></>}</>}>{focus => <>
       <p>{saying(card, all.answered.some(mine))}</p>
-      {task.state !== "abandoned" && <StepBars task={task} step={card.step} look={barLook(card)}>{name => <>{name}{task.parts?.filter(([step]) => step === name).map(([, part, mark]) => <small key={part}>{part}{marks[mark]}</small>)}</>}</StepBars>}
+      {task.moved && <a className="lnk" href={taskLink(task.moved)}>Open the live task</a>}
+      {(!card.end || card.end === "done") && <StepBars task={task} step={card.step} look={barLook(card)}>{name => <>{name}{task.parts?.filter(([step]) => step === name).map(([, part, mark]) => <small key={part}>{part}{marks[mark]}</small>)}</>}</StepBars>}
       <Answers all={all} facts={facts} mine={mine} archived={project.archived} now={now} onSent={focus} />
       <Problems problems={problems} />
-      {project.archived && <div className="btns"><p>This project is archived, so its work waits.</p><RestoreButton project={project} /></div>}
+      <Archived project={project} />
       {!project.archived && <AtWork card={card} all={all} projectName={project.name} blind={!task.ended && hidden("runs")} now={now} />}
       <Late card={card} facts={facts} all={all} hidden={hidden} now={now} />
     </>}</Frame>
@@ -163,14 +167,17 @@ function TaskPanel({ card, facts, all, side, now }) {
 }
 
 function MilestonePanel({ milestone, facts, all, side, now }) {
-  const [every, setEvery] = useState(false), progress = facts.progress(milestone.key), { own, total } = progress, project = all.projects.find(item => item.key === milestone.project), mine = item => item.milestone === milestone.key;
-  const bars = own.filter(card => card.task.state !== "abandoned").sort((a, b) => b.task.ended - a.task.ended), shown = every ? own : own.slice(0, TASKS);
+  const [every, setEvery] = useState(false), { need, key } = milestone, progress = facts.progress(key), { own, total } = progress, project = all.projects.find(item => item.key === milestone.project), mine = item => item.milestone === key;
+  const problems = need ? [{ need, ...problemWords({ kind: "need", need, text: need.more[0], name: project.name }, { clock: facts.clock }) }] : [];
+  const bars = own.filter(card => !card.end || card.end === "done").sort((a, b) => (b.end === "done") - (a.end === "done")), shown = every ? own : own.slice(0, TASKS);
   return (
-    <Frame open={milestone.key} side={side} name={milestone.name} crumb={`${controlsShown(project.name)} › Milestone`}>{focus => <>
+    <Frame open={key} side={side} name={milestone.name} crumb={`${controlsShown(project.name)} › Milestone`}>{focus => <>
       {milestone.goal ? <Text text={milestone.goal} /> : milestone.goal === null && <p className="muted">The logbook keeps no goal for this milestone.</p>}
-      {total > 0 && <span className="bars many" aria-hidden="true">{bars.slice(0, BARS).map(card => <span key={card.task.key}><i className={card.task.ended ? "done" : card.step === UP_NEXT && !card.question ? undefined : barLook(card)} /></span>)}</span>}
+      {total > 0 && <span className="bars many" aria-hidden="true">{bars.slice(0, BARS).map(card => <span key={card.task.key}><i className={card.end ?? (card.step === UP_NEXT && !card.question ? undefined : barLook(card))} /></span>)}</span>}
       <p className="muted">{doneText(progress)}</p>
       <Answers all={all} facts={facts} mine={mine} archived={project.archived} now={now} onSent={focus} />
+      <Problems problems={problems} />
+      <Archived project={project} />
       <Section label="Its tasks"><ul>{shown.map(card => <li key={card.task.key}><a className="hp" href={taskLink(card.task.key)}><span>{controlsShown(card.task.name)}</span><span className="lab">{stepText(card)}</span><span className={card.question ? "am" : "muted"}>{controlsShown([says(card), card.quiet].filter(Boolean).join(" · "))}</span></a></li>)}</ul></Section>
       {shown.length < own.length && <button type="button" className="kmore" onClick={() => setEvery(true)}>Show {own.length - shown.length} more</button>}
     </>}</Frame>
@@ -178,7 +185,7 @@ function MilestonePanel({ milestone, facts, all, side, now }) {
 }
 
 export function Side({ open, beside, facts, all, side, now }) {
-  const key = openedMilestone(open), card = facts.byKey.get(open), [first] = key ? facts.progress(key).own : [], milestone = key && (all.milestones.find(item => item.key === key) ?? (first && { ...first.task.milestone, project: first.task.project }));
+  const key = openedMilestone(open), card = facts.byKey.get(open), [first] = key ? facts.progress(key).own : [], milestone = key && (all.milestones.find(item => item.key === key) ?? (first && { ...first.task.milestone, project: first.task.project, need: all.needs.find(need => need.kind === "missing" && need.milestone === key) }));
   return <Dialog beside={beside} label="side-h" onClose={side.close}>
     {card ? <TaskPanel card={card} facts={facts} all={all} side={side} now={now} />
       : milestone ? <MilestonePanel key={open} milestone={milestone} facts={facts} all={all} side={side} now={now} />

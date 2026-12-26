@@ -115,3 +115,21 @@ export function writeNowState(root, now, state) {
   mkdirSync(root, { recursive: true });
   return (Array.isArray(state) ? state : NOW_STATES[state]).map(item => writeBook(root, now, item));
 }
+
+export function writeMovedState(root, oldRoot, now) {
+  const id = "sample-shop-5a0b1c", from = task => JSON.stringify({ version: 2, provider: "claude", task }), M1 = [{ ...MILESTONES[0], pilot: "T1" }];
+  const shared = writeBook(root, now, { id, name: "Sample shop", milestones: M1, tasks: [
+    { name: "Checkout fix", state: "building", agents: ["implementer"], milestone: "M1", adoption: from("T1") },
+    { name: "Price alerts", state: "building", agents: ["implementer"] },
+    { name: "Gift notes", state: "framed", milestone: "M1", adoption: from("T2") },
+    { name: "Price labels", state: "merged", milestone: "M1", last: 0.5, adoption: from("T4") },
+  ] });
+  const old = writeBook(oldRoot, now, { id, name: "Sample shop", milestones: M1, tasks: [
+    { name: "Checkout fix", state: "building", milestone: "M1", last: 48 },
+    { name: "Gift notes", state: "framed", milestone: "M1", waits: "T1" },
+    { name: "Order emails", state: "merged", milestone: "M1", last: 30 },
+    { name: "Price labels", state: "merged", milestone: "M1", last: 0.5 },
+  ] });
+  writeFileSync(join(old, "moved.json"), "{}\n");
+  writeFileSync(join(shared, "sources.tsv"), `provider\tpath\tat\nclaude\t${old}\t${now}\n`);
+}
