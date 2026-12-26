@@ -86,3 +86,20 @@ test("T1645: with the link to the files slow, the jump box shows the names that 
   await shows(page, "plan.md");
   assert.ok((await hashOf(page)).startsWith("#work?open="));
 });
+
+test("T1631 findings 8, 9, 10: a refused merge says so in plain words, with what the tool wrote in a fold; an agent with no news for long says only that", async t => {
+  const page = await open(t, await board(t, "each"), { hash: `#work?open=${q(key("T9"))}` });
+  await panel(page).locator(".folds").waitFor();
+  await page.evaluate(id => {
+    const { tasks, agents } = window.boardModel, task = tasks.find(one => one.key === id), book = agents.find(one => one.runs.some(run => run.task.key === id)), [run] = book.runs.filter(one => one.task.key === id);
+    const problem = { kind: "merge-refused", chief: null, live: true, said: null };
+    window.boardSend({ upsert: { tasks: [{ ...task, refused: true, says: "The merge check refused it", merge: "The merge check refuses **PR 12**:\\n- F-1 is open (Git exit 128)", problem }], agents: [{ ...book, runs: book.runs.map(one => one === run ? { ...one, look: true, flag: { level: "amber", text: "no news" }, why: "no news since 25 Dec, so ask the chief to check it" } : one) }] }, counts: { tasks: tasks.length, agents: agents.length } });
+  }, key("T9"));
+  await panel(page).getByText("What the merge check said").waitFor();
+  const first = (await panel(page).innerText()).split("What it is for")[0];
+  assert.match(first, /The merge check refused it\./);
+  assert.match(first, /No news since 25 Dec, so ask the chief to check it/);
+  assert.doesNotMatch(first, /Checks passed|exit 128|\\n|\*\*|in progress/);
+  await panel(page).getByText("What the merge check said").click();
+  assert.deepEqual(await panel(page).locator("details[open] p").allTextContents(), ["The merge check refuses PR 12:", "F-1 is open (Git exit 128)"]);
+});

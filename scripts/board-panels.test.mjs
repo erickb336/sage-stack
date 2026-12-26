@@ -6,6 +6,7 @@ import test from "node:test";
 import { DESIGN, movedTo, opened, pageOf, withOpen } from "../packages/sage-board/app/address.js";
 import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
 import { boardOverview } from "../packages/sage-core/board-overview.mjs";
+import { gotLine } from "../packages/sage-board/reader.mjs";
 import { loadBoardApp } from "../packages/sage-board/server.mjs";
 import { boardFacts, find, placeOf } from "../packages/sage-core/board-page.mjs";
 import { plainWords } from "../packages/sage-core/state-words.mjs";
@@ -86,7 +87,10 @@ test("T1631 finding 5: a reports, briefs or kept folder that is a link shows not
     const { status, body } = await get(runPath(T3, id));
     assert.deepEqual([status, body.includes(NOTE)], [200, false], id);
   }
-  for (const page of ["report/R5", "brief/R7"]) assert.doesNotMatch((await get(`/read/${Buffer.from(T3).toString("base64url")}/${page}`)).body, new RegExp(NOTE), page);
+  for (const page of ["report/R5", "brief/R7"]) {
+    const { status, body } = await get(`/read/${Buffer.from(T3).toString("base64url")}/${page}`);
+    assert.deepEqual([status, body.includes(NOTE)], [200, false], page);
+  }
 });
 
 test("T1645: the jump box's read finds a file and an earlier agent by its words, and takes no other question", async t => {
@@ -124,4 +128,11 @@ test("T1631 findings 7, 9, 11: a recorded text shows its words, with no Markdown
     ["**Bold** words and `code`", "Bold words and code"], ["Refused:\\n- F-1 is open\\n- F-2 is open", "Refused:\n- F-1 is open\n- F-2 is open"], ["# A heading\ntext", "A heading\ntext"],
     ["[the page](https://example.com/a_b)", "the page"], ["snake_case_name and 2 * 3 * 4", "snake_case_name and 2 * 3 * 4"], ["", ""],
   ]) assert.equal(plainWords(text), words, text);
+});
+
+test("T1631 finding 7: What you got shows the first line of a kept text without its Markdown marks", t => {
+  const dir = tempDir("sage-board-got-", t);
+  mkdirSync(join(dir, "for-users"));
+  writeFileSync(join(dir, "for-users", "T1.md"), "- **One tap** pays, and `Undo` stays.\n");
+  assert.equal(gotLine(dir, null, { id: "T1", state: "merged", runs: [] }), "One tap pays, and Undo stays.");
 });
