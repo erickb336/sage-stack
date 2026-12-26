@@ -10,6 +10,7 @@ import { LIVE_FOLDER, NAMES_FILE, chiefNames, liveRecord } from "./chief-live.mj
 import { MOVES } from "./shared-root.mjs";
 import { DESIGNS_FOLDER, MANIFEST } from "./design-copy.mjs";
 import { CHECKOUT_FACTS } from "./checkout-facts.mjs";
+import { USERS_FOLDER } from "./pull-request.mjs";
 
 const parseJson = text => { try { return JSON.parse(text); } catch { throw new Error("invalid JSON"); } };
 const MAX_FILE = 4 * 1024 * 1024;
@@ -245,6 +246,7 @@ export const PARTS = [
   { name: LIVE_FOLDER, files: [CHIEF, ".json"], kind: "live" },
   { name: "kept", files: [/^R[1-9]\d*$/, ".json"], kind: "publish" },
   { name: "reports", files: [/^R[1-9]\d*$/, ".md"], kind: "publish" },
+  { name: USERS_FOLDER, files: [/^T[1-9]\d*$/, ".md"], kind: "publish" },
   { name: "review-pending.json", kind: "transaction" },
   ...["usage-requests", "replace-requests"].map(name => ({ name, files: [/./, ""], kind: "transaction" })),
 ];

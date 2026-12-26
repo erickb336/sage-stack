@@ -1,4 +1,5 @@
-import { Name, taskLink } from "./task.jsx";
+import { taskLink } from "./address.js";
+import { Name } from "./task.jsx";
 import { MARKS, runWord } from "../../sage-core/state-words.mjs";
 
 const MIN = 60_000;

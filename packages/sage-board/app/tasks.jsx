@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useState } from "react";
-import { ago } from "./overview.jsx";
-import { ChiefDot, chiefName, controlsShown, ofChief, taskLink } from "./task.jsx";
+import { taskLink } from "./address.js";
+import { ChiefDot, chiefName, controlsShown, ofChief } from "./task.jsx";
+import { ago } from "./time.js";
 import { useNow, when } from "./use-model.js";
 import { MARKS, OBJECTS, PRIORITIES, STEPS, UNKNOWN, URGENCY as WORDS, prName, shown } from "../../sage-core/state-words.mjs";
 
@@ -118,10 +119,6 @@ export function Tasks({ model, params, chief = null }) {
   const row = task => <Row key={task.key} task={task} at={now} />;
   return (
     <>
-      <div className="page-h">
-        <h1>Tasks</h1>
-        <p>Open a task to read its page: what it is for, where it is in its dev cycle, which chief owns it, and what its agents made.</p>
-      </div>
       <div className="toolbar">
         <div className="seg" role="group" aria-label="Group by">
           <span className="lbl">Group by</span>

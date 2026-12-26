@@ -1,15 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { AgentRing, age, otherCounts, span, stateText, tokens } from "./agent.jsx";
 import { MARKS, OBJECTS, UNKNOWN, chiefName as nameOf, markKept, prName, shown, taskWord } from "../../sage-core/state-words.mjs";
+import { milestoneLink, pageOf, questionLink, runLink, taskLink } from "./address.js";
 import { answerOf, problemOf } from "./use-model.js";
 
-export const questionLink = key => `#question?key=${encodeURIComponent(key)}`;
-export const runLink = (task, run) => `#run?key=${encodeURIComponent(task)}&run=${encodeURIComponent(run)}`;
-export const taskLink = (key, tab) => `#task?key=${encodeURIComponent(key)}${tab && tab !== "about" ? `&tab=${tab}` : ""}`;
-export const milestoneLink = key => `#tasks?milestone=${encodeURIComponent(key)}`;
-export const milestoneLevelLink = key => `#milestone?key=${encodeURIComponent(key)}`;
 export const Name = ({ item }) => <span className={item.named === false ? "tn fb" : "tn"} title={item.named === false ? "A name from the title: the chief has not named it yet" : undefined}>{controlsShown(item.name)}</span>;
-export const Tag = ({ milestone }) => milestone ? <span className="tag" title={controlsShown(milestone.name)}><span aria-hidden="true">{MARKS.milestone} </span>{controlsShown(milestone.name)}</span> : null;
 export const ofChief = (task, chief) => !chief || task.chief?.id === chief.id && task.key === `${chief.logbook}/${task.id}`;
 export const chiefName = chief => chief ? chief.old ?? nameOf(chief.id ?? `chief ${UNKNOWN}`, chief.provider) : "No chief";
 export const chiefState = key => Object.hasOwn(OBJECTS.chief.states, key) ? shown(OBJECTS.chief.states[key]).text : UNKNOWN;
@@ -217,12 +212,12 @@ function AtWork({ task }) {
   );
 }
 
-const BACK_NAMES = { "": "All projects", project: "Project", milestone: "Milestone", run: "Run", overview: "Overview", tasks: "Tasks", agents: "Agents", "pull-requests": "Pull requests", question: OBJECTS.question.label };
+const LIST_NAMES = { tasks: "Tasks", "pull-requests": "Pull requests", milestone: OBJECTS.milestone.label, question: OBJECTS.question.label, run: "Run" };
 const backName = from => {
-  const [path, query] = from.split("?"), key = path === "task" && new URLSearchParams(query).get("key");
-  return key ? `${OBJECTS.task.label} ${key.split("/").pop()}` : Object.hasOwn(BACK_NAMES, path) ? BACK_NAMES[path] : null;
+  const { path, params, name } = pageOf(`#${from}`);
+  return path === "task" ? `${OBJECTS.task.label} ${(params.get("key") ?? "").split("/").pop()}` : LIST_NAMES[path] ?? name;
 };
-export function TaskPage({ taskKey, tab: asked, at, from, up, children }) {
+export function TaskPage({ taskKey, tab: asked, at, from, children }) {
   const { data: task, problem } = useTask(taskKey, at);
   const [tab, setTab] = useState(TABS.find(name => name.toLowerCase() === asked) ?? TABS[0]);
   const heading = useRef(null), tabs = useRef([]);
@@ -239,7 +234,7 @@ export function TaskPage({ taskKey, tab: asked, at, from, up, children }) {
   const counts = task && { Artifacts: task.runs.length + (task.files.designs.versions || hasArena(task) ? 1 : 0) + task.files.recorded.length + task.artifacts.length + (task.files.pages?.length ?? 0) + task.files.kept.length, Log: task.log.length + task.logMore, Decisions: task.decisions.length };
   return (
     <article className="taskpage">
-      <a className="back" href={back ? `#${from}` : up?.href ?? "#"} onClick={event => { if (back && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); history.back(); } }}><span aria-hidden="true">‹ </span>{controlsShown(back ?? up?.name ?? BACK_NAMES[""])}</a>
+      {back && <a className="back" href={`#${from}`} onClick={event => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); history.back(); } }}><span aria-hidden="true">‹ </span>{back}</a>}
       <div className="tp-head">
         <p className="kind">{!task ? "\u00a0" : task.milestone ? `Task in ${MARKS.milestone} ${controlsShown(task.milestone.name)}` : "Task · not in a milestone"}{task?.named === false && <> <span className="badge">name from the title</span></>}</p>
         <h1 ref={heading} tabIndex={-1}>{task ? <Name item={task} /> : problem === "gone" ? "This task is not on the board" : problem ? "The board cannot read this task now" : "Reading the task"}{task && <> <span className="mono faint tid">{task.id}</span></>}</h1>

@@ -3,11 +3,11 @@ import { lstatSync, readFileSync, readdirSync, writeSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMainThread, parentPort, workerData } from "node:worker_threads";
-import { AGENT_QUIET_MS, DONE_MS, applyParts, boardRead, readActions, readCache, readChange, readHookNotes, readBoardSources, readOutside, outsideRound, gitInOutsideReader, buildBoardModel, cardCache, boardOverview, boardStats, logbookBytes, modelDelta, modelParts, modelText, taskPanel, landingRule, optionsOf, pageTaskFolder } from "../core/index.mjs";
+import { AGENT_QUIET_MS, DAY, DONE_MS, applyParts, boardRead, readActions, readCache, readChange, readHookNotes, readBoardSources, readOutside, outsideRound, gitInOutsideReader, buildBoardModel, cardCache, boardOverview, boardStats, logbookBytes, modelDelta, modelParts, modelText, taskPanel, landingRule, optionsOf, pageTaskFolder } from "../core/index.mjs";
 import { readJson } from "./access.mjs";
 import { gateMaterial } from "./material.mjs";
 import { failureOf, taskFiles } from "./pages.mjs";
-import { briefAbout, changeText, designSummary, gateTitle, logbookDir, notFoundPage, readerPage, recordedPages, runFiles } from "./reader.mjs";
+import { briefAbout, changeText, designSummary, gateTitle, gotLine, logbookDir, notFoundPage, readerPage, recordedPages, runFiles } from "./reader.mjs";
 
 const MARKDOWN = await import("./markdown.mjs").then(module => module.renderMarkdown, () => null);
 export const GATE = /^G[1-9]\d*$/, LOGBOOK = /^([A-Za-z0-9_-]{1,80})\/([a-z0-9-]+-[0-9a-f]{6})$/;
@@ -146,12 +146,13 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
       const next = diagnostics.length ? { ...built, stale: true, oldRead: !own, diagnostics, changing }
         : changing.length && !own ? { ...built, stale: false, oldRead: "changing", changing: changing.map(item => ({ project: item.project, at: built.at })) }
         : { ...built, stale: false };
-      const overview = { ...boardOverview(next), stats };
+      const overview = { ...boardOverview(next), stats }, folderOf = task => pageTaskFolder(task.project.slice(task.project.indexOf("/") + 1), task.id);
+      overview.got = next.tasks.filter(task => ["merged", "concluded"].includes(task.state) && task.completedAt > Date.parse(next.at) - DAY).map(task => ({ key: task.key, text: gotLine(logbookDir(configured, task), folderOf(task), task) }));
       for (const book of overview.agents) for (const run of book.runs) if (run.status === "failed" || run.role === "arena-judge") {
         if (ended()) return;
         const task = next.tasks.find(item => item.key === run.task.key), row = task?.runs.find(item => item.id === run.id), dir = task && logbookDir(configured, task);
         if (row && run.status === "failed") run.why = failureOf({ dir, task, run: row })?.text ?? null;
-        if (row && run.role === "arena-judge") run.report = runFiles(dir, pageTaskFolder(task.project.slice(task.project.indexOf("/") + 1), task.id), task, row).report;
+        if (row && run.role === "arena-judge") run.report = runFiles(dir, folderOf(task), task, row).report;
       }
       const { at: _at, ...content } = overview, parts = modelParts(content), body = modelText(parts), tasks = {};
       for (const task of next.tasks) tasks[`${task.project.slice(task.project.indexOf("/") + 1)}/${task.id}`] ??= task.key;

@@ -1,0 +1,85 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { TABLES } from "../../packages/sage-core/logbook-fields.mjs";
+import { USERS_FOLDER } from "../../packages/sage-core/pull-request.mjs";
+
+const HOUR = 3_600_000, DAY = 24;
+const EXTRA = { tasks: ["name", "chief"], runs: ["chief"], gates: ["kind"] };
+const LIVE = { live: 0.02, quiet: 2, none: null };
+const DONE = ["merged", "concluded"];
+export const PICK = "Yes, as a private list";
+const LISTS = { question: "Can a viewer copy a shared list into their own lists?", options: `${PICK}|No`, recommendation: PICK };
+const CRASH = { question: "Send crash reports on their own, or ask each time?", options: "Ask each time|On their own", recommendation: "Ask each time" };
+const DESIGN = { question: "Approve the design of Start page?", options: "Approve|Approve with your words|New version", recommendation: "Approve", kind: "design" };
+
+const shop = [
+  { name: "Shared lists", state: "awaiting-you", asks: LISTS, asked: 3 },
+  { name: "Checkout fix", state: "reviewing", agents: ["code-reviewer"] },
+  { name: "Price alerts", state: "repairing", agents: ["lead", "implementer"] },
+  { name: "Order history", state: "building", last: 5 },
+  { name: "A page for orders", state: "framed" },
+  { name: "Order emails", state: "merged", last: 0.4, got: "Buyers get one email for each order. Before, some got two." },
+  { name: "Price labels", state: "merged", last: 0.8, got: "Each price shows its currency." },
+];
+const notes = [
+  { name: "Crash reports", state: "awaiting-you", asks: CRASH, asked: 0.7 },
+  { name: "Search filters", state: "building", agents: ["implementer"] },
+  { name: "Tag colours", state: "designing", agents: ["designer"] },
+  { name: "Login page", state: "framed", waits: "T2" },
+  { name: "Faster search", state: "merged", last: 1.2, got: "A search answers in 0.4 seconds. Before, it took 3." },
+];
+const maps = [
+  { name: "Start page", state: "awaiting-you", asks: DESIGN, asked: 0.25 },
+  { name: "Slow uploads", state: "building", agents: ["implementer"], route: "investigate" },
+  { name: "Map colours", state: "verifying", last: 3 * DAY },
+  { name: "Old map tiles", state: "held", last: 2 * DAY },
+];
+const answered = tasks => tasks.map(({ asks, asked, ...task }) => asks ? { ...task, state: "building", agents: ["implementer"] } : task);
+const quiet = tasks => answered(tasks).map(({ agents, ...task }) => ({ ...task, last: task.last ?? 0.5 }));
+const fail = tasks => tasks.map(task => task.name === "Slow uploads" ? { ...task, agents: [], failed: 0.4 } : task);
+
+const book = (id, name, tasks, more) => ({ id, name, tasks, ...more });
+const three = change => [book("sample-shop-5a0b1c", "Sample shop", change(shop)), book("sample-notes-6b1c2d", "Sample notes", change(notes), { provider: "codex" }), book("sample-maps-7c2d3e", "Sample maps", change(maps))];
+export const NOW_STATES = {
+  question: three(tasks => tasks),
+  calm: three(answered),
+  still: three(quiet),
+  stopped: three(answered).map(item => item.name === "Sample maps" ? { ...item, tasks: fail(quiet(maps)), chief: "quiet" } : item),
+  "stopped-live": three(tasks => fail(answered(tasks))),
+  damaged: three(answered).map(item => item.name === "Sample notes" ? { ...item, damaged: true } : item),
+  archived: [book("sample-shop-5a0b1c", "Sample shop", quiet(shop), { chief: "none", archived: true })],
+  first: [],
+};
+
+function writeBook(root, now, { id: folder, name, tasks, provider = "claude", chief = "live", damaged = false, archived = false }) {
+  const at = hours => new Date(Date.parse(now) - hours * HOUR).toISOString(), dir = join(root, folder), tables = Object.fromEntries(Object.keys(TABLES).map(table => [table, []]));
+  mkdirSync(join(dir, "live"), { recursive: true });
+  mkdirSync(join(dir, USERS_FOLDER));
+  const run = (task, role, status, started, ended = null) => tables.runs.push({ id: `R${tables.runs.length + 1}`, task, role, status, round: "0", chief: "C1", started: at(started), ended: ended === null ? "" : at(ended) });
+  for (const [i, { state, asks, asked, agents = [], last, failed, got, waits = "", route = "build,code-review", ...task }] of tasks.entries()) {
+    const id = `T${i + 1}`, pr = ["framed", "designing", "awaiting-you", "building"].includes(state) ? "" : String(20 + i);
+    tables.tasks.push({ id, title: `${task.name} for each user`, name: task.name, size: "small", route, state, branch: pr && `sage/t${i + 1}-sample`, pr, round: "0", priority: "P1", kind: "ui", chief: "C1", waits });
+    if (asks) tables.gates.push({ id: `G${i + 1}`, task: id, answer: "", at: at(asked), ...asks });
+    if (last !== undefined) run(id, "implementer", "done", last + 1, last);
+    if (failed !== undefined) run(id, "implementer", "failed", failed + 1, failed);
+    for (const role of agents) run(id, role, "running", 0.3);
+    if (DONE.includes(state)) tables.decisions.push({ at: at(last), task: id, decision: `state ${state}`, why: "sample" });
+    if (got) writeFileSync(join(dir, USERS_FOLDER, `${id}.md`), `${got}\n`);
+  }
+  for (const [table, rows] of Object.entries(tables)) {
+    const columns = [...TABLES[table], ...EXTRA[table] ?? []];
+    writeFileSync(join(dir, `${table}.tsv`), [columns, ...rows.map(row => columns.map(column => row[column] ?? ""))].map(cells => cells.join("\t")).join("\n") + "\n");
+  }
+  writeFileSync(join(dir, "config.json"), JSON.stringify({ name, ...archived && { archived } }));
+  if (LIVE[chief] !== null) {
+    writeFileSync(join(dir, "chiefs.tsv"), `id\tprovider\tnative\tat\nC1\t${provider}\tsession-${folder}\t${at(48)}\n`);
+    writeFileSync(join(dir, "live", "C1.json"), JSON.stringify({ at: at(LIVE[chief]), sageMode: true, autopilot: false }));
+  }
+  if (damaged) writeFileSync(join(dir, "runs.tsv"), "not a header\n");
+  return dir;
+}
+
+export function writeNowState(root, now, state) {
+  mkdirSync(root, { recursive: true });
+  return NOW_STATES[state].map(item => writeBook(root, now, item));
+}

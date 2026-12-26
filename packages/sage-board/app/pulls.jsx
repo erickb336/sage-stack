@@ -1,7 +1,8 @@
 import { Component, Suspense, lazy, useMemo, useState } from "react";
 import { GroupIcon } from "./icons.jsx";
-import { ago } from "./overview.jsx";
-import { ChiefDot, chiefName, controlsShown, ofChief, taskLink } from "./task.jsx";
+import { taskLink } from "./address.js";
+import { ChiefDot, chiefName, controlsShown, ofChief } from "./task.jsx";
+import { ago, plural } from "./time.js";
 import { useNow } from "./use-model.js";
 import { MARKS, UNKNOWN, prName } from "../../sage-core/state-words.mjs";
 
@@ -38,7 +39,6 @@ function groupOf(task, at) {
   return ["verified", "pr-ready"].includes(task.state) && !task.why ? "ready" : "review";
 }
 
-const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 function cyclesText({ cycles }, group) {
   if (!cycles.reviews) return "No review step";
   if (cycles.clean === null) return `Clean cycles ${UNKNOWN} · ${cycles.required} needed`;
@@ -119,10 +119,6 @@ export function Pulls({ model, chief = null }) {
   const open = groups.filter(group => group.key !== "merged").reduce((n, group) => n + group.tasks.filter(task => task.pr).length, 0);
   return (
     <>
-      <div className="page-h">
-        <h1>Pull requests</h1>
-        <p>Grouped by what happens next. A title opens its task; a number opens the PR on GitHub. CI shows what the logbook records.</p>
-      </div>
       {groups.length > 0 && (
         <div className="toolbar">
           <div className="seg" role="group" aria-label="View">

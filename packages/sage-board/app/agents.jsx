@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { AgentRing, AgentTile, Glyph, Ring, StateBadge, age, clock, runTokens, span, tokens } from "./agent.jsx";
-import { Name, chiefState, chiefSub, controlsShown, ofChief, readLink, taskLink } from "./task.jsx";
+import { taskLink } from "./address.js";
+import { Name, chiefState, chiefSub, controlsShown, ofChief, readLink } from "./task.jsx";
+import { plural } from "./time.js";
 import { FLAGGED, LOOK_AT_IT, MARKS, STOPPED_NO_REPORT, chiefName, runWord } from "../../sage-core/state-words.mjs";
 
 const MIN = 60_000, SEATS_MAX = 30;
@@ -11,7 +13,6 @@ const RUN = runWord("running").text, WAIT = runWord("queued").text;
 const limitNote = (n, limit) => n > limit ? " · over the limit" : n >= limit ? " · at the limit" : "";
 const chiefKey = id => id ?? "none";
 const chiefTitle = chief => chief.id ? chiefName(chief.id, chief.provider) : chief.name;
-const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const arenaRun = run => !!run.candidate || run.role === "arena-judge";
 const spent = (runs, now) => runs.reduce((sum, run) => sum + Math.max(0, (run.ended ? Date.parse(run.ended) : now) - Date.parse(run.started) || 0), 0);
 const tokensOf = runs => runs.some(run => run.weighted != null) ? runs.reduce((sum, run) => sum + (run.weighted ?? 0), 0) : null;
@@ -21,21 +22,6 @@ function useNow(at) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { setNow(Date.now()); const timer = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(timer); }, [at]);
   return Math.max(now, Date.parse(at) || 0);
-}
-
-const runningIn = books => books.reduce((n, book) => n + book.running, 0);
-export function LimitCounts({ agents, all }) {
-  const everywhere = runningIn(all), others = all.length > agents.length && <span className="limit" title="Running agents of every project on this Mac">{everywhere} {RUN} in all projects</span>;
-  if (agents.length !== 1) return <>{agents.length > 1 && <a className="limit" href="#agents">Agents <b>{runningIn(agents)} {RUN}</b>{agents.some(book => book.queued) && ` · ${agents.reduce((n, book) => n + book.queued, 0)} ${WAIT}`}</a>}{others}</>;
-  const [book] = agents, full = book.mac >= book.limit;
-  return (
-    <>
-      <a className={`limit${full ? " full" : ""}`} href="#agents" title="Running sage agents of all projects on this Mac, against the one limit (max_agents); then this project's agents of each chief">
-        Agents <b>{book.mac} of {book.limit}</b>{book.byChief.map(item => <span key={chiefKey(item.chief)}> · {item.chief ?? "no chief"} {item.count}</span>)}{book.queued > 0 && <b> · {book.queued} {WAIT}</b>}
-      </a>
-      {others}
-    </>
-  );
 }
 
 const About = ({ task }) => <a className="about" href={taskLink(task.key)} data-task={task.key} aria-label={`About ${controlsShown(task.name ?? task.id)}`}>About <span aria-hidden="true">›</span></a>;
@@ -251,7 +237,7 @@ function Book({ book, model, chief, now, many }) {
   const full = book.mac >= book.limit;
   return (
     <div className="book" data-book={book.key}>
-      {many && <h2 className="book-h">{book.key}</h2>}
+      {many && <h2 className="book-h">{controlsShown(model.projects.find(project => project.key === book.project)?.name ?? book.key)}</h2>}
       <div className="card seat-card">
         <Seats book={book} />
         <div className="kpis agents-kpis" aria-label="Counts against the limits">
@@ -271,10 +257,6 @@ export function Agents({ model, chief = null }) {
   const now = useNow(model.at);
   return (
     <>
-      <div className="page-h">
-        <h1>Agents</h1>
-        <p>Each chief, its leads, and each lead's helpers, against the one limit for all projects on this Mac. A moving outline marks an agent that runs now. Open a card's title, "About" or an agent to see its task.</p>
-      </div>
       {model.agents.length
         ? model.agents.map(book => <Book key={book.key} book={book} model={model} chief={chief} now={now} many={model.agents.length > 1} />)
         : <p className="empty card">No project to show, so no agents.</p>}

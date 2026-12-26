@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { age, span } from "./agent.jsx";
-import { clock } from "./levels.jsx";
-import { Name, controlsShown, readLink, taskLink, useTask } from "./task.jsx";
+import { taskLink } from "./address.js";
+import { Name, controlsShown, readLink, useTask } from "./task.jsx";
+import { clock } from "./time.js";
 import { answerOf, problemOf } from "./use-model.js";
 import { runWord } from "../../sage-core/state-words.mjs";
 

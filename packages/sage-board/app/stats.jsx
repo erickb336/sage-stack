@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { AlertIcon } from "./icons.jsx";
-import { plural } from "./overview.jsx";
+import { plural } from "./time.js";
 import { otherCounts } from "./agent.jsx";
 
 const big = n => n === null ? "not measured" : n >= 1e6 ? `${(n / 1e6).toFixed(1)} M` : n >= 1e3 ? `${Math.round(n / 1e3)} k` : String(n);
@@ -87,21 +87,9 @@ function Numbers({ stats }) {
   </>;
 }
 
-export function Stats({ all, params }) {
-  const projects = all.projects, asked = params.get("show"), show = projects.some(project => project.key === asked) ? asked : null;
-  const { stats, problem } = useStats(show, all.stats);
-  const pick = event => { const next = new URLSearchParams(params); event.target.value ? next.set("show", event.target.value) : next.delete("show"); location.hash = `stats?${next}`; };
-  const books = (show ? projects.filter(project => project.key === show) : projects).reduce((n, project) => n + project.books.length, 0);
+export function Stats({ all, project }) {
+  const { stats, problem } = useStats(project?.key ?? null, all.stats), books = (project ? [project] : all.projects).reduce((n, item) => n + item.books.length, 0);
   return <>
-    <div className="page-h">
-      <h1>Stats</h1>
-      <p>Numbers and charts from the logbooks on this Mac: the last 8 weeks, and the open work now.</p>
-    </div>
-    <label className="stat-pick">Show <select value={show ?? ""} onChange={pick}>
-      <option value="">All projects</option>
-      {projects.map(project => <option key={project.key} value={project.key}>{project.name}{project.archived ? " (archived)" : ""}</option>)}
-    </select></label>
-    {asked && !show && <p className="banner" role="status">This board shows no project {asked.slice(0, 80)}, so Stats shows all projects.</p>}
     {problem ? <div className="banner fail" role="alert"><AlertIcon /><div><b>The board cannot give the numbers now.</b> {problem}</div></div>
       : !stats ? <div role="status"><p className="loading">Reading {plural(books, "logbook")}.</p><div className="card about-skel"><i /><i /></div></div>
       : <>

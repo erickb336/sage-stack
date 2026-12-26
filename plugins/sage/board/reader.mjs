@@ -46,14 +46,25 @@ export function readRunReport(dir, folder, task, run) {
 const shown = read => { try { return read(); } catch { return true; } };
 export const runFiles = (dir, folder, task, run) => ({ brief: shown(() => { const { text, problem } = readBrief(dir, task.id, run); return text !== undefined || !!problem; }), report: shown(() => readRunReport(dir, folder, task, run).text !== undefined) });
 
+const lastRun = (runs, role) => runs.filter(item => item.role === role).sort((a, b) => (Date.parse(b.started) || 0) - (Date.parse(a.started) || 0))[0];
+function resultOf(dir, folder, task, run) {
+  let text;
+  try { text = run && readRunReport(dir, folder, task, run).text; } catch {}
+  const result = text && fieldsOf(text, REPORT_FIELDS).find(field => field.name === "RESULT");
+  return result ? dedent([result.rest, ...result.lines].join("\n")).trim() : "";
+}
 export function changeText(dir, folder, task, runs) {
   const users = keptUsersText(dir, task.id);
   if (users) return { from: "pr", text: users };
-  const lead = runs.filter(item => item.role === "lead").sort((a, b) => (Date.parse(b.started) || 0) - (Date.parse(a.started) || 0))[0];
-  let text;
-  try { text = lead && readRunReport(dir, folder, task, lead).text; } catch {}
-  const result = text && fieldsOf(text, REPORT_FIELDS).find(field => field.name === "RESULT"), said = result && dedent([result.rest, ...result.lines].join("\n")).trim();
+  const lead = lastRun(runs, "lead"), said = resultOf(dir, folder, task, lead);
   return said ? { from: "lead", run: lead.id, text: said } : null;
+}
+
+const GOT_MAX = 200;
+export function gotLine(dir, folder, task) {
+  const text = changeText(dir, folder, task, task.runs)?.text ?? (task.state === "concluded" ? resultOf(dir, folder, task, lastRun(task.runs, "investigate")) : "");
+  const line = text.split(/\r?\n/).find(item => item.trim())?.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[`*]+/g, "").trim() ?? "";
+  return line.length > GOT_MAX ? `${line.slice(0, GOT_MAX).replace(/\s+\S*$/, "")}…` : line;
 }
 
 const CHECKERS = ["qa", "code-reviewer", "security-reviewer", "ux-reviewer", "evidence-review"];

@@ -2,7 +2,7 @@ import { LINE } from "./logbook-fields.mjs";
 import { ENDED } from "./milestone-rules.mjs";
 import { rowState } from "./board-model.mjs";
 import { boardOverview, isMoving, milestoneSays } from "./board-overview.mjs";
-import { headlineOf, pageLists } from "./board-page.mjs";
+import { headlineOf } from "./board-page.mjs";
 import { BOARD_PORT } from "./message.mjs";
 import { localTime } from "./move-text.mjs";
 import { KINDS as KIND, MARKS, STEPS, UNKNOWN, chiefName, runWord, shown, stoppedAt, taskSentence } from "./state-words.mjs";
@@ -131,7 +131,7 @@ const part = (label, groups, empty, grouped, extra = "") => {
 const capped = (items, render) => [...items.slice(0, SHOWN).flatMap(render), ...(items.length > SHOWN ? [`- And ${items.length - SHOWN} more on the board.`] : [])];
 
 export function headlineText(model) {
-  const overview = boardOverview(model), { label, say } = headlineOf({ ...overview, ...pageLists(overview) }, { clock: at => localTime(at).clock });
+  const { label, say } = headlineOf(boardOverview(model), at => localTime(at).clock);
   return plain(`${label}: ${say}`);
 }
 
