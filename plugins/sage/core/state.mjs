@@ -12,7 +12,7 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { boardView, sessionRoots, sessionSources } from "./board-view.mjs";
 import { projectName as shownName } from "./board-model.mjs";
 import { ADMIT_LEASE_MS, COUNT_KEYS, KEPT_FILE_MAX, KEPT_TEXT_MAX, LAPSED, bootTime, mayRun, queueOrder, slug, stableOn, testsOnMac } from "./logbook-fields.mjs";
-import { checkoutFact, logbookIdentity } from "./board-reader.mjs";
+import { READ_LIMIT, checkoutFact, logbookIdentity } from "./board-reader.mjs";
 import { approvalWait } from "./github-review.mjs";
 import { EVALS_FOLDER, PR, USERS_FOLDER, USERS_TITLE, evalPagePull, githubReads, lateMerge, mainOverlap, pullRequestBase, pullRequestBody, pullRequestHead, usersPart } from "./pull-request.mjs";
 import { SlowRead, timeLeft } from "./host-limits.mjs";
@@ -1898,8 +1898,8 @@ function movePlan(scope, env, gate) {
   const sizes = Object.entries(rows).map(([t, r]) => [t, Buffer.byteLength(tableText(t, r))]);
   const old = books.reduce((n, b) => n + RAW.reduce((m, f) => m + (statSync(join(b.dir, f), NO)?.size ?? 0), 0), 0);
   const total = sizes.reduce((n, [, s]) => n + s, old) + Buffer.byteLength(standing);
-  const large = sizes.find(([, s]) => s > 4 * 1024 * 1024);
-  if (large || total > 16 * 1024 * 1024) refuse(`refused: the board could not read the moved project: ${large ? `its ${large[0]}.tsv would be ${(large[1] / 1048576).toFixed(1)} MiB, and the board reads at most 4 MiB a file` : `it and its old logbooks hold ${(total / 1048576).toFixed(1)} MiB, and the board reads at most 16 MiB`}. Nothing changed. Ask the owner to abandon finished work in an old logbook first.`);
+  const large = sizes.find(([, s]) => s > READ_LIMIT.file);
+  if (large || total > READ_LIMIT.logbook) refuse(`refused: the board could not read the moved project: ${large ? `its ${large[0]}.tsv would be ${(large[1] / 1048576).toFixed(1)} MiB, and the board reads at most ${READ_LIMIT.file / 1048576} MiB a file` : `it and its old logbooks hold ${(total / 1048576).toFixed(1)} MiB, and the board reads at most ${READ_LIMIT.logbook / 1048576} MiB`}. Nothing changed. Ask the owner to abandon finished work in an old logbook first.`);
   const content = {
     version: 1, folder, checkout: key, sources: books.map(({ provider: p, dir, checkout }) => ({ provider: p, dir, checkout })), checkouts: scope.checkouts,
     floors: Object.fromEntries(Object.entries(floors).map(([k, v]) => [k, String(v)])), next: { T: `T${counter.T + 1n}`, R: `R${counter.R + 1n}`, G: `G${counter.G + 1n}`, M: `M${counter.M + 1n}` },

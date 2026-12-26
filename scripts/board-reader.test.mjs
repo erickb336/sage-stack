@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import fs, { appendFileSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, renameSync, symlinkSync, rmSync } from "node:fs";
+import fs, { appendFileSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, renameSync, symlinkSync, rmSync, truncateSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readActions, readBoardSources } from "../packages/sage-core/board-reader.mjs";
+import { READ_LIMIT, readActions, readBoardSources } from "../packages/sage-core/board-reader.mjs";
 import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
 import { boardOverview, taskPanel } from "../packages/sage-core/board-overview.mjs";
 import { renderBoardText } from "../packages/sage-core/board-render.mjs";
@@ -136,12 +136,12 @@ test("board reader reports unreadable, duplicate and linked sources rather than 
   assert.throws(() => readBoardSources([{ id: "one", path: root }, { id: "one", path: root }]), TypeError);
 });
 
-test("board reader refuses linked, oversized and damaged tables without following their contents", t => {
+test("board reader refuses linked, damaged and irregular tables without following their contents", t => {
   const root = readerRoot(t);
   const project = join(root, "sample-abcdef"); mkdirSync(project);
   const outside = join(root, "outside"); writeFileSync(outside, "private sentinel");
   symlinkSync(outside, join(project, "tasks.tsv"));
-  writeFileSync(join(project, "runs.tsv"), "x".repeat(4 * 1024 * 1024 + 1));
+  mkdirSync(join(project, "runs.tsv"));
   writeFileSync(join(project, "gates.tsv"), "id\tid\nG1\tG1\n");
   const [source] = readBoardSources([{ id: "sample", path: root }]);
   const book = source.projects[0];
@@ -149,7 +149,7 @@ test("board reader refuses linked, oversized and damaged tables without followin
   assert.equal(book.tables.runs, undefined);
   assert.equal(book.tables.gates, undefined);
   assert.ok(book.diagnostics.some(d => d.startsWith("tasks:")));
-  assert.ok(book.diagnostics.includes("runs: not a bounded regular file"));
+  assert.ok(book.diagnostics.includes("runs: not a regular file"));
   assert.ok(book.diagnostics.includes("gates: damaged table header"));
   assert.equal(readFileSync(outside, "utf8"), "private sentinel");
 });
@@ -212,20 +212,20 @@ test("damaged task identities and states are diagnostics, and repeated artifacts
     assert.ok(read().diagnostics.includes("tasks: damaged task identity or state"));
   }
   writeFileSync(tasks, header + row);
-  const body = "sample proof\n".repeat(22000), digest = createHash("sha256").update(body).digest("hex");
+  const body = "sample proof\n".repeat(70000), digest = createHash("sha256").update(body).digest("hex");
   writeFileSync(join(artifacts, "proof.txt"), body);
   const records = Array.from({ length: 80 }, (_, i) => ({ id: `O${i + 1}`, task: "T1", kind: "artifact", source: "fixture", basis: "observed", observedAt: at, recordedAt: at, data: { type: "proof", label: `Sample ${i + 1}`, path: "artifacts/proof.txt", sha256: digest } }));
   writeFileSync(join(project, "observations.json"), JSON.stringify({ version: 1, records }));
   const result = read();
-  assert.equal(result.overLimit, 16 * 1024 * 1024);
+  assert.deepEqual([...new Set(result.overLimit.map(file => file.name))], ["proof.txt"]);
   assert.ok(!result.diagnostics.some(message => /limit/.test(message)), "a logbook over its limit is not a damaged logbook");
   assert.ok(Object.keys(result.contents).length < records.length);
-  assert.ok(Object.values(result.contents).reduce((bytes, content) => bytes + Buffer.byteLength(content.text ?? ""), 0) <= 16 * 1024 * 1024);
+  assert.ok(Object.values(result.contents).reduce((bytes, content) => bytes + Buffer.byteLength(content.text ?? ""), 0) <= READ_LIMIT.logbook);
 });
 
 test("T1289: each logbook has its own read limit; a logbook over it names its project and what to do, and the other projects keep their data", t => {
   const root = readerRoot(t);
-  const at = "2026-11-29T10:00:00.000Z", body = "sample proof\n".repeat(22000), digest = createHash("sha256").update(body).digest("hex");
+  const at = "2026-11-29T10:00:00.000Z", body = "sample proof\n".repeat(70000), digest = createHash("sha256").update(body).digest("hex");
   const book = (folder, count) => {
     const dir = join(root, folder); mkdirSync(join(dir, "artifacts"), { recursive: true });
     writeFileSync(join(dir, "tasks.tsv"), "id\ttitle\tsize\trisk\troute\tstate\tbranch\tpr\tround\tkeys\nT1\tSample\tsmall\t\tbuild\tframed\t\t\t0\t\n");
@@ -236,7 +236,7 @@ test("T1289: each logbook has its own read limit; a logbook over it names its pr
   book("alpha-aaaaaa", 40); book("bravo-bbbbbb", 80); book("charlie-cccccc", 40);
   const read = readBoardSources([{ id: "sample", label: "Claude", path: root }], { now: Date.parse(at) }), [alpha, bravo, charlie] = read[0].projects;
   assert.deepEqual([alpha, charlie].map(project => [Object.keys(project.contents).length, project.overLimit, project.diagnostics]), [[40, undefined, []], [40, undefined, []]]);
-  assert.equal(bravo.overLimit, 16 * 1024 * 1024);
+  assert.deepEqual([...new Set(bravo.overLimit.map(file => file.name))], ["proof.txt"]);
   assert.deepEqual(bravo.diagnostics, []);
   assert.ok(Object.keys(bravo.contents).length < 80);
   assert.equal(bravo.tables.tasks.length, 1, "the part that fits still shows");
@@ -245,8 +245,8 @@ test("T1289: each logbook has its own read limit; a logbook over it names its pr
   assert.deepEqual(model.tasks.map(task => task.project).sort(), ["sample/alpha-aaaaaa", "sample/bravo-bbbbbb", "sample/charlie-cccccc"]);
   const limits = model.milestoneNeeds.filter(need => need.kind === "limit");
   assert.deepEqual(limits.map(need => need.title), ["The Claude logbook of bravo is too large to read"]);
-  assert.match(limits[0].text, /read limit of 16 MiB for one logbook.*Ask the chief to open a task that raises the limit\. The other projects stay current\./);
-  assert.deepEqual(model.projects.filter(project => project.unread.length).map(project => [project.name, project.unread.map(book => [book.logbook, book.tables, /16 MiB/.test(book.overLimit)])]), [["bravo", [["Claude", [], true]]]], "the red note of the page names only the logbook over its limit");
+  assert.match(limits[0].text, /read limit of 64 MiB for one logbook.*Ask the chief to open a task that raises the limit\. The other projects stay current\./);
+  assert.deepEqual(model.projects.filter(project => project.unread.length).map(project => [project.name, project.unread.map(book => [book.logbook, book.tables, /64 MiB/.test(book.overLimit)])]), [["bravo", [["Claude", [], true]]]], "the red note of the page names only the logbook over its limit");
   assert.match(renderBoardText(model), /The Claude logbook of bravo is too large to read/);
 });
 
@@ -273,6 +273,20 @@ test("T1634: with a decisions.tsv and a runs.tsv of 10 MB each, the board shows 
   assert.deepEqual([expected.diagnostics, expected.needs, expected.tasks.length], [[], [], LONG_TASKS]);
   assert.ok(expected.tasks.every(task => task.done !== null && task.runs === rows / LONG_TASKS && task.decisions.includes("state merged")));
   assert.deepEqual(facts(longModel(large)), expected);
+});
+
+test("T1634: a decisions.tsv over the limit of one file gives a plain line that names the file and what is missing, no diagnostic, and no answer about what was done", t => {
+  const root = readerRoot(t), dir = longLogbook(root, LONG_TASKS, "sample");
+  assert.doesNotMatch(renderBoardText(longModel(root)), /cannot say when/);
+  truncateSync(join(dir, "decisions.tsv"), READ_LIMIT.file + 1);
+  const model = longModel(root), text = renderBoardText(model);
+  assert.deepEqual(model.diagnostics, [], "no diagnostic, so the board publishes this read as live, not as its last good read");
+  assert.equal(model.tasks.length, LONG_TASKS);
+  assert.deepEqual(model.milestoneNeeds.map(need => [need.kind, need.title, need.text]), [["limit", "The Claude logbook of sample is too large to read",
+    "The logbook holds decisions.tsv (32.1 MiB), over the board's read limit of 32 MiB for one file, so the board does not show the done times and decisions of its tasks. Ask the chief to open a task that raises the limit. The other projects stay current."]]);
+  assert.match(text, /The Claude logbook of sample is too large to read/);
+  assert.match(text, /The board cannot say when a task of the Claude logbook was done, because it cannot read decisions\.tsv\./);
+  assert.doesNotMatch(text, /No task was done since yesterday/);
 });
 
 test("T233 C3: the milestones table: missing is no rows while no task names a milestone, else a diagnostic; a damaged header, two rows of one id, or a bad pilot or gate cell make it unreadable; a bad milestone cell shows as ?", t => {
