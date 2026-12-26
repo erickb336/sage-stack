@@ -19,7 +19,7 @@ function dedent(text) {
 }
 const firstLine = text => String(text ?? "").trim().split(/\r?\n/)[0] ?? "";
 export const gateTitle = gate => { const first = String(gate.question ?? "").split(/\r?\n|\u2028/)[0].trim(); return gate.kind === "replace" ? /^[^?]*\?/.exec(first)?.[0] ?? first : first; };
-const questionHref = (task, gate) => `/app/#question?key=${encodeURIComponent(`${task.project}/${gate}`)}`;
+const questionHref = (task, gate) => `/app/#needs?q=${encodeURIComponent(`${task.project}/${gate}`)}`;
 
 export function readBrief(dir, taskId, run) {
   if (!RUN.test(run.id)) return {};

@@ -1,9 +1,9 @@
 import { useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { PairLine, UndoButton, paired, post, useAccess } from "./actions.jsx";
-import { questionLink } from "./address.js";
+import { PairLine, paired, post, useAccess } from "./actions.jsx";
+import { needsLink, taskLink } from "./address.js";
 import { controlsShown } from "./task.jsx";
-import { LinkLost } from "./use-model.js";
-import { DESIGN_OPTIONS, WORDS_MAX, withWords } from "../../sage-core/state-words.mjs";
+import { Filter, LinkLost } from "./use-model.js";
+import { DESIGN_OPTIONS, WORDS_MAX, answerNames, answerState, isDesign, nextStep, withWords } from "../../sage-core/state-words.mjs";
 
 const DOUBLE_CLICK_TIME = 500;
 let sent = new Map(), sends = 0;
@@ -25,13 +25,19 @@ async function send(need, option, words) {
   if (sent.get(need.key) === answer) put(need.key, { ...answer, sending: false, refused: result.ok || first === answer.text ? null : { again, pending, text: paired() ? result.text : "" } });
 }
 
+export function useNeedsLink() {
+  const project = useContext(Filter);
+  return params => needsLink({ project, ...params });
+}
+
+export const subjectOf = (model, { milestone, task }) => controlsShown((model.milestones.find(item => item.key === milestone) ?? task)?.name);
 function withSent(model, answers) {
-  const open = ({ need }) => model.needs.some(item => item.key === need.key);
-  const shown = [...answers.values()].filter(answer => !answer.refused && open(answer)), unsent = [...answers.values()].filter(answer => answer.refused && !open(answer));
-  if (!shown.length) return { ...model, unsent };
+  const asked = new Set(model.projects.filter(project => !project.archived).map(project => project.key)), open = ({ need }) => asked.has(need.project) && model.needs.some(item => item.key === need.key);
+  const shown = [...answers.values()].filter(answer => !answer.refused && open(answer)), refused = [...answers.values()].filter(answer => answer.refused);
+  if (!shown.length) return { ...model, refused };
   const keys = new Set(shown.map(({ need }) => need.key));
-  return { ...model, unsent, needs: model.needs.filter(need => !keys.has(need.key)),
-    answered: [...model.answered, ...shown.map(({ need, text, at, sending }) => ({ key: need.key, gateId: need.gate, logbook: need.logbook, owner: need.owner, question: need.question, design: need.design, task: need.task, milestone: need.milestone, project: need.project, answer: text, at, sending }))] };
+  return { ...model, refused, needs: model.needs.filter(need => !keys.has(need.key)),
+    answered: [...model.answered, ...shown.map(({ need, text, at, sending }) => ({ key: need.key, gateId: need.gate, logbook: need.logbook, task: need.task, milestone: need.milestone, project: need.project, answer: text, at, sending }))] };
 }
 
 export function useAnswers(model) {
@@ -46,35 +52,70 @@ export function useAnswers(model) {
 const orderOf = need => need.options.map((option, i) => [option, i]).sort(([a], [b]) => (b === need.recommendation) - (a === need.recommendation));
 export const hasPick = need => !!need.options?.includes(need.recommendation);
 
+export const bare = text => controlsShown(text).replace(/\.$/, "");
 function NotSent({ answer, name, children }) {
   const { text, refused } = answer;
-  return <div className="unsent" role="alert"><p><b>{refused.pending ? "Maybe not sent" : "Not sent"}: {text}{name && ` for ${controlsShown(name)}`}.</b> {refused.text}</p>{children}</div>;
+  return <div className="unsent" role="alert"><p><b>{refused.pending ? "Maybe not sent" : "Not sent"}: {bare(text)}{name && ` for ${name}`}.</b> {controlsShown(refused.text)}</p>{children}</div>;
 }
 
-export const Unsent = ({ answers }) => answers.map(answer => <NotSent key={answer.need.key} answer={answer} name={answer.need.task?.name}>
-  <span className="btns"><a className="lnk" href={questionLink(answer.need.key)}>See the answer</a><button type="button" className="b" onClick={() => put(answer.need.key, null)}>Close</button></span></NotSent>);
+export const unsentOf = ({ refused }, shown) => refused.filter(({ need }) => !shown.includes(need.key));
+export function Unsent({ all, answers }) {
+  const link = useNeedsLink();
+  return answers.map(answer => <NotSent key={answer.need.key} answer={answer} name={subjectOf(all, answer.need)}>
+    <span className="btns"><a className="lnk" href={link({ q: answer.need.key })}>See the answer</a><button type="button" className="b" onClick={() => put(answer.need.key, null)}>Close</button></span></NotSent>);
+}
 
-export function AnswerButtons({ need, archived = false, onSent, children }) {
-  const writes = useAccess(), lost = useContext(LinkLost), last = useSent().get(need.key), settled = useSettled(), [words, setWords] = useState(null);
-  const off = !settled || lost || archived, choose = (option, text, asked = need) => { send(asked, option, text); onSent?.(); };
-  const restore = <p className="muted then">Restore the project to answer.</p>;
-  const unsent = last?.refused && <NotSent answer={last}>{writes === "paired" && last.refused.again && <button type="button" className="b" disabled={off} onClick={() => choose(last.option, last.words, last.need)}>Try again</button>}</NotSent>;
-  if (writes !== "paired") return <>{unsent}{archived ? restore : <PairLine />}{children}</>;
+function Leads({ need, option, rows, gate }) {
+  const row = rows?.rows.find(([name]) => answerNames(name, option)), letter = String.fromCharCode(65 + need.options.indexOf(option)), same = name => [option, letter].some(text => text.trim().toLowerCase() === name.trim().toLowerCase());
+  const link = useNeedsLink(), drawn = gate?.material.items.find(item => item.answer && same(item.answer));
   return <>
-    {words !== null ? <div className="words">
-      <label><b>{DESIGN_OPTIONS[1]}</b><br /><span className="muted">Your words go with your answer.</span><textarea value={words} maxLength={WORDS_MAX} rows={3} onChange={event => setWords(event.target.value)} /></label>
-      <div className="btns"><button type="button" className="b first" disabled={off || !words.trim()} onClick={() => choose(need.options.indexOf(DESIGN_OPTIONS[1]), words)}>Send</button><button type="button" className="b" onClick={() => setWords(null)}>Back</button></div>
-    </div>
-    : <div className="btns">{orderOf(need).map(([option, i], place) => {
-      const digit = !need.design && place < 3 ? place + 1 : undefined;
-      return <button type="button" key={option} className={`b${option === need.recommendation ? " first" : ""}`} disabled={off} data-key={digit} onClick={() => need.design && option === DESIGN_OPTIONS[1] ? setWords("") : choose(i)}>{option}{digit && <kbd aria-hidden="true">{digit}</kbd>}</button>;
-    })}{children}</div>}
-    {lost && <p className="muted then">You can answer again when the link is back.</p>}
-    {archived && restore}
-    {unsent}
+    {rows ? row && <dl>{row.slice(1).map((cell, i) => <div key={i}><dt>{controlsShown(rows.head[i + 1])}</dt><dd>{controlsShown(cell)}</dd></div>)}</dl> : <><i className="sk" /><i className="sk" /></>}
+    {drawn && <a className="lnk" href={link({ q: need.key, file: drawn.id })}>See it in {controlsShown(drawn.title)}</a>}
   </>;
 }
 
-export function SentLine({ item, project }) {
-  return <p className="sent" role="status" data-answered={item.key}><span>Sent: <b>{item.answer}</b> for {controlsShown(item.task.name)}{project && ` in ${project}`}</span><UndoButton logbook={item.logbook} gate={item.gateId} disabled={item.sending} onDone={result => result.ok && put(item.key, null)} /></p>;
+function Choices({ need, archived, full, children }) {
+  const writes = useAccess(), lost = useContext(LinkLost), last = useSent().get(need.key), settled = useSettled(), words = full?.words ?? null;
+  const canAnswer = writes === "paired" && !archived, off = !settled || lost || full?.reading, choose = (option, text, asked = need) => { send(asked, option, text); full?.write(null); };
+  const button = (option, i, place, label) => {
+    const digit = place < 3 ? place + 1 : undefined;
+    return <button type="button" key={option} className={`b${option === need.recommendation ? " first" : ""}`} disabled={off} data-key={digit} aria-label={label && `${label}: ${controlsShown(option)}`} onClick={() => isDesign(need) && option === DESIGN_OPTIONS[1] ? full.write("") : choose(i)}>{label ?? controlsShown(option)}{digit && <kbd aria-hidden="true">{digit}</kbd>}</button>;
+  };
+  return <>
+    {last?.refused && <NotSent answer={last}>{canAnswer && last.refused.again && <button type="button" className="b" disabled={off} onClick={() => choose(last.option, last.words, last.need)}>Try again</button>}</NotSent>}
+    {words !== null && canAnswer ? <div className="words">
+      <label><b>{DESIGN_OPTIONS[1]}</b><br /><span className="muted">Your words go with your answer.</span><textarea autoFocus value={words} maxLength={WORDS_MAX} rows={3} onChange={event => full.write(event.target.value)} /></label>
+      <div className="btns"><button type="button" className="b first" disabled={off || !words.trim()} onClick={() => choose(need.options.indexOf(DESIGN_OPTIONS[1]), words)}>Send</button><button type="button" className="b" onClick={() => full.write(null)}>Back</button></div>
+    </div>
+      : full ? <ul className="opts">{orderOf(need).map(([option, i], place) => <li key={option} className={option === need.recommendation ? "pick" : undefined}>
+        <div><h3>{controlsShown(option)}{option === need.recommendation && <span className="pill">the chief's pick</span>}</h3><Leads need={need} option={option} rows={full.rows} gate={full.gate} /></div>{canAnswer && button(option, i, place, "Choose")}
+      </li>)}</ul>
+      : canAnswer && <div className="btns">{orderOf(need).map(([option, i], place) => button(option, i, place))}{children}</div>}
+    {archived ? <p className="muted then">Restore the project to answer.</p>
+      : writes !== "paired" ? <PairLine />
+      : lost ? <p className="muted then">You can answer again when the link is back.</p>
+      : full && words === null && <p className="muted then">One click sends it. You can undo until the chief picks it up.</p>}
+    {!canAnswer && children}
+  </>;
+}
+
+export function Ask({ need, task, archived = false, full }) {
+  const writes = useAccess(), next = nextStep(need), link = useNeedsLink();
+  const more = need.gate && !full && <a className="lnk" href={link({ q: need.key })}>{writes === "paired" && !next ? "See the costs first" : "Read the full question"}</a>;
+  if (need.gate && isDesign(need) && !full) return <div className="btns"><a className="b first" href={link({ q: need.key, file: "design" })}>Open the design to answer</a></div>;
+  if (next) return <div className="btns"><b>{next}</b>{more || !full && task && <a className="lnk" href={taskLink(task.key)}>{task.pr ? "See the checks first" : "Open the task"}</a>}</div>;
+  return <Choices key={need.key} need={need} archived={archived} full={full}>{more}</Choices>;
+}
+
+export function UndoButton({ logbook, gate, disabled = false, onDone }) {
+  const [said, setSaid] = useState(null), [busy, setBusy] = useState(false), lost = useContext(LinkLost);
+  const undo = async () => { setBusy(true); const result = await post("undo", { logbook, gate }); setSaid(result); onDone?.(result); if (!result.ok) setBusy(false); };
+  return <>
+    <button type="button" className="btn" disabled={disabled || busy || lost} onClick={undo}>{busy ? "Taking it back" : "Undo"}</button>
+    {said && !said.ok && <span className="refused" role="alert">{said.text}</span>}
+  </>;
+}
+
+export function SentLine({ item, all }) {
+  return <p className="sent" role="status" data-answered={item.key}><span>{answerState(item).line}: <b>{controlsShown(item.answer)}</b> for {subjectOf(all, item)}</span><UndoButton logbook={item.logbook} gate={item.gateId} disabled={item.sending} onDone={result => result.ok && put(item.key, null)} /></p>;
 }

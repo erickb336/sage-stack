@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { movedTo, pageOf, withOpen, workLink } from "./address.js";
+import { listLink, movedTo, pageOf, withOpen, workLink } from "./address.js";
 import { rowOf, selectRow } from "./keys.jsx";
 
 const note = more => history.replaceState({ ...history.state, ...more }, "");
@@ -12,10 +12,10 @@ function pageHere() {
 const PLACE = "board-place";
 const keepPlace = () => { try { sessionStorage.setItem(PLACE, JSON.stringify([location.hash, scrollY])); } catch {} };
 function placeBeforeReload() { try { const [hash, place] = JSON.parse(sessionStorage.getItem(PLACE)); return hash === location.hash ? place : undefined; } catch { return undefined; } }
-const baseOf = hash => pageOf(hash).list ? withOpen(hash) : hash;
+const baseOf = hash => { const { path, list, project, view } = pageOf(hash); return list ? listLink(path, project, view) : hash; };
 const linksTo = href => [...document.querySelectorAll("a[href]")].filter(link => link.getAttribute("href") === href);
 const plainClick = event => !event.button && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
-const PANEL_LINK = 'a[href^="#work?open="]:not(.pillopt)';
+const PANEL_LINK = 'a[href^="#work?open="]:not(.pillopt)', FILE_LINK = 'a[href^="#needs?"][href*="&file="]';
 
 const rowLeadingTo = from => rowOf([...document.querySelectorAll(".main [data-nav][href]")].filter(row => [from, from.split("&")[0]].includes(row.getAttribute("href"))).sort((a, b) => b.getAttribute("href").length - a.getAttribute("href").length)[0]);
 
@@ -30,12 +30,9 @@ function themeOfFile(event) {
 export function usePage(ready) {
   const [page, setPage] = useState(pageHere), places = useRef(new Map()), shown = useRef(null), last = useRef(null);
   const side = useMemo(() => {
-    const go = (open, fresh) => {
-      const hash = withOpen(location.hash, open);
-      if (fresh) history.pushState({ depth: (history.state?.depth ?? 0) + 1 }, "", hash); else history.replaceState(history.state, "", hash);
-      setPage(pageHere);
-    };
-    return { open: key => go(key, true), swap: key => go(key, false), close: () => history.state?.depth ? history.go(-history.state.depth) : go(null, false) };
+    const go = (hash, state = history.state) => { history.replaceState(state, "", hash); setPage(pageHere); };
+    const over = hash => { history.pushState({ depth: (history.state?.depth ?? 0) + 1 }, "", hash); setPage(pageHere); };
+    return { over, open: key => over(withOpen(location.hash, key)), swap: key => go(withOpen(location.hash, key)), move: hash => go(hash, null), close: () => history.state?.depth ? history.go(-history.state.depth) : go(withOpen(location.hash)) };
   }, []);
   useEffect(() => {
     history.scrollRestoration = "manual";
@@ -51,6 +48,7 @@ export function usePage(ready) {
       if (!link || !plainClick(event) || link.target === "_blank") return;
       const href = link.getAttribute("href"), here = pageOf(location.hash), beside = !!link.closest("dialog");
       note({ scroll: scrollY, ...!beside && { focus: href, nth: linksTo(href).indexOf(link) } });
+      if (here.path === "needs" && link.matches(FILE_LINK)) { event.preventDefault(); return side.over(href); }
       if (!here.list || !link.matches(PANEL_LINK)) return;
       event.preventDefault();
       side[here.open && !beside ? "swap" : "open"](pageOf(href).open);

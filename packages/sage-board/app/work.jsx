@@ -217,7 +217,7 @@ export function Work({ facts, page, project, now }) {
       <span className="lab" role="status">{atLeast(cards.filter(card => !card.task.ended).length, unseen(scope))} open</span>
     </div>
     <p className="sr" role="status">{moved?.text}</p>
-    {filter.trim() && !cards.length ? <section className="nc none-found"><h2>{inList ? "No match on the board." : `No task${project ? ` of ${controlsShown(project.name)}` : ""} matches.`}</h2>{more}<button type="button" className="lnk" onClick={() => setFilter("")}>Clear the filter</button></section>
+    {filter.trim() && !cards.length ? <section className="nc none-found" data-home=".find input"><h2>{inList ? "No match on the board." : `No task${project ? ` of ${controlsShown(project.name)}` : ""} matches.`}</h2>{more}<button type="button" className="lnk" onClick={() => setFilter("")}>Clear the filter</button></section>
       : view ? <List cards={cards} by={by} context={context} /> : <>{more}<Board cards={cards} moved={moved} context={context} scope={scope} project={project?.key} /></>}
   </>;
 }

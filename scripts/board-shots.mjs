@@ -26,9 +26,10 @@ const PAGES = {
   task: [`/app/#work?open=${KEY("T3")}`, "dark", WIDE],
   design: [`/read/${b64("shared/sample-app-abc123/T10")}/design`, "dark"],
   agents: ["/app/#agents", "dark"],
-  question: [`/app/#question?key=${KEY("G4")}`, "dark"],
+  question: [`/app/#needs?q=${KEY("G4")}`, "dark"],
   reader: [`/read/${b64("shared/sample-app-abc123/T10")}/question/G4`, "dark"],
-  narrow: [`/app/#question?key=${KEY("G4")}`, "dark", PHONE],
+  jump: ["/app/#work", "dark", WIDE, "shared"],
+  narrow: [`/app/#needs?q=${KEY("G4")}`, "dark", PHONE],
   phone: ["/app/", "dark", PHONE],
 };
 for (const name of ["question", "work", "design", "agents"]) PAGES[`${name}-light`] = [PAGES[name][0].replace(/^\/read\/.*/, "$&?theme=light"), "light", ...PAGES[name].slice(2)];
@@ -79,7 +80,7 @@ async function serve(dir, sources) {
   return { base: `http://127.0.0.1:${port}`, pair: () => startLink(stateDir), close: () => server.close() };
 }
 
-async function shoot(browser, { base, pair }, path, theme, size, file) {
+async function shoot(browser, { base, pair }, path, theme, size, find, file) {
   const viewport = size === "whole" ? LAPTOP : size;
   const context = await browser.newContext({ viewport, deviceScaleFactor: 2, colorScheme: theme, reducedMotion: "reduce" });
   try {
@@ -93,6 +94,7 @@ async function shoot(browser, { base, pair }, path, theme, size, file) {
     await page.locator("h1").first().waitFor();
     await page.locator(".sk").first().waitFor({ state: "detached" });
     await page.waitForTimeout(500);
+    if (find) { await page.keyboard.press("/"); await page.keyboard.type(find); }
     await page.evaluate(LABEL);
     if (size === "whole") await page.setViewportSize({ ...LAPTOP, height: await page.evaluate(() => document.documentElement.scrollHeight) });
     await page.screenshot({ path: join(ROOT, file) });
@@ -108,12 +110,12 @@ async function main(only = process.argv.slice(2)) {
     writeShowcaseLogbook(dir, now);
     const sample = await serve(dir, join(dir, "logbooks"));
     try {
-      for (const [name, [path, theme, size = LAPTOP]] of Object.entries(PAGES)) if (!only.length || only.includes(name)) await shoot(browser, sample, path, theme, size, SHOTS[name]);
+      for (const [name, [path, theme, size = LAPTOP, find]] of Object.entries(PAGES)) if (!only.length || only.includes(name)) await shoot(browser, sample, path, theme, size, find, SHOTS[name]);
     } finally { await sample.close(); }
     for (const stage of Object.keys(STAGES).filter(stage => !only.length || only.includes(stage))) {
       writeWalkthrough(join(dir, stage), stage, now);
       const walk = await serve(dir, join(dir, stage));
-      try { await shoot(browser, walk, `/app/#work?open=${encodeURIComponent("shared/ramen-finder-a1b2c3/T1")}`, "light", LAPTOP, SHOTS[stage]); }
+      try { await shoot(browser, walk, `/app/#work?open=${encodeURIComponent("shared/ramen-finder-a1b2c3/T1")}`, "light", LAPTOP, null, SHOTS[stage]); }
       finally { await walk.close(); }
     }
   } finally {

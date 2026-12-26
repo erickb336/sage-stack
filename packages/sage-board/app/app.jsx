@@ -1,14 +1,16 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { ChiefChips, CopyButton, PairNote, QuestionView, Stopped, useStopped } from "./actions.jsx";
-import { BAR, listLink, nowLink, questionLink } from "./address.js";
+import { useEffect, useMemo, useState } from "react";
+import { ChiefChips, CopyButton, PairNote, Stopped, useStopped } from "./actions.jsx";
+import { BAR, listLink, nowLink } from "./address.js";
 import { Agents } from "./agents.jsx";
 import { useAnswers } from "./answers.jsx";
 import { ArchiveLayer } from "./archive.jsx";
 import { Crumb, crumbParts } from "./crumb.jsx";
 import { AlertIcon, Icon } from "./icons.jsx";
+import { JumpButton } from "./jump.jsx";
 import { useKeys } from "./keys.jsx";
 import { Panel } from "./menu.jsx";
-import { Hero, Loading, Now, Start } from "./now.jsx";
+import { Needs, useReadAhead } from "./needs.jsx";
+import { Loading, Now, Start } from "./now.jsx";
 import { openPanel } from "./panel.js";
 import { ProjectFilter, projectNamed, projectOfKey, projectView } from "./projects.jsx";
 import { RunPage } from "./run.jsx";
@@ -16,7 +18,7 @@ import { Side } from "./side.jsx";
 import { Stats } from "./stats.jsx";
 import { FilesPage, controlsShown } from "./task.jsx";
 import { clock } from "./time.js";
-import { LinkLost, useModel, useNow } from "./use-model.js";
+import { Filter, LinkLost, mediaHook, useModel, useNow } from "./use-model.js";
 import { usePage } from "./use-page.js";
 import { Work, WorkLoading } from "./work.jsx";
 import { boardFacts, missingOf, nowOf } from "../../sage-core/board-page.mjs";
@@ -71,10 +73,10 @@ function useChiefFilter() {
   return [filter, set];
 }
 
-function Bar({ page, scope, asked, problems, first }) {
+function Bar({ page, scope, asked, problems }) {
   return (
     <nav className="nav" aria-label="Pages">{BAR.map(([id, name, path]) => (
-      <a key={id} href={id === "needs" && first ? first : listLink(path, scope)} data-bar={id} aria-current={id === page.bar ? "page" : undefined}>
+      <a key={id} href={listLink(path, scope)} data-bar={id} aria-current={id === page.bar ? "page" : undefined}>
         <Icon name={id} />{name}
         {id === "needs" && asked + problems > 0 && <span className={asked ? "ct" : "ct bad"}>{asked || problems}<span className="sr">{asked ? " question" : " problem"}{(asked || problems) !== 1 && "s"}</span></span>}
       </a>
@@ -82,22 +84,22 @@ function Bar({ page, scope, asked, problems, first }) {
   );
 }
 
-const WIDE = matchMedia("(min-width: 1240px)");
-const onWide = fn => { WIDE.addEventListener("change", fn); return () => WIDE.removeEventListener("change", fn); };
+const useWide = mediaHook("(min-width: 1240px)");
 
 export function App() {
-  const read = useModel("/app/events"), { link, notice } = read, now = useNow(), all = useAnswers(read.model), [page, side] = usePage(!!all), wide = useSyncExternalStore(onWide, () => WIDE.matches);
+  const read = useModel("/app/events"), { link, notice } = read, now = useNow(), all = useAnswers(read.model), [page, side] = usePage(!!all), wide = useWide();
   const [theme, flip] = useTheme(), [chosen, setChief] = useChiefFilter(), stopped = useStopped(), held = useHeld(!all && !notice && link === "connecting");
   const { path, params, project: asked, open } = page, project = all && projectNamed(all.projects, asked), scope = all ? project?.key : asked;
   const facts = useMemo(() => all && boardFacts(all, { now: Date.parse(now), clock: at => clock(at, now) }), [all, now]);
   const everywhere = useMemo(() => facts && nowOf(facts), [facts]), here = useMemo(() => project ? nowOf(facts, project.key) : everywhere, [everywhere, project?.key]);
   const rows = facts?.tasks, key = params.get("key") ?? "", itsProject = all && !page.list ? projectOfKey(all.projects, key) : project, parts = all && !page.list ? crumbParts(all, page) : null;
-  const questions = everywhere?.questions.length ?? 0, problems = everywhere?.problems.length ?? 0, first = [...here?.questions ?? [], ...everywhere?.questions ?? []].find(({ need }) => need.gate)?.need;
+  const questions = everywhere?.questions.length ?? 0, problems = everywhere?.problems.length ?? 0;
+  useReadAhead(everywhere?.questions);
   useKeys(parts?.at(-2)[1], open && all ? { ...side, key: open } : null);
   useEffect(() => { document.title = `${questions ? `(${questions}) ` : ""}${page.name} · sage board`; }, [questions, page.name]);
   if (stopped) return <Stopped at={stopped} />;
   if (held) return null;
-  const start = here?.start && !project, beside = open && all && path === "work" && !start && wide;
+  const start = here?.start && !project && !page.q && !all.refused.length, beside = open && all && path === "work" && !start && wide;
   const onAgents = () => {
     const model = projectView(all, project), chief = project && model.chiefs.find(item => item.key === chosen) || null;
     return <>{project && <ChiefChips chiefs={model.chiefs} filter={chief?.key ?? null} setFilter={setChief} />}<Agents model={model} chief={chief} /></>;
@@ -105,21 +107,21 @@ export function App() {
   const body = path === "task" ? <FilesPage key={`${key} ${params.get("tab")}`} taskKey={key} tab={params.get("tab")} at={all?.at} project={itsProject} />
     : path === "run" ? <RunPage key={`${key} ${params.get("run")}`} taskKey={key} runId={params.get("run") ?? ""} all={all} project={itsProject} />
     : !all ? link === "connecting" && !notice && (path === "work" ? <WorkLoading /> : <Loading />)
-    : path === "question" ? <QuestionView key={key} needKey={key} openId={params.get("open")} model={all} questions={everywhere.questions} theme={theme} project={projectOfKey(all.projects, key)} />
     : start ? <Start archived={all.projects.length > 0} bar={page.bar} />
     : path === "work" ? <Work facts={facts} page={page} project={project} now={now} />
     : path === "agents" ? onAgents()
     : path === "stats" ? <Stats all={all} project={project} />
-    : path === "needs" ? <Hero page={here} all={all} rows={rows} project={project?.key} now={now} />
+    : path === "needs" ? <Needs key={project?.key} page={here} facts={facts} all={all} project={project?.key} q={page.q} file={page.file} elsewhere={questions - here.questions.length} now={now} theme={theme} side={side} />
     : <Now page={here} all={all} rows={rows} project={project?.key} now={now} />;
   return (
-    <LinkLost.Provider value={link === "lost"}>
+    <LinkLost.Provider value={link === "lost"}><Filter.Provider value={scope}>
       <a className="skip" href="#main" onClick={event => { event.preventDefault(); document.getElementById("main").focus(); }}>Go to the page</a>
       <div className={beside ? "app beside" : "app"}>
         <header className="top">
           <a className="logo" href={nowLink(scope)} aria-label="sage, go to Now"><span className="moon" aria-hidden="true" />sage</a>
-          <Bar page={page} scope={scope} asked={questions} problems={problems} first={first && questionLink(first.key)} />
+          <Bar page={page} scope={scope} asked={questions} problems={problems} />
           <Live read={read} now={now} />
+          <JumpButton />
           <button type="button" className="icb" aria-label="Board menu" aria-haspopup="dialog" onClick={() => openPanel("menu")}><Icon name="menu" /></button>
         </header>
         <main className={link === "lost" ? "main old" : "main"} id="main" tabIndex={-1}>
@@ -130,12 +132,12 @@ export function App() {
           <Banner read={read} page={page} project={itsProject} now={now} />
           <PairNote />
           {all && asked && !project && page.list && <p className="banner" role="status">This board shows no project {asked.slice(0, 80)}, so it shows all projects.</p>}
-          {all && <ArchiveLayer all={all} current={path === "question" ? null : itsProject} now={now} />}
+          {all && <ArchiveLayer all={all} current={itsProject} now={now} />}
           {body}
         </main>
       </div>
       {open && all && <Side open={open} beside={beside} facts={facts} all={all} side={side} now={now} />}
-      <Panel all={all} page={everywhere} path={page.list ? path : "now"} view={page.view} theme={theme} flip={flip} now={now} />
-    </LinkLost.Provider>
+      <Panel all={all} facts={facts} page={everywhere} path={page.list ? path : "now"} view={page.view} theme={theme} flip={flip} now={now} />
+    </Filter.Provider></LinkLost.Provider>
   );
 }

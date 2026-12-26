@@ -101,12 +101,14 @@ async function openBoard(t, { write, copy = false, path = "/app/#now" } = {}) {
   return { page, context, origin, cli, dir, project, env, stateDir, as, pairText, pair, shot, requests, posts, settled, problems, gate: id => claude.read(dir, "gates").find(row => row.id === id) };
 }
 
+const choose = (page, name) => page.getByRole("button", { name: `Choose: ${name}`, exact: true });
+
 test("T1059: the owner pairs once, then answers with full context, undoes, renames a chief, and filters by chief, each within two clicks of its page", async t => {
   const w = await openBoard(t), { page } = w;
   let clicks = 0;
   const click = async locator => { clicks++; await locator.click(); };
 
-  assert.equal(await page.getByRole("button", { name: "Send answer" }).count(), 0);
+  assert.equal(await page.locator("button[data-key]").count(), 0);
   await w.shot("t1059-unpaired");
   await w.pair();
   await page.reload();
@@ -114,16 +116,14 @@ test("T1059: the owner pairs once, then answers with full context, undoes, renam
 
   clicks = 0;
   await click(page.locator(".nav [data-bar=needs]"));
-  await page.getByRole("heading", { name: MESSAGE.title, level: 1 }).waitFor();
+  await page.locator("#ask .q", { hasText: MESSAGE.title }).waitFor();
   assert.equal(clicks, 1, "J1: one click opens the question with its full context");
-  const view = await page.locator(".question").textContent();
-  for (const part of ["Where", "The rule for viewers.", "Default", "The chief adds the copy action.", "About 1 to 2 h of agent time.", "C1's pick"]) assert.ok(view.includes(part), `the view shows ${part}`);
-  const taskKey = `shared/${basename(w.dir)}/T1`;
-  assert.equal(await page.getByRole("link", { name: "Read the full question" }).getAttribute("href"), `/read/${Buffer.from(taskKey).toString("base64url")}/question/G1`, "the link opens the reader's question page of the same gate");
+  await page.locator("#ask .back").waitFor();
+  const view = await page.locator("#ask").textContent();
+  for (const part of ["Where", "The rule for viewers.", "Default", "The chief adds the copy action.", "About 1 to 2 h of agent time.", "the chief's pick"]) assert.ok(view.includes(part), `the view shows ${part}`);
   await w.shot("t1059-question");
-  await page.getByRole("radio", { name: /^no/ }).check();
-  await page.getByRole("button", { name: "Send answer" }).click();
-  await page.getByText(/^You answered G1: no\. Recorded in the logbook\./).waitFor();
+  await choose(page, "no").click();
+  await page.locator(".qlist .sent").getByText(/^Sent: no for /).waitFor();
   assert.equal(JSON.parse(w.gate("G1").answered).answer, "no");
   await w.shot("t1059-answered");
 
@@ -167,7 +167,7 @@ test("T1059: the owner pairs once, then answers with full context, undoes, renam
   assert.deepEqual(w.requests.filter(line => !line.split(" ")[1].startsWith(`${w.origin}/`)), [], "no outside request");
 });
 
-test("F-T1119-3: the pairing form holds its whole command and the Copy button at 1440 px and 390 px, in the menu and in the question view, and the page does not scroll sideways", async t => {
+test("F-T1119-3: the pairing form holds its whole command and the Copy button at 1440 px and 390 px, and the page does not scroll sideways", async t => {
   const w = await openBoard(t, { copy: "sage plugin" }), { page } = w;
   const card = page.locator("form.pair"), command = `node '${w.cli}' board --pair`;
   await pairPage(page);
@@ -176,28 +176,19 @@ test("F-T1119-3: the pairing form holds its whole command and the Copy button at
   await card.getByRole("button", { name: "Copy", exact: true }).last().click();
   await card.getByRole("button", { name: "Copied", exact: true }).waitFor();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), command, "T1119: Copy copies the command that the card shows");
-  const fits = async where => {
-    for (const width of [1440, 390]) {
-      await page.setViewportSize({ width, height: 900 });
-      await w.settled();
-      const box = await page.evaluate(() => {
-        const card = document.querySelector("form.pair").getBoundingClientRect(), code = [...document.querySelectorAll("form.pair code")].at(-1), button = [...document.querySelectorAll("form.pair .pair-cmd button")].at(-1).getBoundingClientRect();
-        return { page: document.documentElement.scrollWidth, view: innerWidth, card: [card.left, card.right], button: [button.left, button.right], hidden: code.scrollWidth - code.clientWidth };
-      });
-      const at = `${where} at ${width} px: ${JSON.stringify(box)}`;
-      assert.ok(box.page <= box.view, `the page does not scroll sideways, ${at}`);
-      assert.ok(box.button[0] >= box.card[0] && box.button[1] <= box.card[1] && box.card[1] <= box.view, `the Copy button is inside the card and the screen, ${at}`);
-      assert.ok(box.hidden <= 0, `the card shows the whole command, ${at}`);
-      await w.shot(`f-t1119-3-${where}-${width}`);
-    }
-  };
-  await fits("menu");
-  await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.keyboard.press("Escape");
-  await page.locator(".nav [data-bar=needs]").click();
-  await page.getByRole("heading", { name: MESSAGE.title, level: 1 }).waitFor();
-  assert.equal(await page.locator("form.pair code").last().textContent(), command, "T1119: the question view shows the same command");
-  await fits("question");
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await w.settled();
+    const box = await page.evaluate(() => {
+      const card = document.querySelector("form.pair").getBoundingClientRect(), code = [...document.querySelectorAll("form.pair code")].at(-1), button = [...document.querySelectorAll("form.pair .pair-cmd button")].at(-1).getBoundingClientRect();
+      return { page: document.documentElement.scrollWidth, view: innerWidth, card: [card.left, card.right], button: [button.left, button.right], hidden: code.scrollWidth - code.clientWidth };
+    });
+    const at = `at ${width} px: ${JSON.stringify(box)}`;
+    assert.ok(box.page <= box.view, `the page does not scroll sideways, ${at}`);
+    assert.ok(box.button[0] >= box.card[0] && box.button[1] <= box.card[1] && box.card[1] <= box.view, `the Copy button is inside the card and the screen, ${at}`);
+    assert.ok(box.hidden <= 0, `the card shows the whole command, ${at}`);
+    await w.shot(`f-t1119-3-${width}`);
+  }
   assert.deepEqual(w.problems, []);
 });
 
@@ -241,16 +232,15 @@ test("F-T1059-21: a chief's default name and its menu's Started row show the sam
   await w.shot("t1059-chief-started");
 });
 
-test("F-T1059-23: a double click on Send answer sends one answer and shows no refusal", async t => {
+test("F-T1059-23: a double click on an answer sends one answer and shows no refusal", async t => {
   const w = await openBoard(t), { page } = w;
   await w.pair();
   await page.locator(".nav [data-bar=needs]").click();
-  await page.getByRole("radio", { name: /^no/ }).check();
-  await page.getByRole("button", { name: "Send answer" }).dblclick();
-  await page.getByText(/^You answered G1: no\. Recorded in the logbook\./).waitFor();
+  await choose(page, "no").dblclick();
+  await page.locator(".qlist .sent").getByText(/^Sent: no for /).waitFor();
   assert.equal(w.posts("answer"), 1, "one answer was sent");
   await w.settled();
-  assert.equal(await page.getByText(/^Not recorded/).count(), 0, "no refusal under the recorded answer");
+  assert.equal(await page.locator(".unsent").count(), 0, "no refusal beside the recorded answer");
   assert.equal(JSON.parse(w.gate("G1").answered).answer, "no");
   await w.shot("t1059-double-send");
 });
@@ -270,7 +260,7 @@ test("T1125: one click on the chief's link pairs a fresh browser, takes the key 
   await page.locator("[data-part=needs]").waitFor();
   assert.equal(await readsOnly(page).count(), 0, "the page no longer says that it only reads");
   await page.locator(".nav [data-bar=needs]").click();
-  await page.getByRole("button", { name: "Send answer" }).waitFor();
+  await choose(page, "no").waitFor();
   assert.equal(w.posts("pair"), 1, "the link is sent once");
 
   const other = await w.context.browser().newContext();
@@ -283,8 +273,7 @@ test("T1125: one click on the chief's link pairs a fresh browser, takes the key 
   await second.getByRole("button", { name: "Unpair every browser" }).click();
   await second.getByText(/^Every browser is unpaired: each one reads only now\./).waitFor();
   assert.deepEqual(JSON.parse(readFileSync(join(w.stateDir, "paired.json"), "utf8")).browsers, [], "no browser is paired now");
-  await page.getByRole("radio", { name: /^no/ }).check();
-  await page.getByRole("button", { name: "Send answer" }).click();
+  await choose(page, "no").click();
   await readsOnly(page).waitFor();
   assert.ok(!w.gate("G1").answered, "the first browser writes nothing after the unpair");
 
@@ -366,8 +355,7 @@ test("F-T1125-9: after a newer link exists, the owner still finds Unpair every b
   await replaced.getByRole("button", { name: "Unpair every browser" }).click();
   await replaced.getByText(/^Every browser is unpaired: each one reads only now\./).waitFor();
   await unknown.locator(".nav [data-bar=needs]").click();
-  await unknown.getByRole("radio", { name: /^no/ }).check();
-  await unknown.getByRole("button", { name: "Send answer" }).click();
+  await choose(unknown, "no").click();
   await readsOnly(unknown).waitFor();
   assert.ok(!w.gate("G1").answered, "the unknown browser writes nothing after the unpair");
   assert.deepEqual(w.problems, []);
@@ -409,24 +397,6 @@ test("F-T1059-46: a shadow cookie on /api does not refuse the paired browser, an
   assert.equal(await page.evaluate(() => localStorage.getItem("board-token")), token, "a 401 asks to pair again, and keeps the stored token");
 });
 
-test("F-T1059-36: the Read the full question link follows a theme switch on an open question", async t => {
-  const w = await openBoard(t), { page } = w;
-  await page.locator(".nav [data-bar=needs]").click();
-  const link = page.getByRole("link", { name: "Read the full question" });
-  await link.waitFor();
-  assert.doesNotMatch(await link.getAttribute("href"), /theme=/);
-  await page.getByRole("button", { name: "Board menu" }).click();
-  await page.getByRole("button", { name: /^Light or dark/ }).click();
-  await page.keyboard.press("Escape");
-  await page.locator('.facts-line a[href$="?theme=light"]').waitFor();
-  assert.match(await link.getAttribute("href"), /\?theme=light$/);
-  await page.getByRole("button", { name: "Board menu" }).click();
-  await page.getByRole("button", { name: /^Light or dark/ }).click();
-  await page.keyboard.press("Escape");
-  await page.locator('.facts-line a:not([href*="theme="])').waitFor();
-  assert.doesNotMatch(await link.getAttribute("href"), /theme=/);
-});
-
 test("F-T1059-44: the rename field of a chief whose name is shown with its id starts with the stored name, so a plain Rename keeps it", async t => {
   const w = await openBoard(t, { path: "/app/#agents" }), { page } = w;
   await page.locator(".scope a", { hasText: "sample-app" }).click();
@@ -444,11 +414,9 @@ test("F-T1059-43: a write that the board stops waiting for says one thing: not c
   const w = await openBoard(t, { write: job => writeInWorker(job, { timeout: 0 }) }), { page } = w;
   await w.pair();
   await page.locator(".nav [data-bar=needs]").click();
-  await page.getByRole("radio", { name: /^no/ }).check();
-  await page.getByRole("button", { name: "Send answer" }).click();
-  const said = page.getByRole("alert").filter({ hasText: /^Maybe not recorded\. Your Mac was busy, so the board cannot tell yet if this was saved\.$/ });
-  await said.waitFor();
-  assert.equal(await page.getByText(/Not recorded/).count(), 0, "no \"Not recorded\" before a write that may still finish");
+  await choose(page, "no").click();
+  await page.locator("#ask .unsent").filter({ hasText: /^Maybe not sent: no\. Your Mac was busy, so the board cannot tell yet if this was saved\./ }).waitFor();
+  assert.equal(await page.getByText(/Not sent/).count(), 0, "no \"Not sent\" before a write that may still finish");
   await w.shot("t1059-write-timeout");
 });
 
@@ -460,22 +428,9 @@ test("F-T1076-13: a write whose connection drops after the server got it says th
     await route.abort("connectionreset");
   });
   await page.locator(".nav [data-bar=needs]").click();
-  await page.getByRole("radio", { name: /^no/ }).check();
-  await page.getByRole("button", { name: "Send answer" }).click();
-  await page.getByRole("alert").filter({ hasText: /^Maybe not recorded\. The board could not reach your Mac\.$/ }).waitFor();
-  assert.equal(await page.getByText(/Not recorded|Nothing was written/).count(), 0, "no claim that the write did not land");
+  await page.evaluate(() => { window.said = []; new MutationObserver(() => { for (const el of document.querySelectorAll(".unsent")) window.said.push(el.textContent); }).observe(document.body, { subtree: true, childList: true }); });
+  await choose(page, "no").click();
+  await page.locator(".qlist .sent").getByText(/^Sent: no for /).waitFor();
+  assert.deepEqual((await page.evaluate(() => window.said)).filter(text => !text.startsWith("Maybe not sent: no")), [], "no claim that the write did not land");
   assert.equal(JSON.parse(w.gate("G1").answered).answer, "no", "the write landed");
-});
-
-test("F-T1077-9: only a kept message gets the reader link", async t => {
-  const w = await openBoard(t), { page } = w;
-  await w.pair();
-  rmSync(join(w.dir, "gates", "G2.json"));
-  const question = id => page.goto(`${w.origin}/app/#question?key=${encodeURIComponent(`shared/${basename(w.dir)}/${id}`)}`);
-  await question("G2");
-  await page.locator("#question-h").filter({ hasText: "Crash reports: send them on their own, or ask each time?" }).waitFor();
-  assert.equal(await page.getByRole("link", { name: "Read the full question" }).count(), 0);
-  await question("G1");
-  await page.locator("#question-h").filter({ hasText: MESSAGE.title }).waitFor();
-  assert.equal(await page.getByRole("link", { name: "Read the full question" }).count(), 1);
 });

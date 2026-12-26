@@ -92,25 +92,6 @@ test("T1126 S12, T1644: a merged task says first what changed for you, and where
   }
 });
 
-test("T1126 S22: the pairing line under the answers covers no answer", async t => {
-  const w = await board(t);
-  for (const [width, height] of [[1440, 700], [390, 844]]) {
-    const { page, problems } = await open(t, w, `/app/#question?key=${encodeURIComponent(KEY("G4"))}`, { width, height });
-    await page.locator(".send .pair").waitFor();
-    for (const y of [0, 300, 600]) {
-      await page.evaluate(y => scrollTo(0, y), y);
-      const covered = await page.evaluate(() => {
-        const send = document.querySelector(".send").getBoundingClientRect();
-        return [...document.querySelectorAll(".answer")].filter(answer => { const box = answer.getBoundingClientRect(); return box.bottom > send.top && box.top < send.bottom && box.top < innerHeight; }).length;
-      });
-      assert.equal(covered, 0, `${width} px, scrolled ${y} px: no answer under the pairing line`);
-    }
-    await page.evaluate(() => scrollTo(0, 0));
-    await shoot(page, `S22-question-${width}.png`);
-    assert.deepEqual(problems, []);
-  }
-});
-
 test("T1376: on Results the stop question draws above every card, in light and dark, and the tiles show the logbook disk use and the repair share", async t => {
   const w = await board(t);
   for (const theme of ["dark", "light"]) {

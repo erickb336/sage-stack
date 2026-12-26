@@ -570,7 +570,7 @@ test("F-T1076-7: a question whose message file cannot be read opens without the 
   symlinkSync("kept.json", join(w.dir, "gates", "G2.json"));
   const linked = await call(w.port, url, { method: "GET" });
   assert.equal(linked.status, 200, linked.text);
-  assert.deepEqual([linked.json.question, linked.json.message], ["Ship the share sheet?", null], "the question shows without the message that the board cannot open");
+  assert.deepEqual([linked.json.text, linked.json.message], ["Ship the share sheet?", null], "the question shows without the message that the board cannot open");
   assert.equal((await call(w.port, "/app/", { method: "GET" })).status, 200, "the board still serves pages");
 });
 

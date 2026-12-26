@@ -9,6 +9,7 @@ const LINES = {
   results: <path d="M5 12l5 5 9-10" />,
   menu: <><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></>,
   find: <><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4 4" /></>,
+  file: <path d="M7 4h7l4 4v12H7zM14 4v4h4" />,
   up: <path d="M6 15l6-6 6 6" />,
   down: <path d="M6 9l6 6 6-6" />,
   close: <path d="M6 6l12 12M18 6L6 18" />,

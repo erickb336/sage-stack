@@ -2,17 +2,16 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { otherCounts, span, stateText, tokens } from "./agent.jsx";
 import { CopyButton } from "./actions.jsx";
 import { filesLink, milestoneLink, openedMilestone, runLink, taskLink } from "./address.js";
-import { SentLine, Unsent } from "./answers.jsx";
-import { RestoreButton } from "./archive.jsx";
+import { Ask, SentLine, Unsent, unsentOf } from "./answers.jsx";
+import { Archived } from "./archive.jsx";
 import { Dialog } from "./dialog.jsx";
 import { Icon } from "./icons.jsx";
 import { neighbours } from "./keys.jsx";
-import { Asked } from "./now.jsx";
 import { chiefName, controlsShown, useTask } from "./task.jsx";
 import { ago, clock, plural } from "./time.js";
 import { StepBars, barLook, checksText, doneText, says } from "./work.jsx";
 import { unseen } from "../../sage-core/board-page.mjs";
-import { AGENT_WORD, CANNOT_TELL, NO_AGENT, UNKNOWN, UP_NEXT, cap, goOnRequest, prName, problemWords, questionText } from "../../sage-core/state-words.mjs";
+import { AGENT_WORD, CANNOT_TELL, NO_AGENT, UNKNOWN, UP_NEXT, answerState, cap, goOnRequest, prName, problemWords, questionText } from "../../sage-core/state-words.mjs";
 
 const BARS = 24, TASKS = 30;
 const Section = ({ label, children }) => <section><h3 className="lab">{label}</h3>{children}</section>;
@@ -24,20 +23,20 @@ function Frame({ open, crumb, name, side, children }) {
   const step = (key, label, icon) => <button type="button" className="icb" aria-label={label} disabled={!key} onClick={() => { stepped.current = true; side.swap(key); }}><Icon name={icon} /></button>;
   return <>
     <div className="panel-top" ref={top}><p className="side-of">{crumb}</p><span className="sr" role="status">{name}</span><span className="side-steps">{(previous || next) && <>{step(previous, "Previous task", "up")}{step(next, "Next task", "down")}</>}<button type="button" className="icb" aria-label="Close" onClick={side.close}><Icon name="close" /></button></span></div>
-    <div className="panel-in side" key={open}><h2 id="side-h" ref={heading} tabIndex={-1}>{controlsShown(name)}</h2>{children(() => heading.current.focus({ preventScroll: true }))}</div>
+    <div className="panel-in side" key={open}><h2 id="side-h" ref={heading} tabIndex={-1}>{controlsShown(name)}</h2>{children}</div>
   </>;
 }
 
-function Answers({ all, facts, mine, archived, now, onSent }) {
+function Answers({ all, facts, mine, archived, now }) {
   const questions = facts.asking.filter(({ need }) => mine(need));
   return <>
     {questions.map(item => <div className="askbox" key={item.need.key} data-need={item.need.key} data-nav>
       <p className="askq">{controlsShown(questionText(item.need, item.task))}</p>
       {item.need.askedAt && <p className="muted">asked {ago(item.need.askedAt, now)}</p>}
-      <Asked item={item} archived={archived} onSent={onSent} />
+      <Ask need={item.need} archived={archived} />
     </div>)}
-    {all.answered.filter(mine).map(item => <SentLine key={item.key} item={item} />)}
-    <Unsent answers={all.unsent.filter(({ need }) => mine(need))} />
+    {all.answered.filter(mine).map(item => <SentLine key={item.key} item={item} all={all} />)}
+    <Unsent all={all} answers={unsentOf(all, questions.map(({ key }) => key)).filter(({ need }) => mine(need))} />
   </>;
 }
 
@@ -49,8 +48,6 @@ function Problems({ facts, about }) {
     {problem.copy && <CopyButton text={problem.copy} className="b">Copy a request for the chief</CopyButton>}
   </div>);
 }
-
-const Archived = ({ project }) => project.archived && <div className="btns"><p>This project is archived, so its work waits.</p><RestoreButton project={project} /></div>;
 
 const RunLine = ({ run, now }) => (
   <li><a className="hp" href={runLink(run.task.key, run.id)} data-run={run.id}>
@@ -143,8 +140,8 @@ function Facts({ task }) {
 }
 
 const stepText = ({ end, step }) => end ?? (step === UP_NEXT ? "not started" : step);
-function saying({ task, end, text }, sent) {
-  if (sent) return "Your answer is sent. The chief goes on when it picks it up.";
+function saying({ task, end, text, question }, answered) {
+  if (answered && !question) return answerState(answered).says;
   return `${cap(controlsShown(end && !task.moved ? text : task.says))}.${task.merge ? ` ${controlsShown(task.merge)}` : ""}`;
 }
 
@@ -152,16 +149,16 @@ function TaskPanel({ card, facts, all, side, now }) {
   const { task } = card, project = all.projects.find(item => item.key === task.project), hidden = (...tables) => unseen([project], ...tables), mine = item => item.task?.key === task.key;
   const marks = { done: " ✓", now: " · now", failed: " · failed" };
   return (
-    <Frame open={task.key} side={side} name={task.name} crumb={<>{controlsShown(project.name)}{task.milestone && <> › <a href={milestoneLink(task.milestone.key)}>{controlsShown(task.milestone.name)}</a></>}</>}>{focus => <>
-      <p>{saying(card, all.answered.some(mine))}</p>
+    <Frame open={task.key} side={side} name={task.name} crumb={<>{controlsShown(project.name)}{task.milestone && <> › <a href={milestoneLink(task.milestone.key)}>{controlsShown(task.milestone.name)}</a></>}</>}>
+      <p>{saying(card, all.answered.findLast(mine))}</p>
       {task.moved && <a className="lnk" href={taskLink(task.moved)}>Open the live task</a>}
       {(!card.end || card.end === "done") && <StepBars task={task} step={card.step} look={barLook(card)}>{name => <>{name}{task.parts?.filter(([step]) => step === name).map(([, part, mark]) => <small key={part}>{part}{marks[mark]}</small>)}</>}</StepBars>}
-      <Answers all={all} facts={facts} mine={mine} archived={project.archived} now={now} onSent={focus} />
+      <Answers all={all} facts={facts} mine={mine} archived={project.archived} now={now} />
       <Problems facts={facts} about={task.key} />
       <Archived project={project} />
       {!project.archived && <AtWork card={card} all={all} projectName={project.name} blind={!task.ended && hidden("runs")} now={now} />}
       <Late card={card} facts={facts} all={all} hidden={hidden} now={now} />
-    </>}</Frame>
+    </Frame>
   );
 }
 
@@ -169,24 +166,24 @@ function MilestonePanel({ milestone, facts, all, side, now }) {
   const [every, setEvery] = useState(false), { key } = milestone, progress = facts.progress(key), { own, total } = progress, project = all.projects.find(item => item.key === milestone.project), mine = item => item.milestone === key;
   const bars = own.filter(card => !card.end || card.end === "done").sort((a, b) => (b.end === "done") - (a.end === "done")), shown = every ? own : own.slice(0, TASKS);
   return (
-    <Frame open={key} side={side} name={milestone.name} crumb={`${controlsShown(project.name)} › Milestone`}>{focus => <>
+    <Frame open={key} side={side} name={milestone.name} crumb={`${controlsShown(project.name)} › Milestone`}>
       {milestone.goal ? <Text text={milestone.goal} /> : milestone.goal === null && <p className="muted">The logbook keeps no goal for this milestone.</p>}
       {total > 0 && <span className="bars many" aria-hidden="true">{bars.slice(0, BARS).map(card => <span key={card.task.key}><i className={card.end ?? (card.step === UP_NEXT && !card.question ? undefined : barLook(card))} /></span>)}</span>}
       <p className="muted">{doneText(progress)}</p>
-      <Answers all={all} facts={facts} mine={mine} archived={project.archived} now={now} onSent={focus} />
+      <Answers all={all} facts={facts} mine={mine} archived={project.archived} now={now} />
       <Problems facts={facts} about={key} />
       <Archived project={project} />
       <Section label="Its tasks"><ul>{shown.map(card => <li key={card.task.key}><a className="hp" href={taskLink(card.task.key)}><span>{controlsShown(card.task.name)}</span><span className="lab">{stepText(card)}</span><span className={card.question ? "am" : "muted"}>{controlsShown([says(card), card.quiet].filter(Boolean).join(" · "))}</span></a></li>)}</ul></Section>
       {shown.length < own.length && <button type="button" className="kmore" onClick={() => setEvery(true)}>Show {own.length - shown.length} more</button>}
-    </>}</Frame>
+    </Frame>
   );
 }
 
 export function Side({ open, beside, facts, all, side, now }) {
   const key = openedMilestone(open), card = facts.byKey.get(open), [first] = key ? facts.progress(key).own : [], milestone = key && (all.milestones.find(item => item.key === key) ?? (first && { ...first.task.milestone, project: first.task.project }));
-  return <Dialog beside={beside} label="side-h" onClose={side.close}>
+  return <Dialog beside={beside} label="side-h" home="" onClose={side.close}>
     {card ? <TaskPanel card={card} facts={facts} all={all} side={side} now={now} />
       : milestone ? <MilestonePanel key={open} milestone={milestone} facts={facts} all={all} side={side} now={now} />
-      : <Frame open={open} side={side} name={`This ${key ? "milestone" : "task"} is not on the board`} crumb="">{() => <p className="muted">It may have moved. Find it by its name on the page Work.</p>}</Frame>}
+      : <Frame open={open} side={side} name={`This ${key ? "milestone" : "task"} is not on the board`} crumb=""><p className="muted">It may have moved. Find it by its name on the page Work.</p></Frame>}
   </Dialog>;
 }

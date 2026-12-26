@@ -1,11 +1,15 @@
-import { createContext, startTransition, useEffect, useState } from "react";
+import { createContext, startTransition, useEffect, useState, useSyncExternalStore } from "react";
 import { when } from "./time.js";
 import { applyDelta } from "../../sage-core/board-page.mjs";
 
 const RETRY_MS = 5000, TICK_MS = 60_000;
 export const PROJECT = /^(?:[A-Za-z0-9_-]{1,80}\/)?[a-z0-9-]+-[0-9a-f]{6}$/;
 
-export const LinkLost = createContext(false);
+export const LinkLost = createContext(false), Filter = createContext(null);
+export function mediaHook(query) {
+  const media = matchMedia(query), listen = fn => { media.addEventListener("change", fn); return () => media.removeEventListener("change", fn); };
+  return () => useSyncExternalStore(listen, () => media.matches);
+}
 const localName = chief => chief.named || !chief.startedAt ? chief : { ...chief, name: chief.name.replace(/\d{4}-\d\d-\d\d \d\d:\d\d UTC/, when(chief.startedAt)) };
 
 export function useNow() {

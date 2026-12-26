@@ -1,5 +1,5 @@
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { TABLES } from "../../packages/sage-core/logbook-fields.mjs";
 import { USERS_FOLDER } from "../../packages/sage-core/pull-request.mjs";
 
@@ -8,9 +8,13 @@ const EXTRA = { tasks: ["name", "chief"], runs: ["chief"], gates: ["kind", "answ
 const LIVE = { live: 0.02, quiet: 2, none: null };
 const DONE = ["merged", "concluded", "abandoned"];
 export const PICK = "Yes, as a private list";
-const LISTS = { question: "Can a viewer copy a shared list into their own lists?", options: `${PICK}|No`, recommendation: PICK };
-const CRASH = { question: "Send crash reports on their own, or ask each time?", options: "Ask each time|On their own", recommendation: "Ask each time" };
-const DESIGN = { question: "Approve the design of Start page?", options: "Approve|Approve with your words|New version", recommendation: "Approve", kind: "design" };
+const said = (label, text) => ({ t: "field", label, text }), page = (title, task, file) => ({ t: "page", title, task, file });
+const LISTS = { question: "Can a viewer copy a shared list into their own lists?", options: `${PICK}|No`, recommendation: PICK, rows: [["No", "Viewers can only read the list.", "No extra time"], [PICK, "The plan adds a \"Copy to my lists\" button.", "1 to 2 h more agent time"]],
+  blocks: [said("Choice", "This sets what a viewer may do. It goes into the plan and the tests."), said("Default", "The task waits until you answer."), page("The plan", "T1", "plan.md"), page("Prototype", "T1", "prototype.html")], pages: { "plan.md": "# The plan\n\nA viewer reads a shared list.\n\n## Copy\n\nThe copy is private to the viewer.\n", "prototype.html": "<!doctype html><title>Prototype</title><h1>Shared list</h1><button>Copy to my lists</button>\n" } };
+const CRASH = { question: "Send crash reports on their own, or ask each time?", options: "Ask each time|On their own", recommendation: "Ask each time", rows: [["Ask each time", "A small box asks after a crash.", "30 to 60 min more agent time"], ["On their own", "The app sends each report and says so in Settings.", "No extra time"]],
+  blocks: [said("Choice", "A report holds the screen name and the app version, and no notes.")] };
+const DESIGN = { question: "Approve the design of Start page?", options: "Approve|Approve with your words|New version", recommendation: "Approve", kind: "design", rows: [["Approve", "The build starts.", "2 to 6 h of agent time"], ["Approve with your words", "Your words go to the builder.", "The same, plus your change"], ["New version", "The designer makes version 3.", "1 to 2 h of agent time"]],
+  blocks: [said("Choice", "Your last map fills the page. One tap goes on from there.")], pages: { "designs/v2/version.json": JSON.stringify({ title: "v2", about: "Your last map fills the page.", today: true }), "designs/v2/index.html": "<!doctype html><title>Start page</title><h1>Start page</h1><p>Sample design.</p>\n" } };
 
 const shop = [
   { name: "Shared lists", state: "awaiting-you", asks: LISTS, asked: 3 },
@@ -74,6 +78,7 @@ export const NOW_STATES = {
   each: [book("sample-shop-5a0b1c", "Sample shop", each, { milestones: MILESTONES })],
 };
 
+const write = (path, text) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text); };
 function writeBook(root, now, { id: folder, name, tasks, provider = "claude", chief = "live", damaged = false, archived = false, milestones = [] }) {
   const at = hours => new Date(Date.parse(now) - hours * HOUR).toISOString(), dir = join(root, folder), tables = Object.fromEntries(Object.keys(TABLES).map(table => [table, []]));
   mkdirSync(join(dir, "live"), { recursive: true });
@@ -87,7 +92,12 @@ function writeBook(root, now, { id: folder, name, tasks, provider = "claude", ch
   for (const [i, { state, asks, asked, agents = [], last, failed, got, brief, waits = "", route = "build,code-review", ...task }] of tasks.entries()) {
     const id = `T${i + 1}`, pr = ["framed", "designing", "awaiting-you", "building"].includes(state) ? "" : String(20 + i);
     tables.tasks.push({ id, title: `${task.name} for each user`, name: task.name, size: "small", route, state, branch: pr && `sage/t${i + 1}-sample`, pr, round: "0", priority: "P1", kind: "ui", chief: "C1", waits, ...task });
-    if (asks) tables.gates.push({ id: `G${i + 1}`, task: id, answer: "", at: at(asked), ...asks });
+    if (asks) {
+      const { rows, blocks, pages, ...gate } = asks;
+      tables.gates.push({ id: `G${i + 1}`, task: id, answer: "", at: at(asked), ...gate });
+      if (rows) write(join(dir, "gates", `G${i + 1}.json`), JSON.stringify({ message: { kind: "question", title: asks.question, blocks: [{ t: "table", head: ["Answer", "Next", "Cost"], rows }, ...blocks] } }));
+      for (const [file, text] of Object.entries(process.env.SAGE_WORKTREES && pages || {})) write(join(process.env.SAGE_WORKTREES, folder, "pages", id, file), text);
+    }
     if (last !== undefined) run(id, "implementer", "done", last + 1, last);
     if (failed !== undefined) run(id, "implementer", "failed", failed + 1, failed);
     for (const role of agents) run(id, role, "running", 0.3);

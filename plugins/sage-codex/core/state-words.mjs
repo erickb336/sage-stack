@@ -162,6 +162,8 @@ export const chiefMark = (chief) => chief.session === "stopped" ? chief.reason =
 export const ANSWERED_ON = { board: "on the board", chat: "in the chat", "claude-card": "on a Claude card", "codex-card": "on a Codex card" };
 export const DESIGN_OPTIONS = ["Approve", "Approve with your words", "New version"];
 export const WORDS_MAX = 1000;
+export const answerState = ({ sending }) => sending ? { line: "On its way", row: "answer on its way", says: "Your answer is on its way." }
+  : { line: "Sent", row: "answer sent", says: "Your answer is sent. The chief goes on when it picks it up." };
 export const withWords = (words) => `${DESIGN_OPTIONS[1]}: ${words}`;
 const ownWords = (option, answer) => option === DESIGN_OPTIONS[1] && String(answer ?? "").startsWith(withWords(""));
 export const answerOption = (options, answer) => options.findIndex((option) => option === answer || ownWords(option, answer));
