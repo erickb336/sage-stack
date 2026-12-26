@@ -8,7 +8,7 @@ import { ago, atLeast, clock, plural } from "./time.js";
 import { Timeline, useAxis } from "./timeline.jsx";
 import { Timed } from "./use-model.js";
 import { unseen } from "../../sage-core/board-page.mjs";
-import { CANNOT_TELL, FINISH_FROM, START_PHRASE, UP_NEXT, finishWords, isDesign, nextStep, prName, questionText, rangeOf, rangeWords } from "../../sage-core/state-words.mjs";
+import { CANNOT_TELL, FINISH_FROM, START_PHRASE, UP_NEXT, andOf, finishWords, isDesign, nextStep, prName, questionText, rangeOf, rangeWords } from "../../sage-core/state-words.mjs";
 
 const ROWS = 8, PROJECTS = 4, GOT = 3, SOON = 2;
 
@@ -32,19 +32,25 @@ function Work({ page, shown, project }) {
 }
 
 const Big = ({ finish }) => { const [[low, unit], [high, last]] = rangeOf(finish); return <>{low}{unit !== last && <small> {unit} </small>}–{high} <small>{last}</small></>; };
-function Next({ page: { rows, soon: [first, ...more], moving, still }, blind, project }) {
-  const last = Math.max(...rows.filter(row => row.kind === "still").map(row => row.at)), going = rows.filter(row => row.kind === "moves");
-  const why = !moving ? "It shows when an agent starts." : !going.length ? "Each task that moves needs something first." : going.every(row => row.finish) ? "Each one takes longer than the finished tasks of its size." : "There are too few finished tasks to compare with.";
+const NO_RANGE = [["problem", "has a problem", "have a problem"], ["asks", "waits for you", "wait for you"], ["sent", "has your answer", "have your answer"], ["none", "has too few finished tasks to compare with", "have too few finished tasks to compare with"], ["longer", "takes longer than usual", "take longer than usual"], ["still", "waits for an agent", "wait for an agent"]];
+const whyNoRange = ({ kind, question, finish }) => kind === "asks" && !question ? "sent" : kind === "moves" ? finish ? "longer" : "none" : kind;
+function noRangeWords(rows) {
+  const parts = [];
+  for (const [why, one, many] of NO_RANGE) { const count = rows.filter(row => whyNoRange(row) === why).length; if (count) parts.push(`${parts.length ? count : plural(count, "task")} ${count === 1 ? one : many}`); }
+  return andOf(parts);
+}
+function Next({ page: { rows, soon: [first, ...others], moving }, shown, project }) {
+  const last = rows.map(row => row.task.lastActivity).filter(Boolean).sort().at(-1), blind = unseen(shown, "runs") || rows.some(row => row.kind === "moves") && unseen(shown, "decisions");
   return (
     <section className="nc next" aria-labelledby="next-h" data-part="next">
       <h2 id="next-h">Next to finish</h2>
       {first ? <>
-        <a href={taskLink(first.task.key)} data-task={first.task.key} data-nav><span className="big" aria-hidden="true"><Big finish={first.finish} /></span><span className="sr">{finishWords(first.finish)}: </span><span className="muted">{controlsShown(first.task.name)}, now in {first.step.toLowerCase()}</span></a>
-        {more.slice(0, SOON).map(({ task, finish }) => <a key={task.key} className="hp" href={taskLink(task.key)} data-task={task.key} data-nav><span>{controlsShown(task.name)}</span><span className="muted">{rangeWords(finish)}</span></a>)}
+        <a href={taskLink(first.task.key)} data-task={first.task.key} data-nav><span className="big" aria-hidden="true"><Big finish={first.finish} /></span><span className="sr">{finishWords(first.finish)}: </span><span className="muted">{controlsShown(first.task.name)}, {first.more ?? `now in ${first.step.toLowerCase()}`}</span></a>
+        {others.slice(0, SOON).map(({ task, finish, more }) => <a key={task.key} className="hp" href={taskLink(task.key)} data-task={task.key} data-nav><span>{controlsShown(task.name)}</span><span className="muted">{rangeWords(finish)}</span>{more && <span className="muted">{more}</span>}</a>)}
         <p className="muted from">{FINISH_FROM}</p>
       </> : blind ? <p className="muted">{CANNOT_TELL}</p>
-        : moving || !still ? <><p className="stand">No likely finish yet.</p><p className="muted">{why}</p></>
-        : <><p className="stand">No agent works now.</p><p className="muted">So no task has a likely finish. {plural(still, "started task waits", "started tasks wait")} for an agent.{Number.isFinite(last) && <> The last activity was <Timed>{now => ago(new Date(last).toISOString(), now)}</Timed>.</>}</p><a className="lnk" href={listLink("work", project, "list")}>See these tasks</a></>}
+        : !rows.length ? <><p className="stand">No likely finish yet.</p><p className="muted">It shows when an agent starts.</p></>
+        : <><p className="stand">{moving ? "No likely finish yet." : "No agent works now."}</p><p className="muted">{!moving && "So no task has a likely finish. "}{noRangeWords(rows)}.{!moving && last && <> The last activity was <Timed>{now => ago(last, now)}</Timed>.</>}</p><a className="lnk" href={listLink("work", project, "list")}>See these tasks</a></>}
     </section>
   );
 }
@@ -137,7 +143,7 @@ function Got({ page, all, shown: scope, project, now }) {
 
 export function Now({ page, all, rows, project, now }) {
   const shown = all.projects.filter(item => project ? item.key === project : !item.archived);
-  return <div className="nowpage"><Hero page={page} all={all} rows={rows} project={project} /><Work page={page} shown={shown} project={project} /><Next page={page} blind={unseen(shown, "runs")} project={project} /><Projects projects={page.projects} all={all} /><Got page={page} all={all} shown={shown} project={project} now={now} /></div>;
+  return <div className="nowpage"><Hero page={page} all={all} rows={rows} project={project} /><Work page={page} shown={shown} project={project} /><Next page={page} shown={shown} project={project} /><Projects projects={page.projects} all={all} /><Got page={page} all={all} shown={shown} project={project} now={now} /></div>;
 }
 
 export function Start({ archived, bar }) {

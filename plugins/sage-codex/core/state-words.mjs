@@ -24,7 +24,7 @@ const OPEN = Object.keys(PHRASE).filter(state => !ENDS[state]);
 const AGENT_WORD = { __proto__: null, implementer: "implementer", lead: "lead", designer: "designer", pe: "PE", investigate: "investigator", "code-reviewer": "code reviewer", "security-reviewer": "security reviewer", "ux-reviewer": "UX reviewer", qa: "QA agent", "evidence-review": "evidence reviewer", "arena-judge": "arena judge" };
 export const agentWord = role => AGENT_WORD[role] ?? role;
 export const cap = text => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
-const andOf = list => list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)}` : list[0] ?? "";
+export const andOf = list => list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)}` : list[0] ?? "";
 const dayOf = at => { const when = typeof at === "number" ? at : Date.parse(at); return Number.isFinite(when) ? ` ${new Date(when).getDate()} ${MONTHS[new Date(when).getMonth()]}` : ""; };
 const factsOf = card => ({ asked: !!card?.reasons?.length, step: card?.loop?.name || null, made: card?.loop?.build ? BUILT : card?.loop?.investigate ? "report written" : null,
   clean: card?.loop?.cycles?.clean ?? null, required: card?.loop?.cycles?.required ?? 1, day: dayOf(card?.completedAt), agents: (card?.agents ?? []).length, review: !!card?.mergeCheck?.review, ready: !!card?.mergeCheck?.ok });
@@ -179,8 +179,8 @@ export const stepOf = task => STEP[task.state] === "Done" || task.state === "aba
 export const NO_AGENT = "no agent works on it now";
 export const isKnown = state => state === "framed" || !!STEP[state];
 export const STEP_OF_ROLE = { __proto__: null, designer: "Plan", pe: "Plan", "arena-judge": "Plan", implementer: "Build", investigate: "Build", "code-reviewer": "Review", "security-reviewer": "Review", "ux-reviewer": "Review", qa: "Review", "evidence-review": "Review" };
-const inUnit = (minutes, high) => minutes < 60 || high <= 60 ? [minutes, "min"] : minutes < 2880 ? [Math.round(minutes / 6) / 10, "h"] : [Math.round(minutes / 144) / 10, "days"];
-export const rangeOf = ({ low, high }) => [inUnit(low, high), inUnit(high, high)];
+const inUnit = (minutes, high, round) => minutes < 60 || high <= 60 ? [minutes, "min"] : minutes < 2880 ? [round(minutes / 6) / 10, "h"] : [round(minutes / 144) / 10, "days"];
+export const rangeOf = ({ low, high }) => [inUnit(low, high, Math.floor), inUnit(high, high, Math.ceil)];
 export function rangeWords(finish) {
   const [[low, unit], [high, last]] = rangeOf(finish);
   return `${low}${unit === last ? "" : ` ${unit}`} to ${high} ${last}`;

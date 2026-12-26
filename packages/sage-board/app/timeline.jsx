@@ -39,7 +39,7 @@ function Track({ card, axis }) {
 function barWords(bars, now) {
   return MARKS.flatMap(([mark, name]) => {
     const own = bars.filter(([kind]) => kind === mark), open = own.find(([, , to]) => to === null), spent = own.reduce((sum, [, from, to]) => sum + (to === null ? 0 : to - from), 0);
-    return own.length ? `${name} ${[(spent > 0 || !open) && span(spent * MINUTE), open && `since ${clock(open[1] * MINUTE, now)}`].filter(Boolean).join(" and ")}` : [];
+    return own.length ? `${name} ${[(spent > 0 || !open) && span(spent * MINUTE), open && `since ${clock(open[1] * MINUTE, now)}`].filter(Boolean).join(" and again ")}` : [];
   }).join(", ");
 }
 
@@ -49,7 +49,7 @@ const rowProps = ({ task, kind, step, more, text, quiet, ...card }) => ({ taskKe
 const Row = memo(function Row({ taskKey, name, tone, step, more, text, quiet, axis, open, ...card }) {
   const Tag = taskKey ? "a" : "div";
   return <Tag className="trow" {...taskKey && { href: taskLink(taskKey), "data-task": taskKey, "data-nav": true }} aria-current={open || undefined}>
-    <span className="hd"><b>{controlsShown(name)}</b><span className={tone ?? "muted"}>{more && <span className="pre">{more} · </span>}{controlsShown(text)}{quiet && ` · ${quiet}`}</span></span>
+    <span className="hd"><b>{controlsShown(name)}</b><span className={tone ?? "muted"}>{controlsShown([more, text, quiet].filter(Boolean).join(" · "))}</span></span>
     <Track card={card} axis={axis} />
     <span className="sr">, now in {step}. {barWords(card.bars, axis.hour)}</span>
   </Tag>;
@@ -61,7 +61,7 @@ function Clocked({ axis, children }) {
 }
 
 export function TaskTime({ card }) {
-  const axis = useAxis(false), { end, kind, text, bars, finish } = card, words = [kind === "moves" && text, barWords(bars, axis.hour)].filter(Boolean).join(" · ");
+  const axis = useAxis(false), { end, kind, more, text, bars, finish } = card, words = [...kind === "moves" ? [more, text] : [], barWords(bars, axis.hour)].filter(Boolean).join(" · ");
   return words && <div className="ptime">
     {!end && <Clocked axis={axis}><Track card={barProps(card)} axis={axis} /></Clocked>}
     <p className="muted">{words}</p>

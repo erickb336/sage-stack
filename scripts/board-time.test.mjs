@@ -5,6 +5,7 @@ import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
 import { boardOverview } from "../packages/sage-core/board-overview.mjs";
 import { boardFacts, modelDelta, modelParts, nowOf } from "../packages/sage-core/board-page.mjs";
 import { readBoardSources } from "../packages/sage-core/board-reader.mjs";
+import { rangeWords } from "../packages/sage-core/state-words.mjs";
 import { writeNowState } from "./fixtures/board-now.mjs";
 
 const NOW = new Date(new Date().setHours(12, 0, 0, 0)), MINUTE = 60_000, minutes = hours => Math.round(NOW.getTime() / MINUTE - hours * 60);
@@ -29,6 +30,12 @@ test("T1646: the likely finish is a range from at least 8 finished tasks of the 
   assert.equal(cardOf(t, alpha(works), [], { more: [{ id: "sample-maps-7c2d3e", name: "Sample maps", tasks: past(8) }] }).text, "no estimate yet", "a task of another project does not count");
   assert.equal(cardOf(t, alpha([["implementer", 1.35, null]]), past(8)).text, "no estimate yet", "4 of 8 needed longer, too few for a range");
   assert.equal(cardOf(t, alpha([["implementer", 5, null]]), past(8)).text, "longer than usual");
+});
+
+test("F-T1646-11: a range never shows one number twice, and it is never narrower than the real one", () => {
+  const words = [[25, 55], [55, 60], [55, 65], [60, 65], [75, 80], [120, 125], [2870, 2875], [2875, 2880], [6050, 6055], [6075, 6080]].map(([low, high]) => rangeWords({ low, high }));
+  assert.deepEqual(words, ["25 to 55 min", "55 to 60 min", "55 min to 1.1 h", "1 to 1.1 h", "1.2 to 1.4 h", "2 to 2.1 h", "47.8 to 48 h", "47.9 h to 2 days", "4.2 to 4.3 days", "4.2 to 4.3 days"]);
+  for (let low = 60; low < 9000; low += 5) assert.doesNotMatch(rangeWords({ low, high: low + 5 }), /^([\d.]+) to \1 /);
 });
 
 test("T1646: a break and a wait for you do not count as work, now and in the past", t => {
@@ -63,9 +70,7 @@ test("T1646: the stream has the bars of open tasks and of the last 7 days, and a
   const tasks = [alpha([["implementer", 0.5, null]]), ...past(8), { name: "Old", state: "merged", last: 24 * 8 }, { name: "Stopped", state: "abandoned", last: 5 }];
   const model = read(t, tasks), later = read(t, tasks, { at: new Date(NOW.getTime() + 5 * MINUTE) });
   assert.deepEqual(model.times.map(({ key }) => key.split("/T")[1]), ["1", "2", "3", "4", "5", "6", "7", "8", "9"]);
-  assert.equal(model.next, NOW.getTime() + 5 * MINUTE, "the board refreshes a range at the next 5 minutes");
-  assert.equal(read(t, [alpha([["implementer", 0.5, null]])]).next, null, "with no range there is nothing to refresh");
-  const parts = ({ at, next, ...content }) => modelParts(content), delta = JSON.parse(modelDelta(parts(model), parts(later), { from: 1, at: later.at }).text);
+  const parts = ({ at, ...content }) => modelParts(content), delta = JSON.parse(modelDelta(parts(model), parts(later), { from: 1, at: later.at }).text);
   assert.deepEqual([Object.keys(delta.upsert), delta.upsert.finishes, delta.set], [["finishes"], [{ key: "shared/sample-shop-5a0b1c/T1", low: 25, high: 60 }], {}]);
 });
 

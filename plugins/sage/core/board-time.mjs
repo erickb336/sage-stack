@@ -69,5 +69,5 @@ export function timesOf(tasks, rows, at) {
     return finish && { key: row.key, ...finish };
   }).filter(Boolean);
   const times = [...tasks.filter((task, i) => !rows[i].ended), ...done.filter(task => task.completedAt > at - DONE_MS)].map(task => ({ key: task.key, bars: barsOf(task, at) })).filter(({ bars }) => bars.length);
-  return { times, finishes, next: finishes.length ? (Math.floor(at / MINUTE / EACH) + 1) * EACH * MINUTE : null };
+  return { times, finishes };
 }

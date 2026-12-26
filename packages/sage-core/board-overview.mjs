@@ -196,7 +196,7 @@ export function boardOverview(model) {
   const leaving = [...merged.map(task => time(task.completedAt)), ...look.filter(item => item.run.status === "failed").map(item => time(item.run.ended))].map(when => when + DAY + 1)
     .concat(chiefs.flatMap(chief => [time(chief.quietAt), time(chief.passOnAt)]).filter(when => when !== null));
 
-  const rows = tasks.map(task => taskRow(task, chiefs, taskNames)), { times, finishes, next } = timesOf(tasks, rows, at), needsOf = groupBy(needs, need => need.project), openOf = groupBy(tasks.filter(isOpen), task => task.group);
+  const rows = tasks.map(task => taskRow(task, chiefs, taskNames)), { times, finishes } = timesOf(tasks, rows, at), needsOf = groupBy(needs, need => need.project), openOf = groupBy(tasks.filter(isOpen), task => task.group);
   return {
     at: model.at,
     stale: !!model.stale,
@@ -214,7 +214,7 @@ export function boardOverview(model) {
     finishes,
     milestones,
     agents: books,
-    next: leaving.length || next ? Math.min(...leaving, next ?? Infinity) : null,
+    next: leaving.length ? Math.min(...leaving) : null,
   };
 }
 

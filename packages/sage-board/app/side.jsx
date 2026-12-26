@@ -179,7 +179,7 @@ function MilestonePanel({ milestone, facts, all, side }) {
       <Answers all={all} facts={facts} mine={mine} archived={project.archived} onSent={focus} />
       <Problems facts={facts} about={key} />
       <Archived project={project} />
-      <Section label="Its tasks"><ul>{shown.map(card => <li key={card.task.key}><a className="hp" href={taskLink(card.task.key)}><span>{controlsShown(card.task.name)}</span><span className="lab">{stepText(card)}</span><span className={card.question ? "am" : "muted"}>{controlsShown([card.text, card.quiet].filter(Boolean).join(" · "))}</span></a></li>)}</ul></Section>
+      <Section label="Its tasks"><ul>{shown.map(card => <li key={card.task.key}><a className="hp" href={taskLink(card.task.key)}><span>{controlsShown(card.task.name)}</span><span className="lab">{stepText(card)}</span><span className={card.question ? "am" : "muted"}>{controlsShown([card.more, card.text, card.quiet].filter(Boolean).join(" · "))}</span></a></li>)}</ul></Section>
       {shown.length < own.length && <button type="button" className="kmore" onClick={() => setEvery(true)}>Show {own.length - shown.length} more</button>}
     </>}</Frame>
   );

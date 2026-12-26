@@ -80,7 +80,7 @@ The word at the top right says how fresh the page is: "live", "from 14:05, updat
 - **Needs you:** the oldest question in full, with its answers in a paired browser, the chief's pick first. A question that you cannot answer here says where to do it, for example "Merge it in the chief's chat." A problem shows here when no question waits, for example "Slow uploads stopped", with what happened and a request to copy for the chief.
 - **Your work now:** each started task that is not done, first those with a problem, then those that wait for you, then those that move. Each row has a [time line](#the-time-line-of-a-task). A row says "no agent works on it now" when nothing moves the task, and after one day also when the last activity was.
 - **The numbers below the rows** count each task by its agents, also a task that waits for you: "Tasks moving" has an agent at work, and "No agent" is started and has none.
-- **Next to finish:** the task whose [likely finish](#the-likely-finish) ends first, and the two after it. When no agent works, it says so, with a link to the tasks that wait for an agent.
+- **Next to finish:** the task whose [likely finish](#the-likely-finish) ends first, and the two after it. A task that is on hold or in repair says so here too. When no task has a range, the card says why, for example "2 tasks wait for you and 1 waits for an agent", with a link to the tasks.
 - **Projects:** a click on a project filters the board.
 - **What you got today:** each task that was done today, with the first line of its pull request's text for users that says what changed. A line shows where you looked last in this browser.
 
@@ -90,7 +90,9 @@ Now, the view Time and an open task show the same time line. The line "now" move
 
 | Mark | What it shows |
 | --- | --- |
-| grey, blue, pink | An agent plans, builds or reviews. |
+| a low grey bar | An agent plans. |
+| a full blue bar | An agent builds. |
+| a pink bar with a thin line in it | An agent reviews. |
 | a thin line below them | The lead of the task works. A lead that builds alone shows only this line. |
 | amber stripes | The task waits for you. |
 | red stripes | The work stopped. |
@@ -98,6 +100,8 @@ Now, the view Time and an open task show the same time line. The line "now" move
 | a dotted line, then a box of thin stripes | The task has a likely finish. The box goes from the earliest time to the latest. |
 
 A bar with a cut left edge started before the first time on the line. A box that fades at the right edge goes on after the last time. The words beside the name give the full range.
+
+An open task also gives the time of each step in words. "Build 1 h 6 min and again since 11:42" means that the earlier builds took 1 h 6 min, and that a new one runs since 11:42.
 
 ### The likely finish
 
@@ -169,14 +173,16 @@ In Up next, the priority comes first, then the tasks that others wait for. A lon
 - Each more word finds fewer tasks: `in review checkout`.
 - A view shows only some tasks: for example, the board shows the open tasks and those done today. When the filter also finds others, it says so, for example "1 more match is only in the list", with a link that opens the list with the same filter.
 
-**Time** shows each started task on one time line, for 7 hours or 7 days. The 7 days also show the tasks that are done, and how long each one took.
+**Time** shows each started task on one time line, for 7 hours or 7 days. The 7 days also show the tasks that are done, and how long each one took. A long list shows its first rows, and "Show 40 more" adds the next ones.
 
 <img alt="The view Time of the page Work, with SAMPLE DATA: one time line for each started task, with its steps, the time that it waited for you, and its likely finish." src="../assets/board-work-time-light.png#gh-light-mode-only" width="100%">
 <img alt="The view Time of the page Work, with SAMPLE DATA: one time line for each started task, with its steps, the time that it waited for you, and its likely finish." src="../assets/board-work-time.png#gh-dark-mode-only" width="100%">
 
 **Order** shows what waits for what. "Free to start" comes first: these tasks wait for nothing. Then each milestone has its tasks from left to right, with "then" between a task and those that wait for it.
 
-A wait for a task of another milestone names that milestone.
+- A wait for a task of another milestone names that milestone.
+- Each open task that did not start is here, also one that waits for your approval of its milestone.
+- A started task is here only when it waits for another task or for you, or when another task waits for it. The view Time shows the other started tasks.
 
 <img alt="The view Order of the page Work, with SAMPLE DATA: the tasks that are free to start, then two milestones with their tasks from left to right." src="../assets/board-work-order.png" width="100%">
 
