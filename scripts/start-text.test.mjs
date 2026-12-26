@@ -46,22 +46,23 @@ test("T1616: a chief whose start text is cut still sees the order to read all of
 test("T1195: each helper role starts without the tools that it never uses, and keeps its skills", async () => {
   const { readFileSync, readdirSync, existsSync } = await import("node:fs");
   const agents = join(ROOT, "plugins/sage/agents");
-  const roles = readdirSync(agents).map((file) => file.replace(/\.md$/, "")).filter((role) => !["chief-of-staff", "lead"].includes(role));
-  assert.equal(roles.length, 10, "ten helper roles");
-  const walkers = [];
-  for (const role of roles) {
-    const [head, body] = readFileSync(join(agents, `${role}.md`), "utf8").split("\n---\n");
-    const denied = (/^disallowedTools: (.*)$/m.exec(head)?.[1] ?? "").split(/,\s*/);
-    for (const tool of ["Agent", "SendMessage"]) assert.ok(denied.includes(tool), `${role} starts without ${tool}: only a lead starts an agent, and no helper sends a message`);
-    const walksSimulator = /\bsimulator\b/i.test(body);
-    if (walksSimulator) walkers.push(role);
-    assert.equal(denied.includes("mcp__*"), !walksSimulator, `${role}: MCP tools are denied exactly when the role text does not ask for the simulator, which only a host MCP tool can tap`);
-    assert.equal(denied.includes("Skill"), denied.includes("Edit"), `${role}: a read-only role has its principles preloaded, so Skill and its long skill list are denied exactly when the role is read-only`);
-    assert.ok(!denied.includes("Bash") && !denied.includes("Read"), `${role} keeps Bash and Read`);
+  const heads = new Map(readdirSync(agents).map((file) => [file.replace(/\.md$/, ""), readFileSync(join(agents, file), "utf8").split("\n---\n")[0]]));
+  const warm = [...heads].filter(([, head]) => /^experimental:\n {2}cacheTtl: 1h$/m.test(head)).map(([role]) => role);
+  assert.deepEqual(warm.sort(), ["implementer", "lead"], "only the two roles that pause keep their cache for one hour, inside `experimental`: Claude Code ignores a top-level cacheTtl");
+  for (const role of ["chief-of-staff", "lead"]) heads.delete(role);
+  assert.equal(heads.size, 10, "ten helper roles");
+  for (const [role, head] of heads) {
+    const list = (field) => new RegExp(`^${field}: (.*)$`, "m").exec(head)?.[1].split(/,\s*/) ?? [];
+    const allowed = list("tools"), denied = list("disallowedTools");
+    if (["qa", "ux-reviewer"].includes(role)) {
+      assert.deepEqual(allowed.filter((tool) => !/^(Bash|Read|Grep|Glob|ToolSearch|Monitor|TaskStop)$/.test(tool)).sort(), ["mcp__Claude_Browser__*", "mcp__Claude_Code_iOS_Simulator__*"], `${role} walks screens: beside the shell and the read tools, it has the app's browser and the simulator, and nothing else`);
+    } else {
+      for (const tool of ["Agent", "SendMessage", "mcp__*"]) assert.ok(denied.includes(tool), `${role} starts without ${tool}: only a lead starts an agent, no helper sends a message, and only a role that walks screens uses an MCP tool`);
+      assert.equal(denied.includes("Skill"), denied.includes("Edit"), `${role}: a read-only role has its principles preloaded, so Skill and its long skill list are denied exactly when the role is read-only`);
+    }
+    for (const tool of ["Bash", "Read"]) assert.ok(allowed.length ? allowed.includes(tool) : !denied.includes(tool), `${role} keeps ${tool}`);
     for (const skill of head.match(/^ {2}- sage:(.+)$/gm) ?? []) {
       assert.ok(existsSync(join(ROOT, "plugins/sage/skills", skill.replace(/^ {2}- sage:/, ""), "SKILL.md")), `${role}: its skill ${skill.trim()} is in the plugin`);
     }
   }
-  assert.deepEqual(walkers.sort(), ["qa", "ux-reviewer"], "qa and the ux review walk screens in the simulator");
 });
-
