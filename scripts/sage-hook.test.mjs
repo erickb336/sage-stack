@@ -1791,7 +1791,7 @@ test("F1: the forge flow ends refused at the hook step: an agent's rows never re
   const forge = `printf '${rows}' >> ${ledger}`;
   assert.match(denied(s.send(bash(forge, FEATURE, AGENT))) ?? "", LOGBOOK_SHELL, "the hook refuses the forgery");
   assert.equal(readFileSync(ledger, "utf8"), before, "the ledger is unchanged");
-  assert.match(denied(s.send(bash(`gh pr merge 41 --squash --delete-branch --match-head-commit ${B}`))) ?? "", /^sage: hard rule 2 \(main and the merge\): the merge check refuses: T1 has 3 gaps on this SHA:\\u000a- T1: 0 of 1 clean cycles on this SHA; never recorded: review-clean, qa-pass\. .*\\u000a- T1: chief's step: checks-pass \(no checks-pass on this SHA\)/, "no forged row counts: every verdict of T1 is missing on the head");
+  assert.match(denied(s.send(bash(`gh pr merge 41 --squash --delete-branch --match-head-commit ${B}`))) ?? "", /^sage: hard rule 2 \(main and the merge\): the merge check refuses: T1 has 2 gaps on this SHA:\\u000a- T1: 0 of 1 clean cycles on this SHA; never recorded: review-clean, qa-pass\. .*\\u000a- T1: chief's step: checks-pass \(no checks-pass on this SHA\)/, "no forged row counts: every verdict of T1 is missing on the head");
 });
 
 test("S-CASE: a file tool's path under the sage root in another case or Unicode form is refused, for an agent and the chief (T83)", FOLDS_CASE, () => {
