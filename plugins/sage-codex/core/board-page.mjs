@@ -84,6 +84,7 @@ function stateOf(task, kind, { problem, asked, clock }) {
   if (kind === "problem") return problemOf(problem, clock);
   if (kind === "asks") return asked ? "waits for you" : "answer sent";
   if (kind === "still") return NO_AGENT;
+  if (kind === "unseen") return "agents not known";
   if (kind === "next") return !isKnown(task.state) ? "state not known" : task.waits ?? "not started";
   if (kind === "ended") return task.state === "abandoned" ? "stopped by you" : task.doneAt ? `done ${clock(task.doneAt)}` : "done, time not recorded";
   return null;

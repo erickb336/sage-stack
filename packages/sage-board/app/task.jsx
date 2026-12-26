@@ -40,7 +40,6 @@ export function useTask(key, at) {
   return state.key === key ? state : { data: null, problem: null };
 }
 
-
 export function FilesPage({ taskKey, tab: asked, at, project }) {
   const { data: task, problem } = useTask(taskKey, at), [tab, setTab] = useState(FILE_TABS.includes(asked) ? asked : FILE_TABS[0]), heading = useRef(null), tabs = useRef(new Map());
   useEffect(() => { heading.current?.focus({ preventScroll: true }); }, [taskKey]);

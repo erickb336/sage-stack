@@ -7,7 +7,7 @@ import { neverHidden, unseen } from "../../sage-core/board-page.mjs";
 import { CANNOT_TELL, PRIORITIES, UP_NEXT, doesMore, prName, questionText } from "../../sage-core/state-words.mjs";
 
 const FOLD = 6, LONG = 12, LONG_FOLD = 5, LINES = 8, MORE_ROWS = 100, GROUPS = 12, MOVED_MS = 2000;
-const COLUMNS = [["Up next", "next", "Next"], ["Plan", "plan", "Plan"], ["Build", "build", "Build"], ["Review", "review", "Review"], ["Done", "done", "Done"]];
+const COLUMNS = [["Up next", "next", "Next"], ["Plan", "plan", "Plan"], ["Build", "build", "Build"], ["Review", "review", "Review"], ["Done", "end", "Done"]];
 export const TONE_OF_STEP = Object.fromEntries(COLUMNS.map(([step, tone]) => [step, tone]));
 const PROBLEM = 1, NO_NAMES = new Map(), DONE_TODAY = "Done today", onBoard = card => !card.task.ended || card.today;
 
@@ -116,11 +116,11 @@ export function StepBars({ task, step, look, children }) {
 }
 
 export const checksText = ({ ci, cycles: { clean, required }, state, ended }) => ended ? "" : [ci && `checks ${ci}`, state !== "repairing" && clean !== null && `${clean} of ${plural(required, "cycle")} clean`].filter(Boolean).join(" · ");
-const Row = memo(function Row({ task, project, step, look, text, quiet, open }) {
+const Row = memo(function Row({ task, place, step, look, text, quiet, open }) {
   const more = doesMore(task);
   return (
     <li><a className="wr" href={taskLink(task.key)} data-task={task.key} data-nav aria-current={open || undefined}>
-      <span><b>{controlsShown(task.name)}</b><span className="muted">{placeText(task, project)}</span></span>
+      <span><b>{controlsShown(task.name)}</b>{place && <span className="muted">{place}</span>}</span>
       <span className="wsteps">{!task.ended && step !== UP_NEXT && <><StepBars task={task} step={step} look={look} /><span className="muted">{step}{more && `, ${more}`}</span></>}</span>
       <span className={`wpr ${task.pr ? "muted" : "lab"}`}>{task.pr ? [prName(task.pr), checksText(task)].filter(Boolean).join(" · ") : [task.priority, task.kind].filter(Boolean).join(" · ")}</span>
       <span className={`wtext ${TONES[look] ?? "muted"}`}>{controlsShown(text)}{quiet && <><br />{quiet}</>}</span>
@@ -152,12 +152,13 @@ const GROUPINGS = {
 };
 const TONE_OF_GROUP = Object.fromEntries(STEP_GROUPS.map(([name, tone]) => [name, tone]));
 
+export const doneText = ({ done, total, stopped }) => `${done} of ${plural(total, "task")} done${stopped > 0 ? `, ${stopped} stopped` : ""}`;
 function Group({ name, milestone, cards, limit, showMore, context }) {
-  const { done, total } = milestone ? context.progress(milestone.key) : {}, shown = cards.slice(0, limit);
+  const shown = cards.slice(0, limit), place = milestone && context.names.get(cards[0].task.project);
   return (
     <section className="nc wgroup" aria-label={name}>
-      <div className="nh"><h2 className={TONE_OF_GROUP[name]}>{controlsShown(name)} <span className="lab">{cards.length}</span></h2>{milestone && <a className="pill" href={milestoneLink(milestone.key)}>{done} of {total} done</a>}</div>
-      <ul>{shown.map(card => <Row key={card.task.key} task={card.task} project={context.names.get(card.task.project)} step={card.step} look={barLook(card)} text={says(card)} quiet={card.quiet} open={context.open === card.task.key} />)}</ul>
+      <div className="nh"><h2 className={TONE_OF_GROUP[name]}>{controlsShown(name)}{place && <span className="muted"> · {controlsShown(place)}</span>}<span className="lab">{cards.length}</span></h2>{milestone && <a className="pill" href={milestoneLink(milestone.key)}>{doneText(context.progress(milestone.key))}</a>}</div>
+      <ul>{shown.map(card => <Row key={card.task.key} task={card.task} place={milestone ? null : placeText(card.task, context.names.get(card.task.project))} step={card.step} look={barLook(card)} text={says(card)} quiet={card.quiet} open={context.open === card.task.key} />)}</ul>
       {cards.length > shown.length && <button type="button" className="kmore" onClick={() => showMore(shown.length + MORE_ROWS)}>Show {Math.min(MORE_ROWS, cards.length - shown.length)} more</button>}
     </section>
   );

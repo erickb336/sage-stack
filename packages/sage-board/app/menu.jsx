@@ -65,13 +65,15 @@ const PAGES = {
   archive: [project => `Archive ${project.name}?`, ArchivePage],
 };
 
+const NEEDS_READ = ["projects", "about", "archive"];
+
 function MenuPage({ name, projectKey, all, ...rest }) {
   const heading = useRef(null), access = useAccess(), project = all?.projects.find(item => item.key === projectKey), [title, Page] = PAGES[name];
   useEffect(() => { heading.current.focus(); }, [name, access]);
   return (
     <Dialog label="panel-h" onClose={closePanel}>
       <div className="panel-top">{name === "menu" ? <span /> : <button type="button" className="b" onClick={() => openPanel("menu")}>‹ Board</button>}<button type="button" className="icb" aria-label="Close" onClick={closePanel}><Icon name="close" /></button></div>
-      <div className="panel-in"><h2 id="panel-h" ref={heading} tabIndex={-1}>{typeof title === "string" ? title : title(project)}</h2><Page all={all} project={project} tasks={all?.tasks} {...rest} /></div>
+      <div className="panel-in"><h2 id="panel-h" ref={heading} tabIndex={-1}>{typeof title === "string" ? title : title(project)}</h2>{all || !NEEDS_READ.includes(name) ? <Page all={all} project={project} tasks={all?.tasks} {...rest} /> : <p className="muted">The board reads your projects.</p>}</div>
     </Dialog>
   );
 }

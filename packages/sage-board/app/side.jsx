@@ -10,7 +10,7 @@ import { neighbours } from "./keys.jsx";
 import { Asked } from "./now.jsx";
 import { chiefName, controlsShown, useTask } from "./task.jsx";
 import { ago, clock, plural } from "./time.js";
-import { StepBars, barLook, checksText, says } from "./work.jsx";
+import { StepBars, barLook, checksText, doneText, says } from "./work.jsx";
 import { unseen } from "../../sage-core/board-page.mjs";
 import { CANNOT_TELL, NO_AGENT, UNKNOWN, UP_NEXT, cap, goOnRequest, prName, problemWords, questionText } from "../../sage-core/state-words.mjs";
 
@@ -18,10 +18,10 @@ const BARS = 24, TASKS = 30;
 const Section = ({ label, children }) => <section><h3 className="lab">{label}</h3>{children}</section>;
 
 function Frame({ open, crumb, name, side, children }) {
-  const heading = useRef(null), top = useRef(null), [[previous, next], setNeighbours] = useState([]);
-  useEffect(() => { top.current.parentElement.scrollTop = 0; if (!top.current.contains(document.activeElement)) heading.current.focus(); }, [open]);
+  const heading = useRef(null), top = useRef(null), stepped = useRef(false), [[previous, next], setNeighbours] = useState([]);
+  useEffect(() => { top.current.parentElement.scrollTop = 0; if (!stepped.current) heading.current.focus(); stepped.current = false; }, [open]);
   useEffect(() => { const found = neighbours(open); if (found[0] !== previous || found[1] !== next) setNeighbours(found); });
-  const step = (key, label, icon) => <button type="button" className="icb" aria-label={label} disabled={!key} onClick={() => side.swap(key)}><Icon name={icon} /></button>;
+  const step = (key, label, icon) => <button type="button" className="icb" aria-label={label} disabled={!key} onClick={() => { stepped.current = true; side.swap(key); }}><Icon name={icon} /></button>;
   return <>
     <div className="panel-top" ref={top}><p className="side-of">{crumb}</p><span className="sr" role="status">{name}</span><span className="side-steps">{(previous || next) && <>{step(previous, "Previous task", "up")}{step(next, "Next task", "down")}</>}<button type="button" className="icb" aria-label="Close" onClick={side.close}><Icon name="close" /></button></span></div>
     <div className="panel-in side" data-nav key={open}><h2 id="side-h" ref={heading} tabIndex={-1}>{controlsShown(name)}</h2>{children(() => heading.current.focus({ preventScroll: true }))}</div>
@@ -51,18 +51,18 @@ function Problems({ problems }) {
 
 const RunLine = ({ run, now }) => (
   <li><a className="hp" href={runLink(run.task.key, run.id)} data-run={run.id}>
-    <span>{cap(run.role.replaceAll("-", " "))}</span><span className="lab">{run.status === "queued" ? stateText(run) : span((run.ended ? Date.parse(run.ended) : Date.parse(now)) - Date.parse(run.started))}</span>
+    <span>{cap(run.role.replaceAll("-", " "))}</span><span className="lab">{run.status === "queued" ? stateText(run) : run.ended ? clock(run.ended, now) : span(Date.parse(now) - Date.parse(run.started))}</span>
     {run.status !== "queued" && run.look && <span className={run.flag?.level === "red" ? "rd" : "am"}>{controlsShown([stateText(run), run.why].filter(Boolean).join(". "))}</span>}
   </a></li>
 );
 
 function AtWork({ card, all, projectName, blind, now }) {
-  const { task, quiet, problem } = card, runs = all.agents.flatMap(book => book.runs).filter(run => run.task.key === task.key && (["running", "queued"].includes(run.status) || run.look));
-  if (runs.length) return <Section label="At work now"><ul>{runs.map(run => <RunLine key={run.id} run={run} now={now} />)}</ul></Section>;
-  if (blind) return <Section label="At work now"><p>{CANNOT_TELL}</p></Section>;
-  return card.kind === "still" && !problem && <Section label="At work now">
-    <p>{cap(NO_AGENT)}.{quiet && ` The ${quiet.replace("activity", "activity was")}.`}</p>
-    <CopyButton text={goOnRequest({ project: projectName, task, quiet })} className="b">Copy a request for the chief</CopyButton>
+  const { task, quiet, kind, problem } = card, runs = all.agents.flatMap(book => book.runs).filter(run => run.task.key === task.key && (["running", "queued"].includes(run.status) || run.look && !problem));
+  if (!runs.length && !blind && kind !== "still") return null;
+  return <Section label="At work now">
+    {blind ? <p>{CANNOT_TELL}</p> : kind === "still" && <p>{cap(NO_AGENT)}.{quiet && ` The ${quiet.replace("activity", "activity was")}.`}</p>}
+    {runs.length > 0 && <ul>{runs.map(run => <RunLine key={run.id} run={run} now={now} />)}</ul>}
+    {!blind && kind === "still" && <CopyButton text={goOnRequest({ project: projectName, task, quiet })} className="b">Copy a request for the chief</CopyButton>}
   </Section>;
 }
 
@@ -79,12 +79,12 @@ function Purpose({ detail, blind }) {
 }
 
 function Around({ card, facts, detail }) {
-  const { task } = card, before = task.waitsFor.map(wait => ({ ...wait, card: facts.byKey.get(wait.key) })), after = facts.cards.filter(other => other.task.waitsFor.some(wait => wait.key === task.key));
+  const { task } = card, before = task.waitsFor.map(wait => ({ ...wait, card: facts.byKey.get(wait.key) })), after = task.ended ? [] : facts.cards.filter(other => !other.task.ended && other.task.waitsFor.some(wait => wait.key === task.key));
   const line = (key, text, right) => <li key={text + key}><a className="hp" href={taskLink(key)}><span>{text}</span>{right && <span className="lab">{right}</span>}</a></li>;
   if (!before.length && !after.length && !detail.conflicts.length) return null;
   return <Section label="Before and after it">
     <ul>
-      {before.map(({ key, id, card: other }) => other ? line(key, `Starts after ${controlsShown(other.task.name)}`, stepText(other)) : <li key={key} className="hp">Starts after {id}, which is not on the board</li>)}
+      {before.map(({ key, id, card: other }) => other ? line(key, `${card.step === UP_NEXT ? "Starts" : "Comes"} after ${controlsShown(other.task.name)}`, stepText(other)) : <li key={key} className="hp">Starts after {id}, which is not on the board</li>)}
       {after.map(({ task: other }) => line(other.key, `${controlsShown(other.name)} waits for it`))}
     </ul>
     {detail.conflicts.map(({ key, id, paths }) => <div key={key}>
@@ -96,8 +96,9 @@ function Around({ card, facts, detail }) {
 }
 
 function Decided({ decisions, now }) {
-  return decisions.length > 0 && <details><summary>Your answers</summary><ul>{decisions.map(({ id, question, answer, pending, waits, at }) => <li key={id}>
-    <p>{controlsShown(question)}</p><p className="muted">{answer ?? pending ? `You answered: ${controlsShown(answer ?? pending)}` : waits ? "Open: it waits for your answer" : "Not answered"} · {clock(at, now)}</p>
+  const answered = decisions.filter(item => !item.waits);
+  return answered.length > 0 && <details><summary>Your answers</summary><ul>{answered.map(({ id, question, answer, pending, at }) => <li key={id}>
+    <p>{controlsShown(question)}</p><p className="muted">{answer ?? pending ? `You answered: ${controlsShown(answer ?? pending)}` : "Not answered"} · {clock(at, now)}</p>
   </li>)}</ul></details>;
 }
 
@@ -133,7 +134,7 @@ function Late({ card, facts, all, hidden, now }) {
 
 function Facts({ task }) {
   const pr = task.pr && (task.prUrl ? <a href={task.prUrl} target="_blank" rel="noopener noreferrer">{prName(task.pr)} on GitHub ↗</a> : prName(task.pr)), checks = task.pr && checksText(task);
-  const parts = [`Task ${task.id}`, pr, checks, task.priority, task.kind, task.size, task.risk && `risk: ${task.risk}`, chiefName(task.chief)].filter(Boolean);
+  const parts = [`Task ${task.id}`, pr, checks, task.priority, task.kind, task.risk && `risk: ${task.risk}`, chiefName(task.chief)].filter(Boolean);
   return <p className="lab side-facts">{parts.map((part, i) => <span key={i}>{i > 0 && " · "}{part}</span>)}</p>;
 }
 
@@ -154,20 +155,20 @@ function TaskPanel({ card, facts, all, side, now }) {
       <Answers all={all} facts={facts} mine={mine} archived={project.archived} now={now} onSent={focus} />
       <Problems problems={problems} />
       {project.archived && <div className="btns"><p>This project is archived, so its work waits.</p><RestoreButton project={project} /></div>}
-      <AtWork card={card} all={all} projectName={project.name} blind={!task.ended && hidden("runs")} now={now} />
+      {!project.archived && <AtWork card={card} all={all} projectName={project.name} blind={!task.ended && hidden("runs")} now={now} />}
       <Late card={card} facts={facts} all={all} hidden={hidden} now={now} />
     </>}</Frame>
   );
 }
 
 function MilestonePanel({ milestone, facts, all, side, now }) {
-  const [every, setEvery] = useState(false), { own, stopped, done, total } = facts.progress(milestone.key), project = all.projects.find(item => item.key === milestone.project), mine = item => item.milestone === milestone.key;
+  const [every, setEvery] = useState(false), progress = facts.progress(milestone.key), { own, total } = progress, project = all.projects.find(item => item.key === milestone.project), mine = item => item.milestone === milestone.key;
   const bars = own.filter(card => card.task.state !== "abandoned").sort((a, b) => b.task.ended - a.task.ended), shown = every ? own : own.slice(0, TASKS);
   return (
     <Frame open={milestone.key} side={side} name={milestone.name} crumb={`${controlsShown(project.name)} › Milestone`}>{focus => <>
       {milestone.goal ? <Text text={milestone.goal} /> : milestone.goal === null && <p className="muted">The logbook keeps no goal for this milestone.</p>}
       {total > 0 && <span className="bars many" aria-hidden="true">{bars.slice(0, BARS).map(card => <span key={card.task.key}><i className={card.task.ended ? "done" : card.step === UP_NEXT && !card.question ? undefined : barLook(card)} /></span>)}</span>}
-      <p className="muted">{done} of {plural(total, "task")} done{stopped > 0 && `, ${stopped} stopped`}</p>
+      <p className="muted">{doneText(progress)}</p>
       <Answers all={all} facts={facts} mine={mine} archived={project.archived} now={now} onSent={focus} />
       <Section label="Its tasks"><ul>{shown.map(card => <li key={card.task.key}><a className="hp" href={taskLink(card.task.key)}><span>{controlsShown(card.task.name)}</span><span className="lab">{stepText(card)}</span><span className={card.question ? "am" : "muted"}>{controlsShown([says(card), card.quiet].filter(Boolean).join(" · "))}</span></a></li>)}</ul></Section>
       {shown.length < own.length && <button type="button" className="kmore" onClick={() => setEvery(true)}>Show {own.length - shown.length} more</button>}

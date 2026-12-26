@@ -6,7 +6,7 @@ import { USERS_FOLDER } from "../../packages/sage-core/pull-request.mjs";
 const HOUR = 3_600_000, DAY = 24;
 const EXTRA = { tasks: ["name", "chief"], runs: ["chief"], gates: ["kind", "answered"] };
 const LIVE = { live: 0.02, quiet: 2, none: null };
-const DONE = ["merged", "concluded"];
+const DONE = ["merged", "concluded", "abandoned"];
 export const PICK = "Yes, as a private list";
 const LISTS = { question: "Can a viewer copy a shared list into their own lists?", options: `${PICK}|No`, recommendation: PICK };
 const CRASH = { question: "Send crash reports on their own, or ask each time?", options: "Ask each time|On their own", recommendation: "Ask each time" };
@@ -34,6 +34,28 @@ const maps = [
   { name: "Map colours", state: "verifying", last: 3 * DAY },
   { name: "Old map tiles", state: "held", last: 2 * DAY },
 ];
+const MILESTONES = [{ id: "M1", name: "Checkout", goal: "Fewer people leave before they pay.", pilot: "T9" }, { id: "M2", name: "Sharing", goal: "Two people can plan one trip.", pilot: "T5" }];
+const PAY = { goal: "The Pay button works on the first tap.", criteria: ["The first tap pays once", "A second tap does nothing"], budget: "2 hours of agent time and 1.5 M tokens" };
+const each = [
+  { name: "Order history", state: "framed", milestone: "M1", waits: "T9" },
+  { name: "Gift notes", state: "framed", waits: "T17", priority: "P2" },
+  { name: "Trip notes", state: "framed", milestone: "M2", priority: "P3" },
+  { name: "Share by link", state: "framed", milestone: "M2", agents: ["designer"] },
+  { name: "Shared lists", state: "awaiting-you", milestone: "M2", asks: LISTS, asked: 3, last: 3, route: "design,pe,build,code-review" },
+  { name: "Tag colours", state: "replan", last: 2 * DAY },
+  { name: "Search filters", state: "briefed", last: 0.5 },
+  { name: "Slow uploads", state: "building", agents: ["implementer"], route: "investigate,evidence-review", kind: "bug-fix" },
+  { name: "Checkout fix", state: "reviewing", milestone: "M1", agents: ["lead", "code-reviewer"], brief: PAY, priority: "P0", kind: "bug-fix" },
+  { name: "Price alerts", state: "repairing", milestone: "M1", agents: ["lead", "implementer"] },
+  { name: "Map legend", state: "repairing", last: 1.5 * DAY },
+  { name: "Old map tiles", state: "held", last: 2 * DAY },
+  { name: "Map colours", state: "verifying", last: 3 * DAY },
+  { name: "Offline maps", state: "verified", last: 0.5 },
+  { name: "Order emails", state: "merged", milestone: "M1", last: 0.4, got: "Buyers get one email for each order. Before, some got two." },
+  { name: "Why uploads stop", state: "concluded", last: 30, route: "investigate,evidence-review" },
+  { name: "Badges", state: "abandoned", last: 5 },
+  { name: "Photo upload", state: "building", failed: 0.4 },
+];
 const answered = tasks => tasks.map(({ asks, asked, ...task }) => asks ? { ...task, state: "building", agents: ["implementer"] } : task);
 const quiet = tasks => answered(tasks).map(({ agents, ...task }) => ({ ...task, last: task.last ?? 0.5 }));
 const fail = tasks => tasks.map(task => task.name === "Slow uploads" ? { ...task, agents: [], failed: 0.4 } : task);
@@ -49,21 +71,31 @@ export const NOW_STATES = {
   damaged: three(answered).map(item => item.name === "Sample notes" ? { ...item, damaged: true } : item),
   archived: [book("sample-shop-5a0b1c", "Sample shop", quiet(shop), { chief: "none", archived: true })],
   first: [],
+  each: [book("sample-shop-5a0b1c", "Sample shop", each, { milestones: MILESTONES })],
 };
 
-function writeBook(root, now, { id: folder, name, tasks, provider = "claude", chief = "live", damaged = false, archived = false }) {
+function writeBook(root, now, { id: folder, name, tasks, provider = "claude", chief = "live", damaged = false, archived = false, milestones = [] }) {
   const at = hours => new Date(Date.parse(now) - hours * HOUR).toISOString(), dir = join(root, folder), tables = Object.fromEntries(Object.keys(TABLES).map(table => [table, []]));
   mkdirSync(join(dir, "live"), { recursive: true });
   mkdirSync(join(dir, USERS_FOLDER));
   const run = (task, role, status, started, ended = null) => tables.runs.push({ id: `R${tables.runs.length + 1}`, task, role, status, round: "0", chief: "C1", started: at(started), ended: ended === null ? "" : at(ended) });
-  for (const [i, { state, asks, asked, agents = [], last, failed, got, waits = "", route = "build,code-review", ...task }] of tasks.entries()) {
+  for (const [i, { pilot, ...milestone }] of milestones.entries()) {
+    const gate = `G${91 + i}`;
+    tables.milestones.push({ pilot, gate, at: at(48), ...milestone });
+    tables.gates.push({ id: gate, task: pilot, question: `Approve milestone ${milestone.id}?`, options: "approve|change|drop", recommendation: "approve", answer: "approve", at: at(48) });
+  }
+  for (const [i, { state, asks, asked, agents = [], last, failed, got, brief, waits = "", route = "build,code-review", ...task }] of tasks.entries()) {
     const id = `T${i + 1}`, pr = ["framed", "designing", "awaiting-you", "building"].includes(state) ? "" : String(20 + i);
-    tables.tasks.push({ id, title: `${task.name} for each user`, name: task.name, size: "small", route, state, branch: pr && `sage/t${i + 1}-sample`, pr, round: "0", priority: "P1", kind: "ui", chief: "C1", waits });
+    tables.tasks.push({ id, title: `${task.name} for each user`, name: task.name, size: "small", route, state, branch: pr && `sage/t${i + 1}-sample`, pr, round: "0", priority: "P1", kind: "ui", chief: "C1", waits, ...task });
     if (asks) tables.gates.push({ id: `G${i + 1}`, task: id, answer: "", at: at(asked), ...asks });
     if (last !== undefined) run(id, "implementer", "done", last + 1, last);
     if (failed !== undefined) run(id, "implementer", "failed", failed + 1, failed);
     for (const role of agents) run(id, role, "running", 0.3);
     if (DONE.includes(state)) tables.decisions.push({ at: at(last), task: id, decision: `state ${state}`, why: "sample" });
+    if (brief) {
+      mkdirSync(join(dir, "briefs"), { recursive: true });
+      writeFileSync(join(dir, "briefs", `${tables.runs.find(run => run.task === id).id}.md`), ["ROLE        Lead", `GOAL        ${brief.goal}`, "ACCEPTANCE", ...brief.criteria.map(line => `- ${line}`), `BUDGET      ${brief.budget}`, "REPORT      The report."].join("\n"));
+    }
     if (got) writeFileSync(join(dir, USERS_FOLDER, `${id}.md`), `${got}\n`);
   }
   for (const [table, rows] of Object.entries(tables)) {

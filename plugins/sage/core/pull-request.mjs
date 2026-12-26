@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from "node:fs";
 import { join } from "node:path";
 import { GH_READ_MS, GIT_READ_MS, readTime, SlowRead, timedOut } from "./host-limits.mjs";
 import { readLocalGit } from "./local-git.mjs";
@@ -60,6 +60,7 @@ export function keptUsersText(logbook, task) {
   if (!/^T[1-9]\d*$/.test(String(task))) return null;
   let fd;
   try {
+    if (!lstatSync(join(logbook, USERS_FOLDER)).isDirectory()) return null;
     fd = openSync(join(logbook, USERS_FOLDER, `${task}.md`), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     const info = fstatSync(fd);
     if (!info.isFile() || info.size > USERS_MAX) return null;

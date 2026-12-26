@@ -59,8 +59,6 @@ const milestoneNeed = need => ({
 
 const chiefTag = (task, chiefs, chief = task.owner && chiefs.find(item => item.key === `${task.project}/${task.owner.id}`)) => task.owner ? { id: task.owner.id, provider: title(task.owner.provider) || null, stopped: chief?.stopped ?? null, waits: !!chief?.waitsForOwner }
   : task.old ? { id: null, provider: title(task.old.provider), stopped: null, old: task.old.label } : task.shared ? null : { id: null, provider: title(task.providerStandIn), stopped: null };
-const QUIET = ["done", "wait"];
-const stepOf = task => task.loop.steps.find(step => !QUIET.includes(step.status)) ?? null;
 const CI = { done: "pass", failed: "fail" };
 
 function cyclesOf(task) {
@@ -104,17 +102,17 @@ const rowsKept = new WeakMap();
 function taskRow(task, chiefs, names) {
   const chief = chiefTag(task, chiefs), nameOf = nameIn(task, names), kept = rowsKept.get(task);
   if (kept && JSON.stringify(chief) === kept.chief && kept.names.every(([id, name]) => nameOf(id) === name)) return kept.row;
-  const read = [], step = stepOf(task), row = rowState(task), open = isOpen(task), nameRead = id => { const name = nameOf(id); read.push([id, name]); return name; };
-  const { says, flag } = taskSentence(task, nameRead, row === "needs");
+  const read = [], row = rowState(task), open = isOpen(task), nameRead = id => { const name = nameOf(id); read.push([id, name]); return name; };
+  const { says } = taskSentence(task, nameRead, row === "needs");
   const value = {
-    ...named(task), project: task.group, state: task.state, row, ended: !open, chiefMayAct: open && !STOP_STATES.includes(task.state), says, flag,
+    ...named(task), project: task.group, state: task.state, row, ended: !open, chiefMayAct: open && !STOP_STATES.includes(task.state), says,
     priority: task.priority || null, kind: task.kind || null, investigates: task.route.split(",").includes("investigate") || undefined, parts: open ? partsOf(task) : undefined, pr: task.pr || null,
     ready: task.mergeCheck?.ok || undefined, merge: task.mergeCheck?.ok === false ? task.mergeCheck.text : undefined,
     chief, needsYou: row === "needs", waits: task.waitLine ? waitText(task.waitLine, nameRead) : null, cannotStart: !!task.waitLine?.never,
     waitsFor: task.waits.filter(wait => wait.id).map(wait => ({ key: `${task.project}/${wait.id}`, id: wait.id, met: wait.met })),
     repairs: (task.problems ?? []).map(({ kind, text }) => ({ kind, text })),
     conflicts: task.mayConflict.map(other => ({ key: other.key, id: other.id, chief: other.chief })),
-    step: step ? { label: step.label, status: step.status } : null, lastActivity: task.lastActivity, agents: task.agents.length, doneAt: iso(task.completedAt),
+    lastActivity: task.lastActivity, agents: task.agents.length, doneAt: iso(task.completedAt),
     prUrl: /^[1-9]\d*$/.test(task.pr) && task.repository ? `${task.repository}/pull/${task.pr}` : null, cycles: cyclesOf(task),
     ci: CI[task.cycles[0]?.steps.find(item => item.role === "checks")?.status] ?? null,
   };
@@ -266,20 +264,12 @@ export function taskPanel(model, key) {
   if (!task) return null;
   const chiefs = (model.projects ?? []).flatMap(project => project.chiefs ?? []);
   const log = logOf(task), waiting = new Set(task.reasons.map(reason => reason.gateId)), agents = new Map(everyAgent(model.agents).filter(agent => agent.task?.key === key).map(agent => [agent.runId, agent]));
-  const steps = task.loop.steps.map(step => ({ key: step.key, label: step.label, status: step.status, detail: step.detail, parts: (step.parts ?? []).map(([name, status]) => ({ name, status })) }));
   return {
     ...taskRow(task, chiefs, namesOf(model)),
-    moved: !!task.moved,
     at: model.at,
-    route: task.route ? task.route.split(",") : [], risk: task.risk || null, branch: task.branch || null,
+    risk: task.risk || null,
     logbook: task.project.slice(task.project.indexOf("/") + 1),
     conflicts: task.mayConflict.map(other => ({ key: other.key, id: other.id, chief: other.chief, paths: other.paths })),
-    steps,
-    question: task.reasons[0]?.gateId ? task.reasons[0].key : null,
-    now: (task.loop.now.needs ? task.reasons.flatMap(reason => [...lines(reason.text), ...(reason.recommendation ? [`I recommend: ${reason.recommendation}`] : [])]) : lines(task.loop.now.text))
-      .filter(line => !steps.some(step => step.detail === line)),
-    next: task.loop.next,
-    lastEvent: log[0] ?? null,
     log: log.slice(0, LOG_MAX), logMore: Math.max(0, log.length - LOG_MAX),
     decisions: [...(task.gateRows ?? [])].reverse().map(gate => ({ id: gate.id, question: firstLine(gate.question), answer: gate.answer || null, pending: boardAnswer(gate)?.answer ?? null, recommendation: gate.recommendation || null, waits: waiting.has(gate.id), at: iso(gate.at) })),
     artifacts: task.artifacts.map(record => ({ id: record.id, type: record.data.type, label: record.data.label, run: record.data.run ?? null, at: iso(record.observedAt),
@@ -289,17 +279,10 @@ export function taskPanel(model, key) {
   };
 }
 
-const linked = other => ({ key: other.key, id: other.id, title: other.title, name: other.name ?? null, word: other.word ?? null });
 function aboutOf(model, task) {
-  const at = time(model.at), byKey = new Map(model.tasks.map(item => [item.key, item]));
-  const milestone = task.milestone && model.milestones.find(item => item.key === task.milestone.key);
-  const spent = task.runs.filter(run => time(run.started) !== null).map(run => Math.max(0, (time(run.ended) ?? at) - time(run.started)));
+  const at = time(model.at), spent = task.runs.filter(run => time(run.started) !== null).map(run => Math.max(0, (time(run.ended) ?? at) - time(run.started)));
   return {
     request: task.request || null,
-    release: task.release ?? null,
-    progress: milestone ? { goal: milestone.goal || null, merged: milestone.progress.merged, total: milestone.progress.total, abandoned: milestone.progress.abandoned.length } : null,
-    before: task.waits.filter(wait => wait.id).map(wait => byKey.get(`${task.project}/${wait.id}`) ?? { key: null, id: wait.id, title: null, word: null }).map(linked),
-    after: model.tasks.filter(other => other.project === task.project && other.waits.some(wait => wait.id === task.id)).map(linked),
     cost: { runs: task.runs.length, ms: spent.reduce((a, b) => a + b, 0), timed: spent.length, ...measureTotals(task.runs) },
   };
 }
