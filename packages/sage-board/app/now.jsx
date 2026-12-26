@@ -62,7 +62,6 @@ function Problem({ problem, count, rows }) {
 const GO_ON = "No agent works on the started tasks. Go on with them, or tell me what stops them.";
 export function Calm({ moving, still, blind }) {
   return <>
-    <h2>Needs you</h2>
     <p className="q">{blind ? "Nothing that the board can read needs you." : "Nothing needs you."}</p>
     {blind ? null : moving || !still ? <p className="muted">{moving ? `${plural(moving, "task moves on its", "tasks move on their")} own.` : "Nothing is started."}</p> : <>
       <p className="muted">But nothing moves: no agent works on your {plural(still, "started task")}.</p>
@@ -77,7 +76,7 @@ function Hero({ page, all, rows, project, now }) {
   return (
     <section className={`nc hero ${kind}`} tabIndex={-1} data-home="" aria-label={kind === "bad" ? "A problem" : "Needs you"} data-part="needs">
       {kind === "need" ? <Question key={questions[0].need.key} item={questions[0]} all={all} count={questions.length} rows={rows} project={project} now={now} />
-        : kind === "bad" ? <Problem problem={problems[0]} count={problems.length} rows={rows} /> : <Calm moving={page.moving} still={page.still} blind={page.blind} />}
+        : kind === "bad" ? <Problem problem={problems[0]} count={problems.length} rows={rows} /> : <><h2>Needs you</h2><Calm moving={page.moving} still={page.still} blind={page.blind} /></>}
       <Unsent all={all} />
       {sent.map(item => <SentLine key={item.key} item={item} all={all} />)}
       {kind === "need" && problems.length > 0 && <p className="rd then">Also: {controlsShown(problems[0].say)}</p>}

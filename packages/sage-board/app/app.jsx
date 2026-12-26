@@ -6,6 +6,7 @@ import { useAnswers } from "./answers.jsx";
 import { ArchiveLayer } from "./archive.jsx";
 import { Crumb, crumbParts } from "./crumb.jsx";
 import { AlertIcon, Icon } from "./icons.jsx";
+import { JumpButton } from "./jump.jsx";
 import { useKeys } from "./keys.jsx";
 import { Panel } from "./menu.jsx";
 import { Needs, useReadAhead } from "./needs.jsx";
@@ -121,6 +122,7 @@ export function App() {
           <a className="logo" href={nowLink(scope)} aria-label="sage, go to Now"><span className="moon" aria-hidden="true" />sage</a>
           <Bar page={page} scope={scope} asked={questions} problems={problems} />
           <Live read={read} now={now} />
+          <JumpButton />
           <button type="button" className="icb" aria-label="Board menu" aria-haspopup="dialog" onClick={() => openPanel("menu")}><Icon name="menu" /></button>
         </header>
         <main className={link === "lost" ? "main old" : "main"} id="main" tabIndex={-1}>
@@ -136,7 +138,7 @@ export function App() {
         </main>
       </div>
       {open && all && <Side open={open} beside={beside} facts={facts} all={all} side={side} now={now} />}
-      <Panel all={all} page={everywhere} path={page.list ? path : "now"} view={page.view} theme={theme} flip={flip} now={now} />
+      <Panel all={all} facts={facts} page={everywhere} path={page.list ? path : "now"} view={page.view} theme={theme} flip={flip} now={now} />
     </LinkLost.Provider>
   );
 }

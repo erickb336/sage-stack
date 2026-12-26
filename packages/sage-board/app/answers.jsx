@@ -84,7 +84,7 @@ function Choices({ need, archived, full, children }) {
     {archived ? <p className="muted then">Restore the project to answer.</p>
       : writes !== "paired" ? <PairLine />
       : lost ? <p className="muted then">You can answer again when the link is back.</p>
-      : full && <p className="muted then">One click sends it. You can undo until the chief picks it up.</p>}
+      : full && words === null && <p className="muted then">One click sends it. You can undo until the chief picks it up.</p>}
     {!canAnswer && children}
   </>;
 }
@@ -98,13 +98,12 @@ export function Ask({ need, task, project, archived = false, full }) {
 }
 
 export function UndoButton({ logbook, gate, disabled = false, onDone }) {
-  const [said, setSaid] = useState(null), lost = useContext(LinkLost);
-  return (
-    <>
-      <button type="button" className="btn" disabled={disabled || lost} onClick={async () => { const result = await post("undo", { logbook, gate }); setSaid(result); onDone?.(result); }}>Undo</button>
-      {said && !said.ok && <span className="refused" role="alert">{said.text}</span>}
-    </>
-  );
+  const [said, setSaid] = useState(null), [busy, setBusy] = useState(false), lost = useContext(LinkLost);
+  const undo = async () => { setBusy(true); const result = await post("undo", { logbook, gate }); setSaid(result); onDone?.(result); if (!result.ok) setBusy(false); };
+  return <>
+    <button type="button" className="btn" disabled={disabled || busy || lost} onClick={undo}>{busy ? "Taking it back" : "Undo"}</button>
+    {said && !said.ok && <span className="refused" role="alert">{said.text}</span>}
+  </>;
 }
 
 export function SentLine({ item, all }) {
