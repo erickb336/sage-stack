@@ -70,78 +70,26 @@ async function open(t, w, path, { width = 1440, height = 900 } = {}) {
   return { page, problems };
 }
 const shoot = async (page, name) => { if (!SHOTS) return; mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: join(SHOTS, name) }); };
-const rowIds = page => page.locator("a.row[data-task]").evaluateAll(list => list.map(row => row.dataset.task.split("/").pop()));
 
-test("T1126 S5: a saved link to the tasks merged since a time shows only them, newest first", async t => {
-  const w = await board(t), { page, problems } = await open(t, w, `/app/#tasks?since=${encodeURIComponent(new Date(Date.now() - 24 * HOUR).toISOString())}&sort=newest`);
-  await page.locator(".focus-note").waitFor();
-  assert.deepEqual(await rowIds(page), ["T1", "T9"], "T1 merged 2 h ago and T9 3 h ago; T21 (30 h) and T20 (50 h) are older than the last 24 hours");
-  assert.match(await page.locator(".focus-note").textContent(), /^Merged since .+ 2 tasks · newest first Show all tasks$/);
-  assert.equal(await page.getByRole("button", { name: "Newest first" }).getAttribute("aria-pressed"), "true");
-  await page.getByRole("link", { name: "Show all tasks" }).click();
-  await page.waitForFunction(() => !document.querySelector(".focus-note"));
-  const all = await rowIds(page);
-  assert.ok(all.length > 2 && !all.includes("T1"), `every open task shows again, and the ended ones fold: ${all.join(" ")}`);
-  await page.getByRole("button", { name: "Priority first" }).click();
-  await page.waitForFunction(() => !location.hash.includes("sort="));
-  assert.deepEqual(problems, []);
-});
-
-test("T1126 S17, S18: Work opens at its top; a saved link to a milestone's tasks shows only its tasks, and Show all tasks shows the rest again", async t => {
+test("T1126 S18: Work opens at its top", async t => {
   const w = await board(t), { page, problems } = await open(t, w, "/app/#agents", { height: 500 });
   await page.locator(".acard").first().waitFor();
   await page.evaluate(() => scrollTo(0, 400));
   await page.locator(".nav a[data-bar=work]").click();
-  await page.locator("section.group").first().waitFor();
+  await page.locator(".kan [data-task]").first().waitFor();
   assert.equal(await page.evaluate(() => scrollY), 0, "S18: a new page opens at its top");
-  const groups = await page.locator("section.group").count();
-  assert.ok(groups > 1, "Work shows every group");
-  await page.goto(`${w.base}/app/#tasks?milestone=${encodeURIComponent(KEY("M1"))}`);
-  await page.locator(".focus-note").waitFor();
-  assert.deepEqual(await page.locator("section.group h2").allTextContents(), ["Milestone 1: Board redesign"], "S17: only the milestone's own tasks");
-  await page.getByRole("link", { name: "Show all tasks" }).click();
-  await page.waitForFunction(count => document.querySelectorAll("section.group").length === count, groups);
   assert.deepEqual(problems, []);
 });
 
-test("T1126 S15, S12: the tabs sit under the title with About first; a merged task shows what changed for you, from its source", async t => {
-  const w = await board(t);
-  for (const width of [1440, 390]) {
-    const { page, problems } = await open(t, w, taskPage("T3"), { width, height: 844 });
-    await page.locator(".about-card").waitFor();
-    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["About", "Artifacts 14", "Log 14", "Decisions 1"]);
-    assert.equal(await page.getByRole("tab", { name: "About" }).getAttribute("aria-selected"), "true");
-    const tabs = (await page.locator('[role="tablist"]').boundingBox()).y;
-    assert.ok(tabs < (width < 760 ? 700 : 422), `${width} px: the tabs start at ${tabs} px, before About's parts`);
-    assert.equal(await page.locator(".about-s h3", { hasText: "What changed for you" }).count(), 0, "an open task has no What changed part");
-    await shoot(page, `S15-task-${width}.png`);
-    assert.deepEqual(problems, []);
+test("T1126 S12, T1644: a merged task says first what changed for you, and where the text is from; an open task has no such part", async t => {
+  const w = await board(t), { page } = await open(t, w, "/app/#work"), CHANGE = "What changed for you";
+  for (const [id, lines] of [["T1", ["Each install gets the same files.", "The lock file stays as it is.", "From its pull request."]], ["T20", ["ready. Sign-in shows one clear message when a session ends.", "From the lead's report."]], ["T21", ["The logbook keeps no text of this change."]], ["T3", null]]) {
+    await page.goto(`${w.base}${taskPage(id)}`);
+    await page.locator(".side-facts", { hasText: `Task ${id} ` }).waitFor();
+    const first = page.locator(".side section").first();
+    if (lines) assert.deepEqual([await first.locator("h3").textContent(), await first.locator("p").allTextContents()], [CHANGE, lines], id);
+    else assert.equal(await page.locator(".side h3", { hasText: CHANGE }).count(), 0);
   }
-  const parts = async (id, title) => {
-    const { page } = await open(t, w, taskPage(id));
-    await page.locator(".taskpage h1", { hasText: title }).waitFor();
-    const part = page.locator(".about-s").first();
-    assert.equal(await part.locator("h3").textContent(), "What changed for you", `${id}: the first part of About`);
-    return { page, items: await part.locator("li").allTextContents(), from: await part.locator("p.faint").textContent() };
-  };
-  const pr = await parts("T1", "Sample pinned bundle");
-  assert.deepEqual(pr.items, ["Each install gets the same files.", "The lock file stays as it is."]);
-  assert.equal(pr.from, `From its pull request's description, part "What changes for users".`);
-  await shoot(pr.page, "S12-merged-pr-1440.png");
-  const lead = await parts("T20", "Sample sign-in screen");
-  assert.deepEqual(lead.items, ["ready. Sign-in shows one clear message when a session ends."]);
-  assert.equal(lead.from, `From the lead's report (RESULT of R92). The logbook kept no "What changes for users" part of its pull request.`);
-  const none = await parts("T21", "Sample passkeys");
-  assert.deepEqual(none.items, []);
-  assert.equal(none.from, `The board has no text for this change: the logbook kept no "What changes for users" part of its pull request, and the lead kept no report.`);
-});
-
-test("T1126 S21: a stopped task shows no step as now", async t => {
-  const w = await board(t), { page, problems } = await open(t, w, taskPage("T90"));
-  await page.locator(".trail").waitFor();
-  assert.deepEqual(await page.locator(".trail li").evaluateAll(list => list.map(step => step.textContent)), ["build (not started)", "reviews (not started)", "QA (not started)"]);
-  assert.match(await page.locator(".about-s p.now").first().textContent(), /^Stopped:/);
-  assert.deepEqual(problems, []);
 });
 
 test("T1126 S22: the pairing line under the answers covers no answer", async t => {
@@ -217,13 +165,15 @@ test("T1126 F-T1126-9, F-T1126-6: on a phone a paired browser can stop the board
   assert.deepEqual(problems, []);
 });
 
-test("T1126 F-T1126-13: one long word in a lead's RESULT wraps, and the task page does not scroll sideways", async t => {
+test("T1126 F-T1126-13: one long word in a lead's RESULT wraps, and neither the page nor the panel scrolls sideways", async t => {
   const w = await board(t);
   writeFileSync(join(w.logbook, "reports", "R92.md"), `STATUS done\nRESULT ${"x".repeat(6000)}\n`);
   for (const width of [1440, 390]) {
     const { page, problems } = await open(t, w, taskPage("T20"), { width, height: 844 });
-    await page.locator(".changed li").waitFor();
-    assert.equal((await page.locator(".changed li").textContent()).length, 6000);
+    const line = page.locator(".side section").first().locator("p").first();
+    await line.filter({ hasText: "xxx" }).waitFor();
+    assert.equal((await line.textContent()).length, 6000);
+    assert.equal(await page.locator(".side").evaluate(panel => panel.scrollWidth <= panel.clientWidth), true, `${width} px: the panel does not scroll sideways`);
     const [scroll, view] = await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
     assert.ok(scroll <= view, `${width} px: the page is ${scroll} px wide in a ${view} px window`);
     assert.deepEqual(problems, []);
@@ -265,10 +215,10 @@ test("T1159 F-T1159-13: a damaged board-seen value in the browser shows no line 
   assert.doesNotMatch(await page.locator("main").innerText(), /Invalid|NaN/);
 });
 
-test("T1159 F-T1159-41, F-T1159-43: Back to Now from a page that a link or the bar opened returns to the same scroll place", async t => {
+test("T1159 F-T1159-41, F-T1159-43: Back to Now from a page that the bar opened returns to the same scroll place", async t => {
   const w = await board(t), { page } = await open(t, w, "/app/#now", { width: 1440, height: 420 });
   await page.locator("[data-part=got] li").first().waitFor();
-  for (const [selector, opened] of [["[data-part=got] a[data-task]", ".taskpage h1"], [".nav a[data-bar=work]", "section.group"]]) {
+  for (const [selector, opened] of [[".nav a[data-bar=agents]", ".chief-box"], [".nav a[data-bar=work]", ".kan [data-task]"]]) {
     await page.evaluate(() => scrollTo(0, 160));
     await page.locator(selector).first().evaluate(link => link.click());
     await page.locator(opened).first().waitFor();
@@ -314,7 +264,7 @@ test("T1185: the tour shows every board page under its own caption, with sample 
   const out = join(dir, "tour.mp4"), done = await record({ tour: true, fps: 2, out, framesDir: join(dir, "frames") });
   assert.equal(readFileSync(out, "utf8"), "sample video", "the video is at the out path");
   assert.equal(readFileSync(calls, "utf8").trim().split("\n").length, 1, "one encode");
-  const pages = { Now: "Now", "Needs you": "Now", Work: "Work", "A task": "", Agents: "Agents", "Pull requests": "Work", Results: "Results", Archive: "Results" };
+  const pages = { Now: "Now", "Needs you": "Now", Work: "Work", "A task": "Work", "The list": "Work", Agents: "Agents", Results: "Results", Archive: "Results" };
   assert.deepEqual([...new Set(done.scenes.map(scene => scene.caption))], Object.keys(pages), "each page has its caption, in the order of the tour");
   for (const [caption, heading] of Object.entries(pages)) assert.ok(done.scenes.some(scene => scene.caption === caption && scene.heading.startsWith(heading)), `${caption}: the page ${heading} shows under its caption`);
   assert.ok(done.scenes.some(scene => scene.caption === "Archive" && /^Sample notes/.test(scene.project)), "Archive: the tour opens the archived sample project");

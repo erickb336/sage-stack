@@ -20,6 +20,7 @@ const PHRASE = {
 };
 const ENDS = { __proto__: null, merged: "done", concluded: "done", abandoned: "stopped" };
 const OPEN = Object.keys(PHRASE).filter(state => !ENDS[state]);
+export const AGENT_WORD = { implementer: "implementer", lead: "lead", designer: "designer", pe: "PE", investigate: "investigator", "code-reviewer": "code reviewer", "security-reviewer": "security reviewer", "ux-reviewer": "UX reviewer", qa: "QA agent", "evidence-review": "evidence reviewer", "arena-judge": "arena judge" };
 export const cap = text => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 const andOf = list => list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)}` : list[0] ?? "";
 const dayOf = at => { const when = typeof at === "number" ? at : Date.parse(at); return Number.isFinite(when) ? ` ${new Date(when).getDate()} ${MONTHS[new Date(when).getMonth()]}` : ""; };

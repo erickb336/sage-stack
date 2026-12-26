@@ -98,7 +98,7 @@ function arrow(event) {
 function Board({ cards, moved, context, scope, project }) {
   const [unfolded, setUnfolded] = useKept("unfolded", []), [picked, pick] = useKept("column", null), [focused, setFocused] = useState(null);
   const columns = COLUMNS.map(([step, tone, short]) => { const own = cards.filter(card => card.step === step), fold = foldOf(step, own), all = own.length > fold && unfolded.includes(step); return { step, tone, short, all, cards: own, shown: all ? own : own.slice(0, fold) }; });
-  const asks = columns.map(column => column.cards.some(card => card.question)), first = asks.includes(true) ? asks.indexOf(true) : [3, 2, 1, 0].find(i => columns[i].cards.length) ?? 0, active = picked ?? first;
+  const asks = columns.map(column => column.cards.some(card => card.question)), first = asks.includes(true) ? asks.indexOf(true) : [3, 2, 1, 0, 4].find(i => columns[i].cards.length) ?? 0, active = picked ?? first;
   const shown = columns.flatMap(column => column.shown), stop = shown.find(card => card.task.key === focused) ?? columns[active].shown[0] ?? shown[0];
   return <>
     <div className="ktabs" role="group" aria-label="Column">{columns.map(({ step, short, cards }, i) => <button type="button" key={step} aria-pressed={active === i} onClick={() => { pick(i); setFocused(null); }} aria-label={`${step === "Done" ? DONE_TODAY : step}, ${plural(cards.length, "task")}${asks[i] ? ", needs you" : ""}`}><b>{cards.length}</b>{short}{asks[i] && <i className="amdot" />}</button>)}</div>

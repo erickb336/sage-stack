@@ -137,7 +137,7 @@ test("T1059: the owner pairs once, then answers with full context, undoes, renam
   assert.equal(w.gate("G1").answered, "", "the undo cleared the board answer before any pickup");
   await page.locator("[data-part=needs] .q", { hasText: MESSAGE.title }).waitFor();
 
-  await page.goto(`${w.origin}/app/#tasks?project=${basename(w.dir)}`);
+  await page.goto(`${w.origin}/app/#agents?project=${basename(w.dir)}`);
   clicks = 0;
   await click(page.getByRole("button", { name: "More about C2" }));
   await page.getByLabel("Name").fill("Codex desk");
@@ -152,11 +152,12 @@ test("T1059: the owner pairs once, then answers with full context, undoes, renam
   await page.getByRole("button", { name: "Rename" }).waitFor({ state: "detached" });
   await click(page.locator(`.chip[data-chief$="/C2"]`));
   assert.equal(clicks, 1, "filter: one click on the chief's chip");
-  await page.waitForFunction(() => document.querySelectorAll("a.row").length === 1);
-  assert.deepEqual(await page.locator("a.row .id").allTextContents(), ["T2"]);
+  await page.waitForFunction(() => document.querySelectorAll(".chief-box").length === 1);
+  assert.deepEqual(await page.locator(".chief-box h2").allTextContents(), ["Codex · C2"]);
+  await page.locator(".nav [data-bar=now]").click();
   await page.locator(".nav [data-bar=agents]").click();
   await page.locator(".chief-box").first().waitFor();
-  assert.deepEqual(await page.locator(".chief-box h2").allTextContents(), ["Codex · C2"], "the filter holds across pages");
+  assert.deepEqual(await page.locator(".chief-box h2").allTextContents(), ["Codex · C2"], "the filter holds when you come back to the page");
   await page.getByRole("button", { name: "All chiefs" }).click();
   const stopped = page.locator('.chief-box.stopped[data-chief$="/C3"]');
   assert.match(await stopped.textContent(), /Any free session can take its tasks/);

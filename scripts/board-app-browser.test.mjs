@@ -114,22 +114,21 @@ async function restarted(t, { saved = true, clock = false, path } = {}) {
   return { page, holds, problems, shown };
 }
 
-test("T1299 (F-T1299-3, -4, -2, -5): after a restart the top bar names the saved read with the time of its read, also when the link drops; a task link shows Reading the task until the first read ends, then fills in", async t => {
-  const { page, holds, problems, shown } = await restarted(t, { path: `/app/#task?key=${encodeURIComponent("sample/sample-app-abc123/T3")}` });
+test("T1299 (F-T1299-3, -4, -2, -5): after a restart the top bar names the saved read with the time of its read, also when the link drops; a link to the files of a task shows Reading the task until the first read ends, then fills in", async t => {
+  const { page, holds, problems, shown } = await restarted(t, { path: `/app/#task?key=${encodeURIComponent("sample/sample-app-abc123/T3")}&tab=log` });
   const top = page.locator("header .live"), heading = page.locator("main h1");
   await top.filter({ hasText: "updates now" }).waitFor();
   assert.equal(await top.textContent(), `from ${await shown(SAVED_READ_AT)}, updates now`, "F-T1299-3, -4: the saved read, named by the time of its own read");
   await page.waitForFunction(() => window.boardTaskAnswers.includes(503));
   await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
   assert.equal(await heading.textContent(), "Reading the task", "F-T1299-5: the first read still runs, so the task page waits, as on a first start");
-  assert.equal(await page.locator(".about-skel").count(), 1, "with its skeleton");
   await page.evaluate(() => window.boardSources.at(-1).dispatchEvent(new Event("error")));
   await top.filter({ hasText: "not updated since" }).waitFor();
   assert.equal(await top.textContent(), `not updated since ${await shown(SAVED_READ_AT)}`, `F-T1299-2: a lost link over the saved read names the time of that read, not the time the link dropped: ${await top.textContent()}`);
   free(holds);
   await heading.filter({ hasText: "Sample shared limits" }).waitFor();
   await top.filter({ hasText: /^live$/ }).waitFor();
-  assert.deepEqual(await page.evaluate(() => window.boardHeadings), ["Reading the task", "Sample shared limits T3"], "F-T1299-5: the page fills in by itself, with no error heading on the way");
+  assert.deepEqual(await page.evaluate(() => window.boardHeadings), ["Reading the task", "Sample shared limits"], "F-T1299-5: the page fills in by itself, with no error heading on the way");
   assert.match((await page.evaluate(() => window.boardTaskAnswers)).join(" "), /^(503 )+200( 200)*$/, "the task page asked during the first read, and again when it ended");
   assert.deepEqual(problems, []);
 });
@@ -223,7 +222,7 @@ function fourProjects(sample, root) {
 const hash = page => page.evaluate(() => location.hash);
 const chosen = page => page.locator(".scope [aria-current=true]").textContent();
 const bookOf = key => key.slice(0, key.lastIndexOf("/"));
-const taskBooks = async page => [...new Set((await page.locator("a.row[data-task]").evaluateAll(rows => rows.map(row => row.dataset.task))).map(bookOf))];
+const taskBooks = async page => [...new Set((await page.locator(".main [data-task]").evaluateAll(rows => rows.map(row => row.dataset.task))).map(bookOf))];
 async function until(read, expected) {
   let last;
   for (const end = Date.now() + 30_000; Date.now() < end; await new Promise(accept => setTimeout(accept, 25))) { last = await read(); if (JSON.stringify(last) === JSON.stringify(expected)) return; }
@@ -235,7 +234,7 @@ test("T1135: a link's project opens first and each page shows that project only;
   await until(() => chosen(page), "garden-log, needs you");
   assert.equal(await hash(page), "#now?p=garden-log-aaaaaa");
   await page.locator(".nav [data-bar=work]").click();
-  await until(() => hash(page), "#tasks?project=garden-log-aaaaaa");
+  await until(() => hash(page), "#work?p=garden-log-aaaaaa");
   await until(() => taskBooks(page), ["sample/garden-log-aaaaaa"]);
   await page.getByRole("button", { name: "Board menu" }).click();
   const list = page.getByRole("dialog");
@@ -255,7 +254,7 @@ test("T1135 R2: the board link keeps a valid project in the address and drops th
   await until(() => hash(page), "#now?p=old-notes-bbbbbb");
   await until(() => chosen(page), "old-notes");
   for (const name of ["..%2Fevil", "OLD-NOTES-BBBBBB", "old-notes", "javascript:alert(1)"]) {
-    await page.goto(`${base}/app/#tasks?project=${name}`);
+    await page.goto(`${base}/app/#work?p=${name}`);
     await until(() => chosen(page), "All");
   }
   await page.goto("about:blank");

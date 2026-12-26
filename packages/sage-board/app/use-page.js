@@ -9,6 +9,9 @@ function pageHere() {
   const page = pageOf(location.hash);
   return page.list ? page : { ...page, project: history.state?.project ?? null };
 }
+const PLACE = "board-place";
+const keepPlace = () => { try { sessionStorage.setItem(PLACE, JSON.stringify([location.hash, scrollY])); } catch {} };
+function placeBeforeReload() { try { const [hash, place] = JSON.parse(sessionStorage.getItem(PLACE)); return hash === location.hash ? place : undefined; } catch { return undefined; } }
 const baseOf = hash => pageOf(hash).list ? withOpen(hash) : hash;
 const linksTo = href => [...document.querySelectorAll("a[href]")].filter(link => link.getAttribute("href") === href);
 const plainClick = event => !event.button && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
@@ -43,12 +46,11 @@ export function usePage(ready) {
       setPage(pageHere);
     };
     const placeOfShownPage = () => { if (shown.current === location.hash) places.current.set(baseOf(location.hash), scrollY); };
-    const keepPlace = () => note({ scroll: scrollY });
     const follow = event => {
       const link = event.target.closest?.('a[href^="#"], a[href^="/read/"]');
       if (!link || !plainClick(event) || link.target === "_blank") return;
       const href = link.getAttribute("href"), here = pageOf(location.hash), beside = !!link.closest("dialog");
-      if (!beside) note({ scroll: scrollY, focus: href, nth: linksTo(href).indexOf(link) });
+      note({ scroll: scrollY, ...!beside && { focus: href, nth: linksTo(href).indexOf(link) } });
       if (!here.list || !link.matches(PANEL_LINK)) return;
       event.preventDefault();
       side[here.open && !beside ? "swap" : "open"](pageOf(href).open);
@@ -62,19 +64,21 @@ export function usePage(ready) {
     };
   }, [side]);
   useEffect(() => {
-    const kept = history.state, from = last.current, base = baseOf(location.hash);
+    const kept = history.state, from = last.current, base = baseOf(location.hash), place = from ? kept?.scroll : placeBeforeReload() ?? kept?.scroll;
     shown.current = location.hash;
     if (!ready) return;
     last.current = { base, hash: location.hash, open: page.open };
     if (from?.base === base) {
-      if (from.open && !page.open) linksTo(workLink({ open: from.open })).find(link => link.getClientRects().length)?.focus({ preventScroll: true });
+      if (!from.open || page.open) return;
+      const href = workLink({ open: from.open }), links = linksTo(href);
+      ((kept?.focus === href && links[kept.nth]) || links.find(link => link.getClientRects().length))?.focus({ preventScroll: true });
     } else if (page.path === "task") return;
     else if (typeof kept?.focus === "string") {
-      scrollTo(0, kept.scroll);
+      scrollTo(0, place);
       if (page.open) return;
       const link = linksTo(kept.focus)[kept.nth];
       link?.focus({ preventScroll: true }); rowOf(link)?.classList.add("came");
-    } else if (typeof kept?.scroll === "number") scrollTo(0, kept.scroll);
+    } else if (typeof place === "number") scrollTo(0, place);
     else if (from && rowLeadingTo(from.hash)) {
       if (places.current.has(base)) scrollTo(0, places.current.get(base));
       selectRow(rowLeadingTo(from.hash), true);

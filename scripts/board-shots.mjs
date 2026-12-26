@@ -16,21 +16,22 @@ import { boardCommandPort } from "./fixtures/board-port.mjs";
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const KEY = id => encodeURIComponent(`shared/sample-app-abc123/${id}`);
 const b64 = text => Buffer.from(text).toString("base64url");
+const WIDE = { width: 1440, height: 900 }, PHONE = { width: 390, height: 844 };
 const PAGES = {
   dark: ["/app/", "dark", "whole"],
   light: ["/app/", "light", "whole"],
-  tasks: ["/app/#tasks", "dark"],
-  task: [`/app/#task?key=${KEY("T3")}`, "dark"],
+  work: ["/app/#work", "dark", WIDE],
+  "work-list": ["/app/#work?view=list", "dark", WIDE],
+  "work-phone": ["/app/#work", "dark", PHONE],
+  task: [`/app/#work?open=${KEY("T3")}`, "dark", WIDE],
   design: [`/read/${b64("shared/sample-app-abc123/T10")}/design`, "dark"],
   agents: ["/app/#agents", "dark"],
-  prs: ["/app/#pull-requests", "dark"],
-  "pr-graph": ["/app/#pull-requests", "dark", { width: 1280, height: 1040 }, { storage: { "board-pr-view": "graph" }, ready: ".react-flow__node" }],
   question: [`/app/#question?key=${KEY("G4")}`, "dark"],
   reader: [`/read/${b64("shared/sample-app-abc123/T10")}/question/G4`, "dark"],
-  narrow: [`/app/#question?key=${KEY("G4")}`, "dark", { width: 390, height: 844 }],
-  phone: ["/app/", "dark", { width: 390, height: 844 }],
+  narrow: [`/app/#question?key=${KEY("G4")}`, "dark", PHONE],
+  phone: ["/app/", "dark", PHONE],
 };
-for (const name of ["question", "tasks", "pr-graph", "design", "agents"]) PAGES[`${name}-light`] = [PAGES[name][0].replace(/^\/read\/.*/, "$&?theme=light"), "light", ...PAGES[name].slice(2)];
+for (const name of ["question", "work", "design", "agents"]) PAGES[`${name}-light`] = [PAGES[name][0].replace(/^\/read\/.*/, "$&?theme=light"), "light", ...PAGES[name].slice(2)];
 export const SHOTS = {
   ...Object.fromEntries(Object.keys(PAGES).map(name => [name, `docs/assets/board-${name}.png`])),
   ...Object.fromEntries(Object.keys(STAGES).map(stage => [stage, `docs/assets/learn-${stage}.png`])),
@@ -49,7 +50,7 @@ const SOURCES = ["scripts/board-shots.mjs", ...sampleSources(SAMPLE_WRITERS)].so
 export const sampleHash = () => createHash("sha256").update(SOURCES.map(file => readFileSync(join(ROOT, file), "utf8")).join("\0")).digest("hex");
 
 const LABEL = `const b = document.createElement("div"); b.textContent = "SAMPLE DATA: every project, task and agent in this picture is invented.";
-b.style.cssText = "padding:6px 12px;font:600 13px system-ui,sans-serif;text-align:center;background:#b3261e;color:#fff";
+b.style.cssText = "padding:6px 12px;font:600 13px system-ui,sans-serif;text-align:left;background:#b3261e;color:#fff";
 document.body.prepend(b);`;
 const LAPTOP = { width: 1280, height: 800 };
 
@@ -78,12 +79,12 @@ async function serve(dir, sources) {
   return { base: `http://127.0.0.1:${port}`, pair: () => startLink(stateDir), close: () => server.close() };
 }
 
-async function shoot(browser, { base, pair }, path, theme, size, file, { storage = {}, ready = null } = {}) {
+async function shoot(browser, { base, pair }, path, theme, size, file) {
   const viewport = size === "whole" ? LAPTOP : size;
   const context = await browser.newContext({ viewport, deviceScaleFactor: 2, colorScheme: theme, reducedMotion: "reduce" });
   try {
     await context.route("**/*", route => route.request().url().startsWith(`${base}/`) ? route.continue() : route.abort());
-    await context.addInitScript(items => { for (const [key, value] of Object.entries(items)) localStorage.setItem(key, value); }, { "board-theme": theme, ...storage });
+    await context.addInitScript(items => { for (const [key, value] of Object.entries(items)) localStorage.setItem(key, value); }, { "board-theme": theme });
     const page = await context.newPage();
     await page.goto(`${base}/app/#pair=${pair()}`);
     await page.getByText(/^This browser is paired\./).waitFor();
@@ -91,7 +92,6 @@ async function shoot(browser, { base, pair }, path, theme, size, file, { storage
     await page.goto(`${base}${path}`);
     await page.locator("h1").first().waitFor();
     await page.locator(".sk").first().waitFor({ state: "detached" });
-    if (ready) await page.locator(ready).first().waitFor();
     await page.waitForTimeout(500);
     await page.evaluate(LABEL);
     if (size === "whole") await page.setViewportSize({ ...LAPTOP, height: await page.evaluate(() => document.documentElement.scrollHeight) });
@@ -108,12 +108,12 @@ async function main(only = process.argv.slice(2)) {
     writeShowcaseLogbook(dir, now);
     const sample = await serve(dir, join(dir, "logbooks"));
     try {
-      for (const [name, [path, theme, size = LAPTOP, options]] of Object.entries(PAGES)) if (!only.length || only.includes(name)) await shoot(browser, sample, path, theme, size, SHOTS[name], options);
+      for (const [name, [path, theme, size = LAPTOP]] of Object.entries(PAGES)) if (!only.length || only.includes(name)) await shoot(browser, sample, path, theme, size, SHOTS[name]);
     } finally { await sample.close(); }
     for (const stage of Object.keys(STAGES).filter(stage => !only.length || only.includes(stage))) {
       writeWalkthrough(join(dir, stage), stage, now);
       const walk = await serve(dir, join(dir, stage));
-      try { await shoot(browser, walk, `/app/#task?key=${encodeURIComponent("shared/ramen-finder-a1b2c3/T1")}`, "light", LAPTOP, SHOTS[stage]); }
+      try { await shoot(browser, walk, `/app/#work?open=${encodeURIComponent("shared/ramen-finder-a1b2c3/T1")}`, "light", LAPTOP, SHOTS[stage]); }
       finally { await walk.close(); }
     }
   } finally {

@@ -98,7 +98,7 @@ const nextFrame = page => page.evaluate(() => new Promise(done => requestAnimati
 
 test("T1298: a change of one task draws again only that task's row, and every other row keeps its record object", async t => {
   const { origin, now, project, server } = await sampleBoard(t), page = await openPage(t, origin, now, { renders: true });
-  for (const [view, id, title] of [["#milestone?key=shared%2Fsample-app-abc123%2FM1", "T4", "Renamed queue two"], ["#tasks", "T4", "Renamed queue three"]]) {
+  for (const [view, id, title] of [["#work", "T4", "Renamed queue two"], ["#work?view=list", "T4", "Renamed queue three"]]) {
     const where = view, changed = `task shared/sample-app-abc123/${id}`;
     await page.evaluate(hash => { location.hash = hash; }, view);
     await page.locator(`[data-task="shared/sample-app-abc123/${id}"]`).first().waitFor();

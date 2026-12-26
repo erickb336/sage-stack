@@ -102,7 +102,7 @@ export function App() {
     const model = projectView(all, project), chief = project && model.chiefs.find(item => item.key === chosen) || null;
     return <>{project && <ChiefChips chiefs={model.chiefs} filter={chief?.key ?? null} setFilter={setChief} />}<Agents model={model} chief={chief} /></>;
   };
-  const body = path === "task" ? <FilesPage key={key} taskKey={key} tab={params.get("tab")} at={all?.at} project={itsProject} />
+  const body = path === "task" ? <FilesPage key={`${key} ${params.get("tab")}`} taskKey={key} tab={params.get("tab")} at={all?.at} project={itsProject} />
     : path === "run" ? <RunPage key={`${key} ${params.get("run")}`} taskKey={key} runId={params.get("run") ?? ""} all={all} project={itsProject} />
     : !all ? link === "connecting" && !notice && (path === "work" ? <WorkLoading /> : <Loading />)
     : path === "question" ? <QuestionView key={key} needKey={key} openId={params.get("open")} model={all} questions={everywhere.questions} theme={theme} project={projectOfKey(all.projects, key)} />

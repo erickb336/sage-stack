@@ -428,6 +428,19 @@ test("T1126: the task panel says which runs have a brief or a report, the same a
   assert.equal((await panel("T21")).change, null, "the newest lead R82 has no report, and an older lead's RESULT is not shown in its place");
 });
 
+test("F-T1644-2, F-T1644-7: what changed for you never comes from a file outside the logbook, by a linked folder or by a run id with a path", async t => {
+  const w = world(t), outside = join(w.logbook, "..", "outside"), at = new Date(Date.parse(NOW) - 3_600_000).toISOString();
+  mkdirSync(outside);
+  for (const name of ["T1.md", "R91.md"]) writeFileSync(join(outside, name), "STATUS done\nRESULT text from outside\n");
+  addRows(w.logbook, "runs", [{ id: "../../outside/R91", task: "T21", role: "lead", round: "0", status: "done", started: at, ended: at }]);
+  symlinkSync(outside, join(w.logbook, "for-users"));
+  const server = quietBoard({ sources: w.sources, port: await boardCommandPort(), app: loadBoardApp(join(ROOT, "plugins/sage/board/app")) });
+  t.after(() => server.close());
+  const { port } = await server.start();
+  await server.ready();
+  for (const id of ["T1", "T21"]) assert.equal(JSON.parse((await get(`http://127.0.0.1:${port}`, `/app/task/${Buffer.from(KEY(id)).toString("base64url")}`)).body).change, null, id);
+});
+
 test("T1126 F-T1126-1, F-T1126-10: Back opens the task's Artifacts tab, as its crumb says; a side link leads only to a brief or report that the logbook keeps", t => {
   const w = world(t), links = html => [.../<aside class="side">([\s\S]*?)<\/aside>/.exec(html)[1].matchAll(/<li>([\s\S]*?)<\/li>/g)].map(([, item]) => item.replace(/<a href="[^"]*">([^<]*)<\/a>/, "link: $1").replace(/<[^>]+>/g, ""));
   for (const [kind, run] of [["brief", "R7"], ["report", "R5"]]) {

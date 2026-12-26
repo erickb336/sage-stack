@@ -130,7 +130,7 @@ Each question shows its answers, the cost of each and the chief's pick.
 <img alt="The question view, with SAMPLE DATA: two answers, the cost of each and the chief's pick." src="docs/assets/board-question-light.png#gh-light-mode-only" width="100%">
 <img alt="The question view, with SAMPLE DATA: two answers, the cost of each and the chief's pick." src="docs/assets/board-question.png#gh-dark-mode-only" width="100%">
 
-Also on the board: every task by milestone, priority, chief or state; each chief, its leads and their helpers at work; a graph of which pull request waits for which; and the pages that the agents made. Watch the [full tour of the board](docs/assets/board-tour.mp4) (MP4, 53 seconds, sample data), or read the [board guide](docs/guide/board.md).
+Also on the board: where each task is and why it waits, as a board and as a list; each chief, its leads and their helpers at work; and the pages that the agents made. Watch the [full tour of the board](docs/assets/board-tour.mp4) (MP4, 48 seconds, sample data), or read the [board guide](docs/guide/board.md).
 
 ## Learn more
 

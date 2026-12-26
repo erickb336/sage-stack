@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { otherCounts, span, stateText, tokens } from "./agent.jsx";
 import { CopyButton } from "./actions.jsx";
 import { filesLink, milestoneLink, openedMilestone, runLink, taskLink } from "./address.js";
@@ -12,7 +12,7 @@ import { chiefName, controlsShown, useTask } from "./task.jsx";
 import { ago, clock, plural } from "./time.js";
 import { StepBars, barLook, checksText, doneText, says } from "./work.jsx";
 import { unseen } from "../../sage-core/board-page.mjs";
-import { CANNOT_TELL, NO_AGENT, UNKNOWN, UP_NEXT, cap, goOnRequest, prName, problemWords, questionText } from "../../sage-core/state-words.mjs";
+import { AGENT_WORD, CANNOT_TELL, NO_AGENT, UNKNOWN, UP_NEXT, cap, goOnRequest, prName, problemWords, questionText } from "../../sage-core/state-words.mjs";
 
 const BARS = 24, TASKS = 30;
 const Section = ({ label, children }) => <section><h3 className="lab">{label}</h3>{children}</section>;
@@ -24,14 +24,14 @@ function Frame({ open, crumb, name, side, children }) {
   const step = (key, label, icon) => <button type="button" className="icb" aria-label={label} disabled={!key} onClick={() => { stepped.current = true; side.swap(key); }}><Icon name={icon} /></button>;
   return <>
     <div className="panel-top" ref={top}><p className="side-of">{crumb}</p><span className="sr" role="status">{name}</span><span className="side-steps">{(previous || next) && <>{step(previous, "Previous task", "up")}{step(next, "Next task", "down")}</>}<button type="button" className="icb" aria-label="Close" onClick={side.close}><Icon name="close" /></button></span></div>
-    <div className="panel-in side" data-nav key={open}><h2 id="side-h" ref={heading} tabIndex={-1}>{controlsShown(name)}</h2>{children(() => heading.current.focus({ preventScroll: true }))}</div>
+    <div className="panel-in side" key={open}><h2 id="side-h" ref={heading} tabIndex={-1}>{controlsShown(name)}</h2>{children(() => heading.current.focus({ preventScroll: true }))}</div>
   </>;
 }
 
 function Answers({ all, facts, mine, archived, now, onSent }) {
   const questions = facts.asking.filter(({ need }) => mine(need));
   return <>
-    {questions.map(item => <div className="askbox" key={item.need.key} data-need={item.need.key}>
+    {questions.map(item => <div className="askbox" key={item.need.key} data-need={item.need.key} data-nav>
       <p className="askq">{controlsShown(questionText(item.need, item.task))}</p>
       {item.need.askedAt && <p className="muted">asked {ago(item.need.askedAt, now)}</p>}
       <Asked item={item} archived={archived} onSent={onSent} />
@@ -51,7 +51,7 @@ function Problems({ problems }) {
 
 const RunLine = ({ run, now }) => (
   <li><a className="hp" href={runLink(run.task.key, run.id)} data-run={run.id}>
-    <span>{cap(run.role.replaceAll("-", " "))}</span><span className="lab">{run.status === "queued" ? stateText(run) : run.ended ? clock(run.ended, now) : span(Date.parse(now) - Date.parse(run.started))}</span>
+    <span>{cap(AGENT_WORD[run.role] ?? run.role)}</span><span className="lab">{run.status === "queued" ? stateText(run) : run.ended ? clock(run.ended, now) : span(Date.parse(now) - Date.parse(run.started))}</span>
     {run.status !== "queued" && run.look && <span className={run.flag?.level === "red" ? "rd" : "am"}>{controlsShown([stateText(run), run.why].filter(Boolean).join(". "))}</span>}
   </a></li>
 );
@@ -89,10 +89,10 @@ function Around({ card, facts, detail }) {
       {after.map(({ task: other }) => line(other.key, `${controlsShown(other.name)} waits for it`))}
     </ul>
     {detail.conflicts.map(({ key, id, paths }) => <div key={key}>
-      <a className="hp" href={taskLink(key)}><span>{controlsShown(facts.byKey.get(key)?.task.name ?? id)} changes the same {plural(paths.length, "file")}</span></a>
-      <p className="muted">Only a note. The second one to merge may need one more step.</p>
+      <a className="hp" href={taskLink(key)}><span>{controlsShown(facts.byKey.get(key)?.task.name ?? id)} changes the same {paths.length > 1 ? `${paths.length} files` : "file"}</span></a>
       <ul className="paths">{paths.slice(0, 20).map(path => <li key={path}>{controlsShown(path)}</li>)}{paths.length > 20 && <li>and {paths.length - 20} more</li>}</ul>
     </div>)}
+    {detail.conflicts.length > 0 && <p className="muted">Only a note: the second one to merge may need one more step.</p>}
   </Section>;
 }
 
@@ -136,7 +136,7 @@ function Late({ card, facts, all, hidden, now }) {
 function Facts({ task }) {
   const pr = task.pr && (task.prUrl ? <a href={task.prUrl} target="_blank" rel="noopener noreferrer">{prName(task.pr)} on GitHub ↗</a> : prName(task.pr)), checks = task.pr && checksText(task);
   const parts = [`Task ${task.id}`, pr, checks, task.priority, task.kind, task.risk && `risk: ${task.risk}`, chiefName(task.chief)].filter(Boolean);
-  return <p className="lab side-facts">{parts.map((part, i) => <span key={i}>{i > 0 && " · "}{part}</span>)}</p>;
+  return <p className="lab side-facts">{parts.map((part, i) => <Fragment key={i}> <span>{part}{i < parts.length - 1 && " ·"}</span></Fragment>)}</p>;
 }
 
 const stepText = ({ task, step }) => task.state === "abandoned" ? "stopped" : task.ended ? "done" : step === UP_NEXT ? "not started" : step;

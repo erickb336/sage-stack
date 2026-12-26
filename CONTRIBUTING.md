@@ -156,12 +156,12 @@ npm run tour
 ```
 
 - It writes the sample logbook of the screenshots (`scripts/fixtures/board-app.mjs`) to a temporary folder and starts a board server on a free port, with the built app.
-- It pairs a Playwright browser at 1320 by 800 pixels and plays one fixed path of three scenes: Now, a zoom on Needs you, and a click that opens one task. The clip is about 9 s long and loops.
+- It pairs a Playwright browser at 1320 by 800 pixels and plays one fixed path of four scenes: Now, a zoom on Needs you, the board of Work, and a click that opens one task beside it. The clip is about 12 s long and loops.
 - It records frame by frame, 20 frames a second: for each frame it sets the zoom, the cursor, the click ring, the caption and any fade, then takes one screenshot. So the clip does not depend on the speed of the machine, and the text stays sharp in a zoom.
 - ffmpeg puts a window frame around each frame: a title bar with a SAMPLE DATA label, and a caption band under the board. So the label and the caption never cover board text.
 - The board server of the walkthrough refuses every write, so the script never runs the state tool.
 - It stops when a frame shows the temporary folder, the home folder or the user name.
-- The tour adds an archived sample project, and plays eight scenes in the dark theme: Now, a zoom on Needs you, then Work, one task, Agents, Pull requests, Results and the archived project. It is about 53 s long, an H.264 MP4 of about 1.6 MB. A video in the repository does not play in a GitHub README, so the README links the file.
+- The tour adds an archived sample project, and plays eight scenes in the dark theme: Now, a zoom on Needs you, then the board of Work, one task, the list, Agents, Results and the archived project. It is about 48 s long, an H.264 MP4 of about 1.4 MB. A video in the repository does not play in a GitHub README, so the README links the file.
 - It needs ffmpeg 6 or later, to write the GIF and the MP4: on PATH, or its path in `FFMPEG` (macOS: `brew install ffmpeg`; Debian or Ubuntu: `sudo apt-get install ffmpeg`).
 - It uses Playwright's Chromium, or the browser in `--browser <path>` or `BOARD_BROWSER_PATH`. `--theme dark` or `--theme light` makes one GIF; `--frames <folder>` keeps the frames in a new or empty folder, to compare two runs.
 - Each GIF is about 5 MB. CI does not run it. Two runs make the same frames, except for the clock times on the board.
