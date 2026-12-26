@@ -288,7 +288,7 @@ test("T1156, T1639: a question at 390 and 1440 px, normal and archived: the firs
       await page.setViewportSize(size);
       await page.goto(linkOf(w));
       await ask(page).getByRole("heading", { name: TITLE }).waitFor();
-      if (archived) await ask(page).getByText("This project is archived. Restore it to answer.").waitFor(); else await choose(ask(page), "A: yes").waitFor();
+      if (archived) await ask(page).getByText("Restore the project to answer.").waitFor(); else await choose(ask(page), "A: yes").waitFor();
       await w.shot(`needs-${archived ? "archived" : "normal"}-${size.width}`);
       const first = await page.locator("#ask .opts li").first().boundingBox();
       check(first.y + 40 <= size.height, `${at}: the first answer starts on the first screen (${JSON.stringify(first)})`);

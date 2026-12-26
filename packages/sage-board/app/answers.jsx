@@ -81,7 +81,7 @@ function Choices({ need, archived, full, children }) {
         <div><h3>{controlsShown(option)}{option === need.recommendation && <span className="pill">the chief's pick</span>}</h3><Leads need={need} option={option} rows={full.rows} gate={full.gate} /></div>{canAnswer && button(option, i, place, "Choose")}
       </li>)}</ul>
       : canAnswer && <div className="btns">{orderOf(need).map(([option, i], place) => button(option, i, place))}{children}</div>}
-    {archived ? <p className="muted then">This project is archived. Restore it to answer.</p>
+    {archived ? <p className="muted then">Restore the project to answer.</p>
       : writes !== "paired" ? <PairLine />
       : lost ? <p className="muted then">You can answer again when the link is back.</p>
       : full && words === null && <p className="muted then">One click sends it. You can undo until the chief picks it up.</p>}

@@ -67,7 +67,7 @@ const Head = ({ from, pill }) => <div className="nh"><span className="muted">{fr
 function Question({ item, gate, problem, all, task, project, archived, full, now }) {
   const { need } = item, blocks = gate?.message?.blocks ?? [], design = gate && designOf(gate);
   return <>
-    <Head from={[item.name, item.task && subjectOf(all, need)]} pill={need.askedAt && `asked ${ago(need.askedAt, now)}`} />
+    <Head from={[item.name, item.task && subjectOf(all, need)]} pill={archived ? "project archived" : need.askedAt && `asked ${ago(need.askedAt, now)}`} />
     <h2 className="q">{controlsShown(questionText(need, item.task))}</h2>
     <Waits all={all} item={item} task={task} />
     {isDesign(need) && design && <div className="btns"><a className="b" href={needsLink({ project, q: need.key, file: "design" })}>Open the design</a></div>}
@@ -129,7 +129,7 @@ export function Needs({ page, facts, all, project, q, file, elsewhere, now, them
       <Group name="Problems">{problems.map(item => row(item, item.say, "rd"))}</Group>
       <Group name="Answered, the chief picks it up">{sent.map(item => <li key={item.key}><SentLine item={item} all={all} /></li>)}</Group>
     </section>}
-    {(about || gate?.material.items.length > 0) && !(asks && full.reading) && <Material gate={gate} q={key} about={about} isTask={!!task} subject={task ? controlsShown(task.name) : item && subjectOf(all, need ?? item.need ?? {})} project={project}>{item?.say ? "Look closer" : "To read first"}</Material>}
+    {(about || gate?.material.items.length > 0) && !(asks && full.reading) && <Material gate={gate} q={key} about={about} isTask={!!task} subject={task ? controlsShown(task.name) : item && subjectOf(all, need ?? item.need ?? {})} project={project}>{gate?.material.items.length ? "To read first" : "Look closer"}</Material>}
     {file && gate && key === q && (file !== "design" || designOf(gate)) && <FilePanel key={file} file={file} gate={gate} question={controlsShown(gate.message?.title ?? gate.text)} need={need} archived={!!archived} full={full} project={project} theme={theme} side={side} />}
   </div>;
 }

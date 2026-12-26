@@ -11,7 +11,7 @@ import { countRowRenders } from "./fixtures/react-renders.mjs";
 
 const TIMES = 15, STARTS = 5;
 const board = resolve(process.argv[2] ?? new URL("../plugins/sage/board", import.meta.url).pathname);
-const { createBoardServer, loadBoardApp } = await import(pathToFileURL(join(board, "server.mjs")));
+const { createBoardServer, loadBoardApp } = await import(pathToFileURL(join(board, "server.mjs"))), { startLink } = await import(pathToFileURL(join(board, "access.mjs")));
 const ms = list => { const sorted = [...list].sort((a, b) => a - b); return { middle: Math.round(sorted[Math.floor(sorted.length / 2)]), worst: Math.round(sorted.at(-1)) }; };
 const chromium = requireBrowser(), dir = mkdtempSync(join(tmpdir(), "sage-board-speed-")), logbooks = join(dir, "logbooks"), result = {};
 const USEFUL = "main [data-part=needs]";
@@ -34,16 +34,23 @@ const open = async (origin, width = 1440, slow = 1) => {
   await page.waitForFunction(() => window.boardUseful !== null);
   return page;
 };
+const pair = async (page, origin) => {
+  await page.route("**/api/answer", () => {});
+  await page.goto(`${origin}/app/#pair=${startLink(join(dir, "state"))}`);
+  await page.getByRole("button", { name: "Close" }).click();
+};
 const act = (page, selector, type = null) => page.evaluate(([selector, type]) => new Promise(done => {
   const target = [...document.querySelectorAll(selector)].find(item => item.getClientRects().length), from = performance.now(), commits = window.boardCommits.length;
   if (type === null) target.click();
-  else if (type === "Escape") target.dispatchEvent(new KeyboardEvent("keydown", { key: type, bubbles: true }));
+  else if (type.length > 1 && /^[A-Z]/.test(type)) target.dispatchEvent(new KeyboardEvent("keydown", { key: type, bubbles: true }));
   else { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(target, type); target.dispatchEvent(new Event("input", { bubbles: true })); }
   const look = () => { if (window.boardCommits.length === commits) return requestAnimationFrame(look); const channel = new MessageChannel(); channel.port1.onmessage = () => done(performance.now() - from); channel.port2.postMessage(null); };
   requestAnimationFrame(look);
 }), [selector, type]);
 const FILTER = ".find input", ON_WORK = [["the task that a card opens", ".kan a[data-task]"], ["Esc on an open task", "body", "Escape"], ["the first letter in the filter of the board", FILTER, "a"], ["the second letter", FILTER, "ap"], ["the filter cleared", FILTER, ""],
   ["the list", ".tools a[href*=list]"], ["the task that a row opens", ".wr"], ["Esc on an open task of the list", "body", "Escape"], ["the first letter in the filter of the list", FILTER, "a"], ["the filter of the list cleared", FILTER, ""], ["the board from the list", ".tools a:not([href*=list])"]];
+const JUMP = ".jump input", ON_JUMP = [["the box opens", ".jump-b"], ["the first letter", JUMP, "s"], ["the second letter", JUMP, "se"], ["the third letter", JUMP, "sea"], ["120 letters", JUMP, "search ".repeat(17).trim()], ["the field cleared", JUMP, ""], ["an arrow key", JUMP, "ArrowDown"], ["Esc", JUMP, "Escape"]];
+const QUESTIONS = 9, ON_NEEDS = [["another question from the list", ".qi:not([aria-current])"], ["an answer, then the next question", "#ask button[data-key]:enabled"]];
 try {
   let { server, origin } = await start();
   await server.ready();
@@ -75,6 +82,15 @@ try {
       const work = new Map(ON_WORK.map(([name]) => [name, []]));
       for (let i = 0; i < TIMES; i++) for (const [name, ...how] of ON_WORK) { work.get(name).push(await act(page, ...how)); await page.waitForTimeout(120); }
       for (const [name, list] of work) result[`${where}, Work: ${name}`] = ms(list);
+    }
+    if (await page.locator(".jump-b").count()) {
+      const jump = new Map(ON_JUMP.map(([name]) => [name, []])), needs = new Map(ON_NEEDS.map(([name]) => [name, []]));
+      for (let i = 0; i < TIMES; i++) for (const [name, ...how] of ON_JUMP) { jump.get(name).push(await act(page, ...how)); await page.waitForTimeout(60); }
+      await pair(page, origin);
+      await act(page, ".nav a[data-bar=needs]");
+      for (let i = 0; i < QUESTIONS - 1; i++) for (const [name, ...how] of ON_NEEDS) { await page.waitForTimeout(700); needs.get(name).push(await act(page, ...how)); }
+      for (const [name, list] of jump) result[`${where}, jump box: ${name}`] = ms(list);
+      for (const [name, list] of needs) result[`${where}, Needs you: ${name}`] = ms(list);
     }
     await page.context().close();
   }
