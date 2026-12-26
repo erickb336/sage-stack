@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChiefChips, PairNote, QuestionView, Stopped, useStopped } from "./actions.jsx";
+import { ChiefChips, CopyButton, PairNote, QuestionView, Stopped, useStopped } from "./actions.jsx";
 import { BAR, listLink, movedTo, nowLink, pageOf, questionLink } from "./address.js";
 import { Agents } from "./agents.jsx";
-import { Decide, useAnswers } from "./answers.jsx";
+import { Decide, Unsent, useAnswers } from "./answers.jsx";
 import { ArchiveLayer } from "./archive.jsx";
 import { AlertIcon, Icon } from "./icons.jsx";
 import { rowOf, selectRow, useKeys } from "./keys.jsx";
 import { Panel } from "./menu.jsx";
 import { MilestonePage, crumbParts } from "./milestone.jsx";
-import { Examples, Hero, Loading, Now, Start } from "./now.jsx";
+import { Hero, Loading, Now, Start } from "./now.jsx";
 import { openPanel } from "./panel.js";
 import { ProjectFilter, projectNamed, projectOfKey, projectView } from "./projects.jsx";
 import { Pulls } from "./pulls.jsx";
@@ -111,7 +111,7 @@ function Banner({ read, page, project, now }) {
     : link === "lost" ? <><b>The board lost its link to this Mac's server.</b> You see the last read, from {time(dataAt(read))}. It tries again by itself. Answers wait until the link is back.</>
     : model.oldRead && page.bar !== "results" && <><b>Not updated since {time(model.at)}.</b> {oldReadWords(model.oldRead)}</>;
   const missing = model ? missingOf(model, project) : [];
-  return text || missing.length > 0 ? <div className="banner fail" role="alert"><AlertIcon /><div>{text}{missing.map(({ head, text }) => <p key={head}><b>{controlsShown(head)}</b> {controlsShown(text)}</p>)}</div></div> : null;
+  return text || missing.length > 0 ? <div className="banner fail" role="alert"><AlertIcon /><div>{text}{missing.map(({ head, text, copy }) => <div className="miss" key={head}><p><b>{controlsShown(head)}</b> {controlsShown(text)}</p>{copy && <CopyButton text={copy}>Copy a request for the chief</CopyButton>}</div>)}</div></div> : null;
 }
 
 function useHeld(waiting) {
@@ -162,12 +162,13 @@ export function App() {
   const item = path === "task" ? <TaskPage key={key} taskKey={key} tab={params.get("tab")} at={all?.at} project={itsProject} from={history.state?.from}>
     {all?.needs.filter(need => need.task?.key === key).map(need => <Decide key={need.key} need={need} archived={projectOfKey(all.projects, key)?.archived} now={all.at} theme={theme} />)}
     {all?.answered.filter(answer => answer.task.key === key).map(answer => <Decide key={answer.key} answered={answer} now={all.at} theme={theme} />)}
+    {all && <Unsent answers={all.unsent.filter(({ need }) => need.task?.key === key)} />}
   </TaskPage> : path === "run" ? <RunPage key={`${key} ${params.get("run")}`} taskKey={key} runId={params.get("run") ?? ""} all={all} project={itsProject} /> : null;
   const body = item ? item
     : !all ? link === "connecting" && !notice && <Loading />
     : path === "question" ? <QuestionView key={key} needKey={key} openId={params.get("open")} model={all} questions={everywhere.questions} theme={theme} project={projectOfKey(all.projects, key)} />
     : path === "milestone" ? <MilestonePage all={all} params={params} theme={theme} />
-    : here.start && !project ? <><Start archived={all.projects.length > 0} />{path === "now" && !all.projects.length && <Examples />}</>
+    : here.start && !project ? <Start archived={all.projects.length > 0} bar={page.bar} />
     : path === "tasks" ? <Tasks model={model} params={params} chief={chief} />
     : path === "pull-requests" ? <Pulls model={model} chief={chief} />
     : path === "agents" ? <Agents model={model} chief={chief} />

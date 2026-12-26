@@ -176,9 +176,11 @@ Every agent reads these orders before it starts; a brief points to them. Add a l
 4. Reviewers and QA report only correctness, requirements and security problems, and no matter of taste. One exception: the agent that answers the look check (core/references/look-check.md in the sage plugin's folder) also reports each "no" of it.
 `;
 
-class Refusal extends Error {}
-const refuse = (message) => {
-  throw new Refusal(message);
+class Refusal extends Error {
+  constructor(message, why) { super(message); this.why = why; }
+}
+const refuse = (message, why) => {
+  throw new Refusal(message, why);
 };
 
 function sageRoot(env = process.env) {
@@ -3764,7 +3766,7 @@ function change(cmd, pos, opt, dir, env, skip, project, guarded) {
     const swept = guarded && !changeLoss && !skip.length && opt.lead === undefined ? sweepStopped(dir, opt.chief, env) : "";
     try {
       if (guarded) opt.chief = guard(dir, cmd, pos, opt, project, env);
-      if (shutByArchive(dir, cmd, pos)) refuse(ARCHIVED_OWNER);
+      if (shutByArchive(dir, cmd, pos)) refuse(ARCHIVED_OWNER, { kind: "archived" });
       const out = act(cmd, pos, opt, dir, env, skip, project);
       checkout(dir, project, env);
       if (!changeLoss) status(dir, true);
@@ -4760,8 +4762,8 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         const own = opt["other-hex"], via = opt.via ?? "chat";
         if (!Object.hasOwn(VIA, via)) refuse(`--via is the place of the owner's answer: ${Object.keys(VIA).join(", ")}. Nothing changed.`);
         const first = firstAnswer(g);
-        if (first) refuse(first);
-        if (opt.seen !== undefined && opt.seen !== gateDigest(g)) refuse(`${g.id} changed after the owner read it: its question or its options are not the ones that --seen ${visible(String(opt.seen))} names. Read ${g.id} again, and answer what it asks now. Nothing changed.`);
+        if (first) refuse(first, { kind: "answered", answer: g.answer || pendingOf(g).answer, ...answeredOf(g) });
+        if (opt.seen !== undefined && opt.seen !== gateDigest(g)) refuse(`${g.id} changed after the owner read it: its question or its options are not the ones that --seen ${visible(String(opt.seen))} names. Read ${g.id} again, and answer what it asks now. Nothing changed.`, { kind: "changed" });
         const options = optionsOf(g);
         const how = `gate answer ${g.id} takes --option <n>, the number of one of its options (1 to ${options.length}), or --other-hex <hex>, the owner's own words as the hex of their UTF-8 bytes (0-9 and a-f). Nothing changed.`;
         const words = own === undefined ? undefined : cell(unhex(own) ?? refuse(how));
@@ -5003,7 +5005,7 @@ function withLock(dir, fn) {
     if (waited >= most) {
       rmSync(tmp, { recursive: true, force: true });
       const who = h ? `pid ${cell(h.pid)} on ${cell(h.host)} has held ${lock}${Number.isFinite(h.at) ? ` for ${((Date.now() - h.at) / 1000).toFixed(1)} s` : ""}` : `${lock} has no valid owner file`;
-      refuse(`the logbook is busy: ${who}. Nothing changed. Run the command again; if no sage command runs${h ? ` on ${cell(h.host)}` : ""}, remove ${lock} first.`);
+      refuse(`the logbook is busy: ${who}. Nothing changed. Run the command again; if no sage command runs${h ? ` on ${cell(h.host)}` : ""}, remove ${lock} first.`, { kind: "busy" });
     }
     pause(5 + Math.floor(Math.random() * 20));
   }
@@ -5029,7 +5031,7 @@ function command(argv, env = process.env, actor) {
     if (["EPERM", "EACCES"].includes(err?.code) && typeof err.path === "string" && [sageRoot(env), sharedRoot(env)].some((root) => resolve(err.path).startsWith(resolve(root) + sep)))
       return { code: 2, text: `sage: the sandbox or the file permissions refused a write to the logbook (${err.code}, ${visible(err.path)}). Part of the command may have landed.${sandboxPlugin ? ` Run the state tool as one bare command, node ${join(sandboxPlugin, "skills/sage/sage.mjs")} <command> ..., with no variable, cd, pipe, ';' or '&&': only that form matches the sandbox's excludedCommands line.` : ""} With no sandbox on, ask the user to fix the permissions of the logbook folder.` };
     const said = err instanceof Refusal || err instanceof RecordedWriteError;
-    return { code: said ? 1 : 2, text: `sage: ${shown(said ? err.message : err.stack)}` };
+    return { code: said ? 1 : 2, text: `sage: ${shown(said ? err.message : err.stack)}`, ...(err.why && { why: err.why }) };
   }
 }
 

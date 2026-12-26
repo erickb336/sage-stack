@@ -30,7 +30,7 @@ async function send(kind, project) {
   const result = await post(kind, { project: project.key }), { landed = 0, logbooks = 1, failed, pending } = result.json;
   const word = kind === "archive" ? "Archive" : "Restore";
   const note = result.ok ? { kind: kind === "archive" ? "archived" : "restored", project }
-    : pending ? { kind: "pending", project, text: result.text }
+    : pending ? { kind: "pending", project, text: result.text, head: `Maybe not ${kind === "archive" ? "archived" : "restored"}.` }
     : landed ? { kind: "partial", project, again: kind, logbooks, failed, head: `${kind === "archive" ? "Archived" : "Restored"} in ${landed} of ${logbooks} logbooks.` }
     : { kind: "failed", project, again: kind, text: result.text, head: `${word} did not save.` };
   set({ busy: null, note });

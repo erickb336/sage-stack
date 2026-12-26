@@ -166,7 +166,7 @@ test("T1137: Archive from the list of projects asks first, names what the logboo
   await page.getByText("harbor is archived.").waitFor();
   assert.equal(w.archived("harbor"), true, "the list archives a Claude-only project that is not the open one");
   const again = await projects(page);
-  assert.match(await again.locator("li", { has: page.locator(`[data-project="${basename(w.dirs.harbor)}"]`) }).textContent(), /^harbor1 open taskRestore$/);
+  await again.locator("li", { has: page.locator(`[data-project="${basename(w.dirs.harbor)}"]`), hasText: /^harbor1 open taskRestore$/ }).waitFor();
   await w.shot("t1137-list-archived");
   await again.getByRole("button", { name: "Restore harbor" }).click();
   await page.getByText("harbor is restored.").waitFor();
@@ -341,9 +341,9 @@ test("F-T1159-36: an Archive that saves in no logbook keeps the confirm open wit
   free(w.dirs.meadowClaude); free(w.dirs.meadow);
   await w.page.route("**/api/archive", route => route.abort());
   await dialog.getByRole("button", { name: "Try again" }).click();
-  const pending = w.page.locator(".banner:not(.fail):not(.archived)", { hasText: "lost its connection" });
+  const pending = w.page.locator(".banner:not(.fail):not(.archived)", { hasText: "could not reach" });
   await pending.waitFor();
-  assert.equal(await pending.textContent(), "The board lost its connection to its server on this Mac, so it cannot say whether the write landed. Reload the board to see it before you try again.");
+  assert.equal(await pending.textContent(), "Maybe not archived. The board could not reach your Mac.");
   assert.equal(await pending.getByRole("button").count(), 0, "no Try again: the write may have landed");
   assert.deepEqual(w.problems.filter(problem => !/status of 409|ERR_FAILED/.test(problem)), []);
 });

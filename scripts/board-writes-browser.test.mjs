@@ -445,7 +445,7 @@ test("F-T1059-43: a write that the board stops waiting for says one thing: not c
   await page.locator(".nav [data-bar=needs]").click();
   await page.getByRole("radio", { name: /^no/ }).check();
   await page.getByRole("button", { name: "Send answer" }).click();
-  const said = page.getByRole("alert").filter({ hasText: /^Not confirmed yet: the logbook was busy\. The write may still finish: reload the board to see it before you try again\.$/ });
+  const said = page.getByRole("alert").filter({ hasText: /^Maybe not recorded\. Your Mac was busy, so the board cannot tell yet if this was saved\.$/ });
   await said.waitFor();
   assert.equal(await page.getByText(/Not recorded/).count(), 0, "no \"Not recorded\" before a write that may still finish");
   await w.shot("t1059-write-timeout");
@@ -461,7 +461,7 @@ test("F-T1076-13: a write whose connection drops after the server got it says th
   await page.locator(".nav [data-bar=needs]").click();
   await page.getByRole("radio", { name: /^no/ }).check();
   await page.getByRole("button", { name: "Send answer" }).click();
-  await page.getByRole("alert").filter({ hasText: /^The board lost its connection to its server on this Mac, so it cannot say whether the write landed\. Reload the board to see it before you try again\.$/ }).waitFor();
+  await page.getByRole("alert").filter({ hasText: /^Maybe not recorded\. The board could not reach your Mac\.$/ }).waitFor();
   assert.equal(await page.getByText(/Not recorded|Nothing was written/).count(), 0, "no claim that the write did not land");
   assert.equal(JSON.parse(w.gate("G1").answered).answer, "no", "the write landed");
 });

@@ -32,7 +32,7 @@ function StepMark({ status }) {
   return step.word === "needs you" || step.flag ? <><span aria-hidden="true">{step.mark} </span><span className="sr">{step.text}: </span></> : null;
 }
 
-const Row = memo(function Row({ task, at }) {
+const Row = memo(function Row({ task, project, at }) {
   const age = task.lastActivity ? ago(task.lastActivity, at) : null, shown = task.conflicts.slice(0, SHOWN_CONFLICTS), more = task.conflicts.length - shown.length;
   return (
     <li>
@@ -40,7 +40,7 @@ const Row = memo(function Row({ task, at }) {
         {task.priority ? <span className={`badge prio ${task.priority.toLowerCase()}`}>{task.priority}</span> : <span />}
         <span className="title">
           <span className="text">{controlsShown(task.title)}</span>
-          {task.kind && <span className="kind">{task.kind}</span>}
+          {(project || task.kind) && <span className="kind">{[project, task.kind].filter(Boolean).join(" · ")}</span>}
           {shown.length > 0 && <span className="badge warn" title={more ? `May conflict with ${task.conflicts.map(other => other.id).join(", ")}` : undefined}>may conflict · {shown.map(other => other.id).join(", ")}{more > 0 && ` +${more}`}</span>}
           {task.waits && !task.ended && <span className={`badge${task.cannotStart ? " warn" : ""}`} title={task.waits}>{task.cannotStart ? `${MARKS["cannot start"]} cannot start` : "waits"}</span>}
         </span>
@@ -98,7 +98,7 @@ export function Tasks({ model, params, chief = null }) {
   const filters = Object.fromEntries(FILTERS.map(([key]) => [key, params.get(key) ?? ""]));
   const go = changes => { location.hash = hashOf(location.hash.split("?")[1] ?? "", changes); };
 
-  const { tasks, scope } = model, noTasks = unseen(scope), noMilestones = unseen(scope, "milestones");
+  const { tasks, scope } = model, names = new Map(scope.length > 1 ? scope.map(item => [item.key, controlsShown(item.name)]) : []), noTasks = unseen(scope), noMilestones = unseen(scope, "milestones");
   const options = useMemo(() => Object.fromEntries(FILTERS.map(([key, , value]) => [key, [...new Set(tasks.map(value))].sort((a, b) => key === "state" ? order(WORDS, a) - order(WORDS, b) : a.localeCompare(b))])), [tasks]);
   const shown = useMemo(() => tasks.filter(task => ofChief(task, chief) && (!focus || task.milestone?.key === focus) && (!since || task.state === "merged" && Date.parse(task.doneAt) > since) && FILTERS.every(([key, , value]) => !filters[key] || value(task) === filters[key])), [tasks, chief, focus, since, ...Object.values(filters)]);
   const groups = useMemo(() => {
@@ -117,7 +117,7 @@ export function Tasks({ model, params, chief = null }) {
   const milestones = new Map(model.milestones.map(milestone => [milestone.key, milestone]));
   const needsOf = key => model.needs.filter(need => need.milestone === key);
   const lost = focus && !groups.some(item => item.key === focus);
-  const row = task => <Row key={task.key} task={task} at={now} />;
+  const row = task => <Row key={task.key} task={task} project={names.get(task.project)} at={now} />;
   return (
     <>
       <div className="toolbar">

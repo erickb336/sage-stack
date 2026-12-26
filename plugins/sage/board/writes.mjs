@@ -1,12 +1,20 @@
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
-import { checkoutLine, createStateTool } from "../core/index.mjs";
+import { ANSWERED_ON, checkoutLine, createStateTool } from "../core/index.mjs";
 
 const OWNER = [["gate", "answer"], ["gate", "undo"], ["chief", "name"]];
 export const ARCHIVE_JOBS = { archive: ["config", "archived=yes"], restore: ["config", "archived=no"] };
 const WRITE_MS = 30_000;
-const UNEXPECTED = { code: 2, pending: true, text: "The logbook write stopped with an unexpected error, so the board cannot say whether it landed. Reload the board to see it before you try again." };
+const maybe = text => ({ code: 2, pending: true, again: true, text });
+const UNEXPECTED = maybe("Something went wrong on your Mac, so the board cannot tell if this was saved.");
+export const ARCHIVED = "This project is archived. Restore it first, then try again.";
+const REFUSED = {
+  answered: ({ answer, at, via }) => ({ first: answer, text: `Another answer came first${at ? `, ${ANSWERED_ON[via]} at ${at}` : ""}: "${answer}". The first answer counts.` }),
+  changed: () => ({ text: "The question changed after you read it. Read it again, then answer." }),
+  archived: () => ({ text: ARCHIVED }),
+  busy: () => ({ again: true, text: "This project is busy now. Try again in a moment." }),
+};
 const open = new Set();
 export const archiveCommand = argv => Array.isArray(argv) && Object.values(ARCHIVE_JOBS).some(form => form.length === argv.length && form.every((word, i) => argv[i] === word));
 export const ownerCommand = argv => archiveCommand(argv) || Array.isArray(argv) && argv.every(word => typeof word === "string") && OWNER.some(([cmd, sub]) => argv[0] === cmd && argv[1] === sub);
@@ -32,9 +40,7 @@ function toldCheckout(dir) {
 }
 
 function refusal({ unnamed, at }, argv) {
-  const cause = unnamed ? "This logbook does not name its checkout, so the board cannot check that the write reaches this project's own logbook."
-    : at.length ? "The checkout that this logbook names uses another logbook now, so the board does not write this one."
-    : "No checkout of this project is on this Mac, so the board cannot write its logbook.";
+  const cause = unnamed || at.length ? "The board cannot tell which folder this project uses now, so it saved nothing." : "This project's folder is not on this Mac, so the board saved nothing.";
   return `${cause} ${archiveCommand(argv) ? `Ask the chief in this project's own chat to ${argv[1] === "archived=yes" ? "archive" : "restore"} it` : "Answer in the chief's chat"}.`;
 }
 
@@ -48,6 +54,7 @@ export function ownerWrite({ shared, folder, argv, root = null }, env = process.
   const project = found.at.find(at => { try { return tool.locate(at, settings).dir === dir; } catch { return false; } });
   if (!project) return { code: 1, text: refusal(found, argv) };
   const done = tool.command([...argv, "--project", project], settings);
+  if (done.why) return { code: 1, ...REFUSED[done.why.kind](done.why) };
   if (done.code !== 2) return done;
   console.error(done.text);
   return UNEXPECTED;
@@ -58,7 +65,7 @@ export function writeInWorker(job, { timeout = WRITE_MS } = {}) {
     const worker = new Worker(new URL(import.meta.url), { workerData: { write: job } });
     const ended = new Promise(end => worker.once("exit", end)).then(() => open.delete(ended));
     open.add(ended);
-    const timer = setTimeout(() => done({ code: 2, pending: true, text: "Not confirmed yet: the logbook was busy. The write may still finish: reload the board to see it before you try again." }), timeout);
+    const timer = setTimeout(() => done(maybe("Your Mac was busy, so the board cannot tell yet if this was saved.")), timeout);
     worker.once("message", result => { clearTimeout(timer); done(result); });
     worker.once("error", error => { clearTimeout(timer); console.error(error); done(UNEXPECTED); });
     worker.once("exit", () => { clearTimeout(timer); done(UNEXPECTED); });

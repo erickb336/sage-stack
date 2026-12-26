@@ -1,4 +1,4 @@
-import { AGENTS_UNSEEN, HEADLINE, NO_AGENT, PRIORITIES, UNKNOWN, UP_NEXT, chiefMark, doesNow, missingWords, needRow, problemWords, stepOf } from "./state-words.mjs";
+import { HEADLINE, NO_AGENT, PRIORITIES, UNKNOWN, UP_NEXT, chiefMark, doesNow, missingWords, needRow, problemWords, stepOf } from "./state-words.mjs";
 
 export const DAY = 86_400_000, DONE_MS = 7 * DAY;
 export const time = value => {
@@ -42,27 +42,29 @@ function leftWork(model, live, tasks) {
   ].filter(item => item.live !== true && tasks.get(item.task.key)?.chiefMayAct);
 }
 export const unseen = (projects, ...tables) => projects.some(project => project.unread?.some(book => book.tables.some(table => table === "tasks" || tables.includes(table))));
+const unreadKinds = (needs, project) => needs.filter(need => need.project === project.key && needRow(need).unread).map(need => need.kind);
 const NEED_FACTS = ["runs", "findings", "ledger", "gates", "milestones"];
 export function missingOf(model, project = null) {
   const { boardProblems = [], needs = [], oldRead, projects } = model, some = projects.length > 0;
   return [
     ...boardProblems.length && !oldRead ? [{ head: some ? "The board may be out of date." : "The board cannot read the logbooks.", text: some ? "It cannot see each change at once, so it reads the logbooks from time to time." : "It tries again when they change." }] : [],
-    ...needs.filter(need => need.kind === "source").map(need => ({ head: `${need.question}.`, text: "This page leaves out their projects." })),
-    ...(project ? [project] : projects.filter(item => !item.archived)).map(missingWords).filter(Boolean),
+    ...needs.filter(need => need.kind === "source").map(need => ({ head: `${need.question}.`, text: "This page leaves out their projects. Check that the board can read the folder." })),
+    ...(project ? [project] : projects.filter(item => !item.archived)).map(item => missingWords(item, unreadKinds(needs, item))).filter(Boolean),
   ];
 }
 
+const notRead = problem => ["source", "unread", "board"].includes(problem.kind);
 function factsOf(model) {
   const live = new Map(model.projects.filter(item => !item.archived).map(item => [item.key, item])), tasks = new Map(model.tasks.map(task => [task.key, task])), agents = workingOf(model);
   const needs = (model.needs ?? []).filter(need => need.project == null || live.has(need.project)), on = rung => needs.filter(need => needRow(need).rung === rung);
   const item = need => ({ need, project: need.project ?? null, name: live.get(need.project)?.name ?? null, task: need.task?.name ?? need.task?.title ?? null, text: need.more?.[0] ?? null });
   const problems = [
     ...on("problem").filter(need => need.kind === "source").map(need => ({ kind: "source", ...item(need) })),
-    ...[...live.values()].map(project => ({ kind: "unread", project: project.key, name: project.name, blind: unseen([project], ...NEED_FACTS), kinds: on("problem").filter(need => need.project === project.key && needRow(need).unread).map(need => need.kind) })).filter(({ project, kinds }) => kinds.length || live.get(project).unread?.length),
+    ...[...live.values()].map(project => ({ kind: "unread", project: project.key, name: project.name, blind: unseen([project], ...NEED_FACTS), kinds: unreadKinds(needs, project) })).filter(({ project, kinds }) => kinds.length || live.get(project).unread?.length),
     ...on("problem").filter(need => !needRow(need).unread).map(need => ({ kind: "need", ...item(need) })),
     ...leftWork(model, live, tasks),
   ];
-  if (model.boardProblems?.length && !problems.some(problem => ["source", "unread"].includes(problem.kind))) problems.unshift({ kind: "board", project: null, read: model.projects.length > 0 });
+  if (model.boardProblems?.length && !problems.some(notRead)) problems.unshift({ kind: "board", project: null, read: model.projects.length > 0 });
   return { model, live, tasks, agents, questions: on("question").map(item), problems };
 }
 
@@ -87,7 +89,7 @@ export function nowOf(model, { project = null, now = Date.now(), clock }) {
   const kindOf = task => task.row === "done" ? task.state !== "abandoned" && time(task.doneAt) >= midnight ? "today" : null
     : problems.has(task.key) ? "problem" : asked.has(task.key) || answered.has(task.key) ? "asks" : stepOf(task) === UP_NEXT ? "next" : agents.get(task.key) > 0 ? "moves" : noRuns.has(task.project) ? "unseen" : "still";
   const textOf = (task, kind) => kind === "problem" ? problemOf(problems.get(task.key), clock) : kind === "asks" ? asked.has(task.key) ? "waits for you" : "answer sent"
-    : kind === "moves" ? doesNow(task) : kind === "unseen" ? `${doesNow(task)} · ${AGENTS_UNSEEN}` : [doesNow(task), NO_AGENT, quietDays(task, now) >= 1 && `last activity ${quietDays(task, now)} ${quietDays(task, now) === 1 ? "day" : "days"} ago`].filter(Boolean).join(" · ");
+    : kind === "moves" || kind === "unseen" ? doesNow(task) : [doesNow(task), NO_AGENT, quietDays(task, now) >= 1 && `last activity ${quietDays(task, now)} ${quietDays(task, now) === 1 ? "day" : "days"} ago`].filter(Boolean).join(" · ");
   const tasks = model.tasks.filter(task => live.has(task.project) || task.project === project).map(task => ({ task, kind: kindOf(task) })), counts = new Map([...live.keys()].map(key => [key, { moves: 0, still: 0, today: 0 }]));
   for (const { task, kind } of tasks) if (kind in (counts.get(task.project) ?? {})) counts.get(task.project)[kind]++;
   const order = { asks: (a, b) => (asked.get(a.key) ?? Infinity) - (asked.get(b.key) ?? Infinity) || byPlan(a, b), still: (a, b) => (time(a.lastActivity) ?? now) - (time(b.lastActivity) ?? now) };
@@ -98,7 +100,7 @@ export function nowOf(model, { project = null, now = Date.now(), clock }) {
     rows: KIND_ORDER.flatMap(kind => of(kind).map(task => ({ key: task.key, name: task.name, kind, text: textOf(task, kind), step: stepOf(task) }))),
     moving: of("moves").length, still: of("still").length, next: of("next").length,
     done: of("today").sort(newestFirst),
-    questions: mine(facts.questions), problems: mine(facts.problems).map(item => ({ ...item, ...problemWords(item, { clock, named: !project && live.size > 1 }) })),
+    questions: mine(facts.questions), blind: mine(facts.problems).some(item => notRead(item) && item.blind !== false), problems: mine(facts.problems).filter(item => !notRead(item)).map(item => ({ ...item, ...problemWords(item, { clock, named: !project && live.size > 1 }) })),
     projects: [...live.values()].sort((a, b) => a.name.localeCompare(b.name)).map(({ key, name }) => ({ key, name, questions: facts.questions.filter(item => item.project === key).length, problem: facts.problems.some(item => item.project === key), moving: counts.get(key).moves, still: counts.get(key).still, done: counts.get(key).today })),
   };
 }

@@ -4,6 +4,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { READ_LIMIT } from "../packages/sage-core/board-reader.mjs";
+import { NEEDS } from "../packages/sage-core/state-words.mjs";
 import { requireBrowser } from "./browser-prerequisite.mjs";
 import { startLink } from "../plugins/sage/board/access.mjs";
 import { createBoardServer, loadBoardApp } from "../plugins/sage/board/server.mjs";
@@ -97,8 +98,11 @@ test("T1631 states: calm, no agent at work, a stopped agent, an unread logbook, 
   assert.match((await lines(rowsOf(stopped)))[0], /^Slow uploads \| stopped \d\d:\d\d/);
   assert.equal(await stopped.locator(".nav .ct.bad").textContent(), "1 problem");
   const damaged = await page("damaged");
-  assert.equal(await hero(damaged).locator(".q").textContent(), "The board cannot say if Sample notes needs you.");
-  assert.match((await lines(rowsOf(damaged).filter({ hasText: "Crash reports" })))[0], /^Crash reports \| in Build · the board cannot see its agents/);
+  assert.match(await damaged.locator(".banner").innerText(), /^The board cannot read all of Sample notes\. This page leaves out its agents\.\s+Copy a request for the chief$/);
+  assert.equal(await hero(damaged).locator(".q").textContent(), "Nothing that the board can read needs you.");
+  assert.deepEqual((await lines(rowsOf(damaged).filter({ hasText: "Crash reports" }))), ["Crash reports | in Build | , now in Build"]);
+  assert.equal(await damaged.getByText(/cannot (?:read|say|see)/).count(), 1, "F-T1631-17: the page says it once");
+  assert.equal(await damaged.locator(".nav .ct").count(), 0);
   assert.equal((await lines(damaged.locator("[data-part=projects] li")))[1], "Sample notes | 1 done today | a problem", "the board does not count tasks with no agent when it cannot read the agents");
   const first = await page("first");
   assert.equal(await first.locator("[data-part=start] .q").textContent(), "No project yet. Start one in a chat.");
@@ -120,7 +124,7 @@ const FALSE_WITHOUT = {
   milestones: /No milestone|not in a milestone|in no milestone/i,
   tasks: /No tasks yet|No pull request yet|Nothing moves|\b0 open|\b0\s+open tasks|not on the board|Sample notes\n[^\n]*done today/i,
 };
-const LEFT_OUT = { decisions: "the done times and decisions of its tasks", runs: "the agent runs", gates: "the questions", findings: "the findings", ledger: "the review results", milestones: "the milestones", tasks: "its tasks" };
+const LEFT_OUT = { decisions: "the done times and decisions of its tasks", runs: "its agents", gates: "the questions", findings: "the findings", ledger: "the review results", milestones: "the milestones", tasks: "its tasks" };
 
 for (const [how, as, tables] of [["damaged", DAMAGED, Object.keys(LEFT_OUT)], ["over the read limit", OVER_LIMIT, ["decisions", "runs", "tasks"]]]) test(`T1631 the note: with one table ${how}, each page says once which project and what it leaves out, and states no false fact`, { timeout: 120_000 }, async t => {
   const said = [];
@@ -133,7 +137,7 @@ for (const [how, as, tables] of [["damaged", DAMAGED, Object.keys(LEFT_OUT)], ["
       await page.goto(`${f.origin}/app/${hash}`);
       await page.locator(".banner").waitFor();
       await page.locator("[aria-busy], .loading, .about-skel").first().waitFor({ state: "detached" });
-      assert.deepEqual(await page.locator(".banner").allInnerTexts(), [`The board cannot read all of Sample notes. This page leaves out ${LEFT_OUT[table]}.`], at);
+      assert.deepEqual(await page.locator(".banner p").allInnerTexts(), [`The board cannot read all of Sample notes. This page leaves out ${LEFT_OUT[table]}.`], at);
       assert.equal(await page.locator("[role=alert]").count(), 1, `${at}: one place`);
       const wrong = FALSE_WITHOUT[table].exec(await page.locator("main").innerText());
       if (wrong) said.push(`${at}: ${wrong[0]}`);
@@ -251,8 +255,71 @@ test("F-T1398-1: a merge question names its pull request, and says where to merg
     window.boardSend({ upsert: { needs: [need] }, counts: { needs: 1 } });
   }, { task, project: SHOP });
   await hero(page).locator(".q", { hasText: "Merge Checkout fix into main?" }).waitFor();
-  assert.match(await hero(page).innerText(), /Its pull request is PR 21\.\s+Merge it in the chief's chat\s+See the checks first/);
+  assert.match(await hero(page).innerText(), /Its pull request is PR 21\.\s+Merge it in the chief's chat\.\s+See the checks first/);
   assert.equal(await hero(page).getByRole("link", { name: "See the checks first" }).getAttribute("href"), `#task?key=${q(task)}`);
+});
+
+test("F-T1631-1: Now says where to answer each question that the board cannot answer, also with no task and with no choices", async t => {
+  const f = await board(t, "calm"), page = await open(t, f), q = hero(page).locator(".q"), move = { id: "G9", question: "move · plan 0a1b2c3d", options: "move|not now", recommendation: "move", at: f.now.toISOString() };
+  editTable(join(f.logbooks, NOTES), "gates", rows => [...rows, move]);
+  await q.filter({ hasText: "Move the project into one shared logbook?" }).waitFor();
+  assert.match(await hero(page).innerText(), /Sample notes waits for this\.\s+Answer in the chief's chat\.$/);
+  await f.server.idle();
+  const cases = Object.keys(NEEDS).filter(kind => NEEDS[kind].rung === "question").flatMap(kind => kind === "gate" ? [[kind, "G5"]] : [[kind, null], [kind, null, true]]);
+  for (const [kind, gate, loose] of cases) {
+    const key = `shared/${SHOP}/${kind}-${loose ? "loose" : "task"}`, need = { key, kind, question: `Sample ${key}?`, more: [], recommendation: null, gate, options: gate ? [] : undefined, task: loose ? null : { key: `shared/${SHOP}/T2`, id: "T2", name: "Checkout fix" }, chief: null, project: SHOP, askedAt: null };
+    const shows = await page.evaluate(need => { window.boardSend({ set: { needs: [need] } }); return new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(document.querySelector("[data-part=needs]").innerText)))); }, need);
+    assert.match(shows, /in (?:the chief's|its) chat\./, key);
+  }
+});
+
+test("F-T1631-12: with few tasks, the rows and the counts of Your work now stay together", async t => {
+  const page = await open(t, await board(t, "question"), { hash: `#now?p=${NOTES}` });
+  await rowsOf(page).first().waitFor();
+  const at = await page.locator("[data-part=work] :is(.nrow, .counts)").evaluateAll(all => all.map(item => item.getBoundingClientRect()).map(({ top, bottom, height }) => ({ top, bottom, height })));
+  assert.equal(at.length, 4);
+  assert.ok(at.slice(0, 3).every(row => row.height <= 60), JSON.stringify(at));
+  assert.ok(at.slice(1).every((row, i) => row.top - at[i].bottom <= 24), JSON.stringify(at));
+});
+
+test("F-T1631-13: on a first visit, the first screen of each page shows an example that is marked as one", async t => {
+  const f = await board(t, "first");
+  for (const [width, height] of [[390, 844], [1440, 900]]) for (const [bar, hash] of [["now", "#now"], ["needs", "#needs"], ["work", "#tasks"], ["work", "#pull-requests"], ["agents", "#agents"], ["results", "#stats"]]) {
+    const page = await open(t, f, { hash, width, height }), example = page.locator(`[data-example=${bar === "now" ? "work" : bar}]`), at = `${hash}, ${width} px`;
+    await page.locator("[data-part=start]").waitFor();
+    const end = width === 390 ? (await page.locator(".nav").boundingBox()).y : height;
+    for (const part of [example.locator(".ex", { hasText: "EXAMPLE" }), example.locator(".nrow, .q").first()]) { const { y, height: tall } = await part.boundingBox(); assert.ok(y + tall <= end, `${at}: ends at ${y + tall}, the screen ends at ${end}`); }
+    await page.context().close();
+  }
+});
+
+test("F-T1631-14, F-T1631-15: with all projects, each row of Work names its project and Agents says the one limit once, with the counts of all", async t => {
+  const f = await board(t, "question");
+  for (const [name, row] of [["tasks", ".row"], ["pull-requests", ".prow"]]) {
+    const all = await open(t, f, { hash: `#${name}` }), one = await open(t, f, { hash: `#${name}?project=${SHOP}` });
+    for (const page of [all, one]) await page.locator(row).first().waitFor();
+    assert.deepEqual((await lines(all.locator(row))).filter(line => !/Sample (?:shop|notes|maps)/.test(line)), [], name);
+    assert.deepEqual((await lines(one.locator(row))).filter(line => /Sample shop/.test(line)), [], `${name}: one project needs no name`);
+  }
+  editTable(join(f.logbooks, SHOP), "runs", rows => [...rows, { ...rows[0], id: "R90", status: "queued", ended: "" }]);
+  editTable(join(f.logbooks, NOTES), "runs", rows => [...rows, { ...rows[0], id: "R91", status: "queued", ended: "" }]);
+  const agents = await open(t, f, { hash: "#agents" });
+  await agents.locator('[data-count=queued] .n', { hasText: "2" }).waitFor();
+  assert.deepEqual([await agents.locator(".seats").count(), await agents.locator("[data-count=agents] .n").allTextContents(), await agents.locator(".book").count()], [1, ["6 of 40"], 3]);
+});
+
+test("F-T1631-19: a new question looks off while it takes no answer yet", async t => {
+  const f = await board(t, "question"), page = await open(t, f, { hash: `#pair=${startLink(f.stateDir)}` });
+  await page.route("**/api/answer", route => route.fulfill({ status: 200, contentType: "application/json", body: '{"ok":true,"text":"Sent"}' }));
+  await page.getByRole("button", { name: "Close" }).click();
+  await hero(page).locator("button[data-key]:enabled").first().waitFor();
+  const looks = await page.evaluate(async () => {
+    const buttons = () => [...document.querySelectorAll("[data-part=needs] button[data-key]")], first = buttons()[0].textContent;
+    buttons()[0].click();
+    while (buttons()[0].textContent === first) await new Promise(requestAnimationFrame);
+    return buttons().map(button => [button.disabled, Number(getComputedStyle(button).opacity)]);
+  });
+  assert.deepEqual(looks, [[true, .42], [true, .42]]);
 });
 
 test("T1126 S14: on a phone the question and all its answers show on the first screen, above the bar", async t => {
@@ -264,11 +331,11 @@ test("T1126 S14: on a phone the question and all its answers show on the first s
 });
 
 test("T1631 widths and themes: nothing is wider than the screen, each text meets AA contrast, and on a phone each control is at least 44 px tall", async t => {
-  for (const state of ["question", "stopped", "first"]) {
+  for (const [state, paired] of [["question"], ["question", true], ["stopped"], ["damaged"], ["first"]]) {
     const f = await board(t, state);
     for (const theme of ["dark", "light"]) for (const width of [1440, 900, 390]) {
-      const page = await open(t, f, { width, theme }), at = `${state}, ${width} px, ${theme}`;
-      await page.locator("[data-part]").first().waitFor();
+      const page = await open(t, f, { width, theme, ...paired && { hash: `#pair=${startLink(f.stateDir)}` } }), at = `${state}${paired ? ", paired" : ""}, ${width} px, ${theme}`;
+      await page.locator(paired ? "[data-part=needs] button[data-key]:enabled" : "[data-part]").first().waitFor();
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth) <= width, `${at}: no sideways scroll`);
       assert.deepEqual((await page.evaluate(measureContrast)).filter(item => item.ratio < item.need), [], `${at}: AA contrast`);
       if (width === 390) assert.deepEqual(await page.locator("a:visible, button:visible").evaluateAll(all => all.filter(item => !item.closest("p") && item.getBoundingClientRect().height < 43.5 && !item.closest(".skip") && !item.matches(".skip")).map(item => item.textContent)), [], `${at}: touch size`);

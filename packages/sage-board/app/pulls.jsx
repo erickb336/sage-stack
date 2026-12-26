@@ -48,7 +48,7 @@ function cyclesText({ cycles }, group) {
 }
 const findingsText = ({ findings }, unknown) => unknown ? `findings ${UNKNOWN}` : findings.open ? `${findings.open} open · ${findings.worst}` : `0 open${findings.closed ? ` · ${findings.closed} closed` : ""}`;
 
-function Row({ task, group, now, prs, noFindings }) {
+function Row({ task, project, group, now, prs, noFindings }) {
   const later = Date.parse(task.doneAt) - Date.parse(now) > 60_000;
   const age = group === "merged" ? task.doneAt && (later ? "merge time is in the future" : `merged ${ago(task.doneAt, now)}`) : task.lastActivity && ago(task.lastActivity, now);
   return (
@@ -61,6 +61,7 @@ function Row({ task, group, now, prs, noFindings }) {
         <a className="ttl" href={taskLink(task.key)} data-task={task.key}>{controlsShown(task.title)}</a>
         <p className="meta">
           <span className="chief">{task.chief && <ChiefDot stopped={task.chief.stopped} />}{chiefName(task.chief)}{task.chief?.stopped && " (stopped)"}</span>
+          {project && <span className="project">{controlsShown(project)}</span>}
           <span className="mono">{task.id}</span>
           {task.milestone && <span>{controlsShown(task.milestone.title)}</span>}
           {!task.word && <span className="badge">state {UNKNOWN}</span>}
@@ -109,6 +110,7 @@ function useView() {
 export function Pulls({ model, chief = null }) {
   const [view, setView] = useView(), now = useNow();
   const all = useMemo(() => new Map(model.tasks.map(task => [task.key, task])), [model.tasks]);
+  const names = new Map(model.scope.length > 1 ? model.scope.map(item => [item.key, item.name]) : []);
   const prs = useMemo(() => new Map(model.tasks.filter(task => task.pr).map(task => [task.key, task.pr])), [model.tasks]);
   const groups = useMemo(() => {
     const map = new Map(GROUPS.map(([key]) => [key, []]));
@@ -142,7 +144,7 @@ export function Pulls({ model, chief = null }) {
                 <span className="grow" />
                 <span className="hint">{group.hint}</span>
               </div>
-              <ul className="rows">{group.tasks.map(task => <Row key={task.key} task={task} group={group.key} now={now} prs={prs} noFindings={unseen(model.scope.filter(item => item.key === task.project), "findings")} />)}</ul>
+              <ul className="rows">{group.tasks.map(task => <Row key={task.key} task={task} project={names.get(task.project)} group={group.key} now={now} prs={prs} noFindings={unseen(model.scope.filter(item => item.key === task.project), "findings")} />)}</ul>
             </section>
           ))}
       {view === "list" && groups.length > 0 && <p className="none">Older merged PRs and abandoned tasks are on the <a href="#tasks">Tasks page</a>.</p>}

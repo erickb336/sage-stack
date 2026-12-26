@@ -1,7 +1,7 @@
 import { useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { nowLink, questionLink, taskLink } from "./address.js";
 import { LinkLost, PROJECT, answerOf, problemOf } from "./use-model.js";
-import { DESIGN_OPTIONS, SCRIPT_PAGE_NOTE, UNKNOWN, WORDS_MAX, answerNames, chiefName, runWord } from "../../sage-core/state-words.mjs";
+import { ANSWERED_ON, DESIGN_OPTIONS, SCRIPT_PAGE_NOTE, UNKNOWN, WORDS_MAX, answerNames, chiefName, runWord } from "../../sage-core/state-words.mjs";
 import { RestoreButton, RestoreHint, day } from "./archive.jsx";
 import { chiefState, chiefSub, encodeKey } from "./task.jsx";
 import { clock, when } from "./time.js";
@@ -33,11 +33,11 @@ function readLink() {
 }
 readLink();
 addEventListener("hashchange", readLink);
-const VIA = { board: "on the board", chat: "in the chat", "claude-card": "on a Claude card", "codex-card": "on a Codex card" };
 const clocks = text => String(text).replace(/\b\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?Z\b/g, at => clock(at));
 export const chiefOf = (chiefs, logbook, id) => chiefs.find(chief => chief.logbook === logbook && chief.id === id) ?? null;
 export const chiefLabel = (chiefs, logbook, id) => { const chief = chiefOf(chiefs, logbook, id); return chief ? `${chiefName(chief.id, chief.provider)} · ${chiefSub(chief)}` : id ?? "the chief"; };
 
+export const paired = () => access.writes === "paired";
 export const useAccess = () => useShared(listeners, () => access.writes);
 
 export async function post(path, body) {
@@ -48,8 +48,8 @@ export async function post(path, body) {
       if (response.status === 403 && stored.get() === token) stored.set("");
       setAccess(response.status === 403 && stored.get() ? "paired" : "unpaired");
     }
-    return { ok: response.ok && json.ok !== false, text: clocks(json.text ?? json.problem ?? (response.ok ? "" : `The board refused the write (${response.status}).`)), json };
-  } catch { return { ok: false, text: "The board lost its connection to its server on this Mac, so it cannot say whether the write landed. Reload the board to see it before you try again.", json: { pending: true } }; }
+    return { ok: response.ok && json.ok !== false, text: clocks(json.text ?? json.problem ?? (response.ok ? "" : `The board could not save this (${response.status}).`)), json };
+  } catch { return { ok: false, text: "The board could not reach your Mac.", json: { pending: true, again: true } }; }
 }
 
 const NEW_LINK = "To pair this browser: type show board in a chief's chat, and click the new link.";
@@ -252,7 +252,7 @@ export function Answered({ gate, chiefs }) {
   const owner = chiefLabel(chiefs, gate.logbook, gate.owner);
   if (gate.answered?.via === "board" && !gate.answer) return <>You answered {gate.id} on the board at {clock(gate.answered.at)}: <b>{gate.answered.answer}</b>. It waits for {owner} to pick it up.</>;
   if (gate.picked?.chief && gate.answered?.via === "board") return <>You answered {gate.id} on the board: <b>{gate.answer}</b>. {gate.picked.chief} picked it up at {clock(gate.picked.at)}, so it has no Undo now. To change it, tell the chief in its chat.</>;
-  const where = gate.answered?.via === "chat" ? `in ${gate.owner ?? "the chief"}'s chat` : VIA[gate.answered?.via] ?? "in a place that sage did not record";
+  const where = gate.answered?.via === "chat" ? `in ${gate.owner ?? "the chief"}'s chat` : ANSWERED_ON[gate.answered?.via] ?? "in a place that sage did not record";
   return <>Answered first {where} at {clock(gate.answered?.at)}: <b>{gate.answer}</b>. The first answer wins; to change it, tell the chief in its chat.</>;
 }
 
@@ -394,7 +394,7 @@ export function QuestionView({ needKey, openId, model, questions, theme, project
   const item = itemOf(gate, openId), ready = unanswered && writes === "paired" && !archived && !said?.ok;
   const tone = !said ? null : said.ok ? "done" : said.json?.pending ? "note" : "refused", told = said && (unanswered || tone !== "refused");
   const kept = archived ? `The project is archived now, so it waits until you restore it. Then ${owner} picks it up.` : `It waits for ${owner} to pick it up, at its next step.`;
-  const result = !said ? null : said.ok ? (said.text.startsWith(gate.id) ? `You answered ${gate.id}: ${gate.options[pick]}. Recorded in the logbook. ${kept}` : said.text) : `${tone === "note" ? "" : "Not recorded. "}${said.text}`;
+  const result = !said ? null : said.ok ? (said.text.startsWith(gate.id) ? `You answered ${gate.id}: ${gate.options[pick]}. Recorded in the logbook. ${kept}` : said.text) : `${tone === "note" ? "Maybe not recorded" : "Not recorded"}. ${said.text}`;
   const needsWords = gate.options[pick] === DESIGN_OPTIONS[1], cannotSend = pick === null || busy || lost || needsWords && !words.trim();
   const send = async () => {
     if (sending.current || cannotSend) return;

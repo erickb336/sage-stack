@@ -61,7 +61,7 @@ async function answering(t, { crashRecommend = "yes", design = true, more = 0 } 
   const config = join(base, "home", ".config", "sage-board", "board.json"), stateDir = join(base, "home", ".config", "sage-board", "state");
   let refusing = false;
   const { writeInWorker } = await import("../plugins/sage/board/writes.mjs");
-  const write = job => refusing ? { code: 1, text: "The logbook is busy." } : writeInWorker(job);
+  const write = job => refusing ? { code: 1, again: true, text: "This project is busy now. Try again in a moment." } : writeInWorker(job);
   const server = quietBoard({ write, sources: [{ id: "shared", label: "Shared", path: env.SAGE_SHARED_HOME }], port: await boardCommandPort(), app: APP, stateDir, pairCommand: "node /sample/board/cli.mjs board --pair" }, { create: createBoardServer });
   const { port } = await server.start();
   await server.ready();
@@ -85,7 +85,7 @@ async function answering(t, { crashRecommend = "yes", design = true, more = 0 } 
   };
   const answered = id => JSON.parse(claude.read(dir, "gates").find(row => row.id === id).answered || "null");
   const key = id => `shared/${basename(dir)}/${id}`;
-  return { origin: `http://127.0.0.1:${port}`, pair, answered, key, stop: () => server.close(), refuse: on => { refusing = on; } };
+  return { origin: `http://127.0.0.1:${port}`, pair, answered, key, inChat: (id, option) => as("gate", "answer", id, "--option", option), stop: () => server.close(), refuse: on => { refusing = on; } };
 }
 
 const hero = page => page.locator("[data-part=needs]"), choices = page => page.locator("button[data-key]:not([disabled])");
@@ -129,13 +129,56 @@ test("T1631: an answer that the logbook refuses stays on Now with its words, say
   await choices(page).first().click();
   const unsent = hero(page).locator(".unsent");
   await unsent.waitFor();
-  assert.match(await unsent.textContent(), /^Not sent: yes\..*The logbook is busy\..*Try again$/);
+  assert.match(await unsent.textContent(), /^Not sent: yes\. This project is busy now\. Try again in a moment\.Try again$/);
   assert.equal(await hero(page).locator(".q").textContent(), "Can a viewer copy a shared list?", "the question stays");
   assert.equal(w.answered("G1"), null);
   w.refuse(false);
   await unsent.getByRole("button", { name: "Try again" }).click();
   assert.equal((await until(page, () => w.answered("G1")))?.answer, "yes");
   await unsent.waitFor({ state: "detached" });
+});
+
+test("F-T1631-29: when the chat answered first, the refused answer stays on Now and on the task page with the answer that counts, until you close it", async t => {
+  const w = await answering(t, { design: false }), { page } = await newPage(t, 1440);
+  await page.goto(`${w.origin}/app/`);
+  await w.pair(page);
+  let release;
+  const held = new Promise(done => { release = done; });
+  await page.route("**/api/answer", async route => { await held; await route.continue(); });
+  await choices(page).first().click();
+  await page.locator(`[data-answered="${w.key("G1")}"]`).waitFor();
+  w.inChat("G1", "2");
+  await page.locator(`[data-answered="${w.key("G1")}"]`).waitFor({ state: "detached" });
+  release();
+  const unsent = page.locator(".unsent");
+  await unsent.waitFor();
+  assert.match(await unsent.innerText(), /^Not sent: yes for .+\. Another answer came first, in the chat at \d\d:\d\d: "no"\. The first answer counts\.\s+See the answer\s+Close$/);
+  assert.equal(await hero(page).locator(".q").textContent(), "Send crash reports on their own?", "the next question is there too");
+  await shot(page, "answered-in-chat-1440");
+  await page.goto(`${w.origin}/app/#task?key=${encodeURIComponent(w.key("T1"))}`);
+  assert.match(await unsent.innerText(), /^Not sent: yes for /);
+  await unsent.getByRole("link", { name: "See the answer" }).click();
+  await page.getByText(/^Answered first in .+'s chat at .+no/).waitFor();
+  await page.goto(`${w.origin}/app/#now`);
+  await unsent.getByRole("button", { name: "Close" }).click();
+  await unsent.waitFor({ state: "detached" });
+});
+
+test("F-T1631-16: when the reply of a saved answer is lost, the answer shows as sent, and no second one is recorded", async t => {
+  const w = await answering(t, { design: false }), { page } = await newPage(t, 1440);
+  await page.goto(`${w.origin}/app/`);
+  await w.pair(page);
+  await page.route("**/api/answer", route => route.abort());
+  await choices(page).first().click();
+  const unsent = page.locator(".unsent");
+  assert.equal(await unsent.locator("p").textContent(), "Maybe not sent: yes. The board could not reach your Mac.");
+  let tries = 0;
+  await page.unroute("**/api/answer");
+  await page.route("**/api/answer", async route => { tries++; await route.fetch({ headers: { ...await route.request().allHeaders(), "sec-fetch-site": "same-origin" } }); await route.abort(); });
+  await unsent.getByRole("button", { name: "Try again" }).click();
+  assert.equal((await until(page, () => w.answered("G1")))?.answer, "yes");
+  await page.locator(`[data-answered="${w.key("G1")}"]`, { hasText: "Sent: yes for" }).locator("button:enabled").waitFor();
+  assert.deepEqual([tries, await unsent.count()], [1, 0]);
 });
 
 test("F-T1398-10: when the link to the server is lost, no answer can be clicked on Now or on the task page, and the page says why", async t => {
@@ -241,7 +284,7 @@ test("T1216: each level shows its empty state in one line, not empty cards", asy
 test("T1216: each level shows its failure and keeps the rest of the page", async t => {
   const origin = await fixture(t, { damaged: true }), { page, context } = await newPage(t, 1440);
   await page.goto(`${origin}/app/${LEVELS.l2}`);
-  await page.locator(".banner", { hasText: "This page leaves out the agent runs." }).waitFor();
+  await page.locator(".banner", { hasText: "This page leaves out its agents." }).waitFor();
   assert.equal(await page.locator("[data-part=lines]").count(), 1, "the milestone keeps its tasks");
   await shot(page, "l2-failure-1440");
   await context.route(`${origin}/app/task/**`, route => route.fulfill({ status: 503, contentType: "text/plain", body: "The board is reading again. Try again in a moment.\n" }));
@@ -293,7 +336,7 @@ test("F-T1216-31, F-T1216-32: a run link says when the board cannot read the run
   const origin = await fixture(t, { damaged: true }), { page } = await newPage(t, 1440);
   await page.goto(`${origin}/app/${LEVELS.l4}`);
   await page.locator("main h1", { hasText: "The board cannot read this run now" }).waitFor();
-  assert.match(await page.locator(".banner").textContent(), /This page leaves out the agent runs\./);
+  assert.match(await page.locator(".banner").textContent(), /This page leaves out its agents\./);
   assert.equal(await page.getByText("This run is not in the logbook").count(), 0, "the run is not called missing");
   await shot(page, "run-unread-1440");
   const healthy = await fixture(t);

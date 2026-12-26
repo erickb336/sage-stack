@@ -1,6 +1,6 @@
 import { memo, useState } from "react";
 import { looseLink, milestoneLink, nowLink, runLink, taskLink } from "./address.js";
-import { Decide } from "./answers.jsx";
+import { Decide, Unsent } from "./answers.jsx";
 import { projectNamed } from "./projects.jsx";
 import { Name, controlsShown } from "./task.jsx";
 import { plural } from "./time.js";
@@ -78,6 +78,7 @@ export function MilestonePage({ all, params, theme }) {
       </> : <><h1>{unseen([project], "milestones") ? MILESTONE_UNKNOWN : "No milestone"}</h1>{!unseen([project], "milestones") && <p className="sub">The tasks of {project.name} that are in no milestone.</p>}</>}
       {all.needs.filter(here).map(need => <Decide key={need.key} need={need} archived={project.archived} now={all.at} theme={theme} task={need.task} />)}
       {all.answered.filter(here).map(item => <Decide key={item.key} answered={item} now={all.at} theme={theme} task={item.task} />)}
+      <Unsent answers={all.unsent.filter(({ need }) => here(need))} />
       {runs.length > 0 && <Part id="work" label="At work" note={`${plural(runs.length, "run")} with a flag`}>{runs.map(run => <RunRow key={run.id} run={run} />)}</Part>}
       {milestone ? <Lines milestone={milestone} rows={rows} /> : <>
         <Tasks id="needs" label="Needs you" rows={needs} />

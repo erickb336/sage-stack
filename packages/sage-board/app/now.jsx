@@ -1,12 +1,12 @@
 import { memo, useRef } from "react";
-import { CopyButton, CopyCommand, PairLine, useAccess, useSeen } from "./actions.jsx";
+import { CopyButton, CopyCommand, useAccess, useSeen } from "./actions.jsx";
 import { listLink, milestoneLink, nowLink, questionLink, taskLink } from "./address.js";
-import { AnswerButtons, SentLine, hasPick } from "./answers.jsx";
+import { AnswerButtons, SentLine, Unsent, hasPick } from "./answers.jsx";
 import { openPanel } from "./panel.js";
 import { controlsShown } from "./task.jsx";
 import { ago, atLeast, clock, plural } from "./time.js";
 import { unseen } from "../../sage-core/board-page.mjs";
-import { CANNOT_TELL, START_PHRASE, isDesign, prName, questionText } from "../../sage-core/state-words.mjs";
+import { CANNOT_TELL, START_PHRASE, isDesign, nextStep, prName, questionText } from "../../sage-core/state-words.mjs";
 
 const ROWS = 8, PROJECTS = 4, GOT = 3;
 const TONE = { asks: "am", problem: "rd" };
@@ -34,14 +34,12 @@ function Work({ page, shown, project }) {
   );
 }
 
-const MERGE = { merge: "Merge it in the chief's chat", "merge-check": "Merge it in the chief's chat. The chief runs the merge check first" };
 function Asked({ item, task, onSent }) {
-  const { need } = item, writes = useAccess(), full = need.gate && <a className="lnk" href={questionLink(need.key)}>{writes === "paired" ? "See the costs first" : "Read the full question"}</a>;
-  if (MERGE[need.kind]) return <div className="btns"><b>{MERGE[need.kind]}</b><a className="lnk" href={taskLink(task.key)}>See the checks first</a></div>;
+  const { need } = item, writes = useAccess(), next = nextStep(need);
+  const full = need.gate && <a className="lnk" href={questionLink(need.key)}>{writes === "paired" && !next ? "See the costs first" : "Read the full question"}</a>;
   if (need.gate && isDesign(need)) return <div className="btns"><a className="b first" href={task ? taskLink(task.key) : questionLink(need.key)} data-key="1">Open the design to answer</a></div>;
-  if (!need.gate) return <div className="btns">{(task || need.milestone) && <a className="b" href={task ? taskLink(task.key) : milestoneLink(need.milestone)}>Open the {task ? "task" : "milestone"}</a>}</div>;
-  if (!need.options?.length) return <div className="btns">{full}</div>;
-  return writes === "paired" ? <AnswerButtons key={need.key} need={need} onSent={onSent}>{full}</AnswerButtons> : <><PairLine />{full}</>;
+  if (next) return <div className="btns"><b>{next}</b>{full || task && <a className="lnk" href={taskLink(task.key)}>{task.pr ? "See the checks first" : "Open the task"}</a>}</div>;
+  return <AnswerButtons key={need.key} need={need} onSent={onSent}>{full}</AnswerButtons>;
 }
 
 function Question({ item, count, rows, now, onSent }) {
@@ -49,27 +47,27 @@ function Question({ item, count, rows, now, onSent }) {
   return <>
     <div className="nh"><h2 className="am">Needs you</h2><span className="pill">{[`1 of ${count}`, need.askedAt && `asked ${ago(need.askedAt, now)}`].filter(Boolean).join(" · ")}</span></div>
     <p className="q">{controlsShown(text)}</p>
-    <p className="muted">{task && <>{controlsShown(task.name)} waits for this.{task.pr && MERGE[need.kind] && <> Its pull request is {task.prUrl ? <a href={task.prUrl} target="_blank" rel="noopener noreferrer">{prName(task.pr)}</a> : prName(task.pr)}.</>}</>}{paired && need.gate && !isDesign(need) && hasPick(need) && " The first answer is the chief's pick."}</p>
+    <p className="muted">{(task || item.name) && `${controlsShown(task?.name ?? item.name)} waits for this.`}{task?.pr && !need.gate && <> Its pull request is {task.prUrl ? <a href={task.prUrl} target="_blank" rel="noopener noreferrer">{prName(task.pr)}</a> : prName(task.pr)}.</>}{paired && need.gate && !isDesign(need) && hasPick(need) && " The first answer is the chief's pick."}</p>
     <Asked item={item} task={task} onSent={onSent} />
   </>;
 }
 
 function Problem({ problem, count }) {
-  const { say, more, copy } = problem, task = problem.task?.key ?? problem.need?.task?.key, milestone = problem.need?.milestone;
+  const { say, more, copy } = problem, task = problem.task?.key ?? problem.need?.task?.key, milestone = problem.need?.milestone, next = problem.need && nextStep(problem.need);
   return <>
     <div className="nh"><h2 className="rd">A problem</h2><span className="pill">1 of {count}</span></div>
     <p className="q">{controlsShown(say)}</p>
     {more && <p className="muted">{controlsShown(more)}</p>}
-    <div className="btns">{copy && <CopyButton text={copy} className="b calm">Copy a request for the chief</CopyButton>}{task ? <a className="lnk" href={taskLink(task)}>Open the task</a> : milestone && <a className="lnk" href={milestoneLink(milestone)}>Open the milestone</a>}</div>
+    <div className="btns">{next && <b>{next}</b>}{copy && <CopyButton text={copy} className="b calm">Copy a request for the chief</CopyButton>}{task ? <a className="lnk" href={taskLink(task)}>Open the task</a> : milestone && <a className="lnk" href={milestoneLink(milestone)}>Open the milestone</a>}</div>
   </>;
 }
 
 const GO_ON = "No agent works now. Go on with the started tasks, or tell me what stops them.";
-function Calm({ moving, still }) {
+function Calm({ moving, still, blind }) {
   return <>
     <h2>Needs you</h2>
-    <p className="q">Nothing needs you.</p>
-    {moving || !still ? <p className="muted">{moving ? `${plural(moving, "task moves on its", "tasks move on their")} own.` : "Nothing is started."}</p> : <>
+    <p className="q">{blind ? "Nothing that the board can read needs you." : "Nothing needs you."}</p>
+    {blind ? null : moving || !still ? <p className="muted">{moving ? `${plural(moving, "task moves on its", "tasks move on their")} own.` : "Nothing is started."}</p> : <>
       <p className="muted">But nothing moves: no agent works on your {plural(still, "started task")}.</p>
       <div className="btns"><CopyButton text={GO_ON} className="b calm">Copy a request for the chief</CopyButton></div>
     </>}
@@ -77,13 +75,14 @@ function Calm({ moving, still }) {
 }
 
 export function Hero({ page, all, rows, project, now }) {
-  const box = useRef(null), { questions, problems } = page, last = all.answered.filter(item => !project || item.project === project).at(-1);
+  const box = useRef(null), { questions, problems } = page, sent = all.answered.filter(item => !project || item.project === project);
   const kind = questions.length ? "need" : problems.length ? "bad" : "calm";
   return (
     <section className={`nc hero ${kind}`} ref={box} tabIndex={-1} aria-label={kind === "bad" ? "A problem" : "Needs you"} data-part="needs">
       {kind === "need" ? <Question key={questions[0].need.key} item={questions[0]} count={questions.length} rows={rows} now={now} onSent={() => box.current.focus({ preventScroll: true })} />
-        : kind === "bad" ? <Problem problem={problems[0]} count={problems.length} /> : <Calm moving={page.moving} still={page.still} />}
-      {last && <SentLine key={last.key} item={last} />}
+        : kind === "bad" ? <Problem problem={problems[0]} count={problems.length} /> : <Calm moving={page.moving} still={page.still} blind={page.blind} />}
+      <Unsent answers={all.unsent} />
+      {sent.map(item => <SentLine key={item.key} item={item} />)}
       {kind === "need" && problems.length > 0 && <p className="rd then">Also: {controlsShown(problems[0].say)}</p>}
     </section>
   );
@@ -126,30 +125,38 @@ export function Now({ page, all, rows, project, now }) {
   return <div className="nowpage"><Work page={page} shown={shown} project={project} /><Hero page={page} all={all} rows={rows} project={project} now={now} /><Projects projects={page.projects} all={all} /><Got page={page} all={all} shown={shown} project={project} now={now} /></div>;
 }
 
-export function Start({ archived }) {
-  return (
+export function Start({ archived, bar }) {
+  return <>
     <section className="nc" aria-labelledby="start-h" data-part="start">
       <h2 id="start-h">Start</h2>
       <p className="q">{archived ? "Every project is archived. Restore one, or start a new one in a chat." : "No project yet. Start one in a chat."}</p>
       {archived && <button type="button" className="b" onClick={() => openPanel("projects")}>See the archived projects</button>}
       <ol className="start">
-        <li><span aria-hidden="true">1</span><b>Send this as the whole message</b><p className="muted">In Claude Code or Codex, in your project's folder.</p><CopyCommand text={START_PHRASE} /></li>
-        <li><span aria-hidden="true">2</span><b>Ask for a change in your words</b><p className="muted">“Add a share button to a list.”</p></li>
-        <li><span aria-hidden="true">3</span><b>Come back here</b><p className="muted">Your task shows in a few seconds. A question for you comes first.</p></li>
+        <li><b>Send this as the whole message</b><p className="muted">In Claude Code or Codex, in your project's folder.</p><CopyCommand text={START_PHRASE} /></li>
+        <li><b>Ask for a change in your words</b><p className="muted">“Add a share button to a list.”</p></li>
+        <li><b>Come back here</b><p className="muted">Your task shows in a few seconds. A question for you comes first.</p></li>
       </ol>
+    </section>
+    {!archived && <div className="examples">{(bar === "now" ? ["work", "needs"] : [bar]).map(name => <Example key={name} name={name} />)}</div>}
+  </>;
+}
+
+const EXAMPLES = {
+  work: { title: "Your work now", rows: [["Shared lists", "waits for you", "am"], ["Faster search", "in Build"], ["Price labels", "in Review"]] },
+  needs: { title: "Needs you", text: "Can a viewer copy a shared list into their own lists?", more: "When a task needs a decision, it asks you here. You answer with one click." },
+  agents: { title: "Agents at work", rows: [["Faster search", "implementer, 18 min"], ["Price labels", "code-reviewer, 6 min"]] },
+  results: { title: "What you got today", rows: [["Order emails", "Buyers get one email for each order."], ["Dark mode", "The app follows the setting of the phone."]] },
+};
+function Example({ name }) {
+  const { title, rows = [], text, more } = EXAMPLES[name];
+  return (
+    <section className="nc" aria-labelledby={`ex-${name}`} data-example={name}>
+      <div className="nh"><h2 id={`ex-${name}`} className={text && "am"}>{title}</h2><span className="ex">EXAMPLE</span></div>
+      {rows.length > 0 && <div className="nrows">{rows.map(([task, says, tone = "muted"]) => <div className="nrow" key={task}><b>{task}</b><span className={tone}>{says}</span></div>)}</div>}
+      {text && <><p className="q">{text}</p><p className="muted">{more}</p></>}
     </section>
   );
 }
-
-const EXAMPLES = [["Shared lists", "waits for you", "am"], ["Faster search", "in Build", "muted"], ["Price labels", "in Review", "muted"]];
-export const Examples = () => (
-  <div className="examples">
-    <section className="nc" aria-labelledby="ex-work"><div className="nh"><h2 id="ex-work">Your work now</h2><span className="ex">EXAMPLE</span></div>
-      <div className="nrows">{EXAMPLES.map(([name, text, tone]) => <div className="nrow" key={name}><b>{name}</b><span className={tone}>{text}</span></div>)}</div></section>
-    <section className="nc" aria-labelledby="ex-needs"><div className="nh"><h2 id="ex-needs" className="am">Needs you</h2><span className="ex">EXAMPLE</span></div>
-      <p className="q">Can a viewer copy a shared list into their own lists?</p><p className="muted">When a task needs a decision, it asks you here. You answer with one click.</p></section>
-  </div>
-);
 
 const Lines = ({ count }) => Array.from({ length: count }, (_, i) => <i className="sk" key={i} />);
 export const Loading = () => (

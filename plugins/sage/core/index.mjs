@@ -1,4 +1,5 @@
 export { AGENT_QUIET_MS } from "./agent-flag.mjs";
+export { ANSWERED_ON } from "./state-words.mjs";
 export { BOARD_CONFIG } from "./board-probe.mjs";
 export { BOARD_LINE } from "./board-intent.mjs";
 export { BOARD_PHRASES } from "./board-intent.mjs";
