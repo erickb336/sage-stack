@@ -1,6 +1,6 @@
 import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
-import { appendFileSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { requireBrowser } from "./browser-prerequisite.mjs";
 import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
@@ -19,15 +19,10 @@ let browser;
 before(async () => { browser = await chromium.launch(); });
 after(async () => { await browser?.close(); });
 
-async function board(t, { question = false } = {}) {
+async function board(t) {
   const dir = tempDir("sage-board-narrow-"), saved = process.env.SAGE_WORKTREES;
   process.env.SAGE_WORKTREES = join(dir, "worktrees");
   writeTasksLogbook(join(dir, "logbooks"), join(dir, "worktrees"), new Date().toISOString(), { agents: true, chiefCases: true, about: true, prs: true, stuck: true });
-  if (question) {
-    const runs = join(dir, "logbooks", "sample-app-abc123", "runs.tsv"), columns = readFileSync(runs, "utf8").split("\n")[0].split("\t");
-    const row = { id: "R90", task: "T2", role: "implementer", round: "0", status: "question", started: new Date(Date.now() - 50 * 60_000).toISOString(), ended: new Date(Date.now() - 20 * 60_000).toISOString(), chief: "C1" };
-    appendFileSync(runs, `${columns.map(column => row[column] ?? "").join("\t")}\n`);
-  }
   const server = quietBoard({ sources: [{ id: "shared", path: join(dir, "logbooks"), label: "Shared" }], port: await boardCommandPort(), app: APP });
   const { port } = await server.start();
   await server.ready();
@@ -39,8 +34,8 @@ const PAGES = [
   ["now", "/app/#now", "[data-part=work] .trow", ".hero .q, .trow b, .plist b, .got b"],
   ["work", "/app/#work", ".kan [data-task]:visible", ".kcol.on [data-task] b"],
   ["work-list", "/app/#work?view=list", ".wr", ".wr b"],
-  ["agents", "/app/#agents", ".chief-box", ".acard .ttl, .queue .ttl, .lane-l > span:last-child"],
-  ["stats", "/app/#stats", ".chart", ".chart h2, .stat-tiles .l"],
+  ["agents", "/app/#agents", ".acards section", ".acards h2, .acards [data-run] > span:first-child"],
+  ["stats", "/app/#stats", ".got li", ".got b, .costs th"],
   ["task", `/app/#task?key=${encodeURIComponent(KEY("T3"))}`, ".side .folds", ".side h2, .side b"],
   ["milestone", "/app/#milestone?key=" + encodeURIComponent(KEY("M1")), ".side ul", ".side h2, .side li a > span:first-child"],
   ["run", `/app/#run?key=${encodeURIComponent(KEY("T3"))}&run=R30`, "[data-part=facts]", ".lv h1, .lv-facts p"],
@@ -86,31 +81,6 @@ test("T1099 F-T1099-46, F-T1099-36, F-T1099-44, F-T1099-65, F-T1099-69: every ap
   assert.deepEqual(problems, []);
 });
 
-test("T1099 F-T1099-49: a run that ended on a product question reads needs you, in the question colour, not done and not red", async t => {
-  const base = await board(t, { question: true });
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: "dark", reducedMotion: "reduce" });
-  t.after(() => context.close());
-  await context.route("**/*", route => route.request().url().startsWith(`${base}/`) ? route.continue() : route.abort());
-  const page = await context.newPage();
-  await page.goto(`${base}/app/#agents`);
-  const bar = page.locator('.timeline .lanes .lbar[title^="implementer R90"]');
-  await bar.waitFor();
-  assert.match(await bar.getAttribute("title"), /^implementer R90 · needs you · /);
-  const colours = await page.evaluate(() => {
-    const colour = selector => getComputedStyle(document.querySelector(selector)).backgroundColor;
-    return { question: colour('.timeline .lanes .lbar[title^="implementer R90"]'), need: getComputedStyle(document.documentElement).getPropertyValue("--need").trim(), failed: colour(".legend .lbar.failed"), done: colour(".legend .lbar.done") };
-  });
-  const need = await page.evaluate(value => { const probe = document.createElement("i"); probe.style.color = value; document.body.append(probe); const rgb = getComputedStyle(probe).color; probe.remove(); return rgb; }, colours.need);
-  assert.equal(colours.question, need, "the bar has the question colour");
-  assert.notEqual(colours.question, colours.failed); assert.notEqual(colours.question, colours.done);
-  assert.ok((await page.locator(".timeline .legend li").allTextContents()).some(text => text.startsWith("needs you")), "the legend names the colour");
-  const card = page.locator("section.acard", { has: page.locator(".mono", { hasText: "lead · R20" }) });
-  await card.locator("button", { hasText: /ended helper/ }).click();
-  const tile = card.locator(".badge", { hasText: /^needs you$/ });
-  assert.equal(await tile.count(), 1, "the ended helper's badge says needs you");
-  assert.equal(await tile.evaluate(element => getComputedStyle(element).color), need, "in the question colour, not red");
-});
-
 test("T1159 (F-T1159-50): on a phone the board's shell is compact and never covers the page: the header ends in the top third of the screen (283 of 844 px before on macOS), scrolls away with the page, and keeps 44 px targets", async t => {
   const base = await board(t);
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "dark" });
@@ -129,12 +99,12 @@ test("T1159 (F-T1159-50): on a phone the board's shell is compact and never cove
   }
 });
 
-test("F-T1168-7: at 390 px each control on Now, Work and an open task is a 44 px touch target: chips, filters, tabs and buttons", async t => {
+test("F-T1168-7: at 390 px each control on Now, Work, Agents, Results and an open task is a 44 px touch target: chips, filters, tabs and buttons", async t => {
   const base = await board(t);
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "dark" });
   t.after(() => context.close());
   const page = await context.newPage();
-  for (const [name, path, ready] of [["now", "/app/#now", ".hero .q"], ["work", "/app/#work", ".ktabs"], ["work-list", "/app/#work?view=list", ".wr"], ["files", `/app/#task?key=${encodeURIComponent(KEY("T2"))}&tab=log`, ".log"], ["task", `/app/#task?key=${encodeURIComponent(KEY("T2"))}`, ".side .folds"]]) {
+  for (const [name, path, ready] of [["now", "/app/#now", ".hero .q"], ["work", "/app/#work", ".ktabs"], ["agents", "/app/#agents", ".acards section"], ["stats", "/app/#stats", ".got li"], ["work-list", "/app/#work?view=list", ".wr"], ["files", `/app/#task?key=${encodeURIComponent(KEY("T2"))}&tab=log`, ".log"], ["task", `/app/#task?key=${encodeURIComponent(KEY("T2"))}`, ".side .folds"]]) {
     await page.goto(`${base}${path}`);
     await page.locator(ready).first().waitFor();
     const small = await page.evaluate(() => [...document.querySelectorAll("button, select, input:not([type=radio], [type=checkbox]), summary, [role=tab], .chip")]

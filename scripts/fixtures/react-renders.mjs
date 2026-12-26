@@ -6,7 +6,7 @@ export function countRowRenders() {
   const idOf = node => {
     if (!(node instanceof Element)) return null;
     const own = IDS.find(name => node.hasAttribute(name));
-    if (own) return `${own.slice(5)} ${node.getAttribute(own)}${own === "data-run" ? ` ${node.getAttribute("data-task")}` : ""}`;
+    if (own) return `${own.slice(5)} ${node.getAttribute(own)}${own === "data-run" && node.hasAttribute("data-task") ? ` ${node.getAttribute("data-task")}` : ""}`;
     const link = node.tagName === "LI" ? node.querySelector(":scope > a[data-task]") : null;
     return link ? `task ${link.getAttribute("data-task")}` : null;
   };

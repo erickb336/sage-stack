@@ -28,7 +28,7 @@ function addRows(dir, table, rows) {
   appendFileSync(join(dir, `${table}.tsv`), rows.map(row => columns.map(column => row[column] ?? "").join("\t")).join("\n") + "\n");
 }
 
-async function board(t, { empty = false, judge = null } = {}) {
+async function board(t, { empty = false } = {}) {
   const dir = tempDir("sage-board-walkthrough-"), saved = process.env.SAGE_WORKTREES, now = new Date().toISOString();
   const at = hours => new Date(Date.parse(now) - hours * HOUR).toISOString();
   process.env.SAGE_WORKTREES = join(dir, "worktrees");
@@ -46,8 +46,6 @@ async function board(t, { empty = false, judge = null } = {}) {
     mkdirSync(join(logbook, "for-users"));
     writeFileSync(join(logbook, "for-users", "T1.md"), "- Each install gets the same files.\n- The lock file stays as it is.\n");
     writeFileSync(join(logbook, "reports", "R92.md"), "STATUS done\nRESULT ready. Sign-in shows one clear message when a session ends.\n");
-    if (judge) addRows(logbook, "runs", [{ id: "R52", task: "T11", role: "arena-judge", round: "0", status: "done", started: at(2), ended: at(1), chief: "C2" }]);
-    if (judge === "report") writeFileSync(join(logbook, "reports", "R52.md"), "STATUS done\nRESULT base A, with one graft from B.\n");
   }
   const stateDir = join(dir, "state"), stops = [];
   mkdirSync(stateDir);
@@ -73,7 +71,7 @@ const shoot = async (page, name) => { if (!SHOTS) return; mkdirSync(SHOTS, { rec
 
 test("T1126 S18: Work opens at its top", async t => {
   const w = await board(t), { page, problems } = await open(t, w, "/app/#agents", { height: 500 });
-  await page.locator(".acard").first().waitFor();
+  await page.locator(".acards section").first().waitFor();
   await page.evaluate(() => scrollTo(0, 400));
   await page.locator(".nav a[data-bar=work]").click();
   await page.locator(".kan [data-task]").first().waitFor();
@@ -92,28 +90,24 @@ test("T1126 S12, T1644: a merged task says first what changed for you, and where
   }
 });
 
-test("T1376: on Results the stop question draws above every card, in light and dark, and the tiles show the logbook disk use and the repair share", async t => {
+test("T1376: on Results the stop question draws above every card, in light and dark", async t => {
   const w = await board(t);
   for (const theme of ["dark", "light"]) {
     const { page, problems } = await open(t, w, `/app/#pair=${startLink(w.stateDir)}`), dialog = page.getByRole("dialog");
     await page.getByText(/^This browser is paired\./).waitFor();
     await page.goto(`${w.base}/app/#stats`);
-    await page.locator(".stat-tiles").waitFor();
-    const tile = label => page.locator(".stat-tiles .kpi", { has: page.locator(".l", { hasText: new RegExp(`^${label}$`) }) });
-    assert.match(await tile("logbook disk use").locator(".n").textContent(), /^\d+(\.\d)? (kB|MB)$/, "the sample logbook takes some disk");
-    assert.match(await tile("logbook disk use").locator(".h").textContent(), /^1 logbook on this Mac, /);
-    assert.match(await tile("needed a repair").locator(".h").textContent(), /A round is one repair of review or QA findings/);
+    await page.locator(".resultspage").waitFor();
     await page.getByRole("button", { name: "Board menu" }).click();
     if (theme === "light") await page.getByRole("button", { name: /^Light or dark/ }).click();
     assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), theme);
     await page.getByRole("button", { name: /^Stop the board/ }).click();
     await page.getByRole("heading", { name: "Stop the board?" }).waitFor();
     await shoot(page, `T1376-stop-over-stats-${theme}.png`);
-    const hits = await page.evaluate(() => [...document.querySelectorAll("main .kpi, main .chart")].map(card => {
+    const hits = await page.evaluate(() => [...document.querySelectorAll("main .nc")].map(card => {
       const box = card.getBoundingClientRect(), x = box.x + box.width / 2, y = box.y + 8;
       return y < innerHeight ? card.contains(document.elementFromPoint(x, y)) : null;
     }).filter(hit => hit !== null));
-    assert.ok(hits.length >= 6, `the cards in view: ${hits.length}`);
+    assert.ok(hits.length >= 2, `the cards in view: ${hits.length}`);
     assert.deepEqual(hits.filter(Boolean), [], `${theme}: no card draws over the question and its backdrop`);
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "detached" });
@@ -161,17 +155,6 @@ test("T1126 F-T1126-13: one long word in a lead's RESULT wraps, and neither the 
   }
 });
 
-test("T1126 F-T1126-10: the arena card links the judge's report only when the logbook keeps it", async t => {
-  for (const [judge, kept] of [["none", false], ["report", true]]) {
-    const w = await board(t, { judge }), { page, problems } = await open(t, w, "/app/#agents");
-    const said = page.locator('section.acard.arena[aria-label="Arena of Sample sync build, T11"] .ar-res');
-    await said.waitFor();
-    assert.equal(await said.getByRole("link", { name: "the judge's report R52" }).count(), kept ? 1 : 0);
-    assert.equal(/No report of R52/.test(await said.textContent()), !kept);
-    assert.deepEqual(problems, []);
-  }
-});
-
 test("T1159 F-T1159-45, F-T1159-44: a browser can pair before the first task, and a Copy that the browser blocks says so and shows the text", async t => {
   const w = await board(t, { empty: true }), { page, problems } = await open(t, w, "/app/");
   await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error("sample: blocked")); });
@@ -199,7 +182,7 @@ test("T1159 F-T1159-13: a damaged board-seen value in the browser shows no line 
 test("T1159 F-T1159-41, F-T1159-43: Back to Now from a page that the bar opened returns to the same scroll place", async t => {
   const w = await board(t), { page } = await open(t, w, "/app/#now", { width: 1440, height: 420 });
   await page.locator("[data-part=got] li").first().waitFor();
-  for (const [selector, opened] of [[".nav a[data-bar=agents]", ".chief-box"], [".nav a[data-bar=work]", ".kan [data-task]"]]) {
+  for (const [selector, opened] of [[".nav a[data-bar=agents]", ".acards section"], [".nav a[data-bar=work]", ".kan [data-task]"]]) {
     await page.evaluate(() => scrollTo(0, 160));
     await page.locator(selector).first().evaluate(link => link.click());
     await page.locator(opened).first().waitFor();
