@@ -58,6 +58,25 @@ A switch needs the exact phrase as the whole message. The hook removes the space
 
 **While Claude works.** A message that you send while Claude works counts as when you send it alone, also an on phrase: Claude Code gives the hook that message bare. In Codex, an off phrase counts at once, and an on phrase counts once Codex's record shows it ([Autopilot in Codex](codex.md#autopilot-in-codex)).
 
+## When sage cannot read or save the mode
+
+sage keeps the mode of each session in one small file. When it cannot use that file, a line in the chat tells you. A fault never turns a mode on.
+
+| The line says | What it means | What to do |
+| --- | --- | --- |
+| The hook "could not save the sage mode" | Your phrase switched nothing, and the mode is as it was before. After an off phrase, autopilot can still be on, and can still merge. | To stop the work now, press Esc. Then repair the folder that the line names, and send the phrase again. |
+| The hook "could not read the sage mode" | sage cannot tell which mode is on, and each phrase switches nothing until you repair it. While it cannot open the file, sage refuses each merge and push. When it can open the file, but the file is damaged and sage cannot write a new one, a merge or a push can still pass. | To be sure that nothing merges, press Esc. Then repair the folder and the file that the line names. When you were sending a phrase, send it again. |
+| The mode file "was damaged" | Sage mode and autopilot are now off, sage wrote a new file, and a phrase in that same message did not count. In a session that started in sage mode, or when the file still said that sage mode is on, sage refuses each merge and each push to main until you switch sage mode on or off. | Send `sage mode` alone to turn it on again, or `sage mode off` to go on without it. You see this line once. |
+
+To repair the folder:
+
+1. Check that the disk is not full.
+2. Make the folder yours to read and write: `chmod 700 <folder>`. When that folder does not exist, do this for the folder above it.
+3. When the line names a file, make it yours too: `chmod 600 <folder>/<file>`.
+4. When the line comes again, move that file to another place. It is then a link, a folder or a file that is too large. The session is then like a new one, with autopilot off.
+
+In Codex, one line covers both faults: the hook "could not read or save the sage mode".
+
 ## Start every session in sage mode
 
 By default, each new session starts with sage mode off. To start every new session of a project in sage mode, ask the chief to run:

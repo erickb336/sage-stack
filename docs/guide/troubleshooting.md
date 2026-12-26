@@ -6,6 +6,7 @@ Find what you see in the first column. For a question that this page does not an
 | --- | --- |
 | Sage mode did not switch on | Send `sage mode` alone, with no other words, then the request in a new message. Send `sage help` to see every phrase and whether sage mode is on ([The exact phrase](sage-mode.md#the-exact-phrase)). |
 | The chief says that your message was near a phrase | The hook found a phrase with other words, a question mark or a quote mark. Send the exact phrase alone. |
+| A line says that the sage hook could not read or save the sage mode, or that the mode file was damaged | Your phrase switched nothing. After an off phrase, press Esc to stop the work now. Then follow [When sage cannot read or save the mode](sage-mode.md#when-sage-cannot-read-or-save-the-mode). |
 | A new version of sage has no effect | Start a new session ([Update](install.md#update)). |
 | A merge "waits for review" | The project has `team_review=yes`, and no teammate with write access approved the head commit, or a teammate requested changes ([Team review on GitHub](team-review.md)). |
 | A push is refused because a commit has another email | Run `git fetch <remote>` and push again. If it is still refused, the agent runs the rewrite line of the refusal. A merge commit, a root commit or another person's commit goes to you ([The commit identity of agents](autopilot.md#the-commit-identity-of-agents)). |

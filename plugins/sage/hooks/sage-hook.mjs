@@ -135,6 +135,17 @@ function queueNote(input, state, out, slots) {
   return context(event, [given, ...notes].filter(Boolean).join("\n\n---\n\n"));
 }
 
+function startMode(input, state) {
+  if (CHIEF.test(input.agent_type ?? "") && !(state.sage === false && ["owner", "damaged"].includes(state.off))) state.sage = true;
+  if ("start" in state) return;
+  try { state.start = core.startsInSageMode(stateTool.storeDir(input.cwd ?? process.cwd())); } catch { state.start = false; }
+  if (state.start === true && state.sage === undefined) state.sage = true;
+}
+function modeAfterDamage(input, state) {
+  startMode(input, state);
+  return { sage: false, off: state.sage || state.off === "damaged" ? "damaged" : "owner", autopilot: false };
+}
+const refusalState = (input, state) => (input.hook_event_name === "PreToolUse" && state.off === "damaged" ? { ...state, sage: true, autopilot: false } : state);
 function handleEvent(input, state, slots) {
   const event = input.hook_event_name;
   const stoppedSessions = () => {
@@ -142,11 +153,7 @@ function handleEvent(input, state, slots) {
   };
   if (modePolicy.error) state.autopilot = false;
   const main = !agentEvent(input);
-  if (main && CHIEF.test(input.agent_type ?? "") && !(state.sage === false && state.off === "owner")) state.sage = true;
-  if (main && !("start" in state)) {
-    try { state.start = core.startsInSageMode(stateTool.storeDir(input.cwd ?? process.cwd())); } catch { state.start = false; }
-    if (state.start === true && state.sage === undefined) state.sage = true;
-  }
+  if (main) startMode(input, state);
 
   if (event === "UserPromptSubmit") {
     if (!main) return undefined;
@@ -1225,7 +1232,7 @@ function keepSageMode(native) {
 const stateDir = () => process.env.SAGE_HOOKS_STATE || join(process.env.SAGE_HOME || join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "sage"), ".hooks");
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url) && process.env.SAGE_HOOKS !== "off") {
-  let input, state;
+  let input, state, said, doing = "read";
   try {
     input = JSON.parse(readFileSync(0, "utf8"));
     if (input?.hook_event_name === "PreToolUse") core.startDeadline?.("claude", Date.now() - process.uptime() * 1000);
@@ -1234,22 +1241,26 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
       sessionEdge(input);
       process.exit(0);
     }
+    if (input.hook_event_name === "UserPromptSubmit" && !agentEvent(input) && !modePolicy.error) {
+      const { owner, text } = promptOf(input);
+      if (owner && text.trim()) said = text;
+    }
     const session = safe(input.session_id ?? "unknown");
     const file = join(stateDir(), `${session}.json`);
-    let fd;
+    let fd, text;
     try { fd = openSync(file, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0)); } catch (error) { if (error.code !== "ENOENT") throw error; }
     if (fd !== undefined) {
       try {
         const stat = fstatSync(fd);
         if (!stat.isFile() || stat.nlink !== 1) throw Error(`the hook state ${file} is not a regular file with one link`);
         if (stat.size > 1 << 20) throw Error(`the hook state ${file} is over 1 MB`);
-        const text = readFileSync(fd, "utf8");
+        text = readFileSync(fd, "utf8");
         try { state = JSON.parse(text); } catch {}
       } finally {
         closeSync(fd);
       }
     }
-    if (!state || typeof state !== "object" || Array.isArray(state)) state = {};
+    if (!state || typeof state !== "object" || Array.isArray(state)) state = text === undefined ? {} : { damaged: true };
     const keep = () => {
       mkdirSync(stateDir(), { recursive: true });
       const tmp = `${file}.${process.pid}`, save = () => writeFileSync(tmp, JSON.stringify(state), { flag: "wx" });
@@ -1263,18 +1274,30 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
       renameSync(tmp, file);
     };
     const before = JSON.stringify(state);
-    let output = handle(input, state, slotsFor(join(stateDir(), "slots"), session, Date.now(), input.session_id ?? null));
-    if (JSON.stringify(state) !== before) keep();
+    let output;
+    if (said && (state.damaged || modePolicy.readModeFile(() => state).damaged)) {
+      state = modeAfterDamage(input, state);
+      keep();
+      output = { systemMessage: modePolicy.MODE_DAMAGED, ...context(input.hook_event_name, modePolicy.MODE_DAMAGED_NOTE) };
+    } else {
+      doing = "save";
+      output = handle(input, refusalState(input, state), slotsFor(join(stateDir(), "slots"), session, Date.now(), input.session_id ?? null));
+      if (JSON.stringify(state) !== before) keep();
+    }
+    doing = undefined;
     const linked = await core.boardLinkStop?.(input, { budgetMs: BOARD_LINK_WAIT_MS });
     if (linked) output = { ...output, decision: "block", reason: [output?.reason, linked.reason].filter(Boolean).join("\n\n") };
     if (output) process.stdout.write(JSON.stringify(output));
     beat(input, state, session);
   } catch (e) {
     if (input?.hook_event_name === "PreToolUse") {
-      const refused = state && !state.sage && !OURS.test(input.agent_type ?? "") ? undefined : fault(input, e);
+      const refused = state && !refusalState(input, state).sage && !OURS.test(input.agent_type ?? "") ? undefined : fault(input, e);
       if (refused) process.stdout.write(JSON.stringify(refused));
     } else if (input && ["SubagentStart", "SubagentStop", "PostToolUse", "PostToolUseFailure", "Stop"].includes(input.hook_event_name)) {
       process.stderr.write(`sage: agent slots could not be updated (${e?.message ?? e}); reserved capacity stays charged.\n`);
+    } else if (said && (doing === "read" || (doing && modePolicy.switchOf(said)))) {
+      const file = doing === "read" ? `${safe(input.session_id ?? "unknown")}.json` : undefined;
+      process.stdout.write(JSON.stringify({ systemMessage: modePolicy.modeFault({ dir: stateDir(), file, message: said, what: doing }) }));
     }
   }
 }

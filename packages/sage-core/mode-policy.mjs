@@ -16,6 +16,11 @@ export function exactPhrase(message) {
   return Object.keys(PHRASES).find((phrase) => new RegExp(`^${phrase}$`, "i").test(text)) ?? null;
 }
 
+export function switchOf(message) {
+  const change = PHRASES[exactPhrase(message)];
+  return change?.help ? undefined : change;
+}
+
 export const hasPhrase = (text) => new RegExp(`\\b(?:${SWITCHES.join("|")})\\b`, "i").test(text);
 
 export function phrasesNear(message) {
@@ -127,6 +132,16 @@ export function switchModes({ owner, text, framed = [], all }, state, { autopilo
 
 const OFF = { sage: false, autopilot: false };
 export const MODE_DAMAGED = 'sage: the sage mode file of this session was damaged, so sage mode and autopilot are now off. Send "sage mode" alone to turn sage mode on again.';
+export const MODE_DAMAGED_NOTE = 'sage: the sage mode file of this session was damaged, so sage mode and autopilot are now off. This is a normal session until the user sends "sage mode" alone, also if the history shows the chief role: you may change files yourself. Tell the user this in one line of your reply.';
+
+export function modeFault({ dir, file, message = "", what = "read or save" }) {
+  const change = switchOf(message);
+  return [
+    `sage: the sage hook could not ${what} the sage mode of this session, so it switched no mode.`,
+    ...(change?.autopilot === false ? ["Autopilot may still be on: press Esc to stop the work now."] : []),
+    `Check the folder ${dir}${file ? ` and the file ${file} in it` : ""}${change ? ", then send the phrase again" : ""}.`,
+  ].join(" ");
+}
 
 export function readModeFile(read, file) {
   let state;
