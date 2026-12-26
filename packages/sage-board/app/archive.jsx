@@ -38,7 +38,7 @@ async function send(kind, project) {
   if (result.ok) undoTimer = setTimeout(() => state.note === note && set({ note: null }), UNDO_MS);
 }
 
-export const RestoreHint = () => <button type="button" className="btn" onClick={() => openPanel("pair")}>Pair this browser to restore it</button>;
+const RestoreHint = () => <button type="button" className="btn" onClick={() => openPanel("pair")}>Pair this browser to restore it</button>;
 export function RestoreButton({ project, primary, after }) {
   const { busy } = useArchive(), writes = useAccess();
   if (writes !== "paired") return null;
