@@ -43,7 +43,7 @@ const act = (page, selector, type = null) => page.evaluate(([selector, type]) =>
   requestAnimationFrame(look);
 }), [selector, type]);
 const FILTER = ".find input", ON_WORK = [["the task that a card opens", ".kan a[data-task]"], ["Esc on an open task", "body", "Escape"], ["the first letter in the filter of the board", FILTER, "a"], ["the second letter", FILTER, "ap"], ["the filter cleared", FILTER, ""],
-  ["the list", ".pillopt[href*=list]"], ["the task that a row opens", ".wr"], ["Esc on an open task of the list", "body", "Escape"], ["the first letter in the filter of the list", FILTER, "a"], ["the filter of the list cleared", FILTER, ""], ["the board from the list", ".pillopt:not([href*=list])"]];
+  ["the list", ".tools a[href*=list]"], ["the task that a row opens", ".wr"], ["Esc on an open task of the list", "body", "Escape"], ["the first letter in the filter of the list", FILTER, "a"], ["the filter of the list cleared", FILTER, ""], ["the board from the list", ".tools a:not([href*=list])"]];
 try {
   let { server, origin } = await start();
   await server.ready();

@@ -5,7 +5,7 @@ import { buildSync } from "esbuild";
 export const APP_SOURCE = "packages/sage-board/app";
 export const APP_CORE = ["packages/sage-core/state-words.mjs", "packages/sage-core/board-page.mjs"];
 export const BUILT_NAME = /^(?:app|vendor)-[A-Z0-9]{8}\.(?:js|css)$/;
-export const BUDGET = { vendor: 256_000, script: 220_900, style: 56_800 };
+export const BUDGET = { vendor: 256_000, script: 185_000, style: 50_000 };
 const LICENCE_FILES = ["LICENSE", "LICENSE.md", "LICENSE.txt", "LICENSE-MIT.txt"];
 export const MARKDOWN_SOURCE = "packages/sage-board/markdown.mjs";
 export const MARKDOWN_BUDGET = 160_000;
