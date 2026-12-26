@@ -44,6 +44,12 @@ export async function open(t, { origin, now }, { hash = "", width = 1440, height
   if (seen) await context.addInitScript(at => localStorage.setItem("board-seen", at), new Date(now - seen * 3_600_000).toISOString());
   await context.addInitScript(countRowRenders);
   await context.addInitScript(() => {
+    let every = window.setInterval;
+    const ticks = [], kept = (run, ms, ...rest) => { if (ms === 60_000) ticks.push(run); return every(run, ms, ...rest); };
+    Object.defineProperty(window, "setInterval", { get: () => kept, set: next => { every = next; } });
+    window.boardTick = () => { for (const run of ticks) run(); };
+  });
+  await context.addInitScript(() => {
     const Stream = window.EventSource;
     window.boardFrames = [];
     window.EventSource = class extends Stream {
@@ -73,6 +79,11 @@ export async function openPaired(t, f, folders, hash = "") {
   await page.getByRole("button", { name: "Close" }).click();
   if (hash) await page.goto(`${f.origin}/app/${hash}`);
   return page;
+}
+export async function minutesLater(page, at, minutes) {
+  await page.clock.setFixedTime(new Date(at.getTime() + minutes * 60_000));
+  await page.evaluate(() => window.boardTick());
+  await nextFrame(page);
 }
 export const hashOf = page => page.evaluate(() => location.hash);
 export const nextFrame = page => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));

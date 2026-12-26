@@ -81,8 +81,10 @@ function Choices({ need, archived, full, children }) {
     const digit = place < 3 ? place + 1 : undefined;
     return <button type="button" key={option} className={`b${option === need.recommendation ? " first" : ""}`} disabled={off} data-key={digit} aria-label={label && `${label}: ${controlsShown(option)}`} onClick={() => isDesign(need) && option === DESIGN_OPTIONS[1] ? full.write("") : choose(i)}>{label ?? controlsShown(option)}{digit && <kbd aria-hidden="true">{digit}</kbd>}</button>;
   };
+  const refused = last?.refused && <NotSent answer={last}>{canAnswer && last.refused.again && <button type="button" className="b" disabled={off} onClick={() => choose(last.option, last.words, last.need)}>Try again</button>}</NotSent>;
+  if (isDesign(need) && !full) return <>{refused}<div className="btns">{children}</div></>;
   return <>
-    {last?.refused && <NotSent answer={last}>{canAnswer && last.refused.again && <button type="button" className="b" disabled={off} onClick={() => choose(last.option, last.words, last.need)}>Try again</button>}</NotSent>}
+    {refused}
     {words !== null && canAnswer ? <div className="words">
       <label><b>{DESIGN_OPTIONS[1]}</b><br /><span className="muted">Your words go with your answer.</span><textarea autoFocus value={words} maxLength={WORDS_MAX} rows={3} onChange={event => full.write(event.target.value)} /></label>
       <div className="btns"><button type="button" className="b first" disabled={off || !words.trim()} onClick={() => choose(need.options.indexOf(DESIGN_OPTIONS[1]), words)}>Send</button><button type="button" className="b" onClick={() => full.write(null)}>Back</button></div>
@@ -101,9 +103,10 @@ function Choices({ need, archived, full, children }) {
 
 export function Ask({ need, task, archived = false, full }) {
   const writes = useAccess(), next = nextStep(need), link = useNeedsLink();
-  const more = need.gate && !full && <a className="lnk" href={link({ q: need.key })}>{writes === "paired" && !next ? "See the costs first" : "Read the full question"}</a>;
-  if (need.gate && isDesign(need) && !full) return <div className="btns"><a className="b first" href={link({ q: need.key, file: "design" })}>Open the design to answer</a></div>;
-  if (next) return <div className="btns"><b>{next}</b>{more || !full && task && <a className="lnk" href={taskLink(task.key)}>{task.pr ? "See the checks first" : "Open the task"}</a>}</div>;
+  const design = need.gate && isDesign(need) && !full;
+  const more = design ? <a className="b first" href={link({ q: need.key, file: "design" })}>Open the design to answer</a>
+    : need.gate && !full && <a className="lnk" href={link({ q: need.key })}>{writes === "paired" && !next ? "See the costs first" : "Read the full question"}</a>;
+  if (next && !design) return <div className="btns"><b>{next}</b>{more || !full && task && <a className="lnk" href={taskLink(task.key)}>{task.pr ? "See the checks first" : "Open the task"}</a>}</div>;
   return <Choices key={need.key} need={need} archived={archived} full={full}>{more}</Choices>;
 }
 

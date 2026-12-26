@@ -17,3 +17,4 @@ export function ago(from, to) {
   if (minutes < 48 * 60) return `${Math.round(minutes / 60)} h ago`;
   return `${Math.round(minutes / 1440)} days ago`;
 }
+export const askedText = (at, now) => `asked ${ago(at, now)}`;

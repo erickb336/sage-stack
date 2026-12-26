@@ -49,16 +49,16 @@ Two marks are not states:
 
 ## The board in the browser
 
-<img alt="The page Now with SAMPLE DATA: your work now with one row for each task, the question that needs you with its two answers, the projects, and what you got today." src="../assets/board-light.png#gh-light-mode-only" width="100%">
-<img alt="The page Now with SAMPLE DATA: your work now with one row for each task, the question that needs you with its two answers, the projects, and what you got today." src="../assets/board-dark.png#gh-dark-mode-only" width="100%">
+<img alt="The page Now with SAMPLE DATA: your work now with one time line for each task, the question that needs you with its two answers, the task that is next to finish, the projects, and what you got today." src="../assets/board-light.png#gh-light-mode-only" width="100%">
+<img alt="The page Now with SAMPLE DATA: your work now with one time line for each task, the question that needs you with its two answers, the task that is next to finish, the projects, and what you got today." src="../assets/board-dark.png#gh-dark-mode-only" width="100%">
 
 The board opens on **Now**, and shows its last saved read at once, with its age, while it reads again. The bar has five pages:
 
 | Page | What it answers |
 | --- | --- |
-| **Now** | What needs me, what moves, and what did I get today? |
+| **Now** | What needs me, what finishes next, and what did I get today? |
 | **Needs you** | Which questions and problems wait for me, what does each answer lead to, and what does it cost? |
-| **Work** | Where is each task, and why does it wait? It has a board and a list. |
+| **Work** | Where is each task, and why does it wait? It has four views: Board, List, Time and Order. |
 | **Agents** | Which agents run now, for which chief, and on what? |
 | **Results** | What was merged, and how much agent time and how many tokens did it take? |
 
@@ -80,9 +80,47 @@ The word at the top right says how fresh the page is: "live", "from 14:05, updat
 ### Now
 
 - **Needs you:** the oldest question in full, with its answers in a paired browser, the chief's pick first. A question that you cannot answer here says where to do it, for example "Merge it in the chief's chat." A problem shows here when no question waits, for example "Slow uploads stopped", with what happened and a request to copy for the chief.
-- **Your work now:** each started task that is not done, first those with a problem, then those that wait for you, then those that move. A row says "no agent works on it now" when nothing moves the task, and after one day also when the last activity was. The numbers below the rows count each task by its agents, also a task that waits for you: "Tasks moving" has an agent at work, and "No agent" is started and has none.
+- **Your work now:** each started task that is not done, first those with a problem, then those that wait for you, then those that move. Each row has a [time line](#the-time-line-of-a-task). A row says "no agent works on it now" when nothing moves the task, and after one day also when the last activity was.
+- **The numbers below the rows** count each task by its agents, also a task that waits for you: "Tasks moving" has an agent at work, and "No agent" is started and has none.
+- **Next to finish:** the task whose [likely finish](#the-likely-finish) ends first, and the two after it. A task that is on hold or in repair says so here too. When no task has a range, the card says why, for example "2 tasks wait for you and 1 waits for an agent", with a link to the tasks.
 - **Projects:** a click on a project filters the board.
 - **What you got today:** each task that was done today, with the first line of its pull request's text for users that says what changed. A line shows where you looked last in this browser.
+
+### The time line of a task
+
+Now, the view Time and an open task show the same time line. The line "now" moves each minute.
+
+| Mark | What it shows |
+| --- | --- |
+| a low grey bar | An agent plans. |
+| a full blue bar | An agent builds. |
+| a pink bar with a thin line in it | An agent reviews. |
+| a thin line below them | The lead of the task works. A lead that builds alone shows only this line. |
+| amber stripes | The task waits for you. |
+| red stripes | The work stopped. |
+| a dashed box | No agent works on the task. |
+| a dotted line, then a box of thin stripes | The task has a likely finish. The box goes from the earliest time to the latest. |
+
+A bar with a cut left edge started before the first time on the line. A box that fades at the right edge goes on after the last time. The words beside the name give the full range.
+
+An open task also gives the time of each step in words. "Build 1 h 6 min and again since 11:42" means that the earlier builds took 1 h 6 min, and that a new one runs since 11:42.
+
+### The likely finish
+
+"25 min to 2.6 h left" says how much longer the task will take when the agents work without a stop. It comes from the finished tasks of the same size in the same project, from the same step on:
+
+- The board leaves out the tasks that took less time than this task has already used.
+- Of the others, the range leaves out the shortest fifth and the longest fifth. So a task can finish before the range or after it.
+- The time that a task waited for you, or had no agent, does not count.
+
+| The words | What they mean |
+| --- | --- |
+| "25 min to 2.6 h left" | The likely finish, in steps of 5 minutes. |
+| "no estimate yet" | Fewer than 8 finished tasks compare with this one. |
+| "likely finish not known" | The board cannot read when the earlier tasks finished. |
+| "longer than usual" | The task took longer than each finished task of its size. |
+| "waits for you" | Your answer comes first, so there is no range. |
+| "no agent works on it now" | An agent must start first, so there is no range. |
 
 ### Needs you
 
@@ -140,18 +178,18 @@ The board has a column for each step of a task:
 
 | Column | What is in it |
 | --- | --- |
-| **Up next** | Tasks that did not start. A card says what it waits for, or why it cannot start. |
+| **Up next** | Tasks that did not start, and tasks that wait for another task. A card says "free to start", what it waits for, or why it cannot start. |
 | **Plan** | The chief and its agents settle what to build. |
 | **Build** | Agents build it, repair it or look for the cause of a problem. A task on hold stays here. |
 | **Review** | Reviews, tests and the merge check. "Ready to merge" shows only when the merge check agrees. |
-| **Done today** | What was merged or concluded today. "Earlier results" opens Results. |
+| **Done today** | What was merged or concluded today, and an older task that still has a question for you. "Earlier results" opens Results. |
 
 A task keeps its column when it waits for you. Its card turns amber, says "Needs you" and shows the question. In each column, the cards come in this order:
 
 1. the tasks that need you;
 2. a problem, or a task that cannot start;
 3. a repair;
-4. the tasks that move, the newest activity first;
+4. the tasks that move, the nearest likely finish first. A card shows its range;
 5. the tasks with no agent, the longest quiet time first. These cards have a dashed edge.
 
 In Up next, the priority comes first, then the tasks that others wait for. A long column shows its first cards. "Show 4 more, 2 with no agent" says what is below, and a card of the first three groups is never there.
@@ -164,9 +202,24 @@ In Up next, the priority comes first, then the tasks that others wait for. A lon
 
 **The filter** finds a task by any word on its card, on its line or in the title of its group, and also by its number, pull request, priority, kind or chief: `T32`, `#28`, `P0`, `bug-fix`, `Codex`.
 
-- The words of a state count together: `in review` finds the tasks in review, and `not started` those that did not start.
+- The words of a state count together: `in review` finds the tasks in review, and `up next` those that are next.
 - Each more word finds fewer tasks: `in review checkout`.
-- The board shows only the open tasks and those done today. When the filter also finds others, it says so, for example "1 more match is only in the list", with a link that opens the list with the same filter.
+- A view shows only some tasks: for example, the board shows the open tasks and those done today. When the filter also finds others, it says so, for example "1 more match is only in the list", with a link that opens the list with the same filter.
+
+**Time** shows each started task on one time line, for 7 hours or 7 days. The 7 days also show the tasks that are done, and how long each one took. A long list shows its first rows, and "Show 40 more" adds the next ones.
+
+<img alt="The view Time of the page Work, with SAMPLE DATA: one time line for each started task, with its steps, the time that it waited for you, and its likely finish." src="../assets/board-work-time-light.png#gh-light-mode-only" width="100%">
+<img alt="The view Time of the page Work, with SAMPLE DATA: one time line for each started task, with its steps, the time that it waited for you, and its likely finish." src="../assets/board-work-time.png#gh-dark-mode-only" width="100%">
+
+**Order** shows what waits for what. "Free to start" comes first: these tasks wait for nothing. Then each milestone has its tasks from left to right, with "then" between a task and those that wait for it.
+
+- A wait for a task of another milestone names that milestone.
+- Each open task that did not start is here, also one that waits for your approval of its milestone.
+- A started task is here only when it waits for another task or for you, or when another task waits for it. After your answer, it stays until the chief takes the answer. The view Time shows the other started tasks.
+
+<img alt="The view Order of the page Work, with SAMPLE DATA: the tasks that are free to start, then two milestones with their tasks from left to right." src="../assets/board-work-order.png" width="100%">
+
+The address keeps the view, so a reload, Back and a bookmark open it again.
 
 ### A task or a milestone
 
@@ -177,6 +230,7 @@ A click on a task opens it beside the page, so you keep your place. Esc, Back or
 It shows, in this order:
 
 - the state in one sentence, and the step;
+- its [time line](#the-time-line-of-a-task), the time of each step and the [likely finish](#the-likely-finish);
 - the question that waits for you, which you can [answer there](#act-from-the-board), or the problem with a request to copy for the chief;
 - the agents at work now. When none works, it gives a request to copy: "No agent works on task T13 "Map colours" in Sample shop. Go on with it, or tell me what stops it.";
 - for a done task, what changed for you;

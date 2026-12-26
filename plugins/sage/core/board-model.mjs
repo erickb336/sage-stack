@@ -3,7 +3,7 @@ import { basename, isAbsolute } from "node:path";
 import { READ_LIMIT, githubRepository, hookProvider, outsideCounts } from "./board-reader.mjs";
 import { HOLD_OPTIONS, LINE, PRIORITIES, TASK_KINDS, boardAnswer, findingMoveOf, gateDigest, openGate, maxAgents, mayRun, optionsOf, proposalOf, queueOrder } from "./logbook-fields.mjs";
 import { ENDED, MET, breakdownGate, dead, gateLines, lostWhy, milestoneName, milestoneWordOf, namedText, progressOf, progressText, releasesOf, shownGraph, shownMilestoneState, shownWaits, waitGraph, waitsOf } from "./milestone-rules.mjs";
-import { AGENT_WORD, MOVED_COPY, TABLE_FACTS, chiefName, isKnown, taskWord } from "./state-words.mjs";
+import { MOVED_COPY, TABLE_FACTS, agentWord, chiefName, isKnown, taskWord } from "./state-words.mjs";
 import { AGENT_QUIET_MS, agentFlag, agentFlagAt, flagRank, needsLook, usualTop } from "./agent-flag.mjs";
 import { offerOf, replaceOf } from "./chiefs.mjs";
 import { boardChiefs } from "./chief-live.mjs";
@@ -13,13 +13,13 @@ import { DESIGN_GATE } from "./design-copy.mjs";
 import { WRITERS } from "./role-policy.mjs";
 import { createStateTool } from "./state.mjs";
 import { taskNames } from "./task-name.mjs";
+import { time } from "./board-page.mjs";
 const DONE = ["merged", "concluded"], DESIGN = ["designing", "awaiting-you"];
 export const inDesign = task => DESIGN.includes(task.state);
-const CLEAN = { checks: "checks-pass", "code-review": "review-clean", "security-review": "security-clean", "ux-review": "ux-clean", qa: "qa-pass", "evidence-review": "evidence-clean" };
+const CLEAN = { __proto__: null, checks: "checks-pass", "code-review": "review-clean", "security-review": "security-clean", "ux-review": "ux-clean", qa: "qa-pass", "evidence-review": "evidence-clean" };
 const CHIEF_FIXES = ["merge-refused", "checks-fail", "qa-fail"];
-const FAILED = { checks: ["checks-fail"], qa: ["qa-fail"], "code-review": ["findings"], "security-review": ["findings"], "ux-review": ["findings"], "evidence-review": ["findings"] };
-const RUN_ROLE = { "code-review": "code-reviewer", "security-review": "security-reviewer", "ux-review": "ux-reviewer" };
-const time = value => Number.isFinite(Date.parse(value)) ? Date.parse(value) : null;
+const FAILED = { __proto__: null, checks: ["checks-fail"], qa: ["qa-fail"], "code-review": ["findings"], "security-review": ["findings"], "ux-review": ["findings"], "evidence-review": ["findings"] };
+const RUN_ROLE = { __proto__: null, "code-review": "code-reviewer", "security-review": "security-reviewer", "ux-review": "ux-reviewer" };
 let scope = null;
 const memo = fn => {
   let kept, at;
@@ -70,8 +70,8 @@ function briefFields(text) {
   }
   return { goal: fields.GOAL?.trim() || null, acceptance: fields.ACCEPTANCE?.trim() || null };
 }
-const ROLE_WORD = { checks: "checks", "code-review": "code review", "security-review": "security review", "ux-review": "UX review", qa: "QA", "evidence-review": "evidence review" };
-const PART = { done: "done", failed: "fail", pending: "wait", unknown: "unknown" };
+const ROLE_WORD = { __proto__: null, checks: "checks", "code-review": "code review", "security-review": "security review", "ux-review": "UX review", qa: "QA", "evidence-review": "evidence review" };
+const PART = { __proto__: null, done: "done", failed: "fail", pending: "wait", unknown: "unknown" };
 const PLANNING = ["framed", "designing", "awaiting-you"];
 const BEFORE_REVIEW = [...PLANNING, "briefed", "building", "held", "replan"];
 const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
@@ -91,7 +91,7 @@ function clockOf(started, now, lastActivity) {
 }
 export const runClock = (started, now, lastActivity) => clockOf(started, now, lastActivity).clock;
 
-const PHASE = {
+const PHASE = { __proto__: null,
   framed: ["plan", "agent", false], designing: ["plan", "agent", true], "awaiting-you": ["plan", "owner", true],
   briefed: ["build", "agent", false], building: ["build", "agent", true], held: ["build", "chief", true], replan: ["build", "chief", true],
   reviewing: ["review", "agent", true], repairing: ["repair", "agent", true], verifying: ["merge", "chief", false],
@@ -121,12 +121,12 @@ function stepLine(task, runs) {
   else if ((problems.length || task.moved) && who === "owner") who = "chief";
 
   const reviewName = i => build ? `review cycle ${i} of ${required}` : required > 1 ? `evidence review ${i} of ${required}` : "the evidence review";
-  const NAME = { plan: task.state === "designing" ? "the design" : "the plan", build: build ? "the build" : "the investigation", review: reviewName(at + 1), repair: `repair round ${round} of ${rounds}`, merge: build ? "the merge" : "the conclusion" };
-  const actor = list => and([...new Set(list.map(run => `the ${AGENT_WORD[run.role] ?? run.role}`))]);
+  const NAME = { __proto__: null, plan: task.state === "designing" ? "the design" : "the plan", build: build ? "the build" : "the investigation", review: reviewName(at + 1), repair: `repair round ${round} of ${rounds}`, merge: build ? "the merge" : "the conclusion" };
+  const actor = list => and([...new Set(list.map(run => `the ${agentWord(run.role)}`))]);
   const ago = run => { const clock = run.clock.text; return /^\d/.test(clock) ? `${clock} ago` : clock.startsWith("since ") ? `on ${clock.slice(6)}` : "at a time that is not recorded"; };
-  const runText = run => needsLook(run.flag) ? `For the ${AGENT_WORD[run.role] ?? run.role} (run ${run.id}), ${run.flag.why}${/[.?!]$/.test(run.flag.why) ? "" : "."}`
-    : `The ${AGENT_WORD[run.role] ?? run.role} (${run.evidence?.data.provider ? `${run.evidence.data.provider}, ` : ""}run ${run.id}) is at work. It started ${ago(run)}.${run.flag ? ` ${cap(run.flag.why)}.` : ""}`;
-  const queueText = run => `The ${AGENT_WORD[run.role] ?? run.role} (run ${run.id}) waits for an agent slot: place ${run.place} in the project's queue. It starts when a running agent ends.`;
+  const runText = run => needsLook(run.flag) ? `For the ${agentWord(run.role)} (run ${run.id}), ${run.flag.why}${/[.?!]$/.test(run.flag.why) ? "" : "."}`
+    : `The ${agentWord(run.role)} (${run.evidence?.data.provider ? `${run.evidence.data.provider}, ` : ""}run ${run.id}) is at work. It started ${ago(run)}.${run.flag ? ` ${cap(run.flag.why)}.` : ""}`;
+  const queueText = run => `The ${agentWord(run.role)} (run ${run.id}) waits for an agent slot: place ${run.place} in the project's queue. It starts when a running agent ends.`;
   const heldAt = gate ? `Held at gate ${gate.id} (the question above).` : task.moved ? MOVED : null;
   const status = who === "owner" ? "need" : problems.length ? "blocked" : failed.length ? "fail" : who === "agent" ? flagged.length ? partOfRun(flagged[0]) : live.length ? "run" : started ? "idle" : "wait" : who === "chief" ? "idle" : "done";
   const agentDetail = idle => flagged.length ? runText(flagged[0]) : live.length ? runText(live[0]) : queued.length ? queueText(queued[0]) : idle;
@@ -181,7 +181,7 @@ function stepLine(task, runs) {
 
   const name = step === "review" ? NAME.review : NAME[step] ?? "";
   const needs = reasons.length ? reasons.map(reason => `${reason.text}${reason.recommendation ? `${reason.text.includes(LINE) ? LINE : " "}I recommend: ${reason.recommendation}` : ""}`).join(reasons.some(reason => reason.text.includes(LINE)) ? LINE : " ") : null;
-  const CHIEF = {
+  const CHIEF = { __proto__: null,
     held: () => `${task.hold === "round" ? `Held after ${plural(Number(task.round) || 0, "repair round")} that did not make it clean.` : "Held by the chief."}${kept ? ` You answered gate ${answered.id}: ${HOLD_OPTIONS[2]}.` : answered ? ` You answered gate ${answered.id}, so the chief moves it on.` : ""}`,
     replan: () => `The last repair round did not fix its findings, so the task needs a new plan.${answered ? ` You answered gate ${answered.id}.` : ""}`,
     "awaiting-you": () => `You answered gate ${answered.id}. The chief moves the design on.`,
@@ -189,7 +189,7 @@ function stepLine(task, runs) {
     verified: () => merge?.review ? merge.text : build ? `Verified. Autopilot merges ${task.pr ? `PR ${task.pr}` : "it"}.` : "Verified. The chief concludes it.",
   };
   CHIEF["pr-ready"] = CHIEF.verified;
-  const IDLE = { framed: "In the backlog. No agent works on it.", briefed: `Briefed. No agent works on ${NAME.build} yet.` };
+  const IDLE = { __proto__: null, framed: "In the backlog. No agent works on it.", briefed: `Briefed. No agent works on ${NAME.build} yet.` };
   const noHead = build && reviewing && !head ? " The board does not know the PR's last commit." : "";
   const nowText = who === "done" ? { merged: build ? "Merged." : "Done.", concluded: build ? "Closed with no merge." : "Concluded. The report went to you.", abandoned: "Abandoned." }[state]
     : problems.length ? problems.map(problem => problem.text).join(" ")
@@ -203,7 +203,7 @@ function stepLine(task, runs) {
 
   const pending = reviewing && judged ? cycles[at].steps.find(item => item.status === "pending") : null;
   const after = at + 1 < required ? reviewName(at + 2) : NAME.merge;
-  const NEXT = {
+  const NEXT = { __proto__: null,
     framed: route.includes("design") ? "The design." : `${cap(NAME.build)}.`,
     designing: "The design goes to you. It waits for your answer only when it changes what you see or data that you keep.",
     "awaiting-you": answered ? `The chief briefs ${NAME.build}.` : `${cap(NAME.build)} is briefed after your answer.`,
@@ -221,10 +221,10 @@ function stepLine(task, runs) {
     verified: build ? "Done after the merge." : "The conclusion. The report comes to you.",
   };
   NEXT["pr-ready"] = NEXT.verified;
-  const AFTER = { replan: "The chief briefs it again after your answer.", "awaiting-you": `${cap(NAME.build)} is briefed after your answer.` };
+  const AFTER = { __proto__: null, replan: "The chief briefs it again after your answer.", "awaiting-you": `${cap(NAME.build)} is briefed after your answer.` };
   const next = who === "done" || task.moved ? null : gate ? AFTER[state] ?? `${cap(name)} ${started ? "goes on" : "starts"} after your answer.` : NEXT[state];
   const made = { build, investigate: route.includes("investigate") };
-  if (!route.length) return { steps: [], current: null, name: null, ...made, cycles: null, now: needs ? { needs: true, text: needs } : { needs: false, stale: false, text: NO_ROUTE }, next: null };
+  if (!route.length || state !== task.state) return { steps: [], current: null, name: null, ...made, cycles: null, now: needs ? { needs: true, text: needs } : { needs: false, stale: false, text: route.length ? taskWord(task).reason : NO_ROUTE }, next: null };
   return { steps, current: step, name: name || null, ...made, cycles: { clean: judged ? cycles.filter(clean).length : null, required }, now: needs ? { needs: true, text: needs } : { needs: false, stale: ["stale", "lost"].includes(status), text: nowText }, next };
 }
 const NO_ROUTE = "The logbook records no route for this task, so the board shows no steps.";
@@ -247,7 +247,7 @@ const waitsFor = (task, graph) => shownWaits(task, graph).map(wait =>
   wait.odd ? { odd: true, met: false, never: true }
   : wait.milestone ? { breakdown: { id: wait.milestone.id, gate: wait.milestone.gate ?? null, pilot: wait.milestone.pilot, state: wait.milestone.state, gateFound: !!wait.milestone.gateFound, ...(wait.milestone.missing && { missing: true }), ...(wait.milestone.named !== undefined && { named: wait.milestone.named }) }, met: false, never: ["dropped", "lost"].includes(wait.milestone.state) }
   : { id: wait.id, state: wait.state ?? null, pilot: !!wait.pilot, met: MET.includes(wait.state), never: dead(wait.state) || !!wait.loop, ...(wait.loop && { loop: true }) });
-const BREAKDOWN_WAIT = {
+const BREAKDOWN_WAIT = { __proto__: null,
   proposed: (id, gate) => `your approval of ${milestoneName({ id }, true)} (gate ${gate})`,
   changing: (id, gate) => `the new breakdown of ${milestoneName({ id }, true)}: you asked for changes (gate ${gate})`,
   dropped: (id, gate) => `the breakdown of ${milestoneName({ id }, true)}, which you dropped (gate ${gate})`,
@@ -409,7 +409,7 @@ function holderOf(project, task, label) {
 }
 
 function unknownChief(task, runs, label) {
-  const run = task.chief ? runs.find(run => run.status === "running" && run.chief === task.chief && run.clock.stale) : null;
+  const run = task.chief && !ENDED.includes(task.state) ? runs.find(run => run.status === "running" && run.chief === task.chief && run.clock.stale) : null;
   return run ? { kind: "chief-unknown", text: `The owning chief, ${label(task.chief)}, may have stopped: ${run.id} shows no change for over 24 h.`, recommendation: "if it stopped, any free session can take the task: sage pickup." } : null;
 }
 
@@ -507,7 +507,7 @@ function projectGroups(sources) {
   return { groups, notes };
 }
 
-const PLAIN = { EACCES: "has no read permission", EPERM: "has no read permission", ENOENT: "is missing", EISDIR: "is a folder, not a file", ELOOP: "is a link, which the board does not follow", EMFILE: "cannot open now, because too many files are open" };
+const PLAIN = { __proto__: null, EACCES: "has no read permission", EPERM: "has no read permission", ENOENT: "is missing", EISDIR: "is a folder, not a file", ELOOP: "is a link, which the board does not follow", EMFILE: "cannot open now, because too many files are open" };
 function plainProblem(message) {
   const coded = /^([a-z][\w .-]*): (E[A-Z]+)$/.exec(message) ?? /^()(E[A-Z]+)$/.exec(message);
   if (!coded) return message;

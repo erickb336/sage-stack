@@ -14,23 +14,24 @@ import { editTable } from "./fixtures/logbook-edit.mjs";
 import { DAMAGED, OVER_LIMIT, board, hashOf, nextFrame, open, openPaired, repainted } from "./fixtures/now-page.mjs";
 
 const SHOP = "sample-shop-5a0b1c", NOTES = "sample-notes-6b1c2d", MAPS = "sample-maps-7c2d3e", key = (project, id) => `shared/${project}/${id}`, q = encodeURIComponent;
-const hero = page => page.locator("[data-part=needs]"), rowsOf = page => page.locator("[data-part=work] .nrow");
+const hero = page => page.locator("[data-part=needs]"), rowsOf = page => page.locator("[data-part=work] .trow");
 const lines = async locator => (await locator.allInnerTexts()).map(text => text.replace(/\s*\n\s*/g, " | "));
 
 test("T1631 Now: the question in full with its choices, then each task in the order of what needs you, the projects and what you got today", async t => {
   const page = await open(t, await board(t, "question"));
   await hero(page).waitFor();
-  assert.deepEqual(await page.locator("main h2").allTextContents(), ["Needs you", "Your work now", "Projects", "What you got today"]);
+  assert.deepEqual(await page.locator("main h2").allTextContents(), ["Needs you", "Your work now", "Next to finish", "Projects", "What you got today"]);
   assert.equal(await hero(page).locator(".q").textContent(), "Can a viewer copy a shared list into their own lists?", "the oldest question comes first");
   assert.equal(await hero(page).locator(".pill").textContent(), "1 of 3 · asked 3 h ago");
-  assert.deepEqual(await lines(rowsOf(page)), ["Shared lists | waits for you", "Crash reports | waits for you", "Start page | waits for you", "Slow uploads | in Build", "Search filters | in Build", "Checkout fix | in Review", "Price alerts | fixing a problem", "Map colours | in Review · no agent works on it now · last activity 3 days ago"].map(line => assertedStep(line)));
-  assert.deepEqual(await lines(page.locator("[data-part=work] .counts > div")), ["Tasks moving | 5", "No agent | 6", "Not started | 2", "Done today | 3"]);
+  assert.deepEqual((await lines(rowsOf(page))).map(line => line.split(" | ").slice(0, 2).join(" | ")), ["Shared lists | waits for you", "Crash reports | waits for you", "Start page | waits for you", "Price alerts | fixing a problem · no estimate yet", "Slow uploads | no estimate yet", "Search filters | no estimate yet", "Checkout fix | no estimate yet", "Map colours | no agent works on it now · last activity 3 days ago"]);
+  const heard = await rowsOf(page).locator(".sr").allTextContents();
+  assert.match(heard[0], /^, now in Plan\. Waits for you since \d\d:\d\d$/);
+  assert.match(heard[3], /^, now in Build\. Build since \d\d:\d\d, Lead since \d\d:\d\d$/);
+  assert.deepEqual(await lines(page.locator("[data-part=work] .counts > div")), ["Tasks moving | 5", "No agent | 6", "Up next | 2", "Done today | 3"]);
   assert.deepEqual(await lines(page.locator("[data-part=projects] li")), ["Sample maps | 1 moving, 3 with no agent, 0 done today | 1 question", "Sample notes | 2 moving, 1 with no agent, 1 done today | 1 question", "Sample shop | 2 moving, 2 with no agent, 2 done today | 1 question"]);
   assert.match((await lines(page.locator("[data-part=got] li")))[0], /^Order emails \| \d\d:\d\d \| Sample shop · Buyers get one email for each order\. Before, some got two\.$/);
   assert.match(await page.title(), /^\(3\) Now/);
 });
-const STEPS = { "waits for you": "Plan", "in Build": "Build", "in Review": "Review", "fixing a problem": "Build" };
-function assertedStep(line) { const [name, text] = line.split(" | "); return `${name} | ${text} | , now in ${STEPS[text.split(" · ")[0]]}`; }
 
 test("T1631 states: calm, no agent at work, a stopped agent, an unread logbook, the first visit and each project archived", async t => {
   const page = async state => { const shown = await open(t, await board(t, state)); await shown.locator("[data-part]").first().waitFor(); return shown; };
@@ -48,7 +49,7 @@ test("T1631 states: calm, no agent at work, a stopped agent, an unread logbook, 
   const damaged = await page("damaged");
   assert.match(await damaged.locator(".banner").innerText(), /^The board cannot read all of Sample notes\. This page leaves out its agents\.\s+Copy a request for the chief$/);
   assert.equal(await hero(damaged).locator(".q").textContent(), "Nothing that the board can read needs you.");
-  assert.deepEqual((await lines(rowsOf(damaged).filter({ hasText: "Crash reports" }))), ["Crash reports | in Build | , now in Build"]);
+  assert.deepEqual((await lines(rowsOf(damaged).filter({ hasText: "Crash reports" }))), ["Crash reports | agents not known | , now in Build."]);
   assert.equal(await damaged.getByText(/cannot (?:read|say|see)/).count(), 1, "F-T1631-17: the page says it once");
   assert.equal(await damaged.locator(".nav .ct").count(), 0);
   assert.equal((await lines(damaged.locator("[data-part=projects] li")))[1], "Sample notes | 1 done today | a problem", "the board does not count tasks with no agent when it cannot read the agents");
@@ -254,7 +255,7 @@ test("T1631 repaint: one changed task draws only its row, and a read with no cha
   await row.waitFor(); await f.server.idle(); await nextFrame(page);
   const start = await page.evaluate(() => window.boardCommits.length);
   editTable(join(f.logbooks, folder), "tasks", rows => { rows.find(item => item.id === id).name = "A new name"; return rows; });
-  await page.locator(".nrow b", { hasText: "A new name" }).waitFor();
+  await page.locator(".trow b", { hasText: "A new name" }).waitFor();
   await f.server.idle(); await nextFrame(page);
   assert.deepEqual(await repainted(page, start), [`task ${task}`]);
 });
@@ -304,10 +305,10 @@ test("F-T1631-40: each card of Now keeps the same space above its buttons, and i
 test("F-T1631-12: with few tasks, the rows and the counts of Your work now stay together", async t => {
   const page = await open(t, await board(t, "question"), { hash: `#now?p=${NOTES}` });
   await rowsOf(page).first().waitFor();
-  const at = await page.locator("[data-part=work] :is(.nrow, .counts)").evaluateAll(all => all.map(item => item.getBoundingClientRect()).map(({ top, bottom, height }) => ({ top, bottom, height })));
+  const at = await page.locator("[data-part=work] :is(.trow, .counts)").evaluateAll(all => all.map(item => item.getBoundingClientRect()).map(({ top, bottom, height }) => ({ top, bottom, height })));
   assert.equal(at.length, 4);
-  assert.ok(at.slice(0, 3).every(row => row.height <= 60), JSON.stringify(at));
-  assert.ok(at.slice(1).every((row, i) => row.top - at[i].bottom <= 24), JSON.stringify(at));
+  assert.ok(at.slice(0, 3).every(row => row.height <= 80), JSON.stringify(at));
+  assert.ok(at.slice(1).every((row, i) => row.top - at[i].bottom <= 72), JSON.stringify(at));
 });
 
 test("F-T1631-13: on a first visit, the first screen of each page shows an example that is marked as one", async t => {
@@ -316,7 +317,7 @@ test("F-T1631-13: on a first visit, the first screen of each page shows an examp
     const page = await open(t, f, { hash, width, height }), example = page.locator(`[data-example=${bar === "now" ? "work" : bar}]`), at = `${hash}, ${width} px`;
     await page.locator("[data-part=start]").waitFor();
     const end = width === 390 ? (await page.locator(".nav").boundingBox()).y : height;
-    for (const part of [example.locator(".ex", { hasText: "EXAMPLE" }), example.locator(".nrow, .q").first()]) { const { y, height: tall } = await part.boundingBox(); assert.ok(y + tall <= end, `${at}: ends at ${y + tall}, the screen ends at ${end}`); }
+    for (const part of [example.locator(".ex", { hasText: "EXAMPLE" }), example.locator(".trow, .nrow, .q").first()]) { const { y, height: tall } = await part.boundingBox(); assert.ok(y + tall <= end, `${at}: ends at ${y + tall}, the screen ends at ${end}`); }
     await page.context().close();
   }
 });
