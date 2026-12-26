@@ -21,20 +21,19 @@ const CAPTION_PX = { gif: 44, tour: 16 };
 const sizesOf = tour => { const px = CAPTION_PX[tour ? "tour" : "gif"], band = Math.round(px * 3.25); return { px, band, canvas: { width: VIEW.width + 2 * MARGIN, height: VIEW.height + BAR + band + 2 * MARGIN } }; };
 const FFMPEG_HELP = "The walkthrough needs ffmpeg 6 or later to write the GIF and the video. Install it (macOS: brew install ffmpeg; Debian or Ubuntu: sudo apt-get install ffmpeg), or give its path in FFMPEG.";
 const CAPTIONS = {
-  1: ["1", "Overview", "where every task and milestone stands"],
-  2: ["2", "Needs you", "the questions that wait for your answer"],
+  1: ["1", "Now", "what moves, and what you got today"],
+  2: ["2", "Needs you", "the question that waits for your answer"],
   3: ["3", "A task", "its state, its next step and its agents"],
 };
 export const TOUR_CAPTIONS = {
-  1: ["1", "Overview", "where every task and milestone stands"],
-  2: ["2", "Needs you", "the questions that wait for your answer"],
-  3: ["3", "Sessions", "each chief's session: live, quiet or ended"],
-  4: ["4", "Tasks", "every task, by milestone, priority, chief or state"],
-  5: ["5", "A task", "its state, its next step and its agents"],
-  6: ["6", "Agents", "each chief, its leads and their helpers, against the limits"],
-  7: ["7", "Pull requests", "each open PR, by what happens next"],
-  8: ["8", "Stats", "merged PRs, agent time and tokens of the last 8 weeks"],
-  9: ["9", "Archive", "the projects that you put away, ready to restore"],
+  1: ["1", "Now", "what needs you, what moves and what you got today"],
+  2: ["2", "Needs you", "the question that waits for your answer"],
+  3: ["3", "Work", "every task, by milestone, priority, chief or state"],
+  4: ["4", "A task", "its state, its next step and its agents"],
+  5: ["5", "Agents", "each chief, its leads and their helpers, against the limits"],
+  6: ["6", "Pull requests", "each open PR, by what happens next"],
+  7: ["7", "Results", "merged PRs, agent time and tokens of the last 8 weeks"],
+  8: ["8", "Archive", "the projects that you put away, ready to restore"],
 };
 const THEMES = {
   dark: { bg: "#0d1117", bar: "#16161b", line: "#2c2c34", text: "#8e8e98", cursor: "#fff", outline: "#111", shadow: "" },
@@ -103,14 +102,6 @@ const CAPTION = ({ cap, dark, px }) => {
     part("b", label, "font-weight:650"), part("span", text, `color:${dark ? "#a3a3ad" : "#52525b"}`));
 };
 
-function writePickupSample(logbooks, now) {
-  const file = join(logbooks, "sample-app-abc123", "decisions.tsv"), at = new Date(Date.parse(now) - 3 * 3_600_000).toISOString();
-  const [head, ...rows] = readFileSync(file, "utf8").trimEnd().split("\n"), columns = [...head.split("\t"), "handover"];
-  const handover = { from: "C3", to: "C1", fromProvider: "claude", toProvider: "claude", reason: "no heartbeat", since: at, tasks: ["T4", "T21"], lost: ["R12"], queued: [], gates: [] };
-  const pickup = { at, task: "", decision: "pick-up from C3 (claude) to C1: tasks T4, T21; lost runs R12; its session stopped (no heartbeat)", why: "pick-up", handover: JSON.stringify(handover) };
-  writeFileSync(file, [columns.join("\t"), ...rows.map(row => `${row}\t`), columns.map(column => pickup[column] ?? "").join("\t")].join("\n") + "\n");
-}
-
 const ARCHIVED = { folder: "sample-notes-d4e5f6", name: "Sample notes" };
 function writeArchivedSample(logbooks, now) {
   const dir = join(logbooks, ARCHIVED.folder), from = join(logbooks, "sample-app-abc123"), daysAgo = days => new Date(Date.parse(now) - days * 86_400_000).toISOString();
@@ -152,13 +143,12 @@ async function film(page, base, shot, st) {
   const files = new Map(), { play, box, moveCamera, moveCursor, caption: show } = director(page, shot, st), caption = key => show(CAPTIONS[key]);
   await page.context().route(`${base}/__walk/*`, route => route.fulfill({ status: 200, contentType: "image/png", body: readFileSync(files.get(new URL(route.request().url()).pathname.split("/").pop())) }));
 
-  await page.goto(`${base}/app/#overview`);
-  await page.locator("main h1", { hasText: "Overview" }).first().waitFor();
+  await page.goto(`${base}/app/#now`);
+  await page.locator("[data-part=needs]").waitFor();
   await page.mouse.move(-10, -10);
   await page.waitForTimeout(500);
-  const needs = await box(page.locator("section, div", { has: page.locator("h2", { hasText: "Needs you" }) }).filter({ hasText: "Can a viewer copy" }).last());
-  const question = await box(page.locator("main a", { hasText: "Can a viewer copy a shared list" }).first());
-  const taskLink = page.locator("main a", { hasText: "T10 · Sample sync design" }).first(), link = await box(taskLink);
+  const needs = await box(page.locator("[data-part=needs]")), question = await box(page.locator("[data-part=needs] button[data-key]").first());
+  const taskLink = page.locator("[data-part=work] a", { hasText: "Sample sync design" }), link = await box(taskLink);
   files.set("first.png", await shot());
 
   await play(1.0);
@@ -168,7 +158,9 @@ async function film(page, base, shot, st) {
   await moveCamera(onNeeds, 0.9, e => { st.cursor.x = mix(start.x, q.x, e * 0.35); st.cursor.y = mix(start.y, q.y, e * 0.35); });
   await moveCursor(q, 0.45);
   await play(1.1);
-  await moveCursor(onScreen(onNeeds, { x: link.x + link.w * 0.45, y: link.y + link.h / 2 + 3 }), 0.6);
+  const onLink = { x: link.x + link.w * 0.45, y: link.y + link.h / 2 + 3 };
+  await moveCamera({ s: 1, tx: 0, ty: 0 }, 0.6);
+  await moveCursor(onLink, 0.6);
   await play(0.2);
   st.cursor.press = true; st.ring = { x: st.cursor.x, y: st.cursor.y, r: 8, a: 0.9 };
   await shot();
@@ -179,7 +171,7 @@ async function film(page, base, shot, st) {
   const heading = page.locator("main h1", { hasText: "Sample sync design" });
   await heading.waitFor();
   await page.waitForTimeout(300);
-  const clicked = { ...st.cursor }, from = { x: link.x + link.w * 0.45, y: 150 };
+  const clicked = { ...st.cursor }, from = { x: onLink.x, y: 150 };
   st.cam = { s: 1, tx: 0, ty: 0 };
   Object.assign(st.cursor, from);
   st.fade = { src: `${base}/__walk/before.png`, a: 1 };
@@ -229,41 +221,41 @@ async function tourFilm(page, base, shot, st) {
     await play(2.6);
     await moveCamera(whole, 0.7);
   };
-  const nav = hash => page.locator(`nav a[href="#${hash}"]`);
+  const nav = name => page.locator(`.nav a[data-bar=${name}]`);
 
-  await page.goto(`${base}/app/#overview`);
-  await page.locator("main h1", { hasText: "Overview" }).first().waitFor();
+  await page.goto(`${base}/app/#now`);
+  await page.locator("[data-part=needs]").waitFor();
   await page.mouse.move(-10, -10);
   await page.waitForTimeout(500);
   st.scroll = 0;
   await play(2.5);
-  await zoomOn(page.locator("section.card", { has: page.locator("#needs-h") }), 2);
-  await zoomOn(page.locator("section.card.sessions"), 3);
+  await zoomOn(page.locator("[data-part=needs]"), 2);
 
-  await visit(nav("tasks"), "Tasks", 4);
+  await visit(nav("work"), "Work", 3);
   await play(2);
   await scroll(320, 1.6);
   await play(1.5);
-  await visit(page.locator("main a", { hasText: "Sample sync design" }).first(), "Sample sync design", 5);
+  await visit(page.locator("main a", { hasText: "Sample sync design" }).first(), "Sample sync design", 4);
   await play(3.5);
 
-  await visit(nav("agents"), "Agents", 6);
+  await visit(nav("agents"), "Agents", 5);
   await play(2);
   await scroll(420, 1.8);
   await play(2);
-  await visit(nav("pull-requests"), "Pull requests", 7);
+  await visit(nav("work"), "Work", 3);
+  await visit(page.locator(".pills a", { hasText: "Pull requests" }), "Work", 6);
   await play(3.5);
-  await visit(nav("stats"), "Stats", 8);
+  await visit(nav("results"), "Results", 7);
   await play(2);
   await scroll(360, 1.6);
   await play(2);
 
-  await click(nav("overview"), () => page.locator("main h1", { hasText: "Overview" }).first().waitFor());
-  await caption(TOUR_CAPTIONS[9]);
-  await click(page.locator("header .picker"), () => page.locator(".pick-menu summary", { hasText: "Archived" }).waitFor());
-  await click(page.locator(".pick-menu summary", { hasText: "Archived" }), () => page.locator(".pick-menu").getByText(ARCHIVED.name).first().waitFor());
+  const panel = name => page.getByRole("dialog", { name });
+  await click(page.getByRole("button", { name: "Board menu" }), () => panel("Board").waitFor());
+  await caption(TOUR_CAPTIONS[8]);
+  await click(page.getByRole("button", { name: /^Projects/ }), () => panel("Projects").waitFor());
   await play(1.5);
-  await click(page.locator(".pick-menu").getByText(ARCHIVED.name).first(), () => page.locator("header .picker", { hasText: "archived" }).waitFor());
+  await click(panel("Projects").locator("a", { hasText: ARCHIVED.name }), () => page.locator(".onebtn", { hasText: ARCHIVED.name }).waitFor({ state: "attached" }));
   await play(3.5);
 }
 
@@ -306,7 +298,7 @@ export async function record({ theme = "dark", tour = false, fps = FPS, browserP
 
     const now = new Date().toISOString();
     writeShowcaseLogbook(dir, now, process.env.SAGE_WORKTREES);
-    if (tour) { writeArchivedSample(join(dir, "logbooks"), now); writePickupSample(join(dir, "logbooks"), now); }
+    if (tour) { writeArchivedSample(join(dir, "logbooks"), now); }
     const stateDir = join(dir, "board-state");
     mkdirSync(stateDir, { mode: 0o700 });
     server = quietBoard({
@@ -330,7 +322,7 @@ export async function record({ theme = "dark", tour = false, fps = FPS, browserP
     const scenes = [];
     const shot = async () => {
       if (!await page.evaluate(DRAW, st)) await page.waitForFunction(() => document.getElementById("walk-fade").complete);
-      const seen = await page.evaluate(() => ({ text: document.body.innerText, heading: document.querySelector("main h1")?.textContent ?? "", project: document.querySelector("header .picker")?.textContent ?? "" }));
+      const seen = await page.evaluate(() => ({ text: document.body.innerText, heading: document.querySelector("main h1")?.textContent ?? "", project: document.querySelector(".onebtn")?.textContent ?? "" }));
       refuseLocalText(seen.text, local);
       const scene = { caption: st.cap.parts[1], heading: seen.heading, project: seen.project };
       if (JSON.stringify(scene) !== JSON.stringify(scenes.at(-1))) scenes.push(scene);

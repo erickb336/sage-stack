@@ -1,0 +1,83 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { PairBox, StopBoard, useAccess } from "./actions.jsx";
+import { ArchivePage, RestoreButton, askArchive } from "./archive.jsx";
+import { listLink } from "./address.js";
+import { Icon } from "./icons.jsx";
+import { KeyList } from "./keys.jsx";
+import { closePanel, openPanel, usePanel } from "./panel.js";
+import { controlsShown } from "./task.jsx";
+import { atLeast, clock, plural } from "./time.js";
+import { unseen } from "../../sage-core/board-page.mjs";
+import { WHAT_IS_THIS } from "../../sage-core/state-words.mjs";
+
+const Item = ({ to, label, children }) => <button type="button" className="mi" onClick={() => openPanel(to)}><span>{label}{children && <small>{children}</small>}</span><span aria-hidden="true">›</span></button>;
+
+function Menu({ all, theme, flip }) {
+  const paired = useAccess() === "paired", archived = all?.projects.filter(project => project.archived).length;
+  return <div className="mlist">
+    <button type="button" className="mi" onClick={flip}><span>Light or dark</span><span className="mono">{theme}</span></button>
+    {all && <Item to="projects" label="Projects">{plural(all.projects.length - archived, "project")}{archived > 0 && `, ${archived} archived`}</Item>}
+    <Item to="keys" label="Keys" />
+    <Item to="pair" label="This browser">{paired ? "Paired. You can answer here." : "Only reads. Pair it to answer here."}</Item>
+    {all && <Item to="about" label="About this board" />}
+    <Item to="stop" label="Stop the board">The chiefs and their agents keep working</Item>
+  </div>;
+}
+
+function Projects({ all, page, path }) {
+  const [find, setFind] = useState(""), words = find.trim().toLowerCase(), paired = useAccess() === "paired";
+  const questions = new Map(page.projects.map(item => [item.key, item.questions])), asks = project => project.archived ? project.needs : questions.get(project.key), found = all.projects.filter(project => project.name.toLowerCase().includes(words));
+  const row = project => (
+    <li key={project.key}>
+      <a className="mi" href={listLink(path, project.key)} onClick={closePanel} data-project={project.key}><span>{controlsShown(project.name)}<small className={asks(project) ? "am" : undefined}>{asks(project) ? plural(asks(project), "question") : unseen([project]) ? "" : plural(project.open, "open task")}</small></span></a>
+      {project.archived ? <RestoreButton project={project} /> : <button type="button" className="lnk" aria-label={`Archive ${project.name}`} onClick={() => askArchive(project.key)}>Archive</button>}
+    </li>
+  );
+  const live = found.filter(project => !project.archived), archived = found.filter(project => project.archived);
+  return <>
+    <input type="search" value={find} onChange={event => setFind(event.target.value)} placeholder="Find a project" aria-label="Find a project" />
+    <ul className="mlist">{!words && <li><a className="mi" href={listLink(path)} onClick={closePanel}>All projects</a></li>}{live.map(row)}</ul>
+    {!found.length && <p className="muted">No project matches.</p>}
+    {archived.length > 0 && <><h3>Archived</h3><ul className="mlist">{archived.map(row)}</ul>{!paired && <p className="muted">Pair this browser to restore a project.</p>}</>}
+  </>;
+}
+
+function About({ all, now }) {
+  const [book] = all.agents;
+  return <>
+    <p>{WHAT_IS_THIS}</p>
+    <dl className="kv">
+      <div><dt>Reads</dt><dd>The records that the chiefs keep on this Mac. It asks no other site.</dd></div>
+      <div><dt>Last read</dt><dd>{clock(all.at, now)}</dd></div>
+      {book && <div><dt>Agent places</dt><dd>{atLeast(book.mac, unseen(all.projects, "runs"))} of {book.limit} in use on this Mac</dd></div>}
+    </dl>
+  </>;
+}
+
+const PAGES = {
+  menu: ["Board", Menu],
+  projects: ["Projects", Projects],
+  keys: ["Keys", KeyList],
+  pair: ["This browser", PairBox],
+  about: ["About this board", About],
+  stop: ["Stop the board?", () => <StopBoard keep={closePanel} />],
+  archive: [project => `Archive ${project.name}?`, ArchivePage],
+};
+
+function Dialog({ name, projectKey, all, ...rest }) {
+  const dialog = useRef(null), heading = useRef(null), access = useAccess(), project = all?.projects.find(item => item.key === projectKey), [title, Page] = PAGES[name];
+  useLayoutEffect(() => { const box = dialog.current; box.showModal(); return () => box.close(); }, []);
+  useEffect(() => { heading.current.focus(); }, [name, access]);
+  return (
+    <dialog className="panel" ref={dialog} aria-labelledby="panel-h" onClose={closePanel} onClick={event => { if (event.target === dialog.current) closePanel(); }}>
+      <div className="panel-top">{name === "menu" ? <span /> : <button type="button" className="b" onClick={() => openPanel("menu")}>‹ Board</button>}<button type="button" className="icb" aria-label="Close" onClick={closePanel}><Icon name="close" /></button></div>
+      <div className="panel-in"><h2 id="panel-h" ref={heading} tabIndex={-1}>{typeof title === "string" ? title : title(project)}</h2><Page all={all} project={project} tasks={all?.tasks} {...rest} /></div>
+    </dialog>
+  );
+}
+
+export function Panel(props) {
+  const open = usePanel();
+  useEffect(() => { addEventListener("hashchange", closePanel); return () => removeEventListener("hashchange", closePanel); }, []);
+  return open && <Dialog name={open.name} projectKey={open.key} {...props} />;
+}

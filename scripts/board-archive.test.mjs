@@ -133,17 +133,14 @@ test("T1137: a paired browser archives and restores a shared, a Claude-only and 
     all = await readModel(w, all => projectOf(all, name).archived, `${name} shows archived`, join(w.dirs[name], "config.json"));
     assert.equal(projectOf(all, name).list, "archived");
     assert.ok(Date.parse(projectOf(all, name).archivedAt) > 0, "the board reads the archive date from the decisions row");
-    assert.equal(projectOf(all, name).welcome, null);
     assert.deepEqual(projectOf(all, name).kept, { tasks: 1, milestones: 0, findings: 0, answers: 0 });
-    assert.equal(projectOf(all, name).archives, 1, "the board counts each archive, so each restore has its own Welcome back");
 
     const restored = await call(w.port, "/api/restore", { headers, body: { project: key } });
     assert.equal(restored.status, 200, restored.text);
     assert.match(restored.json.text, /^Restored: the project takes new tasks and runs/);
     assert.equal(configOf(w.dirs[name]).archived, undefined);
     assert.deepEqual(archiveRows(w.dirs[name]), ["project archived", "project restored"]);
-    all = await readModel(w, all => !projectOf(all, name).archived && projectOf(all, name).welcome, `${name} shows restored`, join(w.dirs[name], "config.json"));
-    assert.ok(Date.parse(projectOf(all, name).welcome) >= Date.parse(projectOf(all, name).archivedAt), "Welcome back names the restore, after the archive");
+    all = await readModel(w, all => !projectOf(all, name).archived, `${name} shows restored`, join(w.dirs[name], "config.json"));
   }
 });
 
@@ -183,44 +180,30 @@ test("T1137: a provider write reaches only the logbook that its checkout locates
     assert.match(done.text, /only the owner's commands|only to archive or restore/);
   }
 
-  const UNNAMED = /^This logbook does not name its checkout, so the board cannot check that the write reaches this project's own logbook\. Ask the chief in this project's own chat to archive it\.$/;
-  const OTHER = /^The checkout that this logbook names uses another logbook now, so the board does not write this one\./;
+  const UNSURE = /^The board cannot tell which folder this project uses now, so it saved nothing\. Ask the chief in this project's own chat to archive it\.$/;
   const stray = join(claudeRoot, "stray-abc123");
   mkdirSync(stray);
   writeFileSync(join(stray, "tasks.tsv"), "id\ttitle\n");
   writeFileSync(join(stray, "checkout.txt"), `${w.checkouts.harbor}\n`);
-  assert.match(write("stray-abc123").text, OTHER, "a folder whose checkout locates another logbook is refused, and the refusal says so");
+  assert.match(write("stray-abc123").text, UNSURE, "a folder whose checkout locates another logbook is refused, and the refusal says so");
   assert.equal(configOf(w.dirs.harbor).archived, undefined, "the other project's logbook stays as it was");
   assert.equal(existsSync(join(stray, "config.json")), false);
 
   rmSync(join(stray, "checkout.txt"));
   symlinkSync(join(w.dirs.harbor, "checkout.txt"), join(stray, "checkout.txt"));
-  assert.match(write("stray-abc123").text, UNNAMED, "a checkout.txt that is a link is refused");
+  assert.match(write("stray-abc123").text, UNSURE, "a checkout.txt that is a link is refused");
 
-  assert.match(write(harbor, ["config", "archived=yes"], join(w.env.CODEX_HOME, "sage")).text, UNNAMED, "the folder of a Claude logbook under the Codex root is refused");
-  assert.match(write(basename(w.dirs.lantern)).text, UNNAMED, "a shared project's folder under a provider root is refused");
+  assert.match(write(harbor, ["config", "archived=yes"], join(w.env.CODEX_HOME, "sage")).text, UNSURE, "the folder of a Claude logbook under the Codex root is refused");
+  assert.match(write(basename(w.dirs.lantern)).text, UNSURE, "a shared project's folder under a provider root is refused");
 
   writeFileSync(join(w.dirs.harbor, "moved.json"), "{}\n");
-  assert.match(write(harbor).text, OTHER, "a logbook that moved to the shared root is an old copy, and the board does not write it");
+  assert.match(write(harbor).text, UNSURE, "a logbook that moved to the shared root is an old copy, and the board does not write it");
   rmSync(join(w.dirs.harbor, "moved.json"));
   assert.equal(configOf(w.dirs.harbor).archived, undefined);
 
   const done = write(harbor);
   assert.equal(done.code, 0, done.text);
   assert.equal(configOf(w.dirs.harbor).archived, true);
-});
-
-test("T1137: Welcome back ends when a run starts after the restore", async t => {
-  const w = await withChanges(t), headers = await pair(w);
-  let all = await readModel(w, all => projectOf(all, "harbor"), "the board shows harbor");
-  const key = projectOf(all, "harbor").key;
-  assert.equal(projectOf(all, "harbor").welcome, null, "a project that was never archived has no Welcome back");
-  assert.equal((await call(w.port, "/api/archive", { headers, body: { project: key } })).status, 200);
-  assert.equal((await call(w.port, "/api/restore", { headers, body: { project: key } })).status, 200);
-  all = await readModel(w, all => projectOf(all, "harbor").welcome, "Welcome back shows", join(w.dirs.harbor, "config.json"));
-  claude.sage(["run", "add", "T1", "--role", "implementer", "--branch", "sage/t1-sample", "--project", w.checkouts.harbor], w.inClaude);
-  all = await readModel(w, all => projectOf(all, "harbor").welcome === null, "Welcome back ends", join(w.dirs.harbor, "runs.tsv"));
-  assert.ok(projectOf(all, "harbor").archivedAt);
 });
 
 test("T1137: a project with a Claude and a Codex logbook archives in both; when one refuses, the reply names the part that landed", async t => {
@@ -244,21 +227,21 @@ test("T1137: a project with a Claude and a Codex logbook archives in both; when 
   assert.equal(configOf(twin).archived, true, "the Claude logbook landed");
 });
 
-test("F-T1137-2: a provider logbook without checkout.txt is refused with its true cause and the chat route; a checkout that is gone keeps the old text", async t => {
+test("F-T1137-2: a provider logbook without checkout.txt is refused with its true cause and the chat route; a checkout that is gone has its own cause", async t => {
   const w = await world(t), headers = await pair(w), shared = w.env.SAGE_SHARED_HOME, claudeRoot = join(w.env.CLAUDE_CONFIG_DIR, "sage"), harbor = basename(w.dirs.harbor);
   const told = readFileSync(join(w.dirs.harbor, "checkout.txt"), "utf8");
   rmSync(join(w.dirs.harbor, "checkout.txt"));
   const all = await readModel(w, all => projectOf(all, "harbor"), "the board shows harbor"), key = projectOf(all, "harbor").key;
   const refused = await call(w.port, "/api/archive", { headers, body: { project: key } });
   assert.equal(refused.status, 409, refused.text);
-  assert.equal(refused.json.text, "This logbook does not name its checkout, so the board cannot check that the write reaches this project's own logbook. Ask the chief in this project's own chat to archive it.");
-  assert.doesNotMatch(refused.json.text, /No checkout of this project is on this Mac/, "the checkout is on this Mac: only the logbook does not name it");
+  assert.equal(refused.json.text, "The board cannot tell which folder this project uses now, so it saved nothing. Ask the chief in this project's own chat to archive it.");
+  assert.doesNotMatch(refused.json.text, /not on this Mac/, "the checkout is on this Mac: only the logbook does not name it");
   assert.equal(configOf(w.dirs.harbor).archived, undefined, "the refusal stays: nothing changed");
   assert.match(ownerWrite({ shared, folder: harbor, argv: ["config", "archived=no"], root: claudeRoot }, w.env).text, /Ask the chief in this project's own chat to restore it\.$/, "a restore names the restore");
 
   writeFileSync(join(w.dirs.harbor, "checkout.txt"), `${join(w.base, "gone")}\n`);
   assert.equal(ownerWrite({ shared, folder: harbor, argv: ["config", "archived=yes"], root: claudeRoot }, w.env).text,
-    "No checkout of this project is on this Mac, so the board cannot write its logbook. Ask the chief in this project's own chat to archive it.", "a checkout that is gone keeps the old text, where it is true");
+    "This project's folder is not on this Mac, so the board saved nothing. Ask the chief in this project's own chat to archive it.", "a checkout that is gone has its own cause");
   writeFileSync(join(w.dirs.harbor, "checkout.txt"), told);
   assert.equal((await call(w.port, "/api/archive", { headers, body: { project: key } })).status, 200, "with its checkout.txt back, the board archives harbor");
 });
@@ -290,7 +273,7 @@ test("F-T1137-12: the server records no answer or other write for an archived pr
   for (const [job, write] of [["answer", body], ["undo", { logbook: need.logbook, gate: "G1" }], ["name", { logbook: need.logbook, chief: "C1", name: "Sample" }]]) {
     const refused = await call(w.port, `/api/${job}`, { headers, body: write });
     assert.equal(refused.status, 409, `${job}: ${refused.text}`);
-    assert.equal(refused.json.text, "lantern is archived, so the board records no answer or other write for it. Restore it first, then try again. Nothing changed.");
+    assert.equal(refused.json.text, "This project is archived. Restore it first, then try again.");
   }
   assert.equal(gates(), before, "the answer did not reach the logbook");
   assert.equal((await call(w.port, "/api/restore", { headers, body: { project: key } })).status, 200);

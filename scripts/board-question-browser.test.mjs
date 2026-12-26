@@ -15,7 +15,7 @@ import { quietBoard } from "./fixtures/quiet-board.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
 
 const chromium = requireBrowser();
-const APP = loadBoardApp(new URL("../plugins/sage/board/app/#overview", import.meta.url).pathname);
+const APP = loadBoardApp(new URL("../plugins/sage/board/app/", import.meta.url).pathname);
 const SHOTS = process.env.BOARD_SHOTS ?? null;
 let browser;
 before(async () => { browser = await chromium.launch(); });
@@ -94,16 +94,16 @@ async function openBoard(t, viewport = { width: 1440, height: 1000 }, { refuse, 
   const page = await context.newPage();
   await page.goto(`${origin}/app/#pair=${startLink(stateDir)}`);
   await page.getByText(/^This browser is paired\./).waitFor();
-  await page.goto(`${origin}/app/#overview`);
-  await page.locator("main h1", { hasText: "Overview" }).waitFor();
+  await page.goto(`${origin}/app/#now`);
+  await page.locator("main h1", { hasText: "Now" }).waitFor();
   const shot = async name => { if (SHOTS) await page.screenshot({ path: join(SHOTS, `${name}.png`) }); };
   const config = (...args) => claude.sage(["config", ...args, "--project", project], env);
   return { page, origin, dir, writes, outside, shot, as, config, addProject, base, gate: id => claude.read(dir, "gates").find(row => row.id === id) };
 }
 
-test("T1121: one click on Needs you opens the question with its material; a page opens in place at the named part, beside the answers; the answer sends from there, and the view names the question left", async t => {
+test("T1121: one click on Needs you in the bar opens the question with its material; a page opens in place at the named part, beside the answers; the answer sends from there, and the view names the question left", async t => {
   const w = await openBoard(t), { page } = w;
-  await page.getByRole("link", { name: TITLE }).click();
+  await page.locator(".nav [data-bar=needs]").click();
   await page.getByRole("heading", { name: TITLE, level: 1 }).waitFor();
   assert.equal(await page.locator(".q-main .facts-line").nth(1).textContent(), "If you do not answer: C1 takes A: yes.", "R3: the gate's default under the title, and no time");
   const material = page.locator(".material");
@@ -148,7 +148,7 @@ const askDesign = as => as("C1", "gate", "add", "T1", "--design", "designs/v1", 
 
 test("T1222: a design question's choice 2 opens a words field; Send waits for the words, and the words reach the logbook with the choice as one answer; the answer mark then shows on choice 2", async t => {
   const w = await openBoard(t, undefined, { setup: askDesign }), { page } = w;
-  await page.getByRole("link", { name: DESIGN }).click();
+  await page.goto(`${w.origin}/app/#question?key=${encodeURIComponent(`shared/${basename(w.dir)}/G3`)}`);
   await page.getByRole("heading", { name: DESIGN, level: 1 }).waitFor();
   assert.equal(await page.getByRole("textbox", { name: /type your words/ }).count(), 0, "no words field before choice 2");
   await page.getByRole("radio", { name: /^Approve with your words/ }).check();
@@ -326,27 +326,23 @@ function setTaskCells(dir, id, cells) {
   writeFileSync(file, `${[head, ...rows.map(line => line.split("\t")[0] === id ? row.join("\t") : line)].join("\n")}\n`);
 }
 
-test("T1156 F-T1156-15, -16: after Send, the line counts every need of the project, also a merge; with none left, it names and links each other project that needs you", async t => {
-  const w = await openBoard(t), { page } = w, projects = {};
-  for (const name of ["other-app", "third-app"]) {
-    const other = projects[name] = w.addProject(name);
-    other.as("C1", "task", "add", "--name", tname(), "--title", `Sample ${name} task`, "--size", "small", "--priority", "P1");
-    other.as("C1", "gate", "add", "--message", QUESTION, "T1", "--question", `A question of ${name}?`, "--options", "yes|no", "--recommend", "yes");
-  }
+test("T1156 F-T1156-15, -16: after Send, the line counts each question that is left, also a merge and those of another project, and opens the next", async t => {
+  const w = await openBoard(t), { page } = w;
+  const other = w.addProject("other-app");
+  other.as("C1", "task", "add", "--name", tname(), "--title", "Sample other task", "--size", "small", "--priority", "P1");
+  other.as("C1", "gate", "add", "--message", QUESTION, "T1", "--question", "A question of other-app?", "--options", "yes|no", "--recommend", "yes");
   w.as("C2", "gate", "answer", "G2", "--option", "1", "--via", "chat");
   setTaskCells(w.dir, "T2", { state: "verified", pr: "12" });
   await page.goto(`${w.origin}/app/#question?key=${encodeURIComponent(`shared/${basename(w.dir)}/G1`)}`);
   await page.getByRole("radio", { name: /^A: yes/ }).check();
   await page.getByRole("button", { name: "Send answer" }).click();
   const send = page.locator(".q-main .send");
-  await send.getByRole("link", { name: "Needs you · 1 left" }).waitFor();
-  assert.equal(await send.getByText(/Nothing else waits/).count(), 0, "F-T1156-15: the merge of T2 still waits, so the line does not say that nothing waits");
+  const next = send.getByRole("link", { name: "Needs you · 2 left: G1 from C1" });
+  await next.waitFor();
+  assert.equal(await next.getAttribute("href"), `#question?key=${encodeURIComponent(`shared/${basename(other.dir)}/G1`)}`);
   setTaskCells(w.dir, "T2", { state: "building", pr: "" });
-  await send.getByText(/^Nothing else waits in sample-app · 2 other projects need you: /).waitFor();
-  for (const name of ["other-app", "third-app"]) {
-    const link = send.getByRole("link", { name, exact: true });
-    assert.match(await link.getAttribute("href"), new RegExp(`project=${encodeURIComponent(basename(projects[name].dir))}`), `F-T1156-16: the line links ${name}`);
-  }
+  other.as("C1", "gate", "answer", "G1", "--option", "1", "--via", "chat");
+  await send.getByRole("link", { name: "Nothing else needs you" }).waitFor();
 });
 
 test("T1156 F-T1156-18: a PDF in the material shows a note and a link that opens it in a new tab, and no frame", async t => {
@@ -364,20 +360,18 @@ test("T1156 F-T1156-18: a PDF in the material shows a note and a link that opens
   assert.equal(await viewer.locator("iframe").count(), 0, "no blank frame");
 });
 
-test("T1156 F-T1156-36, -43, -45: the picker counts each need as Needs you does, also in the archived list; the archived banner names the agent that still runs, as the header counts it", async t => {
+test("T1156 F-T1156-36, -43, -45: the list of projects counts each question as the bar does, also when archived; the archived banner names the agent that still runs", async t => {
   const w = await openBoard(t, undefined, { setup: as => as("C1", "gate", "add", "--message", questionFile("A second question?", { task: "T1", file: "notes.md" }), "T1", "--question", "A second question on T1?", "--options", "yes|no", "--recommend", "yes") }), { page } = w;
-  await page.goto(`${w.origin}/app/#overview?project=${encodeURIComponent(basename(w.dir))}`);
-  await page.locator(".nav .count.need").filter({ hasText: "3" }).waitFor();
-  await page.locator("header .picker").click();
-  assert.equal(await page.locator('.pick-menu [data-project] span').first().textContent(), "3 need you", "F-T1156-43: three questions on two tasks are three needs, as in Needs you");
-  await page.locator("header .picker").click();
+  await page.goto(`${w.origin}/app/#now?p=${encodeURIComponent(basename(w.dir))}`);
+  await page.locator(".nav .ct").filter({ hasText: "3" }).waitFor();
+  assert.match(await page.locator("[data-part=projects] li").textContent(), /3 questions$/, "F-T1156-43: three questions on two tasks are three, as in the bar");
   w.config("archived=yes");
   const banner = page.locator(".banner.archived");
   await banner.waitFor();
   assert.match(await banner.textContent(), /1 agent finishes its current run, and nothing new starts\. The logbook is whole\./, "F-T1156-45: the banner names the running agent");
-  assert.match(await page.locator("header.top a.limit").first().textContent(), /^Agents 1 of /, "F-T1156-45: as the header counts it");
-  await page.locator("header .picker").click();
-  assert.match(await page.locator(".pick-menu details").filter({ hasText: "Archived" }).locator("[data-project] span").textContent(), / · 2 open tasks · 3 wait for you$/, "F-T1156-36: the archived row says that questions wait");
+  await page.getByRole("button", { name: "Board menu" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: /^Projects/ }).click();
+  assert.match(await page.getByRole("dialog", { name: "Projects" }).innerText(), /3 questions/, "F-T1156-36: the archived row says that questions wait");
 });
 
 const SIZES = [{ width: 390, height: 844 }, { width: 1440, height: 900 }];
@@ -388,7 +382,7 @@ const covered = (page, target) => page.evaluate(selector => {
   return over.length ? `covered by a fixed bar at ${Math.round(over[0].top)} px` : null;
 }, target);
 
-const headerHolds = page => page.locator("header.top").evaluate(top => top.scrollWidth <= top.clientWidth && [...top.children].every(child => child.getBoundingClientRect().bottom <= top.getBoundingClientRect().bottom + 1));
+const headerHolds = page => page.locator("header.top").evaluate(top => top.scrollWidth <= top.clientWidth && [...top.children].filter(child => getComputedStyle(child).position !== "fixed").every(child => child.getBoundingClientRect().bottom <= top.getBoundingClientRect().bottom + 1));
 
 test("T1156: the question view at 390 and 1440 px, normal and archived: the answers show on the first screen, or for an archived project the note that offers Restore; nothing covers them, and an archived project takes no answer", async t => {
   const w = await openBoard(t, SIZES[1]), { page } = w, problems = [], check = (ok, why) => { if (!ok) problems.push(why); }, url = `${w.origin}/app/#question?key=${encodeURIComponent(`shared/${basename(w.dir)}/G1`)}`;
@@ -402,9 +396,9 @@ test("T1156: the question view at 390 and 1440 px, normal and archived: the answ
       await w.shot(`t1156-${archived ? "archived" : "normal"}-${size.width}`);
       const first = await page.locator(archived ? ".send" : ".answer").first().boundingBox();
       check(first && first.y + 40 <= size.height, `${size.width} px${archived ? ", archived: the archived note with Restore" : ": the first answer"} starts on the first screen (${JSON.stringify(first)})`);
-      const cover = await covered(page, ".answer");
+      const cover = await covered(page, archived ? ".send" : ".answer .what");
       check(cover === null, `${size.width} px${archived ? ", archived" : ""}: no fixed bar covers the first answer (${cover})`);
-      check(await page.evaluate(() => document.documentElement.scrollWidth) === size.width, `${size.width} px: no sideways scroll`);
+      check(await page.evaluate(() => document.documentElement.scrollWidth) <= size.width, `${size.width} px: no sideways scroll`);
       check(await headerHolds(page), `F-T1156-32: ${size.width} px: the top header holds its content`);
       if (archived) {
         check(await page.locator(".answer input:not(:disabled)").count() === 0, "an archived question takes no answer");
@@ -434,7 +428,7 @@ test("T1156: with a file open, the answers stay in view: beside the file at 1440
   await w.shot("t1156-reading-1440");
   for (const size of [SIZES[0]]) {
     await page.setViewportSize(size);
-    await page.goto(`${w.origin}/app/#overview`);
+    await page.goto(`${w.origin}/app/#now`);
     await page.goto(url);
     await page.frameLocator(".viewer iframe").getByRole("heading", { name: "The rule" }).waitFor();
     await inView(page, page.locator(".viewer h2"), `F-T1156-21: at ${size.width} px the open file shows on the first screen`);
@@ -468,21 +462,20 @@ test("T1156 F-T1156-53: at 390 px each standalone link of the question view is a
   await tall(page.getByRole("link", { name: "Open in a new tab" }), "Open in a new tab");
 });
 
-test("T1156 F-T1156-54: from 1100 to 1279 px an open file takes the whole width, and the answers go to the bar beside the side column", async t => {
+test("T1156 F-T1156-54: from 1100 to 1279 px an open file takes the whole width, and the answers go to the bar", async t => {
   const w = await openBoard(t, { width: 1100, height: 900 }), { page } = w, url = `${w.origin}/app/#question?key=${encodeURIComponent(`shared/${basename(w.dir)}/G1`)}&open=${encodeURIComponent("T1/notes.md")}`;
   for (const width of [1100, 1150, 1200, 1279]) {
     await page.setViewportSize({ width, height: 900 });
-    await page.goto(`${w.origin}/app/#overview`);
+    await page.goto(`${w.origin}/app/#now`);
     await page.goto(url);
     await page.frameLocator(".viewer iframe").getByRole("heading", { name: "The rule" }).waitFor();
-    const pane = await page.locator(".viewer iframe").boundingBox(), side = await page.locator(".side").boundingBox(), bar = await page.locator(".qbar").boundingBox();
-    assert.ok(pane.width >= width - 232 - 64 - 60, `at ${width} px the file is ${pane.width} px wide: the main column less its padding and the viewer's own`);
+    const pane = await page.locator(".viewer iframe").boundingBox();
+    assert.ok(pane.width >= width - 48 - 60, `at ${width} px the file is ${pane.width} px wide: the main column less its padding and the viewer's own`);
     await inView(page, page.locator(".qbar").getByRole("button", { name: "Send" }), `at ${width} px the bar offers the answers`);
-    assert.ok(bar.x >= side.x + side.width, `at ${width} px the bar starts at ${bar.x} px, after the side column`);
     await w.shot(`t1156-reading-${width}`);
   }
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto(`${w.origin}/app/#overview`);
+  await page.goto(`${w.origin}/app/#now`);
   await page.goto(url);
   await inView(page, page.locator(".q-side .answer").first(), "at 1280 px the answers are beside the file");
 });
@@ -494,7 +487,7 @@ test("T1156 F-T1156-40, -47: an answer sent while the Archive write lands is ref
   await page.goto(`${w.origin}/app/#question?key=${encodeURIComponent(`shared/${basename(w.dir)}/G1`)}`);
   await page.getByRole("radio", { name: /^A: yes/ }).check();
   await page.getByRole("button", { name: "Send answer" }).click();
-  await page.getByText("Not recorded. This project is archived, so it takes no answer and no other owner write. Restore it first, on the board or with sage config archived=no in its own chat when the owner asks for it, then try again. Nothing changed.").waitFor();
+  await page.getByText("Not recorded. This project is archived. Restore it first, then try again.").waitFor();
   assert.equal(w.gate("G1").answered ?? "", "", "the archived project keeps no answer");
   await page.locator(".send").getByRole("button", { name: "Restore" }).waitFor();
   await w.shot("t1156-archived-refused-1440");

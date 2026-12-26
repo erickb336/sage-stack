@@ -1,5 +1,5 @@
 export function measureContrast(list = null) {
-  const rgba = text => { const v = text.match(/[\d.]+/g).map(Number); return [v[0], v[1], v[2], v[3] ?? 1]; };
+  const rgba = text => { const v = text.match(/[\d.]+/g).map(Number), scale = text.startsWith("color(srgb") ? 255 : 1; return [v[0] * scale, v[1] * scale, v[2] * scale, v[3] ?? 1]; };
   const over = (front, back) => front.slice(0, 3).map((value, i) => value * front[3] + back[i] * (1 - front[3]));
   const luminance = rgb => rgb.map(value => value / 255).map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4).reduce((sum, value, i) => sum + value * [0.2126, 0.7152, 0.0722][i], 0);
   const ratio = (a, b) => { const [low, high] = [luminance(a), luminance(b)].sort((x, y) => x - y); return (high + 0.05) / (low + 0.05); };

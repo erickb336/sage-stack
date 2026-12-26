@@ -75,8 +75,8 @@ test("T1083: a card's title and About have one address, the task page; Back retu
   await page.locator(`section.acard .acard-h .ttl[data-task="${KEY("T2")}"]`).click({ modifiers: [process.platform === "darwin" ? "Meta" : "Control"] });
   const tab = await opened;
   await tab.locator(".taskpage h1", { hasText: "Sample chief records" }).waitFor();
-  assert.equal(await tab.locator(".taskpage .back").textContent(), "‹ Board redesign", "F-T1216-24: a new tab has no page to go back to, so the back link goes up to the task's milestone");
-  assert.equal(new URL(page.url()).hash, "#agents?project=sample-app-abc123", "the first tab stays on the Agents page");
+  assert.deepEqual([await tab.locator(".taskpage .back").count(), await tab.locator(".crumb a").last().textContent()], [0, "Board redesign"], "F-T1216-24: a new tab has no page to go back to, so only the line above names the task's milestone");
+  assert.equal(new URL(page.url()).hash, "#agents", "the first tab stays on the Agents page");
   assert.deepEqual(problems, []);
 });
 
@@ -110,8 +110,8 @@ test("T1083 F-T1083-3, F-T1083-5: the question page and an old #tasks?task= addr
   const base = await board(t), { page, problems } = await open(t, base, "/app/#tasks?task=" + encodeURIComponent(KEY("T2")));
   await page.locator(".taskpage h1", { hasText: "Sample chief records" }).waitFor();
   assert.equal(new URL(page.url()).hash, `#task?key=${encodeURIComponent(KEY("T2"))}`, "an old bookmark lands on the task page");
-  await page.goto(`${base}/app/#overview`);
-  const question = page.locator('.needs a[href^="#question?"]').first();
+  await page.goto(`${base}/app/#now`);
+  const question = page.locator(".nav [data-bar=needs]");
   await question.click();
   const link = page.locator('.fits a[href^="#task?key="]');
   await link.waitFor();
@@ -132,7 +132,7 @@ test("T1083 F-T1083-3, F-T1083-5: the question page and an old #tasks?task= addr
   assert.equal(await page.locator(".taskpage .back").textContent(), "‹ Agents", "task T2 still goes back to the Agents page");
   await page.locator(".taskpage .back").click();
   await page.locator(".chief-box").first().waitFor();
-  assert.equal(new URL(page.url()).hash, "#agents?project=sample-app-abc123");
+  assert.equal(new URL(page.url()).hash, "#agents");
   assert.deepEqual(problems, []);
 });
 
@@ -187,7 +187,7 @@ test("T1083 F-T1083-1, F-T1083-6, F-T1083-8: the Agents page, the task page and 
       await page.goto(`${base}${path}`);
       await page.locator(ready).first().waitFor();
       const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-      assert.equal(wide, 0, `${name}, ${theme}, ${width} px: no sideways scroll`);
+      assert.ok(wide <= 0, `${name}, ${theme}, ${width} px: no sideways scroll`);
       const broken = await page.locator(".chips .chip > :not(.dot)").evaluateAll(list => list.filter(part => part.getBoundingClientRect().height > 1.6 * parseFloat(getComputedStyle(part).fontSize)).map(part => part.textContent));
       assert.deepEqual(broken, [], `${name}, ${theme}, ${width} px: no words of a chief chip break over two lines`);
       assert.deepEqual((await page.evaluate(measureContrast)).filter(item => item.ratio < item.need), [], `${name}, ${theme}, ${width} px: every text meets AA`);

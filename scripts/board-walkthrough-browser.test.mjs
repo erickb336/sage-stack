@@ -18,6 +18,7 @@ const SHOTS = process.env.BOARD_SHOTS_DIR ?? null;
 const KEY = id => `shared/sample-app-abc123/${id}`;
 const taskPage = id => `/app/#task?key=${encodeURIComponent(KEY(id))}`;
 const HOUR = 3_600_000;
+const toNoon = 12 - new Date().getUTCHours(), ZONE_AT_NOON = `Etc/GMT${toNoon > 0 ? "-" : "+"}${Math.abs(toNoon)}`;
 let browser;
 before(async () => { browser = await chromium.launch(); });
 after(async () => { await browser?.close(); });
@@ -27,7 +28,7 @@ function addRows(dir, table, rows) {
   appendFileSync(join(dir, `${table}.tsv`), rows.map(row => columns.map(column => row[column] ?? "").join("\t")).join("\n") + "\n");
 }
 
-async function board(t, { empty = false, noTasks = false, judge = null } = {}) {
+async function board(t, { empty = false, judge = null } = {}) {
   const dir = tempDir("sage-board-walkthrough-"), saved = process.env.SAGE_WORKTREES, now = new Date().toISOString();
   const at = hours => new Date(Date.parse(now) - hours * HOUR).toISOString();
   process.env.SAGE_WORKTREES = join(dir, "worktrees");
@@ -47,7 +48,6 @@ async function board(t, { empty = false, noTasks = false, judge = null } = {}) {
     writeFileSync(join(logbook, "reports", "R92.md"), "STATUS done\nRESULT ready. Sign-in shows one clear message when a session ends.\n");
     if (judge) addRows(logbook, "runs", [{ id: "R52", task: "T11", role: "arena-judge", round: "0", status: "done", started: at(2), ended: at(1), chief: "C2" }]);
     if (judge === "report") writeFileSync(join(logbook, "reports", "R52.md"), "STATUS done\nRESULT base A, with one graft from B.\n");
-    if (noTasks) for (const name of readdirSync(logbook)) if (name.endsWith(".tsv") && name !== "chiefs.tsv") writeFileSync(join(logbook, name), readFileSync(join(logbook, name), "utf8").split("\n")[0] + "\n");
   }
   const stateDir = join(dir, "state"), stops = [];
   mkdirSync(stateDir);
@@ -59,7 +59,7 @@ async function board(t, { empty = false, noTasks = false, judge = null } = {}) {
 }
 
 async function open(t, w, path, { width = 1440, height = 900 } = {}) {
-  const context = await browser.newContext({ viewport: { width, height }, colorScheme: "dark", reducedMotion: "reduce" });
+  const context = await browser.newContext({ viewport: { width, height }, colorScheme: "dark", timezoneId: ZONE_AT_NOON, reducedMotion: "reduce" });
   t.after(() => context.close());
   const problems = [];
   await context.route("**/*", route => route.request().url().startsWith(`${w.base}/`) ? route.continue() : route.abort());
@@ -72,17 +72,12 @@ async function open(t, w, path, { width = 1440, height = 900 } = {}) {
 const shoot = async (page, name) => { if (!SHOTS) return; mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: join(SHOTS, name) }); };
 const rowIds = page => page.locator("a.row[data-task]").evaluateAll(list => list.map(row => row.dataset.task.split("/").pop()));
 
-test("T1126 S5: the Merged count opens the tasks merged since then, newest first", async t => {
-  const w = await board(t), { page, problems } = await open(t, w, "/app/#overview");
-  const count = Number(await page.locator('[data-count="merged"] .n').textContent());
-  await page.locator('[data-count="merged"] a', { hasText: "Merged" }).click();
-  await page.locator("main h1", { hasText: "Tasks" }).waitFor();
-  assert.equal(await page.evaluate(() => scrollY), 0);
+test("T1126 S5: a saved link to the tasks merged since a time shows only them, newest first", async t => {
+  const w = await board(t), { page, problems } = await open(t, w, `/app/#tasks?since=${encodeURIComponent(new Date(Date.now() - 24 * HOUR).toISOString())}&sort=newest`);
+  await page.locator(".focus-note").waitFor();
   assert.deepEqual(await rowIds(page), ["T1", "T9"], "T1 merged 2 h ago and T9 3 h ago; T21 (30 h) and T20 (50 h) are older than the last 24 hours");
-  assert.equal(count, 2, "the list holds exactly the tasks that the count counts");
   assert.match(await page.locator(".focus-note").textContent(), /^Merged since .+ 2 tasks · newest first Show all tasks$/);
   assert.equal(await page.getByRole("button", { name: "Newest first" }).getAttribute("aria-pressed"), "true");
-  await shoot(page, "S5-merged-1440.png");
   await page.getByRole("link", { name: "Show all tasks" }).click();
   await page.waitForFunction(() => !document.querySelector(".focus-note"));
   const all = await rowIds(page);
@@ -92,59 +87,20 @@ test("T1126 S5: the Merged count opens the tasks merged since then, newest first
   assert.deepEqual(problems, []);
 });
 
-test("T1126 S17, S18: Tasks opens at its top; a milestone shows only its tasks, and Show all tasks shows the rest again", async t => {
-  const w = await board(t), { page, problems } = await open(t, w, "/app/#overview", { height: 500 });
+test("T1126 S17, S18: Work opens at its top; a saved link to a milestone's tasks shows only its tasks, and Show all tasks shows the rest again", async t => {
+  const w = await board(t), { page, problems } = await open(t, w, "/app/#agents", { height: 500 });
+  await page.locator(".acard").first().waitFor();
   await page.evaluate(() => scrollTo(0, 400));
-  await page.locator('nav a[href="#tasks"]').click();
-  await page.locator("main h1", { hasText: "Tasks" }).waitFor();
+  await page.locator(".nav a[data-bar=work]").click();
+  await page.locator("section.group").first().waitFor();
   assert.equal(await page.evaluate(() => scrollY), 0, "S18: a new page opens at its top");
   const groups = await page.locator("section.group").count();
-  assert.ok(groups > 1, "Tasks shows every group");
-  await page.goto(`${w.base}/app/#overview`);
-  await page.locator("main h1", { hasText: "Overview" }).waitFor();
-  await page.evaluate(() => scrollTo(0, 300));
-  await page.locator(`a[href="#tasks?milestone=${encodeURIComponent(KEY("M1"))}"]`).first().click();
+  assert.ok(groups > 1, "Work shows every group");
+  await page.goto(`${w.base}/app/#tasks?milestone=${encodeURIComponent(KEY("M1"))}`);
   await page.locator(".focus-note").waitFor();
-  assert.equal(await page.evaluate(() => scrollY), 0);
   assert.deepEqual(await page.locator("section.group h2").allTextContents(), ["Milestone 1: Board redesign"], "S17: only the milestone's own tasks");
-  assert.ok((await page.locator("section.group h2").boundingBox()).y > 52, "the milestone's heading is below the top bar, not under it");
-  await shoot(page, "S17-milestone-1440.png");
   await page.getByRole("link", { name: "Show all tasks" }).click();
   await page.waitForFunction(count => document.querySelectorAll("section.group").length === count, groups);
-  assert.deepEqual(problems, []);
-});
-
-test("T1126 S13, F-T1126-12: an empty board, and a project with a chief and no task, show one card with the first steps and no empty lists; with a chief, its step is done", async t => {
-  for (const [kind, chief] of [[{ empty: true }, false], [{ noTasks: true }, true]]) {
-    const w = await board(t, kind);
-    for (const width of [1440, 390]) {
-      const { page, problems } = await open(t, w, "/app/#overview", { width, height: 844 });
-      await page.locator("h2", { hasText: "Start your first task" }).waitFor();
-      assert.deepEqual(await page.locator(".start ol > li > b").allTextContents(), ["Start a chief in the project", "Ask for a change in your words", "Come back here"]);
-      if (chief) assert.equal(await page.locator(".start ol > li").first().locator(".hint").textContent(), "Done: a chief works in this project.");
-      assert.deepEqual(await page.locator(".start code").allTextContents(), chief ? [] : ["sage mode"], "a phrase to copy only while no chief has started");
-      assert.equal(await page.locator("#needs-h, #milestones-h, #counts-h").count(), 0, "no empty Needs you, Milestones or counts");
-      const box = await page.locator(".start").boundingBox();
-      assert.ok(box.y + box.height <= 844 * 1.5, `${width} px: the card starts on the first screen`);
-      await shoot(page, `${chief ? "F12-no-task" : "S13-empty"}-${width}.png`);
-      assert.deepEqual(problems, []);
-    }
-  }
-});
-
-test("T1126 S14: on a phone the chiefs fold into one chip, and Needs you starts on the first screen", async t => {
-  const w = await board(t), { page, problems } = await open(t, w, "/app/#overview", { width: 390, height: 844 });
-  const top = (await page.locator("#needs-h").boundingBox()).y;
-  assert.ok(top < 600, `Needs you starts at ${top} px of 844`);
-  const fold = page.locator(".chips .chip.fold");
-  assert.equal(await fold.textContent(), "C1 · autopilot on C2 · autopilot off ▾", "the fold names each chief with its state");
-  assert.equal(await page.locator(".chips button.chip[data-chief]").first().isVisible(), false, "the chips are folded");
-  await shoot(page, "S14-overview-390.png");
-  await fold.click();
-  assert.equal(await page.locator(".chips button.chip[data-chief]").first().isVisible(), true, "one tap unfolds them");
-  assert.equal(await fold.getAttribute("aria-expanded"), "true");
-  await page.setViewportSize({ width: 1440, height: 900 });
-  assert.equal(await fold.isVisible(), false, "a wide window shows every chip and no fold");
   assert.deepEqual(problems, []);
 });
 
@@ -156,7 +112,7 @@ test("T1126 S15, S12: the tabs sit under the title with About first; a merged ta
     assert.deepEqual(await page.getByRole("tab").allTextContents(), ["About", "Artifacts 14", "Log 14", "Decisions 1"]);
     assert.equal(await page.getByRole("tab", { name: "About" }).getAttribute("aria-selected"), "true");
     const tabs = (await page.locator('[role="tablist"]').boundingBox()).y;
-    assert.ok(tabs < (width < 760 ? 700 : 400), `${width} px: the tabs start at ${tabs} px, before About's parts`);
+    assert.ok(tabs < (width < 760 ? 700 : 422), `${width} px: the tabs start at ${tabs} px, before About's parts`);
     assert.equal(await page.locator(".about-s h3", { hasText: "What changed for you" }).count(), 0, "an open task has no What changed part");
     await shoot(page, `S15-task-${width}.png`);
     assert.deepEqual(problems, []);
@@ -188,7 +144,7 @@ test("T1126 S21: a stopped task shows no step as now", async t => {
   assert.deepEqual(problems, []);
 });
 
-test("T1126 S22: the pairing card under the answers covers no answer", async t => {
+test("T1126 S22: the pairing line under the answers covers no answer", async t => {
   const w = await board(t);
   for (const [width, height] of [[1440, 700], [390, 844]]) {
     const { page, problems } = await open(t, w, `/app/#question?key=${encodeURIComponent(KEY("G4"))}`, { width, height });
@@ -199,7 +155,7 @@ test("T1126 S22: the pairing card under the answers covers no answer", async t =
         const send = document.querySelector(".send").getBoundingClientRect();
         return [...document.querySelectorAll(".answer")].filter(answer => { const box = answer.getBoundingClientRect(); return box.bottom > send.top && box.top < send.bottom && box.top < innerHeight; }).length;
       });
-      assert.equal(covered, 0, `${width} px, scrolled ${y} px: no answer under the pairing card`);
+      assert.equal(covered, 0, `${width} px, scrolled ${y} px: no answer under the pairing line`);
     }
     await page.evaluate(() => scrollTo(0, 0));
     await shoot(page, `S22-question-${width}.png`);
@@ -207,22 +163,22 @@ test("T1126 S22: the pairing card under the answers covers no answer", async t =
   }
 });
 
-test("T1376: on Stats the stop question draws above every card, in light and dark, and the tiles show the logbook disk use and the repair share", async t => {
+test("T1376: on Results the stop question draws above every card, in light and dark, and the tiles show the logbook disk use and the repair share", async t => {
   const w = await board(t);
-  for (const theme of ["light", "dark"]) {
-    const { page, problems } = await open(t, w, `/app/#pair=${startLink(w.stateDir)}`);
-    await page.getByRole("button", { name: "Stop the board" }).waitFor();
-    if (theme === "light") await page.getByRole("button", { name: "Switch to the light theme" }).click();
-    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), theme);
-    await page.evaluate(() => { location.hash = "stats"; });
+  for (const theme of ["dark", "light"]) {
+    const { page, problems } = await open(t, w, `/app/#pair=${startLink(w.stateDir)}`), dialog = page.getByRole("dialog");
+    await page.getByText(/^This browser is paired\./).waitFor();
+    await page.goto(`${w.base}/app/#stats`);
     await page.locator(".stat-tiles").waitFor();
     const tile = label => page.locator(".stat-tiles .kpi", { has: page.locator(".l", { hasText: new RegExp(`^${label}$`) }) });
     assert.match(await tile("logbook disk use").locator(".n").textContent(), /^\d+(\.\d)? (kB|MB)$/, "the sample logbook takes some disk");
     assert.match(await tile("logbook disk use").locator(".h").textContent(), /^1 logbook on this Mac, /);
     assert.match(await tile("needed a repair").locator(".h").textContent(), /A round is one repair of review or QA findings/);
-    await page.getByRole("button", { name: "Stop the board" }).click();
-    const dialog = page.getByRole("dialog", { name: "Stop the board?" });
-    await dialog.waitFor();
+    await page.getByRole("button", { name: "Board menu" }).click();
+    if (theme === "light") await page.getByRole("button", { name: /^Light or dark/ }).click();
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), theme);
+    await page.getByRole("button", { name: /^Stop the board/ }).click();
+    await page.getByRole("heading", { name: "Stop the board?" }).waitFor();
     await shoot(page, `T1376-stop-over-stats-${theme}.png`);
     const hits = await page.evaluate(() => [...document.querySelectorAll("main .kpi, main .chart")].map(card => {
       const box = card.getBoundingClientRect(), x = box.x + box.width / 2, y = box.y + 8;
@@ -230,8 +186,6 @@ test("T1376: on Stats the stop question draws above every card, in light and dar
     }).filter(hit => hit !== null));
     assert.ok(hits.length >= 6, `the cards in view: ${hits.length}`);
     assert.deepEqual(hits.filter(Boolean), [], `${theme}: no card draws over the question and its backdrop`);
-    const box = await dialog.boundingBox();
-    assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y).closest("dialog")?.getAttribute("aria-labelledby"), [box.x + box.width / 2, box.y + box.height / 2]), "stop-h", "the question itself is on top");
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "detached" });
     assert.deepEqual(w.stops, []);
@@ -239,28 +193,23 @@ test("T1376: on Stats the stop question draws above every card, in light and dar
   }
 });
 
-test("T1126 F-T1126-9, F-T1126-6: on a phone a paired browser has Stop the board and its question fits the screen; a browser that only reads is told to ask the chief", async t => {
+test("T1126 F-T1126-9, F-T1126-6: on a phone a paired browser can stop the board from the menu, and the question fits the screen; a browser that only reads is told to ask the chief", async t => {
   const w = await board(t), phone = { width: 390, height: 844 };
-  const reader = await open(t, w, "/app/#overview", phone);
-  assert.equal(await reader.page.getByText("Ask the chief to stop the board.").isVisible(), true, "the unpaired line shows on a phone");
-  const { page, problems } = await open(t, w, `/app/#pair=${startLink(w.stateDir)}`, phone);
-  const stop = page.getByRole("button", { name: "Stop the board" });
-  await stop.waitFor();
-  assert.equal(await stop.isVisible(), true, "the Stop control shows on a phone");
-  assert.equal(await page.locator(".nav").getByRole("button", { name: "Stop the board" }).count(), 0, "the control is not one of the page links");
-  assert.equal(await page.locator('.nav a[href="#stats"]').isVisible(), true, "the Stats link still shows");
-  await shoot(page, "F9-paired-390.png");
-  await stop.click();
-  const dialog = page.getByRole("dialog", { name: "Stop the board?" });
-  await dialog.waitFor();
+  const ask = async page => { await page.getByRole("button", { name: "Board menu" }).click(); await page.getByRole("button", { name: /^Stop the board/ }).click(); };
+  const reader = await open(t, w, "/app/", phone);
+  await ask(reader.page);
+  assert.equal(await reader.page.getByText("Ask the chief to stop the board.").isVisible(), true);
+  const { page, problems } = await open(t, w, `/app/#pair=${startLink(w.stateDir)}`, phone), dialog = page.getByRole("dialog", { name: "Stop the board?" });
+  await page.getByText(/^This browser is paired\./).waitFor();
+  await ask(page);
   const box = await dialog.boundingBox();
   assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= phone.width && box.y + box.height <= phone.height, `the question fits the screen: ${JSON.stringify(box)}`);
   await shoot(page, "F9-confirm-390.png");
-  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await dialog.getByRole("button", { name: "Keep it open" }).click();
   await dialog.waitFor({ state: "detached" });
-  assert.equal(await page.evaluate(() => document.activeElement.textContent), "Stop the board", "F-T1126-6: Cancel returns the focus to the button that opened the question");
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Board menu", "F-T1126-6: the focus returns to the button that opened the menu");
   assert.deepEqual(w.stops, []);
-  await stop.click();
+  await ask(page);
   await dialog.getByRole("button", { name: "Stop the board" }).click();
   await page.locator("h1", { hasText: "The board stopped" }).waitFor();
   assert.match(await page.locator(".stopped-page").textContent(), /^The board stoppedYou stopped it at \d\d:\d\d\. The chiefs and their agents keep working\.To open it again, type show board in a chief's chat\. You can close this tab\.$/);
@@ -292,45 +241,41 @@ test("T1126 F-T1126-10: the arena card links the judge's report only when the lo
   }
 });
 
-test("T1159 F-T1159-45, F-T1159-44: the first steps keep the pairing box, and a Copy that the browser blocks says so", async t => {
-  for (const kind of [{ noTasks: true }, { empty: true }]) {
-    const w = await board(t, kind);
-    const { page, problems } = await open(t, w, "/app/#overview");
-    await page.locator("h2", { hasText: "Start your first task" }).waitFor();
-    assert.equal(await page.locator("form.pair").count(), 1, `${Object.keys(kind)[0]}: the start card keeps the pairing box, so the browser can pair before the first task`);
-    await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error("sample: blocked")); });
-    const copy = kind.empty ? page.locator(".start .pair-cmd button") : page.locator("form.pair .pair-cmd button");
-    await copy.click();
-    await page.locator(kind.empty ? ".start [role=alert]" : "form.pair [role=alert]", { hasText: "This browser did not let the board copy. Select the text and copy it." }).waitFor();
-    assert.equal(await copy.textContent(), "Copy");
-    assert.deepEqual(problems, []);
-  }
+test("T1159 F-T1159-45, F-T1159-44: a browser can pair before the first task, and a Copy that the browser blocks says so and shows the text", async t => {
+  const w = await board(t, { empty: true }), { page, problems } = await open(t, w, "/app/");
+  await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error("sample: blocked")); });
+  const start = page.locator("[data-part=start]");
+  await start.getByRole("button", { name: "Copy" }).click();
+  assert.equal(await start.getByRole("alert").textContent(), "This browser did not let the board copy. Select this text and copy it: sage mode");
+  await page.getByRole("button", { name: "Board menu" }).click();
+  await page.getByRole("button", { name: /^This browser/ }).click();
+  await page.getByLabel("Pairing code").waitFor();
+  assert.deepEqual(problems, []);
 });
 
-test("T1159 F-T1159-13: a damaged board-seen value in the browser shows the last 24 hours, never Invalid Date", async t => {
-  const w = await board(t);
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: "dark" });
+test("T1159 F-T1159-13: a damaged board-seen value in the browser shows no line of an earlier visit, never Invalid Date", async t => {
+  const w = await board(t), context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: "dark", timezoneId: ZONE_AT_NOON });
   t.after(() => context.close());
   await context.addInitScript(() => { localStorage.setItem("board-seen", "sample garbage"); sessionStorage.setItem("board-seen", "not a time"); });
   await context.route("**/*", route => route.request().url().startsWith(`${w.base}/`) ? route.continue() : route.abort());
   const page = await context.newPage();
-  await page.goto(`${w.base}/app/#overview`);
-  await page.locator("#counts-h").waitFor();
-  assert.equal(await page.locator("#counts-h").textContent(), "In the last 24 hours");
+  await page.goto(`${w.base}/app/`);
+  await page.locator("[data-part=got] li").first().waitFor();
+  assert.equal(await page.locator(".seen").count(), 0);
+  assert.doesNotMatch(await page.locator("main").innerText(), /Invalid|NaN/);
 });
 
-test("T1159 F-T1159-41, F-T1159-43: Back to the Overview from a page that a link or the page list opened returns to the same scroll place and link", async t => {
-  const w = await board(t);
-  const { page } = await open(t, w, "/app/#overview", { width: 1440, height: 500 });
-  await page.locator(".ms .name a").first().waitFor();
-  for (const go of [() => page.locator(".ms .name a").first().click(), () => page.locator(".nav a", { hasText: "Tasks" }).click()]) {
-    await page.evaluate(() => scrollTo(0, 260));
-    await go();
-    await page.locator("main h1", { hasText: "Tasks" }).waitFor();
+test("T1159 F-T1159-41, F-T1159-43: Back to Now from a page that a link or the bar opened returns to the same scroll place", async t => {
+  const w = await board(t), { page } = await open(t, w, "/app/#now", { width: 1440, height: 420 });
+  await page.locator("[data-part=got] li").first().waitFor();
+  for (const [selector, opened] of [["[data-part=got] a[data-task]", ".taskpage h1"], [".nav a[data-bar=work]", "section.group"]]) {
+    await page.evaluate(() => scrollTo(0, 160));
+    await page.locator(selector).first().evaluate(link => link.click());
+    await page.locator(opened).first().waitFor();
     assert.equal(await page.evaluate(() => scrollY), 0, "the new page opens at its top");
     await page.goBack();
-    await page.locator("main h1", { hasText: "Overview" }).waitFor();
-    await page.waitForFunction(() => Math.abs(scrollY - 260) < 2);
+    await page.locator("[data-part=got] li").first().waitFor();
+    await page.waitForFunction(() => Math.abs(scrollY - 160) < 2);
   }
 });
 
@@ -369,9 +314,9 @@ test("T1185: the tour shows every board page under its own caption, with sample 
   const out = join(dir, "tour.mp4"), done = await record({ tour: true, fps: 2, out, framesDir: join(dir, "frames") });
   assert.equal(readFileSync(out, "utf8"), "sample video", "the video is at the out path");
   assert.equal(readFileSync(calls, "utf8").trim().split("\n").length, 1, "one encode");
-  const pages = { Overview: "Overview", "Needs you": "Overview", Sessions: "Overview", Tasks: "Tasks", "A task": "Sample sync design", Agents: "Agents", "Pull requests": "Pull requests", Stats: "Stats", Archive: "Overview" };
+  const pages = { Now: "Now", "Needs you": "Now", Work: "Work", "A task": "", Agents: "Agents", "Pull requests": "Work", Results: "Results", Archive: "Results" };
   assert.deepEqual([...new Set(done.scenes.map(scene => scene.caption))], Object.keys(pages), "each page has its caption, in the order of the tour");
   for (const [caption, heading] of Object.entries(pages)) assert.ok(done.scenes.some(scene => scene.caption === caption && scene.heading.startsWith(heading)), `${caption}: the page ${heading} shows under its caption`);
-  assert.ok(done.scenes.some(scene => scene.caption === "Archive" && /^Sample notes\s*archived/.test(scene.project)), "Archive: the tour opens the archived sample project");
+  assert.ok(done.scenes.some(scene => scene.caption === "Archive" && /^Sample notes/.test(scene.project)), "Archive: the tour opens the archived sample project");
   assert.ok(done.seconds >= 30, `${done.seconds} s: a full tour, longer than the short GIF`);
 });

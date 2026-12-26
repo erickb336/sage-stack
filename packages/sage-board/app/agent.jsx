@@ -1,10 +1,11 @@
-import { Name, taskLink } from "./task.jsx";
+import { taskLink } from "./address.js";
+import { Name } from "./task.jsx";
+import { clock } from "./time.js";
 import { MARKS, runWord } from "../../sage-core/state-words.mjs";
 
 const MIN = 60_000;
 const ORDINAL = ["th", "st", "nd", "rd"];
 export const ordinal = n => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : ORDINAL[n % 10] ?? "th"}`;
-export const clock = at => Number.isFinite(Date.parse(at)) ? new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) : "a time not recorded";
 export function span(ms) {
   if (!Number.isFinite(ms)) return "time not recorded";
   const m = Math.max(0, Math.floor(ms / MIN));

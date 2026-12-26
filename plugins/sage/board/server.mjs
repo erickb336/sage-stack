@@ -10,7 +10,7 @@ import { boardRead, outsidePlace, sharedRoot, BOARD_PORT, WORDS_MAX } from "../c
 import { COOKIE, boardAccess, saveRead, savedRead } from "./access.mjs";
 import { pagesRequest, servePages } from "./pages.mjs";
 import { GATE, LOGBOOK, OUTSIDE_READER, folderIdentity, serve } from "./thread.mjs";
-import { ARCHIVE_JOBS, writeInWorker, writesEnded } from "./writes.mjs";
+import { ARCHIVED, ARCHIVE_JOBS, writeInWorker, writesEnded } from "./writes.mjs";
 
 const MARKDOWN = await import("./markdown.mjs").then(module => module.renderMarkdown, () => null);
 const NO_READER = "The reader's Markdown renderer is not in this copy of the board. Run the board from the sage plugin, or run npm ci and npm run build.";
@@ -29,6 +29,7 @@ const LIGHT_EVERY = 2000;
 const TIME_EVERY = 60_000;
 const OUTSIDE_FOR = 10_000, OUTSIDE_START = 30_000, OUTSIDE_AGAIN = 30_000;
 const READING = "Reading the logbooks. The board answers when its first read ends.";
+const STARTING = "The board still reads your projects. Try again in a moment.";
 const READING_AGAIN = "The board is reading again. Try again in a moment.";
 const RESTARTS = 3, RESTART_WINDOW = 5 * 60_000, RESTART_WAIT = 30_000;
 const RESTARTING = "The board's reading threads stopped 3 times in 5 minutes, so the board waits 30 seconds before it starts a stopped thread again. The lists show the last finished read. Until the next read ends, a task or question page can say that the board is reading again.";
@@ -83,7 +84,7 @@ const RETIRED_STREAM = `retry: 86400000\nevent: board\ndata: ${JSON.stringify({ 
 const forwarded = name => name === "forwarded" || name.startsWith("x-forwarded-");
 
 const BODY_MAX = 16 * 1024;
-const PAIR_AGAIN = "To pair it, type show board in a chief's chat, and click the link that it sends; or use the Terminal code of the pairing card.";
+const PAIR_AGAIN = "To pair it, type show board in a chief's chat, and click the link that it sends; or choose This browser in the board's menu, for a code from Terminal.";
 const HEADERS_MAX = 64 * 1024;
 const CHIEF = /^C[1-9]\d*$/;
 const JOBS = {
@@ -574,15 +575,15 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
       access.unpairAll();
       return reply(200, { text: "Every browser is unpaired: each one reads only now. To pair this browser again, type show board in a chief's chat, and click the link that it sends." }, { "Set-Cookie": `${COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0` });
     }
-    if (!browser) return reply(401, { problem: `This browser is not paired with the board. ${PAIR_AGAIN}` });
-    if (!fits) return reply(403, { problem: `This page does not have this browser's pairing token. ${PAIR_AGAIN}` });
+    if (!browser) return reply(401, { problem: `This browser is not paired with the board. ${PAIR_AGAIN}`, again: true });
+    if (!fits) return reply(403, { problem: `This page does not have this browser's pairing token. ${PAIR_AGAIN}`, again: true });
     if (name === "stop") {
       response.once("finish", () => Promise.resolve().then(onStop ?? board.close).catch(() => {}));
       return reply(200, { ok: true, text: "The board stopped. To start it again, type show board in a chief's chat." });
     }
     if (name === "name" && /^\s*-/.test(body.name ?? "")) return reply(400, { problem: "A chief's name cannot start with \"-\", because the state tool would read it as an option. Start it with a letter or a digit. Nothing changed." });
     if (Object.hasOwn(ARCHIVE_JOBS, name)) {
-      if (!facts) return reply(503, { problem: READING });
+      if (!facts) return reply(503, { problem: STARTING, again: true });
       const turn = archiving.then(() => archiveWrite(body.project, ARCHIVE_JOBS[name]));
       archiving = turn.catch(() => {});
       return reply(...await turn);
@@ -591,12 +592,12 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     const argv = Object.hasOwn(JOBS, name) && JOBS[name](body);
     const refused = { problem: "The board cannot send this write: it names no question, task or chief of a shared logbook." };
     if (!argv || !source) return reply(400, refused);
-    if (!facts) return reply(503, { problem: READING });
-    if (!facts.shared.includes(source.id)) return reply(400, { problem: "The board writes only a shared logbook, and this one belongs to one Claude or Codex install. Do it in the chief's chat. Nothing changed." });
-    const shelved = facts.projects.find(project => project.archived && project.logbooks.includes(body.logbook));
-    if (shelved) return reply(409, { ok: false, text: `${shelved.name} is archived, so the board records no answer or other write for it. Restore it first, then try again. Nothing changed.` });
+    if (!facts) return reply(503, { problem: STARTING, again: true });
+    if (!facts.shared.includes(source.id)) return reply(400, { problem: "The board cannot change this project. Do it in the chief's chat." });
+    if (facts.projects.some(project => project.archived && project.logbooks.includes(body.logbook))) return reply(409, { ok: false, text: ARCHIVED });
     const done = await write({ shared: source.path, folder: book[2], argv });
-    return reply(done.pending ? 202 : done.code ? 409 : 200, { ok: !done.code, ...(done.pending && { pending: true }), text: withoutPaths(String(done.text).replace(/^sage: /, "")) });
+    const { pending, again, first } = done;
+    return reply(pending ? 202 : done.code ? 409 : 200, { ok: !done.code, pending, again, first, text: withoutPaths(String(done.text).replace(/^sage: /, "")) });
   }
 
   async function archiveWrite(key, argv) {

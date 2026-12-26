@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { PROJECT, answerOf, problemOf, when } from "./use-model.js";
-import { DESIGN_OPTIONS, SCRIPT_PAGE_NOTE, UNKNOWN, WORDS_MAX, answerNames, chiefName, runWord } from "../../sage-core/state-words.mjs";
-import { RestoreButton, day } from "./archive.jsx";
-import { chiefState, chiefSub, encodeKey, questionLink, taskLink } from "./task.jsx";
-import { othersLine, projectHref } from "./projects.jsx";
+import { useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { nowLink, questionLink, taskLink } from "./address.js";
+import { LinkLost, PROJECT, answerOf, problemOf } from "./use-model.js";
+import { ANSWERED_ON, DESIGN_OPTIONS, SCRIPT_PAGE_NOTE, UNKNOWN, WORDS_MAX, answerNames, chiefName, runWord } from "../../sage-core/state-words.mjs";
+import { RestoreButton, RestoreHint, day } from "./archive.jsx";
+import { chiefState, chiefSub, encodeKey } from "./task.jsx";
+import { clock, when } from "./time.js";
 
 const TOKEN_KEY = "board-token";
 const stored = { get: () => { try { return localStorage.getItem(TOKEN_KEY) ?? ""; } catch { return ""; } }, set: value => { try { value ? localStorage.setItem(TOKEN_KEY, value) : localStorage.removeItem(TOKEN_KEY); } catch {} } };
@@ -21,7 +22,7 @@ const setNote = (outcome, detail) => { linkNote = { outcome, detail }; noteListe
 function readLink() {
   const [, link, project] = /^#pair=([\w-]{1,64})(?:&project=([^&]*))?$/.exec(location.hash) ?? [];
   if (!link) return;
-  history.replaceState(null, "", `${location.pathname}${location.search}${PROJECT.test(project ?? "") ? `#?project=${project}` : ""}`);
+  history.replaceState(null, "", `${location.pathname}${location.search}${nowLink(PROJECT.test(project ?? "") ? project : null)}`);
   linkProject = PROJECT.test(project ?? "") ? project : null;
   if (!on) return;
   setNote("loading");
@@ -32,12 +33,11 @@ function readLink() {
 }
 readLink();
 addEventListener("hashchange", readLink);
-const VIA = { board: "on the board", chat: "in the chat", "claude-card": "on a Claude card", "codex-card": "on a Codex card" };
-const clock = at => Number.isFinite(Date.parse(at)) ? new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) : "an unknown time";
-const clocks = text => String(text).replace(/\b\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?Z\b/g, clock);
+const clocks = text => String(text).replace(/\b\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?Z\b/g, at => clock(at));
 export const chiefOf = (chiefs, logbook, id) => chiefs.find(chief => chief.logbook === logbook && chief.id === id) ?? null;
 export const chiefLabel = (chiefs, logbook, id) => { const chief = chiefOf(chiefs, logbook, id); return chief ? `${chiefName(chief.id, chief.provider)} · ${chiefSub(chief)}` : id ?? "the chief"; };
 
+export const paired = () => access.writes === "paired";
 export const useAccess = () => useShared(listeners, () => access.writes);
 
 export async function post(path, body) {
@@ -48,8 +48,8 @@ export async function post(path, body) {
       if (response.status === 403 && stored.get() === token) stored.set("");
       setAccess(response.status === 403 && stored.get() ? "paired" : "unpaired");
     }
-    return { ok: response.ok && json.ok !== false, text: clocks(json.text ?? json.problem ?? (response.ok ? "" : `The board refused the write (${response.status}).`)), json };
-  } catch { return { ok: false, text: "The board lost its connection to its server on this Mac, so it cannot say whether the write landed. Reload the board to see it before you try again.", json: { pending: true } }; }
+    return { ok: response.ok && json.ok !== false, text: clocks(json.text ?? json.problem ?? (response.ok ? "" : `The board could not save this (${response.status}).`)), json };
+  } catch { return { ok: false, text: "The board could not reach your Mac.", json: { pending: true, again: true } }; }
 }
 
 const NEW_LINK = "To pair this browser: type show board in a chief's chat, and click the new link.";
@@ -77,19 +77,25 @@ export function PairNote() {
   );
 }
 
-export function CopyCommand({ text }) {
+export function CopyButton({ text, className = "btn", children = "Copy" }) {
   const [copied, setCopied] = useState(null);
   const copy = () => Promise.resolve().then(() => navigator.clipboard.writeText(text)).then(() => setCopied(true), () => setCopied(false));
   return <>
-    <div className="pair-cmd"><code>{text}</code><button type="button" className="btn" onClick={copy}>{copied ? "Copied" : "Copy"}</button></div>
-    {copied === false && <p className="refused" role="alert">This browser did not let the board copy. Select the text and copy it.</p>}
+    <button type="button" className={className} onClick={copy}>{copied ? "Copied" : children}</button>
+    {copied === false && <p className="refused" role="alert">This browser did not let the board copy. Select this text and copy it: <span className="picked">{text}</span></p>}
   </>;
 }
+export const CopyCommand = ({ text }) => <div className="pair-cmd"><code>{text}</code><CopyButton text={text} /></div>;
 
-export function PairBox({ id = "pair-h" }) {
+export function PairLine() {
+  if (useAccess() === "off") return <p className="muted">This board only reads. Answer in the chief's chat.</p>;
+  return <div className="pair-line"><p>This browser only reads. Pair it once, then answer here. Send this in a chief's chat, and click the link that it sends:</p><CopyCommand text="show board" /></div>;
+}
+
+export function PairBox() {
   const writes = useAccess(), [code, setCode] = useState(""), [problem, setProblem] = useState(null);
-  if (writes === "paired") return null;
-  if (writes === "off") return <p className="note">This board only reads. Answer in the chief's chat.</p>;
+  if (writes === "paired") return <p>This browser is paired. You can answer questions, rename a chief and archive a project here.</p>;
+  if (writes === "off") return <PairLine />;
   const pair = async event => {
     event.preventDefault();
     const result = await post("pair", { code });
@@ -97,16 +103,13 @@ export function PairBox({ id = "pair-h" }) {
     else setProblem(result.text);
   };
   return (
-    <form className="card pair" onSubmit={pair} aria-labelledby={id}>
-      <h2 id={id}>Pair this browser to act from the board</h2>
-      <p className="hint">You do this once for each browser. Until then, the board only reads. Type show board in a chief's chat, and click the link that it sends: one click opens the board and pairs this browser.</p>
-      <div className="pair-step">
-        <p className="lbl">No chat open? Pair with a Terminal code</p>
-        <CopyCommand text={PAIR_COMMAND} />
-        <p className="hint">Run this command in Terminal on this Mac. It prints a one-time code.</p>
-      </div>
+    <form className="pair" onSubmit={pair}>
+      <PairLine />
+      <h3>No chat open?</h3>
+      <p>Run this in Terminal on this Mac. It prints a code. Type the code here.</p>
+      <CopyCommand text={PAIR_COMMAND} />
       <label>Pairing code <input value={code} onChange={event => setCode(event.target.value)} autoComplete="off" spellCheck="false" placeholder="ABCD-EFGH" /></label>
-      <button type="submit" className="btn primary" disabled={!code.trim()}>Pair</button>
+      <button type="submit" className="b calm" disabled={!code.trim()}>Pair</button>
       {problem && <p className="refused" role="alert">{problem}</p>}
     </form>
   );
@@ -115,28 +118,18 @@ export function PairBox({ id = "pair-h" }) {
 const stop = { at: null, listeners: new Set() };
 export const useStopped = () => useShared(stop.listeners, () => stop.at);
 const AGAIN = "To open it again, type show board in a chief's chat.";
-export function StopBoard() {
-  const writes = useAccess(), [asking, setAsking] = useState(false), [said, setSaid] = useState(null), ask = useRef(null), cancel = useRef(null), opener = useRef(null);
-  useEffect(() => {
-    if (!asking) return;
-    ask.current.showModal();
-    cancel.current.focus();
-    return () => opener.current?.focus();
-  }, [asking]);
-  if (writes !== "paired") return <p>Ask the chief to stop the board.</p>;
+export function StopBoard({ keep }) {
+  const writes = useAccess(), [said, setSaid] = useState(null);
+  if (writes !== "paired") return <p>Ask the chief to stop the board. This browser only reads.</p>;
   const send = async () => {
     const result = await post("stop", {});
-    setSaid(result); setAsking(false);
+    setSaid(result);
     if (result.ok) { stop.at = new Date().toISOString(); stop.listeners.forEach(fn => fn()); }
   };
   return <>
-    <button type="button" className="btn" ref={opener} onClick={() => setAsking(true)}>Stop the board</button>
+    <p>It stops for each browser on this Mac. The chiefs and their agents keep working. {AGAIN}</p>
+    <div className="btns"><button type="button" className="b" onClick={keep}>Keep it open</button><button type="button" className="b calm" onClick={send}>Stop the board</button></div>
     {said && !said.ok && <p className="refused" role="alert">{said.text}</p>}
-    {asking && <dialog className="card stop-ask" ref={ask} aria-labelledby="stop-h" onCancel={event => { event.preventDefault(); setAsking(false); }}>
-      <h2 id="stop-h">Stop the board?</h2>
-      <p>The board stops on this Mac for every browser. The chiefs and their agents keep working. {AGAIN}</p>
-      <p className="row-btns"><button type="button" className="btn" ref={cancel} onClick={() => setAsking(false)}>Cancel</button><button type="button" className="btn primary" onClick={send}>Stop the board</button></p>
-    </dialog>}
   </>;
 }
 export const Stopped = ({ at }) => (
@@ -156,7 +149,6 @@ document.addEventListener("visibilitychange", () => {
   if (away) { seen.previous = keep("sessionStorage", away); away = null; seen.listeners.forEach(fn => fn()); }
 });
 export const useSeen = () => useShared(seen.listeners, () => seen.previous || null);
-export const markSeen = () => { seen.previous = keep("sessionStorage", new Date().toISOString()); keep("localStorage", seen.previous); seen.listeners.forEach(fn => fn()); };
 
 const dot = chief => chief.stopped ? "stopped" : chief.waitsForOwner ? "waits" : chief.session ?? "unknown";
 const STATE = { live: chiefState("live"), quiet: chiefState("quiet"), stopped: chiefState("stopped"), waits: chiefState("waits"), unknown: UNKNOWN };
@@ -260,15 +252,15 @@ export function Answered({ gate, chiefs }) {
   const owner = chiefLabel(chiefs, gate.logbook, gate.owner);
   if (gate.answered?.via === "board" && !gate.answer) return <>You answered {gate.id} on the board at {clock(gate.answered.at)}: <b>{gate.answered.answer}</b>. It waits for {owner} to pick it up.</>;
   if (gate.picked?.chief && gate.answered?.via === "board") return <>You answered {gate.id} on the board: <b>{gate.answer}</b>. {gate.picked.chief} picked it up at {clock(gate.picked.at)}, so it has no Undo now. To change it, tell the chief in its chat.</>;
-  const where = gate.answered?.via === "chat" ? `in ${gate.owner ?? "the chief"}'s chat` : VIA[gate.answered?.via] ?? "in a place that sage did not record";
+  const where = gate.answered?.via === "chat" ? `in ${gate.owner ?? "the chief"}'s chat` : ANSWERED_ON[gate.answered?.via] ?? "in a place that sage did not record";
   return <>Answered first {where} at {clock(gate.answered?.at)}: <b>{gate.answer}</b>. The first answer wins; to change it, tell the chief in its chat.</>;
 }
 
-export function UndoButton({ logbook, gate, onDone }) {
-  const [said, setSaid] = useState(null);
+export function UndoButton({ logbook, gate, disabled = false, onDone }) {
+  const [said, setSaid] = useState(null), lost = useContext(LinkLost);
   return (
     <>
-      <button type="button" className="btn" onClick={async () => { const result = await post("undo", { logbook, gate }); setSaid(result); onDone?.(result); }}>Undo</button>
+      <button type="button" className="btn" disabled={disabled || lost} onClick={async () => { const result = await post("undo", { logbook, gate }); setSaid(result); onDone?.(result); }}>Undo</button>
       {said && !said.ok && <span className="refused" role="alert">{said.text}</span>}
     </>
   );
@@ -367,15 +359,13 @@ function Fits({ gate, where }) {
   );
 }
 
-function Next({ model, gate }) {
-  const left = model.needs.filter(need => need.key !== gate.key), next = left.find(need => need.gate && need.logbook);
-  if (left.length) return <p><a href={next ? questionLink(next.key) : "#"}>Needs you · {left.length} left{next && `: ${next.gate}${next.owner ? ` from ${next.owner}` : ""}`}</a></p>;
-  if (!model.others.length) return <p><a href="#">Nothing else waits in {gate.project}</a></p>;
-  return <p>Nothing else waits in {gate.project} · {othersLine(model.others)}: {model.others.map((project, i) => <span key={project.key}>{i > 0 && ", "}<a href={projectHref(project)}>{project.name}</a></span>)}</p>;
+function Next({ questions, gate }) {
+  const left = questions.filter(({ need }) => need.key !== gate.key), next = left.find(({ need }) => need.gate)?.need;
+  return <p><a href={next ? questionLink(next.key) : "#needs"}>{left.length ? `Needs you · ${left.length} left${next ? `: ${next.gate}${next.owner ? ` from ${next.owner}` : ""}` : ""}` : "Nothing else needs you"}</a></p>;
 }
 
-export function QuestionView({ needKey, openId, model, theme, project }) {
-  const { gate, problem } = useGate(needKey, model.at), writes = useAccess(), archived = !!project?.archived;
+export function QuestionView({ needKey, openId, model, questions, theme, project }) {
+  const { gate, problem } = useGate(needKey, model.at), writes = useAccess(), lost = useContext(LinkLost), archived = !!project?.archived;
   const [picked, setPicked] = useState(() => keptPick(needKey)), [words, setWords] = useState(""), [said, setSaid] = useState(null), [busy, setBusy] = useState(false), sending = useRef(false), closed = useRef(null), was = useRef(archived), bar = useRef(null);
   const setPick = n => { const option = n === null ? null : gate.options[n]; setPicked(option); keepPick(needKey, option); };
   const setOpen = id => {
@@ -398,14 +388,14 @@ export function QuestionView({ needKey, openId, model, theme, project }) {
     watch.observe(box);
     return () => { watch.disconnect(); page.style.removeProperty("--qbar"); };
   }, [openId, !gate]);
-  if (!gate) return <div className="page-h"><a href="#" className="back">‹ Needs you</a><h1 id="question-h" tabIndex={-1}>{problem === "gone" ? "This question is not on the board" : problem ? "The board cannot read this question now" : "Reading the question"}</h1>{problem && !["gone", "read"].includes(problem) && <p className="none" role="alert">{problem}</p>}</div>;
+  if (!gate) return <div><h1 id="question-h" tabIndex={-1}>{problem === "gone" ? "This question is not on the board" : problem ? "The board cannot read this question now" : "Reading the question"}</h1>{problem && !["gone", "read"].includes(problem) && <p className="none" role="alert">{problem}</p>}</div>;
   const pick = gate.options.includes(picked) ? gate.options.indexOf(picked) : null;
   const rows = answerRows(gate.message), unanswered = !gate.answer && !gate.answered, chief = chiefOf(model.chiefs, gate.logbook, gate.owner), owner = chief ? chiefName(chief.id, chief.provider) : gate.owner ?? "the chief";
   const item = itemOf(gate, openId), ready = unanswered && writes === "paired" && !archived && !said?.ok;
   const tone = !said ? null : said.ok ? "done" : said.json?.pending ? "note" : "refused", told = said && (unanswered || tone !== "refused");
   const kept = archived ? `The project is archived now, so it waits until you restore it. Then ${owner} picks it up.` : `It waits for ${owner} to pick it up, at its next step.`;
-  const result = !said ? null : said.ok ? (said.text.startsWith(gate.id) ? `You answered ${gate.id}: ${gate.options[pick]}. Recorded in the logbook. ${kept}` : said.text) : `${tone === "note" ? "" : "Not recorded. "}${said.text}`;
-  const needsWords = gate.options[pick] === DESIGN_OPTIONS[1], cannotSend = pick === null || busy || needsWords && !words.trim();
+  const result = !said ? null : said.ok ? (said.text.startsWith(gate.id) ? `You answered ${gate.id}: ${gate.options[pick]}. Recorded in the logbook. ${kept}` : said.text) : `${tone === "note" ? "Maybe not recorded" : "Not recorded"}. ${said.text}`;
+  const needsWords = gate.options[pick] === DESIGN_OPTIONS[1], cannotSend = pick === null || busy || lost || needsWords && !words.trim();
   const send = async () => {
     if (sending.current || cannotSend) return;
     sending.current = true; setBusy(true);
@@ -417,13 +407,13 @@ export function QuestionView({ needKey, openId, model, theme, project }) {
   const blocks = gate.message?.blocks ?? [], table = blocks.findIndex(holdsAnswers);
   const field = label => block => block.t === "field" && same(block.label, label);
   const where = blocks.find(field("Where"))?.text, before = withoutAnswers(blocks.slice(0, table < 0 ? blocks.length : table + 1).filter(block => !field("Where")(block))), after = table < 0 ? [] : withoutAnswers(blocks.slice(table + 1));
-  const restore = writes === "paired" ? <RestoreButton project={project} primary /> : <span className="hint">Pair this browser on the Overview to restore it here, or ask the chief in the chat.</span>;
+  const restore = writes === "paired" ? <RestoreButton project={project} primary /> : <RestoreHint />;
   const waiting = archived ? restore : <UndoButton logbook={gate.logbook} gate={gate.id} onDone={done => done.ok && setSaid(null)} />;
   const top = archived && unanswered && !said?.ok;
   const shelved = archived && <><p><b>{project.name} {project.archivedAt ? `was archived on ${day(project.archivedAt)}` : "is archived"}.</b> It takes no answer. Restore brings the project back where it was, and you answer here.</p>
     <p>{restore}</p></>;
   const sendBox = <div className="send" role="status">
-      {said?.ok ? <><p className="done" id="said" tabIndex={-1}>{result} {waiting}</p><Next model={model} gate={gate} /></>
+      {said?.ok ? <><p className="done" id="said" tabIndex={-1}>{result} {waiting}</p><Next questions={questions} gate={gate} /></>
         : !unanswered ? <p><span><Answered gate={gate} chiefs={model.chiefs} /></span>{gate.answered?.via === "board" && !gate.answer && <>{archived && <span>{kept}</span>} {waiting}</>}</p>
         : archived ? shelved
         : writes !== "paired" ? <PairBox />
@@ -455,7 +445,6 @@ export function QuestionView({ needKey, openId, model, theme, project }) {
   return (
     <article className={`question${item ? " reading" : ""}`} aria-labelledby="question-h">
       <div className="q-main">
-        <a href="#" className="back">‹ Needs you</a>
         <p className="facts-line">{owner} · <span className="mono">{gate.id}</span> · asked {gate.at ? clock(gate.at) : "at a time not recorded"}{gate.message && <> · <a href={`/read/${encodeKey(gate.task.key)}/question/${gate.id}${theme === "light" ? "?theme=light" : ""}`}>Read the full question</a></>}</p>
         <h1 id="question-h" tabIndex={-1}>{gate.message?.title ?? gate.text ?? gate.question}</h1>
         {gate.default && <p className="facts-line">If you do not answer: {gate.owner ?? "the chief"} takes {gate.default}.</p>}
@@ -476,7 +465,7 @@ export function QuestionView({ needKey, openId, model, theme, project }) {
           <button type="button" className="btn primary" disabled={cannotSend} onClick={send}>Send</button></>}</p>
         {wordsField}
         {archived && unanswered && !said ? <p className="said">{project.name} is archived: restore it to answer.</p>
-          : told && <><p className={`said ${tone}`}>{result} {said.ok && waiting}</p>{said.ok && <Next model={model} gate={gate} />}</>}</div>}
+          : told && <><p className={`said ${tone}`}>{result} {said.ok && waiting}</p>{said.ok && <Next questions={questions} gate={gate} />}</>}</div>}
     </article>
   );
 }

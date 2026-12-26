@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { USERS_FOLDER } from "../../packages/sage-core/pull-request.mjs";
 import { writeTasksLogbook } from "./board-app.mjs";
 import { editTable } from "./logbook-edit.mjs";
 import { installMergeHead } from "./merge-head.mjs";
@@ -23,4 +24,10 @@ export function writePrLogbook(dir, now, { worktrees = join(dir, "worktrees"), .
   return book;
 }
 
-export const writeShowcaseLogbook = (dir, now, worktrees) => writePrLogbook(dir, now, { worktrees, agents: true, about: true, documents: true, failedRuns: false });
+const GOT = { T1: "Each install gets the same files.", T9: "Two people can edit one list. The board keeps both changes." };
+export function writeShowcaseLogbook(dir, now, worktrees) {
+  const book = writePrLogbook(dir, now, { worktrees, agents: true, about: true, documents: true, failedRuns: false });
+  mkdirSync(join(book, USERS_FOLDER));
+  for (const [task, text] of Object.entries(GOT)) writeFileSync(join(book, USERS_FOLDER, `${task}.md`), `${text}\n`);
+  return book;
+}

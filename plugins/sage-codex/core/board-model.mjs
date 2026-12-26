@@ -3,7 +3,7 @@ import { basename, isAbsolute } from "node:path";
 import { READ_LIMIT, githubRepository, hookProvider, outsideCounts } from "./board-reader.mjs";
 import { HOLD_OPTIONS, LINE, PRIORITIES, TASK_ADDED, TASK_KINDS, boardAnswer, findingMoveOf, gateDigest, openGate, maxAgents, mayRun, optionsOf, proposalOf, queueOrder } from "./logbook-fields.mjs";
 import { ENDED, MET, breakdownGate, dead, gateLines, lostWhy, milestoneName, milestoneWordOf, namedText, progressOf, progressText, releasesOf, shownGraph, shownMilestoneState, shownWaits, waitGraph, waitsOf } from "./milestone-rules.mjs";
-import { MOVED_COPY, chiefName, taskWord } from "./state-words.mjs";
+import { MOVED_COPY, TABLE_FACTS, chiefName, taskWord } from "./state-words.mjs";
 import { AGENT_QUIET_MS, agentFlag, agentFlagAt, flagRank, needsLook, usualTop } from "./agent-flag.mjs";
 import { offerOf, replaceOf } from "./chiefs.mjs";
 import { boardChiefs } from "./chief-live.mjs";
@@ -331,7 +331,7 @@ function card(source, project, group, task, now, graph, landing, waits, moved) {
   const head = pr?.data.head ?? reviewed;
   const headBasis = pr?.data.head ? "observed" : head ? "ledger" : null;
   const route = task.route.split(",").filter(Boolean), build = route.includes("build");
-  const judged = build ? !!head : true;
+  const judged = !cannotRead(project, "ledger") && (!build || !!head);
   const verified = ["verified", "pr-ready"].includes(task.state) && build;
   const checked = verified && head && landing ? landing(source.id, head, task.pr, project) : null;
   outside ||= !!checked;
@@ -445,21 +445,14 @@ const DAY_MS = 86400000, ACTIVE_DAYS = 14, OLDER_DAYS = 30;
 const PROBLEM_NEEDS = ["logbook", "limit", "milestones", "releases", "missing", "source", "unread", "orphan"];
 const bookLast = memo((decisions, gates) => [...decisions.map(row => row.at), ...gates.flatMap(gate => [gate.at, boardAnswer(gate)?.at])].map(time).reduce((last, at) => at === null ? last : Math.max(last, at), 0));
 const pickupsIn = memo(pickupsOf);
-const ARCHIVE_ROWS = ["project archived", "project restored"];
 const logbookLabel = ({ source }) => source.provider ? source.label ?? source.provider : "shared";
-function archiveFacts(books, tasks) {
-  let archivedAt = null, restoredAt = null, restored = true, archives = 0;
+function archiveFacts(books) {
+  let archivedAt = null;
   for (const { project } of books) {
-    const rows = (project.tables.decisions ?? NONE).filter(row => !row.task && ARCHIVE_ROWS.includes(row.decision) && time(row.at) !== null);
-    for (const row of rows) if (row.decision === ARCHIVE_ROWS[0]) archivedAt = Math.max(archivedAt ?? 0, time(row.at)); else restoredAt = Math.max(restoredAt ?? 0, time(row.at));
-    if (rows.length && rows.at(-1).decision === ARCHIVE_ROWS[0]) restored = false;
-    archives = Math.max(archives, rows.filter(row => row.decision === ARCHIVE_ROWS[0]).length);
+    for (const row of project.tables.decisions ?? NONE) if (!row.task && row.decision === "project archived" && time(row.at) !== null) archivedAt = Math.max(archivedAt ?? 0, time(row.at));
   }
-  if (!restored) restoredAt = null;
-  const iso = at => at === null ? null : new Date(at).toISOString();
   const count = name => books.reduce((n, { project }) => n + (project.tables[name] ?? NONE).filter(row => name !== "gates" || row.answer).length, 0);
-  return { logbooks: books.map(book => book.project.key), kept: { milestones: count("milestones"), findings: count("findings"), answers: count("gates") },
-    archives, archivedAt: iso(archivedAt), restoredAt: iso(restoredAt), workSinceRestore: restoredAt !== null && tasks.some(task => task.runs.some(run => time(run.started) >= restoredAt)) };
+  return { logbooks: books.map(book => book.project.key), kept: { milestones: count("milestones"), findings: count("findings"), answers: count("gates") }, archivedAt: archivedAt === null ? null : new Date(archivedAt).toISOString() };
 }
 const listOf = (archived, needsOwner, last, at) => archived ? "archived" : needsOwner ? "needs" : last && at - last > OLDER_DAYS * DAY_MS ? "older" : last && at - last <= ACTIVE_DAYS * DAY_MS ? "active" : "quiet";
 const repoPath = url => githubRepository(url)?.slice("https://github.com/".length) ?? null;
@@ -732,7 +725,6 @@ function sourceNeeds(source) {
     key: `${source.id}/source`, source: source.id, sourceLabel: source.label, projectName: "every project", group: null, archived: false }] : [];
 }
 
-const TABLE_FACTS = { tasks: "its tasks", runs: "the agent runs", findings: "the findings", ledger: "the review results", gates: "the questions", decisions: "the done times and decisions of its tasks", milestones: "the milestones" };
 const TABLE_NAMES = Object.keys(TABLE_FACTS);
 const TABLE_FILE = new RegExp(`^(${[...TABLE_NAMES, "releases", "programs"].join("|")}): (.*)$`);
 const unreadable = project => project.diagnostics.filter(message => !/^(milestones|programs|releases|observations|checkout|bindings|chiefs|sources|artifact [^:]*): /.test(message));
@@ -762,7 +754,7 @@ function logbookNeeds(source, project, group) {
   ];
   return [
     ...orphans,
-    ...moves.map(gate => ({ ...item("move", `The move gate ${gate.id} waits for your answer`, `${String(gate.question).split(LINE)[1] ?? "Move the project into one shared logbook?"} Answer the gate in the chat: the chief puts it to you word for word, with its options and its recommendation.`), key: `${project.key}/${gate.id}` })),
+    ...moves.map(gate => ({ ...item("move", String(gate.question).split(LINE)[1] ?? "Move the project into one shared logbook?", ""), key: `${project.key}/${gate.id}` })),
     ...(milestones.length && !noTasks ? [item("milestones", "The milestones table cannot be read", `${milestones.map(reasonOf).join(". ")}. The board shows the tasks without their milestones. Ask the chief to repair the logbook.`, hides)] : []),
     ...(releases && !noTasks ? [item("releases", "The releases table cannot be read", `${reasonOf(releases)}. The board shows the tasks without their releases. Ask the chief to repair the logbook.`, hides)] : []),
     ...(lost.length ? [item("logbook", `The ${title(source.label)} logbook cannot be read`, `${folder ?? why.map(reasonOf).join(". ")}. ${shows} Ask the chief to repair the logbook.`, hides && why.some(message => /^(tasks|programs|milestones): /.test(message)))] : []),
@@ -806,11 +798,10 @@ export function buildBoardModel(input, { now = new Date().toISOString(), landing
     const own = before.filter(task => task.group === group.key), live = shownBefore.filter(task => task.group === group.key);
     const last = Math.max(0, ...own.map(recent), ...group.books.map(book => bookLast(book.project.tables.decisions ?? NONE, book.project.tables.gates ?? NONE))), extra = milestoneNeeds.filter(need => need.group === group.key), needsOwner = live.filter(task => rowState(task) === "needs").length + extra.length;
     const shared = group.books.filter(book => book.project.shared && !book.project.old);
-    const pickups = shared.flatMap(({ project }) => pickupsIn(project.tables.decisions ?? NONE).filter(item => at - Date.parse(item.at) <= 7 * 86400000).map(item => ({ ...item, key: `${project.key}/${item.at}/${item.to}`, logbook: project.key })))
-      .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+    const pickups = shared.flatMap(({ project }) => pickupsIn(project.tables.decisions ?? NONE).filter(item => at - Date.parse(item.at) <= 7 * 86400000).map(item => ({ ...item, logbook: project.key })));
     const chiefs = shared.flatMap(({ project }) => boardChiefs({ pickups: pickups.filter(item => item.logbook === project.key), rows: project.chiefs ?? NONE, live: fresh.get(project.key).chiefLive, names: fresh.get(project.key).chiefNames, runs: own.filter(task => task.project === project.key).flatMap(task => runningIn(task.runs)), waits: own.filter(task => task.project === project.key && !ENDED.includes(task.state)).flatMap(task => [...task.reasons, ...task.boardAnswers].filter(item => item.owner).map(item => item.owner)), owners: own.filter(task => task.project === project.key && isOpen(task) && task.owner).map(task => task.owner.id), now: at }).map(chief => ({ key: `${project.key}/${chief.id}`, ...chief })));
-    return { key: group.key, name: group.name, sub: group.sub, pathSub: group.pathSub ?? null, terms: group.terms, paths: group.paths, books: group.books.map(book => book.project.key), providers: group.providers, chiefs, pickups, archived: group.archived, mixed: group.mixed, problem: group.problem, unread: group.books.map(book => ({ logbook: bookName(book.source, book.project), tables: TABLE_NAMES.filter(name => cannotRead(book.project, name)), ...(book.project.overLimit && { overLimit: `its ${bookName(book.source, book.project)} logbook ${overLimitText(book.project)}` }) })).filter(book => book.tables.length || book.overLimit), tasks: own.length, needsOwner, problems: extra.filter(need => PROBLEM_NEEDS.includes(need.kind)).length, agents: live.reduce((n, task) => n + task.agents.filter(agent => !agent.stale).length, 0), lastActivity: last ? new Date(last).toISOString() : null,
-      list: listOf(group.archived, needsOwner, last, at), ...archiveFacts(group.books.filter(book => !book.project.old), own) };
+    return { key: group.key, name: group.name, sub: group.sub, pathSub: group.pathSub ?? null, terms: group.terms, paths: group.paths, books: group.books.map(book => book.project.key), providers: group.providers, chiefs, archived: group.archived, mixed: group.mixed, problem: group.problem, unread: group.books.map(book => ({ logbook: bookName(book.source, book.project), tables: TABLE_NAMES.filter(name => cannotRead(book.project, name)), ...(book.project.overLimit && { overLimit: `its ${bookName(book.source, book.project)} logbook ${overLimitText(book.project)}` }) })).filter(book => book.tables.length || book.overLimit), tasks: own.length, needsOwner, problems: extra.filter(need => PROBLEM_NEEDS.includes(need.kind)).length, agents: live.reduce((n, task) => n + task.agents.filter(agent => !agent.stale).length, 0), lastActivity: last ? new Date(last).toISOString() : null,
+      list: listOf(group.archived, needsOwner, last, at), ...archiveFacts(group.books.filter(book => !book.project.old)) };
   }).sort((a, b) => LISTS.indexOf(a.list) - LISTS.indexOf(b.list) || (a.list === "needs" ? b.needsOwner - a.needsOwner : 0) || (Date.parse(b.lastActivity ?? 0) || 0) - (Date.parse(a.lastActivity ?? 0) || 0) || a.name.localeCompare(b.name));
   const archived = projects.filter(project => project.archived).map(project => ({ key: project.key, name: project.name, tasks: project.tasks, needsOwner: project.needsOwner }));
   const flags = new Map();

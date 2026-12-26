@@ -1,10 +1,11 @@
-import { startTransition, useEffect, useState } from "react";
-import { applyDelta, pageLists, projectRows } from "../../sage-core/board-page.mjs";
+import { createContext, startTransition, useEffect, useState } from "react";
+import { when } from "./time.js";
+import { applyDelta } from "../../sage-core/board-page.mjs";
 
 const RETRY_MS = 5000, TICK_MS = 60_000;
 export const PROJECT = /^(?:[A-Za-z0-9_-]{1,80}\/)?[a-z0-9-]+-[0-9a-f]{6}$/;
 
-export const when = at => new Date(at).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+export const LinkLost = createContext(false);
 const localName = chief => chief.named || !chief.startedAt ? chief : { ...chief, name: chief.name.replace(/\d{4}-\d\d-\d\d \d\d:\d\d UTC/, when(chief.startedAt)) };
 
 export function useNow() {
@@ -20,10 +21,7 @@ export const answerOf = async response => response.ok ? response.json() : Promis
 let liveRead = false;
 export const problemOf = error => error === 404 ? "gone" : !liveRead && (error === 503 || typeof error === "string") ? null : typeof error === "string" ? error : "read";
 
-const shownOf = held => {
-  const lists = pageLists(held);
-  return { ...held, chiefs: (held.chiefs ?? []).map(localName), ...lists, projectRows: projectRows({ ...held, ...lists }) };
-};
+const shownOf = held => ({ ...held, chiefs: held.chiefs.map(localName) });
 const keyOf = item => typeof item?.key === "string" ? item.key : null;
 function reuseUnchanged(was, now) {
   if (was === now || Object(was) !== was || Object(now) !== now || Array.isArray(was) !== Array.isArray(now)) return now;

@@ -15,7 +15,7 @@ import { boardOverview } from "../plugins/sage/core/board-overview.mjs";
 import { renderBoardText } from "../plugins/sage/core/board-render.mjs";
 import { pickupsOf } from "../plugins/sage/core/pickup.mjs";
 import { boardChiefs } from "../plugins/sage/core/chief-live.mjs";
-import { pickupLine, sessionRow } from "../plugins/sage/core/state-words.mjs";
+import { pickupNotes } from "../plugins/sage/core/state-words.mjs";
 import { backed, reportFor } from "./verdict-backing.mjs";
 import { HOLD_QUESTION, QUESTION } from "./fixtures/question-message.mjs";
 import { fixtureHead as SHA, installMergeHead } from "./fixtures/merge-head.mjs";
@@ -342,7 +342,7 @@ test("F-T1581-2: after another session takes 1 of a stopped chief's 3 tasks, the
   const now = Date.now(), overview = boardOverview(buildBoardModel(readBoardSources([{ id: "shared", path: w.env.SAGE_SHARED_HOME, label: "shared" }], { now }), { now: new Date(now).toISOString() }));
   const chief = overview.chiefs.find((c) => c.id === "C1");
   assert.deepEqual([chief.stopped, chief.tasks, chief.passedOn], [true, 2, null]);
-  assert.ok(!/passed on/.test(sessionRow(chief, now, hhmm, hhmm).sub));
+  assert.ok(!/passed on/.test(pickupNotes(chief, hhmm)));
 });
 
 test("T1581 test 5: at the next write, 20 running runs of a stopped session free their places, and its tasks and task questions stay", (t) => {
@@ -661,7 +661,7 @@ const handover = (from, to, { at = AT, reason = "ended", tasks = [], lost = [], 
 const CHIEFS = ["C1", "C2", "C3"].map((id) => ({ id, provider: "claude", at: "2026-11-01T00:00:00Z" }));
 const notesOf = (decisions, now = AT, live = {}) => {
   const chiefs = boardChiefs({ rows: CHIEFS, live, pickups: pickupsOf(decisions), now });
-  return Object.fromEntries(chiefs.map((c) => [c.id, sessionRow(c, now, hhmm, (at) => `${at.slice(0, 10)} ${hhmm(at)}`).sub.split(" · ").filter((part) => /^(picked up|passed on)/.test(part))]));
+  return Object.fromEntries(chiefs.map((c) => [c.id, pickupNotes(c, hhmm)]));
 };
 
 test("F-T1182-2, F-T1182-1, T1217: the board reads the pick-up rows of an older sage: one pick-up for one write, with its sources, its lost runs and its time; the chat digest leaves them out", (t) => {
@@ -672,52 +672,37 @@ test("F-T1182-2, F-T1182-1, T1217: the board reads the pick-up rows of an older 
   const time = new Date(Date.now() - MIN).toISOString().slice(0, 19) + "Z", rows = [handover("C1", "C3", { at: time, tasks: ids(69), lost: ["R1"] }), handover("C2", "C3", { at: time, tasks: ids(2), fromProvider: "codex" }), handover("", "C3", { at: time, reason: "free", tasks: ids(75), fromProvider: "" })];
   writeFileSync(file, [cols, ...rows.map((r) => cols.map((c) => r[c]))].map((cells) => cells.join("\t") + "\n").join(""));
   const now = Date.now(), model = buildBoardModel(readBoardSources([{ id: "shared", path: w.env.SAGE_SHARED_HOME, label: "shared" }], { now }), { now: new Date(now).toISOString() }), project = model.projects.find((p) => p.books.includes("shared/" + basename(w.dir)));
-  const want = { at: time, to: "C3", toProvider: "claude", tasks: 146, lost: ["R1"], sources: [{ from: "C1", fromProvider: "claude", tasks: 69, gates: 0, queued: 0, passedOn: true }, { from: "C2", fromProvider: "codex", tasks: 2, gates: 0, queued: 0, passedOn: true }, { from: "", fromProvider: "", tasks: 75, gates: 0, queued: 0, passedOn: false }] };
-  const shape = ({ at, to, toProvider, tasks, lost, sources }) => ({ at, to, toProvider, tasks, lost, sources });
-  assert.deepEqual([(project.pickups ?? []).map(shape), (boardOverview(model).pickups ?? []).map(shape)], [[want], [want]], "the board model, and the board in the browser");
   const notes = Object.fromEntries(project.chiefs.map((c) => [c.id, { pickedUp: c.pickedUp ?? null, passedOn: c.passedOn ?? null }]));
   assert.deepEqual(notes, { C1: { pickedUp: null, passedOn: { at: time, to: "C3" } }, C2: { pickedUp: null, passedOn: { at: time, to: "C3" } }, C3: { pickedUp: { at: time, tasks: 146, gates: 0, queued: 0, lost: 1 }, passedOn: null } });
   assert.ok(!/Sessions|Pick-ups|picked up|passed on/.test(renderBoardText(model)), "the chat digest leaves both out");
 });
 
-test("F-T1186-1: a source that passed on only a question or only a lost run shows what moved, never 0 tasks", () => {
-  const gateOnly = pickupsOf([handover("C1", "C3", { gates: ["G1"] })]), lostOnly = pickupsOf([handover("C2", "C3", { lost: ["R1"], fromProvider: "codex" })]);
-  assert.equal(pickupLine(gateOnly[0], hhmm), "09:25 · Claude · C3 picked up 1 question: 1 question from Claude · C1 · no run lost");
-  assert.equal(pickupLine(lostOnly[0], hhmm), "09:25 · Claude · C3 picked up no task: nothing open from Codex · C2 · 1 run lost: R1");
-  const mixed = pickupsOf([handover("C1", "C3", { tasks: ["T1", "T2"] }), handover("C2", "C3", { lost: ["R1"], fromProvider: "codex" })]);
-  assert.equal(pickupLine(mixed[0], hhmm), "09:25 · Claude · C3 picked up 2 tasks: 2 from Claude · C1 and nothing open from Codex · C2 · 1 run lost: R1", "the normal form stays for tasks");
-  assert.deepEqual(notesOf([handover("C1", "C3", { gates: ["G1"] })]).C3, ["picked up 1 question at 09:25"], "the session note of the chief that took it");
+test("F-T1186-1: a pick-up of only a question or only a lost run shows what moved, never 0 tasks", () => {
+  assert.equal(notesOf([handover("C1", "C3", { gates: ["G1"] })]).C3, "picked up 1 question at 09:25");
+  assert.equal(notesOf([handover("C2", "C3", { lost: ["R1"], fromProvider: "codex" })]).C3, "picked up no task at 09:25, 1 run lost");
 });
 
 test("F-T1186-2: a chief that unclaimed its tasks gets no passed-on note; a stopped chief does", () => {
   const notes = notesOf([handover("C1", "C3", { reason: "unclaimed", tasks: ["T1"] }), handover("C2", "C3", { tasks: ["T2"] })]);
-  assert.deepEqual([notes.C1, notes.C2], [[], ["passed on to C3 at 09:25"]]);
-});
-
-test("F-T1186-4: a passed-on or picked-up note 12 h old or more shows its date, and a fresh one only its time", () => {
-  const rows = [handover("C1", "C3", { tasks: ["T1"] })];
-  assert.deepEqual(notesOf(rows, "2026-11-20T15:00:00.000Z"), { C1: ["passed on to C3 at 09:25"], C2: [], C3: ["picked up 1 task at 09:25"] });
-  assert.deepEqual(notesOf(rows, "2026-11-22T10:00:00.000Z"), { C1: ["passed on to C3 at 2026-11-20 09:25"], C2: [], C3: ["picked up 1 task at 2026-11-20 09:25"] });
+  assert.deepEqual([notes.C1, notes.C2], ["", "passed on to C3 at 09:25"]);
 });
 
 test("F-T1186-6: a repeated pick-up row counts once", () => {
-  const row = handover("C1", "C3", { tasks: ["T1"], lost: ["R1", "R2"] }), [one] = pickupsOf([row, { ...row }]);
-  assert.equal(pickupLine(one, hhmm), "09:25 · Claude · C3 picked up 1 task: 1 from Claude · C1 · 2 runs lost: R1, R2");
-  assert.deepEqual(notesOf([row, { ...row }]).C3, ["picked up 1 task at 09:25, 2 runs lost"]);
+  const row = handover("C1", "C3", { tasks: ["T1"], lost: ["R1", "R2"] });
+  assert.deepEqual(notesOf([row, { ...row }]).C3, "picked up 1 task at 09:25, 2 runs lost");
 });
 
 test("F-T1186-8: a stopped chief's two groups, the tasks it held and the tasks it unclaimed before, both count", () => {
-  const rows = [handover("C1", "C3", { tasks: ["T1"] }), handover("C1", "C3", { reason: "unclaimed", tasks: ["T2"] })], [one] = pickupsOf(rows);
-  assert.ok(pickupLine(one, hhmm).startsWith("09:25 · Claude · C3 picked up 2 tasks: "), pickupLine(one, hhmm));
-  assert.deepEqual(notesOf(rows), { C1: ["passed on to C3 at 09:25"], C2: [], C3: ["picked up 2 tasks at 09:25"] });
+  const rows = [handover("C1", "C3", { tasks: ["T1"] }), handover("C1", "C3", { reason: "unclaimed", tasks: ["T2"] })];
+  assert.deepEqual(notesOf(rows), { C1: "passed on to C3 at 09:25", C2: "", C3: "picked up 2 tasks at 09:25" });
 });
 
 test("F-T1186-9: a chief that came back after its work passed on, and stopped again, shows no old passed-on note", () => {
   const rows = [handover("C1", "C3", { tasks: ["T1"] })], beat = (at) => ({ C1: { checkout: null, sageMode: true, autopilot: false, at: Date.parse(at), onAt: Date.parse(at) } }), now = "2026-11-20T20:00:00.000Z";
-  assert.deepEqual(notesOf(rows, now, beat("2026-11-20T09:00:00.000Z")).C1, ["passed on to C3 at 09:25"], "it was last in sage mode before the pick-up");
-  assert.deepEqual(notesOf(rows, now, beat("2026-11-20T10:00:00.000Z")).C1, [], "it was last in sage mode after the pick-up");
+  assert.deepEqual(notesOf(rows, now, beat("2026-11-20T09:00:00.000Z")).C1, "passed on to C3 at 09:25", "it was last in sage mode before the pick-up");
+  assert.deepEqual(notesOf(rows, now, beat("2026-11-20T10:00:00.000Z")).C1, "", "it was last in sage mode after the pick-up");
 });
 
 test("F-T1186-7: a pick-up from a chief to itself shows one note: the one for the chief that took the work", () => {
-  assert.deepEqual(notesOf([handover("C3", "C3", { tasks: ["T1"] })]).C3, ["picked up 1 task at 09:25"]);
+  assert.deepEqual(notesOf([handover("C3", "C3", { tasks: ["T1"] })]).C3, "picked up 1 task at 09:25");
 });

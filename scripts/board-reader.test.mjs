@@ -365,5 +365,5 @@ test("T1223: the board reads the approved designs from their manifests only, and
   const [read] = readBoardSources([{ id: "sample", path: source }]), book = read.projects[0];
   assert.deepEqual(book.designs, [{ task: "T1", gate: "G2", design: "designs/final", answer: "Approve", at: "2026-11-20T10:00:00.000Z", files: 1 }]);
   assert.deepEqual(book.warnings, ["designs/T1/G3/manifest.json: invalid JSON", "designs/T1/G4/manifest.json: not a folder"]);
-  assert.deepEqual(boardOverview(buildBoardModel([read], { now: "2026-11-21T10:00:00.000Z" })).designs.map(row => [row.key, row.title, row.files]), [["sample/sample-abcdef/T1/G2", "Sample design task", 1]]);
+  assert.deepEqual(buildBoardModel([read], { now: "2026-11-21T10:00:00.000Z" }).tasks.map(row => [row.design.key, row.title, row.design.files]), [["sample/sample-abcdef/T1/G2", "Sample design task", 1]]);
 });

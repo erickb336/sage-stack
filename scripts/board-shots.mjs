@@ -28,7 +28,6 @@ const PAGES = {
   question: [`/app/#question?key=${KEY("G4")}`, "dark"],
   reader: [`/read/${b64("shared/sample-app-abc123/T10")}/question/G4`, "dark"],
   narrow: [`/app/#question?key=${KEY("G4")}`, "dark", { width: 390, height: 844 }],
-  overview: ["/app/#overview", "dark"],
   phone: ["/app/", "dark", { width: 390, height: 844 }],
 };
 for (const name of ["question", "tasks", "pr-graph", "design", "agents"]) PAGES[`${name}-light`] = [PAGES[name][0].replace(/^\/read\/.*/, "$&?theme=light"), "light", ...PAGES[name].slice(2)];
@@ -88,9 +87,10 @@ async function shoot(browser, { base, pair }, path, theme, size, file, { storage
     const page = await context.newPage();
     await page.goto(`${base}/app/#pair=${pair()}`);
     await page.getByText(/^This browser is paired\./).waitFor();
+    await page.getByRole("button", { name: "Close" }).click();
     await page.goto(`${base}${path}`);
-    await page.locator("main h1, h1").first().waitFor();
-    await page.locator("main [data-level=all] [data-rung=reading]").waitFor({ state: "detached" });
+    await page.locator("h1").first().waitFor();
+    await page.locator(".sk").first().waitFor({ state: "detached" });
     if (ready) await page.locator(ready).first().waitFor();
     await page.waitForTimeout(500);
     await page.evaluate(LABEL);

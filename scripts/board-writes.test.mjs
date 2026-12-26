@@ -214,7 +214,7 @@ test("the owner answers, undoes and answers again from the board; a changed ques
 
   const stale = await call(w.port, "/api/answer", { headers: p.headers, body: { logbook: w.logbook, gate: "G1", option: 2, digest: "f".repeat(16) } });
   assert.equal(stale.status, 409);
-  assert.match(stale.json.text, /^G1 changed after the owner read it/);
+  assert.deepEqual([stale.json.text, stale.json.again], ["The question changed after you read it. Read it again, then answer.", undefined], "a new try cannot help");
   assert.equal(w.gate("G1").answered ?? "", "", "a refused answer writes nothing");
 
   const sent = await call(w.port, "/api/answer", { headers: p.headers, body: { logbook: w.logbook, gate: "G1", option: 2, digest: need.digest } });
@@ -236,7 +236,8 @@ test("the owner answers, undoes and answers again from the board; a changed ques
   claude.sage(["gate", "answer", "G1", "--option", "1", "--via", "chat", "--project", w.project], w.env);
   const late = await call(w.port, "/api/answer", { headers: p.headers, body: { logbook: w.logbook, gate: "G1", option: 2, digest: need.digest } });
   assert.equal(late.status, 409);
-  assert.match(late.json.text, /^G1 has the answer "yes" already, from the chat at .*: the first answer wins, so this answer is not recorded\./);
+  assert.match(late.json.text, /^Another answer came first, in the chat at .+: "yes"\. The first answer counts\.$/);
+  assert.deepEqual([late.json.first, late.json.again], ["yes", undefined], "a new try cannot help");
   await changed(w);
   const detail = await call(w.port, `/app/gate/${Buffer.from(`${w.logbook}/G1`).toString("base64url")}`, { method: "GET" });
   assert.equal(detail.status, 200);
@@ -275,7 +276,7 @@ test("T1219: each owner write that reaches the state tool after an archive, whil
   } });
   const p = await pair(w), need = (await needs(w)).needs.find(item => item.gate === "G1");
   const send = (job, body) => call(w.port, `/api/${job}`, { headers: p.headers, body });
-  const answer = { logbook: w.logbook, gate: "G1", option: 2, digest: need.digest }, shut = "This project is archived, so it takes no answer and no other owner write. Restore it first, on the board or with sage config archived=no in its own chat when the owner asks for it, then try again. Nothing changed.";
+  const answer = { logbook: w.logbook, gate: "G1", option: 2, digest: need.digest }, shut = "This project is archived. Restore it first, then try again.";
   const tables = () => ["gates", "tasks"].map(table => readFileSync(join(w.dir, `${table}.tsv`), "utf8")).join("\n");
   const open = async () => assert.deepEqual((await needs(w)).projects.map(project => !!project.archived), [false], "the board reads the project as not archived");
   const refusedDuringArchive = async (job, body) => {
@@ -308,13 +309,13 @@ async function readHeld(holds) {
 }
 const release = holds => { Atomics.store(holds, 0, 0); Atomics.notify(holds, 0); };
 
-test("T1215 (C5): a write before the board's first read ends gets 503 Reading the logbooks and writes nothing; after the read, it lands", async t => {
+test("T1215 (C5): a write before the board's first read ends gets 503 and writes nothing; after the read, it lands", async t => {
   const holds = new Int32Array(new SharedArrayBuffer(16));
   Atomics.store(holds, 0, 1);
   t.after(() => release(holds));
   const w = await board(t, { holds, ready: false }), p = await pair(w);
   await readHeld(holds);
-  const before = w.gates(), reading = "Reading the logbooks. The board answers when its first read ends.";
+  const before = w.gates(), reading = "The board still reads your projects. Try again in a moment.";
   for (const [job, body] of [["answer", { logbook: w.logbook, gate: "G1", option: 1, digest: "0".repeat(16) }], ["undo", { logbook: w.logbook, gate: "G1" }], ["name", { logbook: w.logbook, chief: "C2", name: "Codex desk" }], ["archive", { project: "project" }]]) {
     const refused = await call(w.port, `/api/${job}`, { headers: p.headers, body });
     assert.deepEqual([refused.status, refused.json.problem], [503, reading], job);
@@ -327,7 +328,7 @@ test("T1215 (C5): a write before the board's first read ends gets 503 Reading th
   assert.equal(answered.status, 200, answered.text);
 });
 
-test("T1299: while the board shows its last saved read after a restart, a write of a question that the saved read shows gets 503 Reading the logbooks and writes nothing", async t => {
+test("T1299: while the board shows its last saved read after a restart, a write of a question that the saved read shows gets 503 and writes nothing", async t => {
   const w = await board(t), digest = (await needs(w)).needs.find(item => item.gate === "G1").digest;
   await w.server.close();
   const holds = new Int32Array(new SharedArrayBuffer(16));
@@ -341,7 +342,7 @@ test("T1299: while the board shows its last saved read after a restart, a write 
   assert.ok(shown.saved && shown.needs.some(item => item.gate === "G1" && item.digest === digest), "the page shows the saved question, with its answer button");
   const p = await pair(w2), before = w.gates();
   const refused = await call(port, "/api/answer", { headers: p.headers, body: { logbook: w.logbook, gate: "G1", option: 1, digest } });
-  assert.deepEqual([refused.status, refused.json.problem], [503, "Reading the logbooks. The board answers when its first read ends."]);
+  assert.deepEqual([refused.status, refused.json.problem], [503, "The board still reads your projects. Try again in a moment."]);
   assert.equal(w.gates(), before, "nothing reached the logbook");
 });
 
@@ -355,12 +356,12 @@ test("T1215 (C1): a write sent during the read that follows an archive gets the 
   w.notify(w.dir, "rename", "config.json");
   await readHeld(holds);
   const during = await call(w.port, "/api/answer", { headers: p.headers, body: answer });
-  assert.deepEqual([during.status, during.json.text], [409, "This project is archived, so it takes no answer and no other owner write. Restore it first, on the board or with sage config archived=no in its own chat when the owner asks for it, then try again. Nothing changed."], "the board still shows the last read, so the state tool refuses it");
+  assert.deepEqual([during.status, during.json.text], [409, "This project is archived. Restore it first, then try again."], "the board still shows the last read, so the state tool refuses it");
   release(holds);
   await w.server.idle();
   assert.ok((await needs(w)).projects[0]?.archived, "the board reads the archive");
   const after = await call(w.port, "/api/answer", { headers: p.headers, body: answer });
-  assert.deepEqual([after.status, after.json.text], [409, "project is archived, so the board records no answer or other write for it. Restore it first, then try again. Nothing changed."]);
+  assert.deepEqual([after.status, after.json.text], [409, "This project is archived. Restore it first, then try again."]);
   assert.equal(w.gates(), before, "no answer reached the logbook");
 });
 
@@ -470,7 +471,7 @@ test("the state tool's lock never runs on the server's event thread: a read answ
   assert.equal(read.status, 200);
   const result = await write;
   assert.equal(result.status, 409);
-  assert.match(result.json.text, /the logbook is busy/);
+  assert.match(result.json.text, /^This project is busy now\. Try again in a moment\.$/);
   assert.ok(readAt < wrote, `the read (${readAt - started} ms) answered before the write that waited for the lock (${wrote - started} ms)`);
   rmSync(lock, { recursive: true, force: true });
 });
@@ -607,7 +608,7 @@ test("F-T1076-11: a busy logbook and an unexpected state tool error reach the bo
   const busy = await answer();
   free();
   assert.equal(busy.status, 409, busy.text);
-  assert.match(busy.json.text, /^the logbook is busy: .* remove …\/\.lock first\.$/);
+  assert.match(busy.json.text, /^This project is busy now\. Try again in a moment\.$/);
   assert.doesNotMatch(busy.text, LOCAL_PATH);
   assert.equal((await call(w.port, "/api/answer", { headers: p.headers, body: { logbook: w.logbook, gate: "G9", option: 1, digest: need.digest } })).json.text, "no gate G9. The latest: G1.", "a refusal comes through as the state tool says it");
   if (process.getuid?.() === 0) return t.skip("root writes into any folder");
@@ -615,7 +616,7 @@ test("F-T1076-11: a busy logbook and an unexpected state tool error reach the bo
   const broken = await answer().finally(() => chmodSync(w.dir, 0o700));
   assert.equal(broken.status, 202, `F-T1076-16: the board cannot say whether the write landed, so it does not answer as a refusal (which the page shows as "Not recorded."): ${broken.text}`);
   assert.equal(broken.json.pending, true, "F-T1076-16: the page shows it as a note that the write may have landed");
-  assert.equal(broken.json.text, "The logbook write stopped with an unexpected error, so the board cannot say whether it landed. Reload the board to see it before you try again.");
+  assert.equal(broken.json.text, "Something went wrong on your Mac, so the board cannot tell if this was saved.");
   assert.doesNotMatch(broken.json.text, /\n\s+at |\.mjs:\d+/, "no stack trace");
   assert.doesNotMatch(broken.json.text, LOCAL_PATH);
 });
@@ -711,13 +712,13 @@ test("T1537: a request whose headers end after the stop gets no answer; a stoppe
   assert.deepEqual(jobs, ["config", "config"]);
 });
 
-test("F-T1077-5: a write to a logbook that is not shared says that the board writes only a shared logbook, and changes nothing", async t => {
+test("F-T1077-5: a write to a logbook that is not shared says where to do it, and changes nothing", async t => {
   const own = tempDir("sage-board-own-", t);
   const w = await board(t, { more: [{ id: "claude", label: "Claude", provider: "claude", path: own }] }), p = await pair(w);
   const before = w.gates();
   const sent = await call(w.port, "/api/answer", { headers: p.headers, body: { logbook: "claude/sample-app-abc123", gate: "G1", option: 1, digest: "0123456789abcdef" } });
   assert.equal(sent.status, 400, sent.text);
-  assert.equal(sent.json.problem, "The board writes only a shared logbook, and this one belongs to one Claude or Codex install. Do it in the chief's chat. Nothing changed.");
+  assert.equal(sent.json.problem, "The board cannot change this project. Do it in the chief's chat.");
   assert.equal(w.gates(), before);
 });
 
@@ -739,5 +740,5 @@ test("F-T1077-27: a write from a browser whose pairing is gone says how to pair 
   assert.equal((await call(w.port, "/api/unpair", { headers: w.own, body: {} })).status, 200);
   const sent = await call(w.port, "/api/answer", { headers: p.headers, body: { logbook: w.logbook, gate: "G1", option: 1, digest: "0123456789abcdef" } });
   assert.equal(sent.status, 401, sent.text);
-  assert.match(sent.json.problem, /^This browser is not paired with the board\. To pair it, type show board in a chief's chat, and click the link that it sends; or use the Terminal code of the pairing card\.$/);
+  assert.match(sent.json.problem, /^This browser is not paired with the board\. To pair it, type show board in a chief's chat, and click the link that it sends; or choose This browser in the board's menu, for a code from Terminal\.$/);
 });

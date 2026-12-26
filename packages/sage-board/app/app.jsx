@@ -1,48 +1,34 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { TaskPage, taskLink } from "./task.jsx";
-import { ChiefChips, QuestionView, StopBoard, Stopped, useStopped } from "./actions.jsx";
-import { Agents, LimitCounts } from "./agents.jsx";
-import { AgentsIcon, AlertIcon, LeafIcon, MoonIcon, OverviewIcon, PullsIcon, StatsIcon, SunIcon, TasksIcon } from "./icons.jsx";
-import { JUST_NOW, Overview, ago } from "./overview.jsx";
+import { ChiefChips, CopyButton, PairNote, QuestionView, Stopped, useStopped } from "./actions.jsx";
+import { BAR, listLink, movedTo, nowLink, pageOf, questionLink } from "./address.js";
+import { Agents } from "./agents.jsx";
+import { Decide, Unsent, useAnswers } from "./answers.jsx";
+import { ArchiveLayer } from "./archive.jsx";
+import { AlertIcon, Icon } from "./icons.jsx";
+import { rowOf, selectRow, useKeys } from "./keys.jsx";
+import { Panel } from "./menu.jsx";
+import { MilestonePage, crumbParts } from "./milestone.jsx";
+import { Hero, Loading, Now, Start } from "./now.jsx";
+import { openPanel } from "./panel.js";
+import { ProjectFilter, projectNamed, projectOfKey, projectView } from "./projects.jsx";
 import { Pulls } from "./pulls.jsx";
-import { Stats } from "./stats.jsx";
-import { Tasks } from "./tasks.jsx";
-import { Picker, Signal, projectNamed, projectOfKey, projectView } from "./projects.jsx";
-import { ArchiveFoot, ArchiveLayer, WelcomeBack } from "./archive.jsx";
-import { useModel, useNow, when } from "./use-model.js";
-import { Crumb, Decide, LEVELS, LevelPage, Loading, PhoneBar, Tree, clock as dayClock, crumbParts, milestoneLevelLink, placeOf, projectLink, upLink } from "./levels.jsx";
-import { Keys, rowOf, selectNeeds, selectRow } from "./keys.jsx";
 import { RunPage } from "./run.jsx";
-import { Front, Headline } from "./front.jsx";
-import { headlineOf } from "../../sage-core/board-page.mjs";
-import { OBJECTS, runWord } from "../../sage-core/state-words.mjs";
+import { Stats } from "./stats.jsx";
+import { TaskPage, controlsShown } from "./task.jsx";
+import { Tasks } from "./tasks.jsx";
+import { clock } from "./time.js";
+import { LinkLost, useModel, useNow } from "./use-model.js";
+import { missingOf, nowOf } from "../../sage-core/board-page.mjs";
+import { oldReadWords } from "../../sage-core/state-words.mjs";
 
-const THEME_KEY = "board-theme";
-const PAGES = [
-  { hash: "overview", name: "Overview", Icon: OverviewIcon },
-  { hash: "tasks", name: "Tasks", Icon: TasksIcon },
-  { hash: "agents", name: "Agents", Icon: AgentsIcon },
-  { hash: "pull-requests", name: "Pull requests", Icon: PullsIcon },
-  { hash: "stats", name: "Stats", Icon: StatsIcon, own: true },
-];
-const QUESTION = { hash: "question", name: OBJECTS.question.label, hidden: true };
-const TASK = { hash: "task", name: OBJECTS.task.label, hidden: true };
-const LEVEL_PAGES = [{ hash: "", name: "All projects" }, { hash: "project", name: "Project" }, { hash: "milestone", name: "Milestone" }, { hash: "run", name: "Run" }];
-const FILTER_KEY = "board-chief", PROJECT_KEY = "board-project";
+const THEME_KEY = "board-theme", FILTER_KEY = "board-chief";
 const BLANK_UNTIL_MODEL_MS = 1000;
-const LISTED = PAGES.map(page => page.hash);
 
-const clock = at => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-function pageOf(hash) {
-  let [path, query = ""] = hash.replace(/^#\/?/, "").split("?");
-  if (path.includes("=")) [path, query] = ["", path];
-  return { ...([...LEVEL_PAGES, ...PAGES, QUESTION, TASK].find(page => page.hash === path) ?? LEVEL_PAGES[0]), params: new URLSearchParams(query) };
-}
-function pageWithOldTaskLinkMoved() {
-  const page = pageOf(location.hash), old = page.hash === "tasks" && page.params.get("task");
-  if (!old) return page;
-  history.replaceState(history.state, "", taskLink(old));
-  return pageOf(location.hash);
+function pageHere(before) {
+  const moved = movedTo(location.hash);
+  if (moved) history.replaceState(history.state, "", moved);
+  const page = pageOf(location.hash);
+  return page.list ? page : { ...page, project: before?.project ?? null };
 }
 const same = href => [...document.querySelectorAll("a[href]")].filter(link => link.getAttribute("href") === href);
 const plainClick = event => !event.button && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
@@ -50,15 +36,15 @@ const plainClick = event => !event.button && !event.metaKey && !event.ctrlKey &&
 const rowLeadingTo = from => rowOf([...document.querySelectorAll(".main [data-nav][href]")].filter(row => [from, from.split("&")[0]].includes(row.getAttribute("href"))).sort((a, b) => b.getAttribute("href").length - a.getAttribute("href").length)[0]);
 
 function useHashPage(ready) {
-  const [page, setPage] = useState(pageWithOldTaskLinkMoved), places = useRef(new Map()), left = useRef(null), shown = useRef(null);
+  const [page, setPage] = useState(pageHere), places = useRef(new Map()), left = useRef(null), shown = useRef(null);
   useEffect(() => {
     history.scrollRestoration = "manual";
     let last = location.hash;
     const changed = () => {
-      const next = pageWithOldTaskLinkMoved();
-      if (next.hash === TASK.hash && typeof history.state?.from !== "string") history.replaceState({ ...history.state, from: last.replace(/^#\/?/, "") }, "");
-      if (next.hash !== pageOf(last).hash && typeof history.state?.focus !== "string") scrollTo(0, 0);
-      left.current = last; last = location.hash; setPage(next);
+      const next = pageHere();
+      if (next.path === "task" && typeof history.state?.from !== "string") history.replaceState({ ...history.state, from: last.replace(/^#\/?/, "") }, "");
+      if (next.path !== pageOf(last).path && typeof history.state?.focus !== "string") scrollTo(0, 0);
+      left.current = last; last = location.hash; setPage(pageHere);
     };
     const placeOfShownPage = () => { if (shown.current === location.hash) places.current.set(location.hash, scrollY); };
     const keep = event => {
@@ -80,14 +66,13 @@ function useHashPage(ready) {
   useEffect(() => {
     const kept = history.state, from = left.current;
     shown.current = location.hash;
-    if (page.hash === TASK.hash || !ready) return;
+    if (page.path === "task" || !ready) return;
     left.current = null;
     if (typeof kept?.focus === "string") {
       scrollTo(0, kept.scroll);
       const link = same(kept.focus)[kept.nth];
       link?.focus({ preventScroll: true }); rowOf(link)?.classList.add("came");
-    } else if (kept?.to) selectNeeds();
-    else if (from && rowLeadingTo(from)) {
+    } else if (from && rowLeadingTo(from)) {
       if (places.current.has(location.hash)) scrollTo(0, places.current.get(location.hash));
       selectRow(rowLeadingTo(from), true);
     }
@@ -108,42 +93,25 @@ function useTheme() {
   return [theme, flip];
 }
 
-const dataAt = (model, link, lostAt) => link === "lost" && !model.stale && !model.saved ? lostAt : model.at;
-const age = (at, now) => [when(at), ago(at, now)].filter(part => part && part !== JUST_NOW).join(", ");
-
-function Status({ model, link, lostAt, now, notice, behind }) {
-  if (notice && !model) return <span className="live bad" role="status"><span className="dot" />No read to show</span>;
-  if (link === "connecting" && !model) return <span className="live" role="status"><span className="dot" />Reading the logbooks</span>;
-  if (!model) return <span className="live bad" role="status"><span className="dot" />Cannot reach the board</span>;
-  if (link === "lost") return <span className="live bad" role="status"><span className="dot" />Not updated since {age(dataAt(model, link, lostAt), now)} · trying again</span>;
-  if (model.saved) return <span className="live" role="status"><span className="dot" /><span>Saved read<span className="at"> from {when(model.at)}</span> · reading<span className="at"> the logbooks</span></span></span>;
-  if (behind) return <span className="live bad" role="status"><span className="dot" />Not updated since {age(model.at, now)}</span>;
-  return <span className="live ok" role="status"><span className="dot" /><span>Live<span className="at"> · read {clock(model.at)}</span></span></span>;
+const behind = model => model.oldRead || model.boardProblems.length > 0;
+const dataAt = ({ model, lostAt }) => behind(model) || model.saved ? model.at : lostAt;
+function Live({ read, now }) {
+  const { model, link, notice } = read, time = at => clock(at, now);
+  const [tone, text] = !model ? link === "connecting" && !notice ? ["wait", "reading"] : ["bad", "no read to show"]
+    : link === "lost" ? ["bad", `not updated since ${time(dataAt(read))}`]
+    : model.saved ? ["wait", <>from {time(model.at)}<span className="wide">, updates now</span></>]
+    : behind(model) ? ["bad", `not updated since ${time(model.at)}`] : ["", "live"];
+  return <span className={`live ${tone}`} role="status"><i aria-hidden="true" /><span>{text}</span></span>;
 }
 
-function Banner({ model, link, lostAt, now, own }) {
-  if (link === "lost" && model) return (
-    <div className="banner fail" role="alert"><AlertIcon />
-      <div><b>The board lost its link to the server on this Mac.</b> The data below is from {age(dataAt(model, link, lostAt), now)}. It tries again on its own.</div>
-    </div>
-  );
-  if (model?.stale && !own) return (
-    <div className="banner fail" role="alert"><AlertIcon />
-      <div><b>The board cannot read the logbook.</b>{model.tasks.length > 0 && ` The data below is from ${age(model.at, now)}.`} It reads again when the logbook changes.
-        {model.problems.length > 0 && <ul>{model.problems.slice(0, 3).map(problem => <li key={problem}>{problem}</li>)}</ul>}
-      </div>
-    </div>
-  );
-  return null;
-}
-
-function NoData({ link }) {
-  if (link === "connecting") return <div className="loading" role="status"><p><b>Reading the logbooks</b></p><p>The board shows your tasks when its first read ends.</p></div>;
-  return (
-    <div className="banner fail" role="alert"><AlertIcon />
-      <div><b>The board cannot reach its server on this Mac.</b> It tries again every few seconds. If this lasts, check that the board service runs.</div>
-    </div>
-  );
+function Banner({ read, page, project, now }) {
+  const { model, link, notice } = read, time = at => clock(at, now);
+  const text = notice ? notice
+    : !model ? link !== "connecting" && <><b>The board cannot reach its server on this Mac.</b> It tries again every few seconds. If this lasts, check that the board service runs.</>
+    : link === "lost" ? <><b>The board lost its link to this Mac's server.</b> You see the last read, from {time(dataAt(read))}. It tries again by itself. Answers wait until the link is back.</>
+    : model.oldRead && page.bar !== "results" && <><b>Not updated since {time(model.at)}.</b> {oldReadWords(model.oldRead)}</>;
+  const missing = model ? missingOf(model, project) : [];
+  return text || missing.length > 0 ? <div className="banner fail" role="alert"><AlertIcon /><div>{text}{missing.map(({ head, text, copy }) => <div className="miss" key={head}><p><b>{controlsShown(head)}</b> {controlsShown(text)}</p>{copy && <CopyButton text={copy}>Copy a request for the chief</CopyButton>}</div>)}</div></div> : null;
 }
 
 function useHeld(waiting) {
@@ -158,109 +126,79 @@ function useChiefFilter() {
   return [filter, set];
 }
 
-function useProject(all, page) {
-  const last = useRef(null);
-  if (last.current === null) try { last.current = localStorage.getItem(PROJECT_KEY) ?? ""; } catch { last.current = ""; }
-  const projects = all?.projects ?? [], keyed = ["task", "question"].includes(page.hash) && projectOfKey(projects, page.params.get("key"));
-  const kept = projectNamed(projects, last.current), current = all ? keyed || projectNamed(projects, page.params.get("project")) || (!kept?.archived && kept) || projects[0] || null : null;
-  useEffect(() => {
-    if (!current) return;
-    last.current = current.key;
-    try { localStorage.setItem(PROJECT_KEY, current.key); } catch {}
-    const params = pageOf(location.hash).params;
-    if (!LISTED.includes(page.hash) || params.get("project") === current.key) return;
-    params.set("project", current.key);
-    history.replaceState(history.state, "", `#${page.hash}?${params}`);
-  }, [current?.key, page]);
-  const asked = page.params.get("project");
-  return [current, current && asked && !projectNamed(projects, asked) ? asked.slice(0, 80) : null];
+function Bar({ page, scope, asked, problems, first }) {
+  return (
+    <nav className="nav" aria-label="Pages">{BAR.map(([id, name, path]) => (
+      <a key={id} href={id === "needs" && first ? first : listLink(path, scope)} data-bar={id} aria-current={id === page.bar ? "page" : undefined}>
+        <Icon name={id} />{name}
+        {id === "needs" && asked + problems > 0 && <span className={asked ? "ct" : "ct bad"}>{asked || problems}<span className="sr">{asked ? " question" : " problem"}{(asked || problems) !== 1 && "s"}</span></span>}
+      </a>
+    ))}</nav>
+  );
 }
 
+const WORK = [["tasks", "Tasks"], ["pull-requests", "Pull requests"]];
+const WorkLists = ({ page, scope }) => <nav className="pills" aria-label="Work">{WORK.map(([path, name]) => <a key={path} className="pillopt" href={listLink(path, scope)} aria-current={path === page.path ? "page" : undefined}>{name}</a>)}</nav>;
+
+const Crumb = ({ parts }) => (
+  <nav className="crumb" aria-label="Where you are">{parts.map(([name, href], i) => i === parts.length - 1 ? <b key={i} aria-current="page">{controlsShown(name)}</b> : <span key={i}><a href={href}>{controlsShown(name)}</a><span aria-hidden="true"> ›</span></span>)}</nav>
+);
+
 export function App() {
-  const { model: all, link, lostAt, notice } = useModel("/app/events"), now = useNow();
-  const page = useHashPage(!!all);
-  const [current, unknown] = useProject(all, page);
-  const model = all && projectView(all, current?.key ?? null);
-  const [theme, flip] = useTheme();
-  const [chosen, setFilter] = useChiefFilter(), stopped = useStopped(), held = useHeld(!all && !notice && link === "connecting");
-  const filter = model?.chiefs.some(chief => chief.key === chosen) ? chosen : null;
-  const picked = model?.chiefs.find(chief => chief.key === filter);
-  const shown = (logbook, id) => !filter || `${logbook}/${id}` === filter;
-  const next = theme === "dark" ? "light" : "dark";
-  const level = LEVELS.includes(page.hash), old = !level && page.hash !== "question", front = page.hash === "" && !page.params.get("project");
-  const counts = !!model && !front;
-  const open = model ? model.tasks.filter(task => !task.ended).length : 0;
-  const prs = model ? model.tasks.filter(task => task.pr && !task.ended).length : 0;
-  const running = model ? model.agents.reduce((n, book) => n + book.running, 0) : 0;
-  const key = page.params.get("key") ?? "", place = all && level ? placeOf(all, page) : null;
-  const welcome = page.hash === "overview" ? current : place?.level === "project" ? place.project : null;
-  const parts = level && crumbParts(all, page).parts, upHref = parts && upLink(parts);
-  const scope = place?.level === "project" ? place.project?.key ?? null : null;
-  const head = useMemo(() => headlineOf(all, { link, lostAt, clock: at => dayClock(at, now) }), [all, link, lostAt, now]);
-  const own = useMemo(() => scope && headlineOf(all, { link, lostAt, clock: at => dayClock(at, now), project: scope }), [all, link, lostAt, now, scope]);
-  const up = place?.milestone ? { name: place.milestone.name, href: milestoneLevelLink(place.milestone.key) } : place?.project ? { name: place.project.name, href: projectLink(place.project.key) } : null;
-  const body = page.hash === "overview" ? <Overview model={model} shown={shown} chief={picked} /> : page.hash === "tasks" ? <Tasks model={model} params={page.params} chief={picked} />
-    : page.hash === "pull-requests" ? <Pulls model={model} chief={picked} />
-    : page.hash === "agents" ? <Agents model={model} chief={picked} />
-    : page.hash === "stats" ? <Stats all={all} params={page.params} />
-    : page.hash === "question" ? <QuestionView key={key} needKey={key} openId={page.params.get("open")} model={model} theme={theme} project={current} />
-    : page.hash === TASK.hash ? <TaskPage key={key} taskKey={key} tab={page.params.get("tab")} at={all?.at} from={history.state?.from} up={up}>
-      {all?.needs.filter(need => need.task?.key === key).map(need => <Decide key={need.key} need={need} archived={!!place?.project?.archived} now={all.at} theme={theme} />)}
-      {all?.answered.filter(item => item.task.key === key).map(item => <Decide key={item.key} answered={item} now={all.at} theme={theme} />)}
-    </TaskPage>
-    : page.hash === "run" ? <RunPage key={`${key} ${page.params.get("run")}`} taskKey={key} runId={page.params.get("run") ?? ""} all={all} />
-    : front ? <Front all={all} head={head} now={now} />
-    : <LevelPage all={all} page={page} now={now} asked={own?.key ?? null} headline={own && <Headline head={own} all={all} now={now} project={scope} />} />;
+  const read = useModel("/app/events"), { link, notice } = read, now = useNow(), all = useAnswers(read.model), page = useHashPage(!!all);
+  const [theme, flip] = useTheme(), [chosen, setChief] = useChiefFilter(), stopped = useStopped(), held = useHeld(!all && !notice && link === "connecting");
+  const { path, params, project: asked } = page, project = all && projectNamed(all.projects, asked), scope = all ? project?.key : asked;
+  const model = useMemo(() => all && projectView(all, project), [all, project]);
+  const everywhere = useMemo(() => all && nowOf(all, { now: Date.parse(now), clock: at => clock(at, now) }), [all, now]);
+  const here = useMemo(() => project ? nowOf(all, { project: project.key, now: Date.parse(now), clock: at => clock(at, now) }) : everywhere, [everywhere, project?.key]);
+  const rows = useMemo(() => new Map(all?.tasks.map(task => [task.key, task])), [all?.tasks]);
+  const key = params.get("key") ?? "", itsProject = all && !page.list ? projectOfKey(all.projects, key) ?? projectNamed(all.projects, params.get("project")) : project;
+  const parts = all && !page.list ? crumbParts(all, page) : null, chief = project && model.chiefs.find(item => item.key === chosen) || null;
+  const questions = everywhere?.questions.length ?? 0, problems = everywhere?.problems.length ?? 0, first = [...here?.questions ?? [], ...everywhere?.questions ?? []].find(({ need }) => need.gate)?.need;
+  useKeys(parts?.slice(0, -1).at(-1)?.[1] ?? null);
+  useEffect(() => { document.title = `${questions ? `(${questions}) ` : ""}${page.name} · sage board`; }, [questions, page.name]);
   if (stopped) return <Stopped at={stopped} />;
   if (held) return null;
+  const item = path === "task" ? <TaskPage key={key} taskKey={key} tab={params.get("tab")} at={all?.at} project={itsProject} from={history.state?.from}>
+    {all?.needs.filter(need => need.task?.key === key).map(need => <Decide key={need.key} need={need} archived={projectOfKey(all.projects, key)?.archived} now={all.at} theme={theme} />)}
+    {all?.answered.filter(answer => answer.task.key === key).map(answer => <Decide key={answer.key} answered={answer} now={all.at} theme={theme} />)}
+    {all && <Unsent answers={all.unsent.filter(({ need }) => need.task?.key === key)} />}
+  </TaskPage> : path === "run" ? <RunPage key={`${key} ${params.get("run")}`} taskKey={key} runId={params.get("run") ?? ""} all={all} project={itsProject} /> : null;
+  const body = item ? item
+    : !all ? link === "connecting" && !notice && <Loading />
+    : path === "question" ? <QuestionView key={key} needKey={key} openId={params.get("open")} model={all} questions={everywhere.questions} theme={theme} project={projectOfKey(all.projects, key)} />
+    : path === "milestone" ? <MilestonePage all={all} params={params} theme={theme} />
+    : here.start && !project ? <Start archived={all.projects.length > 0} bar={page.bar} />
+    : path === "tasks" ? <Tasks model={model} params={params} chief={chief} />
+    : path === "pull-requests" ? <Pulls model={model} chief={chief} />
+    : path === "agents" ? <Agents model={model} chief={chief} />
+    : path === "stats" ? <Stats all={all} project={project} />
+    : path === "needs" ? <Hero page={here} all={all} rows={rows} project={project?.key} now={now} />
+    : <Now page={here} all={all} rows={rows} project={project?.key} now={now} />;
   return (
-    <div className={level ? "app levels" : "app"}>
-      <aside className="side">
-        <div className="brand"><span className="mark"><LeafIcon /></span>sage board</div>
-        {!front && <Tree all={all} page={page} />}
-        <nav aria-label="More pages">
-          <p className="lbl more-h">More</p>
-          <ul className="nav">
-            {PAGES.map(item => (
-              <li key={item.hash}>
-                <a href={`#${item.hash}`} aria-current={item.hash === page.hash ? "page" : undefined}>
-                  <item.Icon />{item.name}
-                  {item.hash === "overview" && counts && model.needs.length > 0 && <span className={model.archived ? "count" : "count need"} aria-label={`${model.needs.length} need you`}>{model.needs.length}</span>}
-                  {item.hash === "tasks" && counts && <span className="count" aria-label={`${open} open`}>{open}</span>}
-                  {item.hash === "pull-requests" && counts && <span className="count" aria-label={`${prs} open`}>{prs}</span>}
-                  {item.hash === "agents" && counts && <span className="count" aria-label={`${running} ${runWord("running").text}`}>{running}</span>}
-                </a>
-              </li>
-            ))}
-          </ul>
-        </nav>
-        <div className="foot"><p className="src">The logbook on this Mac is the source of each line. Your answers and names write to it.</p><p className="lbl">Board</p><StopBoard /></div>
-      </aside>
-      <div className="col">
+    <LinkLost.Provider value={link === "lost"}>
+      <a className="skip" href="#main" onClick={event => { event.preventDefault(); document.getElementById("main").focus(); }}>Go to the page</a>
+      <div className="app">
         <header className="top">
-          {level ? <Crumb all={all} page={page} />
-            : <span className="crumb">{all && !page.own && <><Picker projects={all.projects} current={current} page={LISTED.includes(page.hash) ? page.hash : ""} now={now} /><span aria-hidden="true">/</span></>}<b>{page.name}</b></span>}
-          {model && !level && !page.own && <Signal others={model.others} />}
-          <span className="grow" />
-          {model && !level && !page.own && <LimitCounts agents={model.agents} all={all.agents} />}
-          <Keys up={upHref} />
-          <Status model={model} link={link} lostAt={lostAt} now={now} notice={notice} behind={front ? !!model?.oldRead : model?.stale} />
-          <button type="button" className="theme" onClick={flip} aria-label={`Switch to the ${next} theme`} title={`Switch to the ${next} theme`}>
-            {theme === "dark" ? <SunIcon /> : <MoonIcon />}
-          </button>
+          <a className="logo" href={nowLink(scope)} aria-label="sage, go to Now"><span className="moon" aria-hidden="true" />sage</a>
+          <Bar page={page} scope={scope} asked={questions} problems={problems} first={first && questionLink(first.key)} />
+          <Live read={read} now={now} />
+          <button type="button" className="icb" aria-label="Board menu" aria-haspopup="dialog" onClick={() => openPanel("menu")}><Icon name="menu" /></button>
         </header>
-        {model && old && !page.own && <ChiefChips chiefs={model.chiefs} filter={filter} setFilter={setFilter} />}
-        <main className="main">
-          {notice && <div className="banner fail" role="alert" data-part="too-big"><AlertIcon /><div>{notice}</div></div>}
-          {model && !front && <Banner model={model} link={link} lostAt={lostAt} now={now} own={page.own} />}
-          {model && unknown && old && !page.own && <p className="banner" role="status">This board shows no project {unknown}, so it opened {current.name}.</p>}
-          {model && <ArchiveLayer all={all} current={page.own || page.hash === "question" ? null : level ? place?.project ?? null : current} now={now} />}
-          {model && welcome && <WelcomeBack key={`${welcome.key} ${welcome.welcome}`} project={welcome} model={projectView(all, welcome.key)} now={now} />}
-          {model || ["task", "run"].includes(page.hash) ? body : notice ? null : level && link === "connecting" ? front ? body : <Loading hash={page.hash} /> : <NoData link={link} />}
-          {model && page.hash === "overview" && <ArchiveFoot project={current} />}
+        <main className={link === "lost" ? "main old" : "main"} id="main" tabIndex={-1}>
+          <div className="under">
+            {page.list ? <><h1>{page.name}</h1>{page.bar === "work" && <WorkLists page={page} scope={scope} />}</> : parts && <Crumb parts={parts} />}
+            {page.list && everywhere?.projects.length > 0 && <ProjectFilter projects={everywhere.projects} chosen={project} path={path} />}
+          </div>
+          <Banner read={read} page={page} project={itsProject} now={now} />
+          <PairNote />
+          {all && asked && !project && page.list && <p className="banner" role="status">This board shows no project {asked.slice(0, 80)}, so it shows all projects.</p>}
+          {all && <ArchiveLayer all={all} current={path === "question" ? null : itsProject} now={now} />}
+          {model && project && page.list && page.bar !== "now" && page.bar !== "results" && page.bar !== "needs" && <ChiefChips chiefs={model.chiefs} filter={chief?.key ?? null} setFilter={setChief} />}
+          {body}
         </main>
-        {level && <PhoneBar all={all} head={own ?? head} here={!!own} up={upHref} />}
       </div>
-    </div>
+      <Panel all={all} page={everywhere} path={page.list ? path : "now"} theme={theme} flip={flip} now={now} />
+    </LinkLost.Provider>
   );
 }

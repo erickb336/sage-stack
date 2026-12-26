@@ -1,10 +1,12 @@
 export { AGENT_QUIET_MS } from "./agent-flag.mjs";
+export { ANSWERED_ON } from "./state-words.mjs";
 export { BOARD_CONFIG } from "./board-probe.mjs";
 export { BOARD_LINE } from "./board-intent.mjs";
 export { BOARD_PHRASES } from "./board-intent.mjs";
 export { BOARD_PORT } from "./message.mjs";
 export { BRIEF_FIELDS } from "./brief.mjs";
 export { CAPACITY_PHRASE } from "./logbook-fields.mjs";
+export { DAY } from "./board-page.mjs";
 export { DEADLINE_SHARE } from "./host-limits.mjs";
 export { DESIGNS_FOLDER } from "./design-copy.mjs";
 export { DONE_MS } from "./board-page.mjs";

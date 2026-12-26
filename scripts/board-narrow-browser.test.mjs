@@ -36,14 +36,13 @@ async function board(t, { question = false } = {}) {
 }
 
 const PAGES = [
-  ["overview", "/app/#overview", ".needs .q", ".needs .q, .ms .name a"],
+  ["now", "/app/#now", "[data-part=work] .nrow", ".hero .q, .nrow b, .plist b, .got b"],
   ["tasks", "/app/#tasks", ".row", ".row .text"],
   ["pull-requests", "/app/#pull-requests", ".prow", ".prow .ttl"],
   ["agents", "/app/#agents", ".chief-box", ".acard .ttl, .queue .ttl, .lane-l > span:last-child"],
   ["stats", "/app/#stats", ".chart", ".chart h2, .stat-tiles .l"],
   ["task", `/app/#task?key=${encodeURIComponent(KEY("T2"))}`, ".about-card", ".taskpage h1"],
-  ["all projects", "/app/#", "[data-part=projects]", ".lv-front h1, .lv-prow .pn b, .lv-prow .mv"],
-  ["project", "/app/#project?key=sample-app-abc123", "[data-part=work]", ".lv-row .tt, .lv .meta"],
+  ["milestone", "/app/#milestone?key=" + encodeURIComponent(KEY("M1")), "[data-part=lines]", ".lv-row .tt, .lv .meta"],
   ["run", `/app/#run?key=${encodeURIComponent(KEY("T3"))}&run=R30`, "[data-part=facts]", ".lv h1, .lv-facts p"],
 ];
 
@@ -131,7 +130,7 @@ test("T1159 (F-T1159-50): on a phone the board's shell is compact and never cove
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "dark" });
   t.after(() => context.close());
   const page = await context.newPage();
-  for (const [name, path] of [["overview", "/app/#overview"], ["tasks", "/app/#tasks"], ["question", `/app/#question?key=${encodeURIComponent(KEY("G4"))}`], ["stats", "/app/#stats"]]) {
+  for (const [name, path] of [["now", "/app/#now"], ["tasks", "/app/#tasks"], ["question", `/app/#question?key=${encodeURIComponent(KEY("G4"))}`], ["stats", "/app/#stats"]]) {
     await page.goto(`${base}${path}`);
     await page.locator("main h1").waitFor();
     const shell = await page.evaluate(() => {
@@ -144,31 +143,18 @@ test("T1159 (F-T1159-50): on a phone the board's shell is compact and never cove
   }
 });
 
-test("F-T1168-7: at 390 px each control on Overview, Tasks and a task page is a 44 px touch target: chips, filters, tabs and buttons", async t => {
+test("F-T1168-7: at 390 px each control on Now, Tasks and a task page is a 44 px touch target: chips, filters, tabs and buttons", async t => {
   const base = await board(t);
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "dark" });
   t.after(() => context.close());
   const page = await context.newPage();
-  for (const [name, path, ready] of [["overview", "/app/#overview", ".needs .q"], ["tasks", "/app/#tasks", ".row"], ["task", `/app/#task?key=${encodeURIComponent(KEY("T2"))}`, ".about-card"]]) {
+  for (const [name, path, ready] of [["now", "/app/#now", ".hero .q"], ["tasks", "/app/#tasks", ".row"], ["task", `/app/#task?key=${encodeURIComponent(KEY("T2"))}`, ".about-card"]]) {
     await page.goto(`${base}${path}`);
     await page.locator(ready).first().waitFor();
-    const small = await page.evaluate(() => [...document.querySelectorAll("button, select, input:not([type=radio], [type=checkbox]), summary, [role=tab], .chip, a.limit")]
+    const small = await page.evaluate(() => [...document.querySelectorAll("button, select, input:not([type=radio], [type=checkbox]), summary, [role=tab], .chip")]
       .filter(item => item.getClientRects().length && getComputedStyle(item).visibility !== "hidden")
       .map(item => [item.tagName.toLowerCase(), item.className, item.textContent.trim().slice(0, 30), Math.round(item.getBoundingClientRect().height)])
       .filter(([, , , height]) => height < 44));
     assert.deepEqual(small, [], `${name}: each control is at least 44 px high`);
-  }
-});
-
-test("F-T1159-50 in CI (a flaky test): on a phone the side bar keeps its own height when the page is shorter than the screen, also while a page loads", async t => {
-  const base = await board(t);
-  const context = await browser.newContext({ viewport: { width: 390, height: 3000 }, colorScheme: "dark" });
-  t.after(() => context.close());
-  const page = await context.newPage();
-  for (const [name, path] of [["overview", "/app/#overview"], ["question", `/app/#question?key=${encodeURIComponent(KEY("G4"))}`], ["stats", "/app/#stats"]]) {
-    await page.goto(`${base}${path}`);
-    await page.locator("main h1").waitFor();
-    const { side, nav } = await page.evaluate(() => ({ side: Math.round(document.querySelector(".side").getBoundingClientRect().height), nav: Math.round(document.querySelector(".side > nav").getBoundingClientRect().height) }));
-    assert.ok(side <= nav + 60, `${name}: the side bar is ${side} px high for a ${nav} px page list: the grid gave it the empty space of the screen`);
   }
 });

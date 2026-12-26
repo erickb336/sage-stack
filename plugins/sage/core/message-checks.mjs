@@ -39,7 +39,7 @@ const START_LINE = new RegExp(`^(?:${[true, false].flatMap((link) => [ready(star
   .map((line) => escaped(line).replace(/\0([APC])/g, (_, slot) => SLOT[slot])).join("|")})$`);
 const startLine = (line) => START_LINE.test(line.trimEnd());
 const CHAT_BOARD = /^sage board · /;
-const LABEL = Object.entries(HEADLINE_LABELS).filter(([rung]) => rung !== "reading")
+const LABEL = Object.entries(HEADLINE_LABELS)
   .map(([rung, label]) => escaped(label) + (rung === "question" ? `(?:${escaped(oneOf("\0")).replace("\0", "(?:[2-9]|[1-9]\\d+)")})?` : "")).join("|");
 const HEADLINE_LINE = new RegExp(`^(?:${LABEL}): \\S`);
 const boardHead = (lines, i) => CHAT_BOARD.test(lines[i]) || HEADLINE_LINE.test(lines[i]) && lines[i + 1]?.trim() === "" && CHAT_BOARD.test(lines[i + 2] ?? "");
