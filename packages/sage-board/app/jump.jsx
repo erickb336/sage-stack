@@ -14,8 +14,8 @@ const wordsOf = text => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boole
 function placesOf({ cards }, { projects, milestones, agents }) {
   const names = new Map(projects.map(project => [project.key, project.name]));
   const place = (group, key, name, project, href, { id = "", exact = [id], pr, task } = {}) => {
-    const words = ` ${wordsOf(name).join(" ")}`, from = names.get(project);
-    return { group, key: `${group} ${key}`, name: controlsShown(name), from, task, href, words, all: `${words} ${wordsOf(from ?? "").join(" ")} ${id}`, exact, pr };
+    const words = ` ${wordsOf(name).join(" ")} `, own = `${words}${id} ${id.slice(1)} `, from = names.get(project);
+    return { group, key: `${group} ${key}`, name: controlsShown(name), from, task, href, words, own, all: `${own}${wordsOf(from ?? "").join(" ")} `, exact, pr };
   };
   return [
     ...cards.filter(({ task }) => !task.moved).map(({ task: { key, id, pr, name, project } }) => place("Tasks", key, name, project, taskLink(key), { id: id.toLowerCase(), exact: [id.toLowerCase(), id.slice(1), `pr${pr}`], pr, task: key })),
@@ -27,10 +27,10 @@ function placesOf({ cards }, { projects, milestones, agents }) {
 function find(places, text) {
   const words = wordsOf(text).slice(0, WORDS), one = words.join(""), start = ` ${words.join(" ")}`;
   if (!one) return [text.trim() ? [] : places.slice(0, SHOWN), 0];
-  const rank = ({ exact, pr, words: name, all }) => exact.includes(one) ? 0 : pr === one ? 1 : name.startsWith(start) ? 2 : words.every(word => name.includes(` ${word}`)) ? 3 : words.every(word => all.includes(word)) ? 4 : null;
-  const best = [[], [], [], [], []];
-  for (const place of places) best[rank(place)]?.push(place);
-  const matches = best.flat(), found = matches.slice(0, SHOWN), groups = [...new Set(found.map(({ group }) => group))];
+  const parts = text => words.filter(word => !text.includes(` ${word} `)).length;
+  const rank = ({ exact, pr, words: name, own, all }) => exact.includes(one) ? 0 : pr === one ? 1 : !words.every(word => all.includes(word)) ? null
+    : 2 + [all, own, name].reduce((sum, text) => sum * 10 + parts(text), 0) * 10 + (name.startsWith(start) ? 0 : words.every(word => name.includes(` ${word}`)) ? 1 : 2);
+  const matches = places.map(place => [rank(place), place]).filter(([at]) => at !== null).sort(([a], [b]) => a - b).map(([, place]) => place), found = matches.slice(0, SHOWN), groups = [...new Set(found.map(({ group }) => group))];
   return [groups.flatMap(group => found.filter(place => place.group === group)), matches.length];
 }
 
