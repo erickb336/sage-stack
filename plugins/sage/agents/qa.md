@@ -58,4 +58,6 @@ In text that a person reads, call a project's record its logbook, never its "sto
 
 ## Your report
 
-End with the report of the `sage:report` skill. Outside a proof check, your RESULT is PASS or FAIL against each acceptance line.
+End with the report of the `sage:report` skill. Outside a proof check, your RESULT is PASS, FAIL or INCOMPLETE against the acceptance.
+
+**A check that could not run.** In each QA run, also outside a proof check, give each check that the acceptance asks for and that did not run its own line in EVIDENCE: `- <key> could not run`. The key is one word that names the acceptance point, such as `3`, `A3` or `dark-mode`. Put the reason on an indented line under it. The state tool finds only this form. Your RESULT is then INCOMPLETE, never PASS, also when each other check passed, and FINDINGS still lists what you found. Put a check that the acceptance does not ask for under NOT VERIFIED.

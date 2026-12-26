@@ -97,7 +97,7 @@ export function readReport(text, { requireComplete = false } = {}) {
   }
   const seen = heads.map(([text, own]) => [text, own, stated(text)]).find(([, own, word]) => LEVEL[word] > own);
   const problem = twice ? `${twice} is given twice, the second time in the line ${JSON.stringify((of(twice)[1]?.line ?? another).trim().slice(0, 80))}` : incomplete ? `${incomplete} is missing or empty` : !r ? "it has no RESULT" : !f ? "it has no FINDINGS" :
-    !RESULT_WORDS.includes(result) && !(result === "INCOMPLETE" && none && [...proofResults(text).values()].includes("could not run")) ? `RESULT starts with ${JSON.stringify((said ?? "").slice(0, 80))}, not with one of ${RESULT_WORDS.join(", ")}` :
+    !RESULT_WORDS.includes(result) && !(result === "INCOMPLETE" && notRun(text)) ? result === "INCOMPLETE" ? 'RESULT is INCOMPLETE, but EVIDENCE has no line "- <key> could not run" that names the check' : `RESULT starts with ${JSON.stringify((said ?? "").slice(0, 80))}, not with one of ${RESULT_WORDS.join(", ")}` :
     long ? `a line under FINDINGS is longer than ${LINE_MAX} characters` : odd !== undefined ? `a line under FINDINGS is not none alone and not a finding in the form ${FINDING_FORM}: ${JSON.stringify(odd.slice(0, 80))}` :
     none && severities.length ? "FINDINGS has none and findings" : !none && !severities.length ? "FINDINGS is empty" :
     none && ["FINDINGS", "FAIL"].includes(result) ? `RESULT is ${result}, but FINDINGS is none` :
@@ -141,7 +141,7 @@ function outcomes(text, form, strict) {
 }
 export const proofResults = (text) => outcomes(text, PROOF_LINE, true);
 export const fixResults = (text) => outcomes(text, FIX_LINE, false);
-export const notRun = (text) => evidenceOf(text).map((line) => PROOF_LINE.exec(line) ?? []).find(([, key, outcome]) => /\d/.test(key) && /^could/i.test(outcome))?.[1];
+export const notRun = (text) => evidenceOf(text).map((line) => PROOF_LINE.exec(line) ?? []).find(([line, key, outcome]) => /^could/i.test(outcome) && (/\d/.test(key) || /^[ \t]*[-*+|][ \t]/.test(line)))?.[1];
 export const unreadFix = (text, key) => evidenceOf(text).find((line) => {
   const words = line.split(/[^\w-]+/);
   return words.includes(key) && words.includes("fixed") && !words.includes("not");
