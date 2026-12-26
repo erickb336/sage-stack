@@ -2,7 +2,7 @@ import { tempDir } from "./test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import fs, { appendFileSync, chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import fs, { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
@@ -26,7 +26,6 @@ const APP = loadBoardApp(fileURLToPath(new URL("../plugins/sage/board/app", impo
 const GUARD = 30_000;
 const table = (name, rows = []) => `${HEADERS[name].replaceAll(" ", "\t")}\n${rows.map(row => `${row.join("\t")}\n`).join("")}`;
 const tasks = title => table("tasks", [["T1", title, "small", "", "build", "framed", "codex/sample", "", "0", ""], ["T2", "Sample abandoned task", "small", "", "build", "abandoned", "", "", "0", ""]]);
-const action = (i, run = "R1") => `${JSON.stringify({ v: 1, at: new Date(Date.UTC(2026, 10, 14, 12, 0, i)).toISOString(), run, tool: "Read", kind: "file", target: `src/sample-${i}.mjs`, call: i.toString(16).padStart(8, "0"), mark: "ok" })}\n`;
 const has = (model, text) => JSON.stringify(model).includes(text);
 const wait = ms => new Promise(wake => setTimeout(wake, ms));
 const newHolds = () => new Int32Array(new SharedArrayBuffer(16));
@@ -34,12 +33,11 @@ const within = (promise, what) => Promise.race([promise, new Promise((_, reject)
 
 function writeLogbook(root, { title = "Sample first task", running = false } = {}) {
   const project = join(root, "project-abcdef");
-  mkdirSync(join(project, "actions"), { recursive: true });
+  mkdirSync(project, { recursive: true });
   for (const name of Object.keys(HEADERS)) writeFileSync(join(project, `${name}.tsv`), table(name));
   writeFileSync(join(project, "tasks.tsv"), tasks(title));
   writeFileSync(join(project, "gates.tsv"), table("gates", [["G1", "T1", "Keep the sample format?", "keep|drop", "keep", "keep", "", "2026-11-14T10:00:00Z"]]));
   writeFileSync(join(project, "runs.tsv"), table("runs", [["R1", "T1", "qa", "0", "", "", running ? "running" : "done", "", "", running ? new Date(Date.now() - 60_000).toISOString() : "2026-11-14T10:00:00Z", running ? "" : "2026-11-14T11:00:00Z"]]));
-  writeFileSync(join(project, "actions", "R1.jsonl"), action(1));
   if (running) {
     const slot = join(root, ".hooks", "slots", "slot-1");
     mkdirSync(slot, { recursive: true });
@@ -146,7 +144,7 @@ test("T1215 (C5): before its first read ends the board listens, its shell answer
   f.server.ready().then(() => { ready = true; });
   assert.equal((await get(f, "/", { method: "HEAD" })).status, 200, "the chief's 1 s probe of the board answers at once");
   assert.equal((await get(f, "/app/")).status, 200);
-  for (const path of [`/app/task/${KEY}`, `/app/gate/${GATE}`, "/app/stats", `/api/actions/R1?logbook=${LOGBOOK}`, `/read/${KEY}/brief/R1`, "/pages/project-abcdef/T1/"]) {
+  for (const path of [`/app/task/${KEY}`, `/app/gate/${GATE}`, "/app/stats", `/read/${KEY}/brief/R1`, "/pages/project-abcdef/T1/"]) {
     const reply = await get(f, path);
     assert.deepEqual([reply.status, reply.body], [503, READING], path);
   }
@@ -202,7 +200,7 @@ test("T1299 (F-T1299-1): when the first read after a restart has the same conten
   release(holds);
   const live = await events.model(model => model.saved === undefined);
   assert.deepEqual([has(live, "Sample first task"), live.at], [true, RESTART_AT], "the live model, with the time of the new read");
-  assert.deepEqual(events.frames.map(frame => frame.event).filter(event => !["activity", "app"].includes(event)), ["model", "model"], "a read event alone would leave the saved mark over the old data");
+  assert.deepEqual(events.frames.map(frame => frame.event).filter(event => event !== "app"), ["model", "model"], "a read event alone would leave the saved mark over the old data");
 });
 
 test("F-T1310-5: a page that reconnects while the board shows its saved read gets the saved read again, not nothing", async t => {
@@ -335,7 +333,7 @@ test("T1215: when the reading thread stops, the pages still answer from the last
 
 test("T1215 (C8): the threads in one thread and in worker threads give the same answers", async t => {
   const clock = () => "2026-11-14T12:00:00.000Z", dir = tempDir("sage-board-threads-same-", t), root = join(dir, "source");
-  const paths = [`/app/task/${KEY}`, `/app/gate/${GATE}`, "/app/stats", "/app/stats?project=project-abcdef", `/api/actions/R1?logbook=${LOGBOOK}`, `/app/task/${Buffer.from(`${LOGBOOK}/T9`).toString("base64url")}`];
+  const paths = [`/app/task/${KEY}`, `/app/gate/${GATE}`, "/app/stats", "/app/stats?project=project-abcdef", `/app/task/${Buffer.from(`${LOGBOOK}/T9`).toString("base64url")}`];
   const answers = async options => {
     const f = await board(t, { root, clock, ...options }), events = stream(f);
     try {
@@ -344,13 +342,13 @@ test("T1215 (C8): the threads in one thread and in worker threads give the same 
     } finally { events.close(); await f.server.close(); }
   };
   const workers = await answers({}), one = await answers({ duringRead: () => {} });
-  assert.deepEqual(workers.slice(1).map(([path, status]) => [path, status]), paths.map((path, i) => [path, i === 5 ? 404 : 200]), "each kind of answer is there");
+  assert.deepEqual(workers.slice(1).map(([path, status]) => [path, status]), paths.map((path, i) => [path, i === 4 ? 404 : 200]), "each kind of answer is there");
   assert.deepEqual(one, workers);
 });
 
 test("T1215 (C4): an answer from a thread is exactly its JSON, also a small one that Node would cut from its shared pool", async t => {
   const f = await board(t);
-  for (const path of ["/app/stats?project=project-abcdef", `/api/actions/R1?logbook=${LOGBOOK}`, `/app/task/${KEY}`, `/app/gate/${GATE}`]) {
+  for (const path of ["/app/stats?project=project-abcdef", `/app/task/${KEY}`, `/app/gate/${GATE}`]) {
     const reply = await get(f, path);
     assert.equal(reply.status, 200, path);
     assert.equal(Number(reply.headers["content-length"]), reply.bytes, path);
@@ -358,34 +356,7 @@ test("T1215 (C4): an answer from a thread is exactly its JSON, also a small one 
   }
 });
 
-test("T1215 (C2): the light thread alone keeps the activity map: light reads go on during a full read, and the read's end keeps the newer action, in order", async t => {
-  const holds = newHolds(), f = await boardWithTaskEvents(t, { holds, lightEvery: 50, logbook: { running: true } }), events = stream(f); t.after(() => events.close());
-  const file = join(f.project, "actions", "R1.jsonl"), run = `${LOGBOOK}/R1`, slot = join(f.root, ".hooks", "slots", "slot-1");
-  const nowOf = () => events.frames.filter(frame => frame.event === "activity" && frame.data[run]).map(frame => frame.data[run].now?.call ?? null);
-  await events.model(model => has(model, "Sample first task"));
-  await events.find(frame => frame.event === "activity" && frame.data[run]?.now?.call === "00000001");
-  Atomics.store(holds, 0, 1);
-  f.writeTasks(tasks("Sample title of the held read"));
-  await readHeld(holds);
-  appendFileSync(file, action(2));
-  f.notify(join(f.project, "actions"), "change", "R1.jsonl");
-  const renewed = new Date(); utimesSync(slot, renewed, renewed);
-  f.notify(join(f.root, ".hooks", "slots"), "change", "slot-1");
-  await events.find(frame => frame.event === "activity" && frame.data[run]?.now?.call === "00000002");
-  release(holds);
-  await events.model(model => has(model, "Sample title of the held read"));
-  appendFileSync(file, action(3));
-  f.notify(join(f.project, "actions"), "change", "R1.jsonl");
-  await events.find(frame => frame.event === "activity" && frame.data[run]?.now?.call === "00000003");
-  const later = stream(f); t.after(() => later.close());
-  await later.model();
-  const seed = await later.find(frame => frame.event === "activity");
-  assert.equal(seed.data[run].now.call, "00000003", "a new stream gets the newest action, not one from before the read");
-  const calls = nowOf().filter(Boolean);
-  assert.deepEqual(calls, [...calls].sort(), `the actions came in order: ${calls.join(", ")}`);
-});
-
-test("T1215 (C6, F-T1215-3, F-T1215-8): a light read runs on its own thread, so a task page answers while one waits; the watch plan of a light read that walks (for a new activity folder, T1322), older than the next read's, removes no watcher", async t => {
+test("T1215 (C6, F-T1215-3, F-T1215-8): a light read runs on its own thread, so a task page answers while one waits; the watch plan of a light read that walks (for a new hook folder, T1322), older than the next read's, removes no watcher", async t => {
   const original = fs.watch, closed = [], watched = [];
   fs.watch = (path, ...rest) => {
     const watcher = original(path, ...rest), close = watcher.close.bind(watcher);
@@ -397,13 +368,11 @@ test("T1215 (C6, F-T1215-3, F-T1215-8): a light read runs on its own thread, so 
   const holds = new Int32Array(new SharedArrayBuffer(20));
   const f = await controlledWatches(options => board(t, { ...options, holds, lightEvery: 50, logbook: { running: true } })), events = stream(f);
   t.after(() => { events.close(); Atomics.store(holds, 4, 0); Atomics.notify(holds, 4); });
-  const run = `${LOGBOOK}/R1`, slot = join(f.root, ".hooks", "slots", "slot-1"), reports = join(f.project, "reports");
+  const helpers = join(f.root, ".hooks", "helpers"), reports = join(f.project, "reports");
   await events.model(model => has(model, "Sample first task"));
   Atomics.store(holds, 4, 1);
-  mkdirSync(join(f.root, ".hooks", "helpers"));
-  const renewed = new Date(); utimesSync(slot, renewed, renewed);
+  mkdirSync(helpers);
   f.notify(join(f.root, ".hooks"), "rename", "helpers");
-  f.notify(join(f.root, ".hooks", "slots"), "change", "slot-1");
   await readHeld(holds);
   const during = await get(f, `/app/task/${KEY}`);
   assert.deepEqual([during.status, JSON.parse(during.body).title], [200, "Sample first task"], "the light read waits after its folder walk, and the task page does not wait for it");
@@ -411,7 +380,9 @@ test("T1215 (C6, F-T1215-3, F-T1215-8): a light read runs on its own thread, so 
   f.notify(f.project, "rename", "reports");
   await until(() => watched.includes(reports), "the next read's plan, which has the new folder, sets its watcher");
   Atomics.store(holds, 4, 0); Atomics.notify(holds, 4);
-  await events.find(frame => frame.event === "activity" && frame.data[run]?.activity === lstatSync(slot).mtimeMs);
+  mkdirSync(join(helpers, "sample")); renameSync(helpers, `${helpers}-old`); mkdirSync(helpers);
+  f.notify(join(f.root, ".hooks"), "rename", "helpers");
+  await until(() => watched.filter(path => path === helpers).length === 2, "the light read after the held one watches the new folder");
   assert.deepEqual(closed.filter(path => path === reports), [], "the light read walked the folders first, so its plan is older, and the board keeps the newer one");
 });
 

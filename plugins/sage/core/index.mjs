@@ -141,7 +141,6 @@ export { proofAssignment } from "./brief.mjs";
 export { proofResults } from "./report-reader.mjs";
 export { protectionNote } from "./branch-protection.mjs";
 export { pullRequestHead } from "./pull-request.mjs";
-export { readActions } from "./board-reader.mjs";
 export { readBoardSources } from "./board-reader.mjs";
 export { readCache } from "./board-reader.mjs";
 export { readChange } from "./board-reader.mjs";

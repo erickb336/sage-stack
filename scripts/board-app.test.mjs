@@ -36,7 +36,7 @@ async function models(url, count, change = () => {}, wait = 30_000) {
       const { value, done } = await reader.read().catch(() => ({ done: true }));
       if (done) break;
       for (const frame of page.push(decoder.decode(value, { stream: true }))) {
-        if (["activity", "app"].includes(frame.event)) continue;
+        if (frame.event === "app") continue;
         assert.match(frame.text, /^id: [0-9a-f]{16}\.\d+\nevent: (?:model|delta)\ndata: /);
         seen.push(frame.model);
         if (seen.length < count) await change(seen.length);

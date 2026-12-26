@@ -132,8 +132,8 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
   const access = stateDir ? boardAccess(stateDir) : null;
   const watchers = new Map(), watchErrors = new Map(), clients = new Set(), pending = new Map();
   let refreshTimer, timeTimer, settleTimer, startPromise, closePromise, closed = false, wantFull = false, fullAt = 0;
-  let lightTimer, lightAt = 0, activity = new Map(), archiving = Promise.resolve();
-  const dirty = { hooks: new Set(), books: new Set(), folders: false };
+  let lightTimer, lightAt = 0, archiving = Promise.resolve();
+  const dirty = { hooks: new Set(), folders: false };
   let modelEvent = null, modelSize = 0, modelAt = null, stats = null, facts = null, shownSeq = 0, notice = null, noticeTimer;
   let epoch = newEpoch(), modelSeq = 0, ring = [], ringBytes = 0, lastPublish = null;
   const boards = [null, null], threadOptions = { configured, providerRoots, reader, holds, booted, walks: new Int32Array(new SharedArrayBuffer(4)), closing: new Int32Array(new SharedArrayBuffer(4)) };
@@ -163,7 +163,7 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
   function removeClient(client) {
     clients.delete(client);
     clearTimeout(client.deadline);
-    client.pending = null; client.activity = null;
+    client.pending = null;
   }
 
   function send(client, message) {
@@ -175,10 +175,9 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
       client.deadline.unref();
       client.response.once("drain", () => {
         clearTimeout(client.deadline); client.blocked = false;
-        const next = client.pending, keys = client.activity, behind = client.behind; client.pending = null; client.activity = null; client.behind = false;
+        const next = client.pending, behind = client.behind; client.pending = null; client.behind = false;
         if (behind) publish(client);
         if (next) send(client, next);
-        if (keys) sendActivity(client, Object.fromEntries([...keys].filter(key => activity.has(key)).map(key => [key, activity.get(key)])));
       });
     }
   }
@@ -197,12 +196,6 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     if (parts.length) send(client, parts.length === 1 ? parts[0] : Buffer.concat(parts));
   }
 
-  function sendActivity(client, changes) {
-    if (!Object.keys(changes).length) return;
-    if (client.blocked) { client.activity = new Set([...client.activity ?? [], ...Object.keys(changes)]); return; }
-    send(client, `event: activity\ndata: ${JSON.stringify(changes)}\n\n`);
-  }
-
   const shownNotice = client => modelEvent && modelSize > maxModel ? TOO_BIG(modelSize, maxModel, client?.fit) : notice;
   function sendNotice(client) {
     send(client, `event: notice\ndata: ${JSON.stringify({ text: shownNotice(client) })}\n\n`);
@@ -217,7 +210,7 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     const found = partsOf(path);
     if (!found) return schedule(true);
     const parts = name === null ? found.parts : [...found.parts, name], kind = boardRead(parts);
-    if (kind === "light") lightSchedule({ ...parts[0] === ".hooks" ? { hooks: found.source.id } : { book: `${found.source.id}/${parts[0]}` }, folder: name === null || folderMoved(join(path, name)) });
+    if (kind === "light") lightSchedule({ hooks: found.source.id, folder: name === null || folderMoved(join(path, name)) });
     else if (kind) schedule(kind !== "read");
   }
 
@@ -227,7 +220,6 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
 
   function lightSchedule(change) {
     if (change.hooks) dirty.hooks.add(change.hooks);
-    if (change.book) dirty.books.add(change.book);
     if (change.folder) dirty.folders = true;
     if (closed || lightTimer) return;
     lightTimer = setTimeout(lightRead, Math.max(20, lightAt + lightEvery - Date.now()));
@@ -237,8 +229,8 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
   function lightRead() {
     lightTimer = undefined; lightAt = Date.now();
     if (closed || !light) return;
-    light.post({ type: "light", hooks: [...dirty.hooks], books: [...dirty.books], folders: dirty.folders, at: clock ? Date.parse(clock()) : Date.now() });
-    dirty.hooks.clear(); dirty.books.clear(); dirty.folders = false;
+    light.post({ type: "light", hooks: [...dirty.hooks], folders: dirty.folders, at: clock ? Date.parse(clock()) : Date.now() });
+    dirty.hooks.clear(); dirty.folders = false;
   }
 
   function schedule(full = false) {
@@ -423,23 +415,13 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     if (facts && !refreshTimer && !building && !again && !outside.child && shownSeq === publishes) for (const accept of idlers.splice(0)) accept();
   }
 
-  function lit(message) {
-    if (message.all) activity = new Map(Object.entries(message.all));
-    for (const book of message.books ?? []) lightSchedule({ book });
-    if (message.changes && Object.keys(message.changes).length) {
-      for (const [key, entry] of Object.entries(message.changes)) activity.set(key, entry);
-      for (const client of clients) sendActivity(client, message.changes);
-    }
-    if (message.refresh) schedule();
-  }
-
   function receive(thread, message) {
     if (closed) return;
     if (message.type === "plan") return message.read ? watchThenRead(thread, message) : reconcileWatchers(message);
     if (message.type === "built") return built(thread, message);
     if (message.type === "checked") return checked(thread);
     if (message.type === "published") return published(thread, message);
-    if (message.type === "activity") return lit(message);
+    if (message.type === "changed") return schedule();
     const asked = pending.get(message.id);
     pending.delete(message.id);
     asked?.done(message);
@@ -495,7 +477,7 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
       if (index === -1) {
         light = spawn();
         if (lastSeed) light.post(lastSeed);
-        if (dirty.hooks.size || dirty.books.size || dirty.folders) lightSchedule({});
+        if (dirty.hooks.size || dirty.folders) lightSchedule({});
       }
       else boards[index] = spawn();
       if (again) refresh();
@@ -532,10 +514,6 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     const fail = (status, text) => { response.writeHead(status, { "Content-Type": "text/plain; charset=utf-8" }); response.end(request.method === "HEAD" ? undefined : `${text}\n`); };
     if (!browserBoundary(request) || !onMac(request)) return fail(403, "This request is not permitted.");
     if (boardHeader) response.setHeader("X-Sage-Board", boardHeader);
-    if (request.url.startsWith("/api/actions/")) {
-      if (!["GET", "HEAD"].includes(request.method)) { response.setHeader("Allow", "GET, HEAD"); return fail(405, "This method is not permitted."); }
-      return answer(request, response, fail, { kind: "actions", url: request.url });
-    }
     if (request.url.startsWith("/api/")) return serveApi(request, response, fail).catch(error => response.headersSent ? response.destroy() : json(response, 500, { problem: broken(error) }));
     if (!["GET", "HEAD"].includes(request.method)) { response.setHeader("Allow", "GET, HEAD"); return fail(405, "This method is not permitted."); }
     if (request.url === "/app" || request.url.startsWith("/app/")) return serveApp(request, response, fail);
@@ -625,10 +603,9 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
       if (request.method === "HEAD") return response.end();
       response.flushHeaders();
       const last = EVENT_ID.exec(oneHeader(request, "last-event-id") ?? "");
-      const client = { response, blocked: false, behind: false, pending: null, activity: null, deadline: null, epoch: last?.[1] ?? null, seq: last ? Number(last[2]) : null, at: null };
+      const client = { response, blocked: false, behind: false, pending: null, deadline: null, epoch: last?.[1] ?? null, seq: last ? Number(last[2]) : null, at: null };
       clients.add(client); response.once("close", () => removeClient(client));
       send(client, `event: app\ndata: ${JSON.stringify({ script: app.script })}\n\n`); publish(client);
-      sendActivity(client, Object.fromEntries(activity));
       if (shownNotice()) sendNotice(client);
       return;
     }

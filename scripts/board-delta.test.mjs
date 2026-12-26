@@ -85,7 +85,7 @@ function connect(f, { headers = {}, page = pageStream() } = {}) {
       if (found) return Promise.resolve(found);
       return new Promise((accept, reject) => { const waiter = { predicate, accept, timer: setTimeout(() => { waiters.delete(waiter); reject(new Error(`no frame: ${what}`)); }, GUARD) }; waiters.add(waiter); });
     },
-    kinds: () => frames.map(frame => frame.event).filter(event => !["activity", "app"].includes(event)),
+    kinds: () => frames.map(frame => frame.event).filter(event => event !== "app"),
     close() { req.destroy(); response?.destroy(); },
   };
 }
@@ -278,7 +278,7 @@ test("T1296: a slow page gets the deltas it missed from the ring when it reads a
   slow.incoming.on("data", chunk => slow.frames.push(...slow.page.push(chunk)));
   slow.incoming.resume();
   for (let i = 0; i < 300 && !(slow.page.model && has(slow.page.model, "Sample small change 3")); i++) await new Promise(wake => setTimeout(wake, 100));
-  const kinds = slow.frames.map(frame => frame.event).filter(event => !["activity", "app", "read"].includes(event));
+  const kinds = slow.frames.map(frame => frame.event).filter(event => !["app", "read"].includes(event));
   assert.equal(kinds[0], "model");
   assert.deepEqual(kinds.slice(1), ["delta", "delta", "delta"], `the missed deltas, not a second model: ${kinds}`);
   const whole = await fresh(f);

@@ -3,7 +3,7 @@ import { lstatSync, readFileSync, readdirSync, writeSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMainThread, parentPort, workerData } from "node:worker_threads";
-import { AGENT_QUIET_MS, DAY, DONE_MS, applyParts, boardRead, readActions, readCache, readChange, readHookNotes, readBoardSources, readOutside, outsideRound, gitInOutsideReader, buildBoardModel, cardCache, boardOverview, jsonCell, boardStats, logbookBytes, modelDelta, modelParts, modelText, taskPanel, landingRule, pageTaskFolder } from "../sage-core/index.mjs";
+import { AGENT_QUIET_MS, DAY, DONE_MS, applyParts, boardRead, readCache, readChange, readHookNotes, readBoardSources, readOutside, outsideRound, gitInOutsideReader, buildBoardModel, cardCache, boardOverview, jsonCell, boardStats, logbookBytes, modelDelta, modelParts, modelText, taskPanel, landingRule, pageTaskFolder } from "../sage-core/index.mjs";
 import { readJson } from "./access.mjs";
 import { gateMaterial } from "./material.mjs";
 import { failureOf, taskFiles } from "./pages.mjs";
@@ -66,7 +66,7 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
   const walkNumber = () => Atomics.add(walks, 0, 1) + 1;
   let read = null, built = null, model = null, shown = null, counted = null, readAt = null, checkable = false, behind = false;
   const cache = readCache(), cards = cardCache(), outside = { known: new Map(), read: new Map(), model: new Map() };
-  let rows = null, hooks = {}, activity = new Map();
+  let rows = null, hooks = {};
   const disk = new Map();
   function diskOf(sources) {
     const at = Date.now(), sizes = new Map();
@@ -215,45 +215,20 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
     return { status: page.status, type: "text/html; charset=utf-8", body: page.top + page.rest, policy: page.policy };
   }
 
-  function actionsAnswer(url) {
-    const mark = url.indexOf("?"), path = mark === -1 ? url : url.slice(0, mark), query = new URLSearchParams(mark === -1 ? "" : url.slice(mark + 1));
-    const run = /^\/api\/actions\/(R[1-9]\d{0,8})$/.exec(path)?.[1], book = [...query.keys()].join(" ") === "logbook" ? LOGBOOK.exec(query.get("logbook")) : null;
-    const project = run && book && read?.find(source => source.id === book[1])?.projects.find(item => item.key === book[0] && !item.old);
-    if (!project?.tables.runs?.some(item => item.id === run)) return text(404, "This run is not on the board.");
-    const dir = join(configured.find(source => source.id === book[1]).path, book[2]);
-    try { return json(200, { logbook: book[0], run, ...readActions(dir, run) }); } catch (error) {
-      return ["ELOOP", "ENOTDIR"].includes(error.code) ? text(403, "The board does not open links: this run's action file or its folder is a link or not a plain file.") : text(503, "The board cannot read this run's actions now. Try again.");
-    }
-  }
-
   function ask({ id, kind, key, url, origin }) {
     stop(2);
     let answer;
-    try { answer = kind === "task" ? taskAnswer(key) : kind === "gate" ? gateAnswer(key) : kind === "read" ? readerAnswer(url, origin) : actionsAnswer(url); }
+    try { answer = kind === "task" ? taskAnswer(key) : kind === "gate" ? gateAnswer(key) : readerAnswer(url, origin); }
     catch { answer = text(503, "The board snapshot is unavailable."); }
     const body = bytes(answer.body);
     post({ type: "answer", id, status: answer.status, kind: answer.type, body, policy: answer.policy ?? null }, [body]);
   }
 
-  function seed({ rows: next, hooks: shapes }) {
-    const known = activity, books = new Set();
-    rows = next; hooks = shapes; activity = new Map();
-    for (const row of rows) if (row.logbook && row.runId) {
-      const key = `${row.logbook}/${row.runId}`;
-      activity.set(key, { activity: row.activity, now: known.get(key)?.now ?? null });
-      if (!known.has(key)) books.add(row.logbook);
-    }
-    post({ type: "activity", all: Object.fromEntries(activity), books: [...books] });
-  }
+  function seed(next) { ({ rows, hooks } = next); }
 
-  function light({ hooks: ids, books, folders, at }) {
+  function light({ hooks: ids, folders, at }) {
     if (!rows) return;
-    const changes = {};
     let refresh = false;
-    const update = (key, change) => {
-      const entry = activity.get(key), next = { ...entry, ...change };
-      if (JSON.stringify(next) !== JSON.stringify(entry)) { activity.set(key, next); changes[key] = next; }
-    };
     try {
       if (folders) {
         const walked = watchPlan(configured, ended), plan = walkNumber();
@@ -263,24 +238,13 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
       for (const id of ids) {
         const notes = readHookNotes(configured.find(source => source.id === id).path);
         if (hooks[id] === undefined || hookShape(notes) !== hooks[id]) { refresh = true; continue; }
-        for (const slot of notes.slots) for (const row of rows.filter(row => row.source === id && row.slot === slot.name)) {
-          const key = row.logbook && row.runId ? `${row.logbook}/${row.runId}` : null, was = key ? activity.get(key)?.activity : row.activity;
-          if (was === undefined || was === slot.at) continue;
-          if (was === null || at - was >= AGENT_QUIET_MS) refresh = true;
-          if (key) update(key, { activity: slot.at });
-        }
-      }
-      for (const book of books) {
-        const source = configured.find(item => book.startsWith(`${item.id}/`)), dir = join(source.path, book.slice(source.id.length + 1));
-        for (const key of activity.keys()) if (key.startsWith(`${book}/`) && /^R[1-9]\d*$/.test(key.slice(book.length + 1))) {
-          if (ended()) return;
-          let now = null;
-          try { now = readActions(dir, key.slice(book.length + 1), 1).actions[0] ?? null; } catch {}
-          update(key, { now });
+        for (const slot of notes.slots) for (const row of rows) if (row.source === id && row.slot === slot.name && row.activity !== slot.at) {
+          if (row.activity === null || at - row.activity >= AGENT_QUIET_MS) refresh = true;
+          row.activity = slot.at;
         }
       }
     } catch { refresh = true; }
-    post({ type: "activity", changes, refresh });
+    if (refresh) post({ type: "changed" });
   }
 
   const handlers = { outside: ({ values }) => { outside.known = new Map(values); }, build: planWatchers, read: readAndBuild, check, publish, sent: confirm, ask, seed, light, drop: () => { read = built = model = shown = counted = null; }, close: () => port.close() };
