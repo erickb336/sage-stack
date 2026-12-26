@@ -19,10 +19,10 @@ function shownPills(projects, chosen) {
   return !chosen || pills.some(item => item.key === chosen.key) ? pills : [...pills.slice(0, FIRST - 1), chosen];
 }
 
-export function ProjectFilter({ projects, chosen, path }) {
+export function ProjectFilter({ projects, chosen, page: { path, view } }) {
   const pills = shownPills(projects, chosen), more = projects.length - pills.filter(item => projects.includes(item)).length;
   const pill = ({ key = null, name, questions = 0 }) => (
-    <a key={key} className="pillopt" href={listLink(path, key)} aria-current={(chosen?.key ?? null) === key ? "true" : undefined} data-project={key ?? "all"}>
+    <a key={key} className="pillopt" href={listLink(path, key, view)} aria-current={(chosen?.key ?? null) === key ? "true" : undefined} data-project={key ?? "all"}>
       {questions > 0 && <i className="amdot" aria-hidden="true" />}{controlsShown(name)}{questions > 0 && <span className="sr">, needs you</span>}
     </a>
   );

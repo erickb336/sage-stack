@@ -1,0 +1,185 @@
+import { useEffect, useRef, useState } from "react";
+import { otherCounts, span, stateText, tokens } from "./agent.jsx";
+import { CopyButton } from "./actions.jsx";
+import { filesLink, milestoneLink, openedMilestone, runLink, taskLink } from "./address.js";
+import { SentLine, Unsent } from "./answers.jsx";
+import { RestoreButton } from "./archive.jsx";
+import { Dialog } from "./dialog.jsx";
+import { Icon } from "./icons.jsx";
+import { neighbours } from "./keys.jsx";
+import { Asked } from "./now.jsx";
+import { chiefName, controlsShown, useTask } from "./task.jsx";
+import { ago, clock, plural } from "./time.js";
+import { StepBars, barLook, checksText, says } from "./work.jsx";
+import { unseen } from "../../sage-core/board-page.mjs";
+import { CANNOT_TELL, NO_AGENT, UNKNOWN, UP_NEXT, cap, goOnRequest, prName, problemWords, questionText } from "../../sage-core/state-words.mjs";
+
+const BARS = 24, TASKS = 30;
+const Section = ({ label, children }) => <section><h3 className="lab">{label}</h3>{children}</section>;
+
+function Frame({ open, crumb, name, side, children }) {
+  const heading = useRef(null), top = useRef(null), [[previous, next], setNeighbours] = useState([]);
+  useEffect(() => { top.current.parentElement.scrollTop = 0; if (!top.current.contains(document.activeElement)) heading.current.focus(); }, [open]);
+  useEffect(() => { const found = neighbours(open); if (found[0] !== previous || found[1] !== next) setNeighbours(found); });
+  const step = (key, label, icon) => <button type="button" className="icb" aria-label={label} disabled={!key} onClick={() => side.swap(key)}><Icon name={icon} /></button>;
+  return <>
+    <div className="panel-top" ref={top}><p className="side-of">{crumb}</p><span className="sr" role="status">{name}</span><span className="side-steps">{(previous || next) && <>{step(previous, "Previous task", "up")}{step(next, "Next task", "down")}</>}<button type="button" className="icb" aria-label="Close" onClick={side.close}><Icon name="close" /></button></span></div>
+    <div className="panel-in side" data-nav key={open}><h2 id="side-h" ref={heading} tabIndex={-1}>{controlsShown(name)}</h2>{children(() => heading.current.focus({ preventScroll: true }))}</div>
+  </>;
+}
+
+function Answers({ all, facts, mine, archived, now, onSent }) {
+  const questions = facts.asking.filter(({ need }) => mine(need));
+  return <>
+    {questions.map(item => <div className="askbox" key={item.need.key} data-need={item.need.key}>
+      <p className="askq">{controlsShown(questionText(item.need, item.task))}</p>
+      {item.need.askedAt && <p className="muted">asked {ago(item.need.askedAt, now)}</p>}
+      <Asked item={item} archived={archived} onSent={onSent} />
+    </div>)}
+    {all.answered.filter(mine).map(item => <SentLine key={item.key} item={item} />)}
+    <Unsent answers={all.unsent.filter(({ need }) => mine(need))} />
+  </>;
+}
+
+function Problems({ problems }) {
+  return problems.map(problem => <div className="askbox bad" key={problem.run?.id ?? problem.need?.key ?? problem.kind}>
+    <p className="askq">{controlsShown(problem.say)}</p>
+    {problem.more && <p className="muted">{controlsShown(problem.more)}</p>}
+    {problem.copy && <CopyButton text={problem.copy} className="b">Copy a request for the chief</CopyButton>}
+  </div>);
+}
+
+const RunLine = ({ run, now }) => (
+  <li><a className="hp" href={runLink(run.task.key, run.id)} data-run={run.id}>
+    <span>{cap(run.role.replaceAll("-", " "))}</span><span className="lab">{run.status === "queued" ? stateText(run) : span((run.ended ? Date.parse(run.ended) : Date.parse(now)) - Date.parse(run.started))}</span>
+    {run.status !== "queued" && run.look && <span className={run.flag?.level === "red" ? "rd" : "am"}>{controlsShown([stateText(run), run.why].filter(Boolean).join(". "))}</span>}
+  </a></li>
+);
+
+function AtWork({ card, all, projectName, blind, now }) {
+  const { task, quiet, problem } = card, runs = all.agents.flatMap(book => book.runs).filter(run => run.task.key === task.key && (["running", "queued"].includes(run.status) || run.look));
+  if (runs.length) return <Section label="At work now"><ul>{runs.map(run => <RunLine key={run.id} run={run} now={now} />)}</ul></Section>;
+  if (blind) return <Section label="At work now"><p>{CANNOT_TELL}</p></Section>;
+  return card.kind === "still" && !problem && <Section label="At work now">
+    <p>{cap(NO_AGENT)}.{quiet && ` The ${quiet.replace("activity", "activity was")}.`}</p>
+    <CopyButton text={goOnRequest({ project: projectName, task, quiet })} className="b">Copy a request for the chief</CopyButton>
+  </Section>;
+}
+
+const listed = text => text.split(/\r?\n(?=\s*[-*+] )|\r?\n\s*\r?\n/).filter(item => item.trim()).map(item => item.replace(/^\s*[-*+] /, "").replace(/\s*\n\s*/g, " "));
+const Text = ({ text }) => listed(text).map((line, i) => <p key={i}>{controlsShown(line)}</p>);
+function Purpose({ detail, blind }) {
+  const { brief, title, request } = detail;
+  return <Section label="What it is for">
+    {brief.goal ? <Text text={brief.goal} /> : <p>{controlsShown(title)}</p>}
+    {!brief.goal && <p className="muted">{blind && brief.state === "none" ? CANNOT_TELL : controlsShown(brief.why ?? `The brief of ${brief.run} names no goal.`)}</p>}
+    {brief.criteria?.length > 0 && <ul className="crit">{brief.criteria.map((line, i) => <li key={i} className={line.by ? "met" : undefined} title={line.by ? `Checked by ${line.by}` : undefined}>{controlsShown(line.text)}<span className="sr">{line.by ? ", checked" : ", not checked yet"}</span></li>)}</ul>}
+    {request && <details><summary>What you asked for</summary><Text text={request} /></details>}
+  </Section>;
+}
+
+function Around({ card, facts, detail }) {
+  const { task } = card, before = task.waitsFor.map(wait => ({ ...wait, card: facts.byKey.get(wait.key) })), after = facts.cards.filter(other => other.task.waitsFor.some(wait => wait.key === task.key));
+  const line = (key, text, right) => <li key={text + key}><a className="hp" href={taskLink(key)}><span>{text}</span>{right && <span className="lab">{right}</span>}</a></li>;
+  if (!before.length && !after.length && !detail.conflicts.length) return null;
+  return <Section label="Before and after it">
+    <ul>
+      {before.map(({ key, id, card: other }) => other ? line(key, `Starts after ${controlsShown(other.task.name)}`, stepText(other)) : <li key={key} className="hp">Starts after {id}, which is not on the board</li>)}
+      {after.map(({ task: other }) => line(other.key, `${controlsShown(other.name)} waits for it`))}
+    </ul>
+    {detail.conflicts.map(({ key, id, paths }) => <div key={key}>
+      <a className="hp" href={taskLink(key)}><span>{controlsShown(facts.byKey.get(key)?.task.name ?? id)} changes the same {plural(paths.length, "file")}</span></a>
+      <p className="muted">Only a note. The second one to merge may need one more step.</p>
+      <ul className="paths">{paths.slice(0, 20).map(path => <li key={path}>{controlsShown(path)}</li>)}{paths.length > 20 && <li>and {paths.length - 20} more</li>}</ul>
+    </div>)}
+  </Section>;
+}
+
+function Decided({ decisions, now }) {
+  return decisions.length > 0 && <details><summary>Your answers</summary><ul>{decisions.map(({ id, question, answer, pending, waits, at }) => <li key={id}>
+    <p>{controlsShown(question)}</p><p className="muted">{answer ?? pending ? `You answered: ${controlsShown(answer ?? pending)}` : waits ? "Open: it waits for your answer" : "Not answered"} · {clock(at, now)}</p>
+  </li>)}</ul></details>;
+}
+
+const hours = ms => span(ms).replace(/ 0 min$/, "");
+function Cost({ cost, brief, blind }) {
+  if (!blind && !cost.runs) return null;
+  const of = (limit, show) => limit ? ` of ${show(limit)}` : "", { budget } = brief;
+  return <details><summary>Cost</summary>{blind ? <p>{CANNOT_TELL}</p> : <dl className="kv">
+    <div><dt>Agent time</dt><dd>{cost.timed ? `${hours(cost.ms)}${of(budget?.ms, hours)}` : UNKNOWN}</dd></div>
+    <div><dt>Tokens</dt><dd>{cost.counted ? `${tokens(cost.weighted)}${of(budget?.tokens, tokens)}, weighted` : "not measured"}{otherCounts(cost) && <span className="muted"><br />{otherCounts(cost)}</span>}</dd></div>
+    <div><dt>Agents</dt><dd>{cost.runs}</dd></div>
+  </dl>}</details>;
+}
+
+const GOT = { pr: "its pull request", report: "the lead's report" };
+function Change({ detail: { change } }) {
+  return change !== undefined && <Section label="What changed for you">{change ? <><Text text={change.text} /><p className="muted">From {GOT[change.from] ?? GOT.report}.</p></> : <p>The logbook keeps no text of this change.</p>}</Section>;
+}
+
+function Late({ card, facts, all, hidden, now }) {
+  const { data: detail, problem } = useTask(card.task.key, all.at);
+  if (!detail) return problem ? <p className="muted" role="alert">The board cannot read the rest of this task now. {["gone", "read"].includes(problem) ? "It tries again when the logbook changes." : problem}</p>
+    : <Section label="What it is for"><i className="sk" /><i className="sk" /></Section>;
+  return <>
+    {problem && <p className="muted" role="status">The board could not refresh this task. It shows what it read last.</p>}
+    <Change detail={detail} />
+    <Purpose detail={detail} blind={hidden("runs")} />
+    <Around card={card} facts={facts} detail={detail} />
+    <div className="folds"><Decided decisions={detail.decisions} now={now} /><Cost cost={detail.cost} brief={detail.brief} blind={hidden("runs")} /><a className="fold" href={filesLink(card.task.key)}>Files and history<span aria-hidden="true">›</span></a></div>
+    <Facts task={detail} />
+  </>;
+}
+
+function Facts({ task }) {
+  const pr = task.pr && (task.prUrl ? <a href={task.prUrl} target="_blank" rel="noopener noreferrer">{prName(task.pr)} on GitHub ↗</a> : prName(task.pr)), checks = task.pr && checksText(task);
+  const parts = [`Task ${task.id}`, pr, checks, task.priority, task.kind, task.size, task.risk && `risk: ${task.risk}`, chiefName(task.chief)].filter(Boolean);
+  return <p className="lab side-facts">{parts.map((part, i) => <span key={i}>{i > 0 && " · "}{part}</span>)}</p>;
+}
+
+const stepText = ({ task, step }) => task.state === "abandoned" ? "stopped" : task.ended ? "done" : step === UP_NEXT ? "not started" : step;
+function saying({ task, text }, sent) {
+  if (sent) return "Your answer is sent. The chief goes on when it picks it up.";
+  return `${cap(controlsShown(task.ended ? text : task.says))}.${task.merge ? ` ${controlsShown(task.merge)}` : ""}`;
+}
+
+function TaskPanel({ card, facts, all, side, now }) {
+  const { task } = card, project = all.projects.find(item => item.key === task.project), hidden = (...tables) => unseen([project], ...tables), mine = item => item.task?.key === task.key;
+  const problems = facts.problems.filter(item => (item.task ?? item.need?.task)?.key === task.key).map(item => ({ ...item, ...problemWords(item, { clock: facts.clock }) }));
+  const marks = { done: " ✓", now: " · now", failed: " · failed" };
+  return (
+    <Frame open={task.key} side={side} name={task.name} crumb={<>{controlsShown(project.name)}{task.milestone && <> › <a href={milestoneLink(task.milestone.key)}>{controlsShown(task.milestone.name)}</a></>}</>}>{focus => <>
+      <p>{saying(card, all.answered.some(mine))}</p>
+      <StepBars task={task} step={card.step} look={barLook(card)}>{name => <>{name}{task.parts?.filter(([step]) => step === name).map(([, part, mark]) => <small key={part}>{part}{marks[mark]}</small>)}</>}</StepBars>
+      <Answers all={all} facts={facts} mine={mine} archived={project.archived} now={now} onSent={focus} />
+      <Problems problems={problems} />
+      {project.archived && <div className="btns"><p>This project is archived, so its work waits.</p><RestoreButton project={project} /></div>}
+      <AtWork card={card} all={all} projectName={project.name} blind={!task.ended && hidden("runs")} now={now} />
+      <Late card={card} facts={facts} all={all} hidden={hidden} now={now} />
+    </>}</Frame>
+  );
+}
+
+function MilestonePanel({ milestone, facts, all, side, now }) {
+  const [every, setEvery] = useState(false), { own, stopped, done, total } = facts.progress(milestone.key), project = all.projects.find(item => item.key === milestone.project), mine = item => item.milestone === milestone.key;
+  const bars = own.filter(card => card.task.state !== "abandoned").sort((a, b) => b.task.ended - a.task.ended), shown = every ? own : own.slice(0, TASKS);
+  return (
+    <Frame open={milestone.key} side={side} name={milestone.name} crumb={`${controlsShown(project.name)} › Milestone`}>{focus => <>
+      {milestone.goal ? <Text text={milestone.goal} /> : milestone.goal === null && <p className="muted">The logbook keeps no goal for this milestone.</p>}
+      {total > 0 && <span className="bars many" aria-hidden="true">{bars.slice(0, BARS).map(card => <span key={card.task.key}><i className={card.task.ended ? "done" : card.step === UP_NEXT && !card.question ? undefined : barLook(card)} /></span>)}</span>}
+      <p className="muted">{done} of {plural(total, "task")} done{stopped > 0 && `, ${stopped} stopped`}</p>
+      <Answers all={all} facts={facts} mine={mine} archived={project.archived} now={now} onSent={focus} />
+      <Section label="Its tasks"><ul>{shown.map(card => <li key={card.task.key}><a className="hp" href={taskLink(card.task.key)}><span>{controlsShown(card.task.name)}</span><span className="lab">{stepText(card)}</span><span className={card.question ? "am" : "muted"}>{controlsShown([says(card), card.quiet].filter(Boolean).join(" · "))}</span></a></li>)}</ul></Section>
+      {shown.length < own.length && <button type="button" className="kmore" onClick={() => setEvery(true)}>Show {own.length - shown.length} more</button>}
+    </>}</Frame>
+  );
+}
+
+export function Side({ open, beside, facts, all, side, now }) {
+  const key = openedMilestone(open), card = facts.byKey.get(open), [first] = key ? facts.progress(key).own : [], milestone = key && (all.milestones.find(item => item.key === key) ?? (first && { ...first.task.milestone, project: first.task.project }));
+  return <Dialog beside={beside} label="side-h" onClose={side.close}>
+    {card ? <TaskPanel card={card} facts={facts} all={all} side={side} now={now} />
+      : milestone ? <MilestonePanel key={open} milestone={milestone} facts={facts} all={all} side={side} now={now} />
+      : <Frame open={open} side={side} name={`This ${key ? "milestone" : "task"} is not on the board`} crumb="">{() => <p className="muted">It may have moved. Find it by its name on the page Work.</p>}</Frame>}
+  </Dialog>;
+}

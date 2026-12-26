@@ -5,7 +5,7 @@ export const when = at => full.format(new Date(at));
 export const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 export const atLeast = (count, some) => !some ? count : count ? `${count}+` : "?";
 export function clock(at, now = at) {
-  const date = new Date(at);
+  const date = new Date(at ?? NaN);
   if (Number.isNaN(date.getTime())) return "a time not recorded";
   return date.toDateString() === new Date(now).toDateString() ? hour.format(date) : `${day.format(date)} ${hour.format(date)}`;
 }

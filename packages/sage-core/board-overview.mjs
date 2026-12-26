@@ -4,13 +4,12 @@ import { isOpen, rowState } from "./board-model.mjs";
 import { needsLook } from "./agent-flag.mjs";
 import { TEAM } from "./role-policy.mjs";
 import { STOP_STATES } from "./routes.mjs";
-import { milestoneSentence, runWord, taskSentence, taskWord } from "./state-words.mjs";
+import { cap, isKnown, milestoneSentence, runWord, taskSentence, waitText } from "./state-words.mjs";
 import { measureTotals, runMeasure } from "./usage.mjs";
 import { DAY, DONE_MS, time } from "./board-page.mjs";
 
 const ENDED = ["merged", "concluded", "abandoned"];
-const MOVING = ["design", "building", "review", "ready"];
-export const isMoving = task => { const row = rowState(task); return row === "work" || row === "waits" && MOVING.includes(task.column); };
+export const isMoving = task => { const row = rowState(task); return row === "work" || row === "waits" && task.state !== "framed" && isKnown(task.state); };
 const iso = value => { const at = time(value); return at === null ? null : new Date(at).toISOString(); };
 const title = text => text ? `${String(text).charAt(0).toUpperCase()}${String(text).slice(1)}` : text;
 const rank = priority => priority ? PRIORITIES.indexOf(priority) : PRIORITIES.length;
@@ -70,12 +69,6 @@ function cyclesOf(task) {
   return { required: task.requiredCycles, clean: reviews && known ? task.cycles.filter(cycle => cycle.steps.every(step => step.status === "done")).length : null, reviews, ...(task.carriedFrom && { carriedFrom: task.carriedFrom }) };
 }
 
-const SEVERITIES = ["high", "medium", "low"];
-function findingsOf(task) {
-  const open = task.findings.filter(row => row.status === "open");
-  return { open: open.length, closed: task.findings.filter(row => row.status === "closed").length, worst: SEVERITIES.find(severity => open.some(row => row.severity === severity)) ?? null };
-}
-
 const groupBy = (list, keyOf) => { const groups = new Map(); for (const item of list) (groups.get(keyOf(item)) ?? groups.set(keyOf(item), []).get(keyOf(item))).push(item); return groups; };
 const namesOf = model => new Map(model.tasks.map(task => [task.key, task.name]));
 function oldReadOf({ oldRead, projects = [], diagnostics = [], changing = [] }, names) {
@@ -100,23 +93,30 @@ const milestoneOf = milestone => milestone ? { key: milestone.key, id: milestone
 const named = task => ({ key: task.key, id: task.id, title: task.title, name: task.name, named: task.named, milestone: milestoneOf(task.milestone) });
 const nameIn = (task, names) => id => names.get(`${task.project}/${id}`) ?? id;
 
+const PART_MARK = { __proto__: null, done: "done", fail: "failed", run: "now", stale: "now", lost: "now", need: "now" };
+function partsOf({ loop: { steps } }) {
+  const plan = steps.find(step => step.key === "plan")?.parts.slice(1, -1) ?? [], reviews = steps.filter(step => step.key !== "plan" && step.parts);
+  const review = (reviews.find(step => step.status !== "done") ?? reviews.at(-1))?.parts ?? [];
+  return [...plan.map(part => ["Plan", ...part]), ...review.map(part => ["Review", ...part])].map(([step, name, status]) => [step, cap(name), PART_MARK[status] ?? ""]);
+}
+
 const rowsKept = new WeakMap();
 function taskRow(task, chiefs, names) {
   const chief = chiefTag(task, chiefs), nameOf = nameIn(task, names), kept = rowsKept.get(task);
   if (kept && JSON.stringify(chief) === kept.chief && kept.names.every(([id, name]) => nameOf(id) === name)) return kept.row;
-  const read = [], step = stepOf(task), row = rowState(task);
+  const read = [], step = stepOf(task), row = rowState(task), open = isOpen(task), nameRead = id => { const name = nameOf(id); read.push([id, name]); return name; };
+  const { says, flag } = taskSentence(task, nameRead, row === "needs");
   const value = {
-    ...named(task), project: task.group, state: task.state, column: task.column, row, word: task.word ?? null, ended: !isOpen(task), chiefMayAct: isOpen(task) && !STOP_STATES.includes(task.state), ...taskSentence(task, id => { const name = nameOf(id); read.push([id, name]); return name; }, row === "needs"),
-    priority: task.priority || null, kind: task.kind || null, size: task.size || null, pr: task.pr || null,
-    chief, needsYou: row === "needs", waits: task.waitLine?.text ?? null, cannotStart: !!task.waitLine?.never,
+    ...named(task), project: task.group, state: task.state, row, ended: !open, chiefMayAct: open && !STOP_STATES.includes(task.state), says, flag,
+    priority: task.priority || null, kind: task.kind || null, investigates: task.route.split(",").includes("investigate") || undefined, parts: open ? partsOf(task) : undefined, pr: task.pr || null,
+    ready: task.mergeCheck?.ok || undefined, merge: task.mergeCheck?.ok === false ? task.mergeCheck.text : undefined,
+    chief, needsYou: row === "needs", waits: task.waitLine ? waitText(task.waitLine, nameRead) : null, cannotStart: !!task.waitLine?.never,
     waitsFor: task.waits.filter(wait => wait.id).map(wait => ({ key: `${task.project}/${wait.id}`, id: wait.id, met: wait.met })),
-    why: task.reasons.length || task.problems?.length || task.mergeCheck?.review ? taskWord(task).reason : null,
     repairs: (task.problems ?? []).map(({ kind, text }) => ({ kind, text })),
     conflicts: task.mayConflict.map(other => ({ key: other.key, id: other.id, chief: other.chief })),
-    step: step ? { label: step.label, status: step.status } : null, lastActivity: task.lastActivity, agents: task.agents.length,
-    addedAt: iso(task.addedAt), doneAt: iso(task.completedAt),
+    step: step ? { label: step.label, status: step.status } : null, lastActivity: task.lastActivity, agents: task.agents.length, doneAt: iso(task.completedAt),
     prUrl: /^[1-9]\d*$/.test(task.pr) && task.repository ? `${task.repository}/pull/${task.pr}` : null, cycles: cyclesOf(task),
-    ci: CI[task.cycles[0]?.steps.find(item => item.role === "checks")?.status] ?? null, findings: findingsOf(task),
+    ci: CI[task.cycles[0]?.steps.find(item => item.role === "checks")?.status] ?? null,
   };
   rowsKept.set(task, { chief: JSON.stringify(chief), names: read, row: value });
   return value;
@@ -188,7 +188,7 @@ export function boardOverview(model) {
   const recent = value => { const when = time(value); return when !== null && when > since && when <= at; };
   const tasks = model.tasks, byKey = new Map(tasks.map(task => [task.key, task])), names = projectNames(model), taskNames = namesOf(model);
 
-  const needs = [...tasks.filter(task => task.visible && task.column).flatMap(gateNeeds), ...(model.milestoneNeeds ?? []).map(milestoneNeed)]
+  const needs = [...tasks.filter(task => task.visible && isKnown(task.state)).flatMap(gateNeeds), ...(model.milestoneNeeds ?? []).map(milestoneNeed)]
     .sort((a, b) => (time(a.askedAt) ?? -Infinity) - (time(b.askedAt) ?? -Infinity));
 
   const milestones = model.milestones.filter(milestone => milestone.state !== "dropped").flatMap(milestone => {

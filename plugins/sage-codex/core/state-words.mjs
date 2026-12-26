@@ -20,7 +20,7 @@ const PHRASE = {
 };
 const ENDS = { __proto__: null, merged: "done", concluded: "done", abandoned: "stopped" };
 const OPEN = Object.keys(PHRASE).filter(state => !ENDS[state]);
-const cap = text => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+export const cap = text => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 const andOf = list => list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)}` : list[0] ?? "";
 const dayOf = at => { const when = typeof at === "number" ? at : Date.parse(at); return Number.isFinite(when) ? ` ${new Date(when).getDate()} ${MONTHS[new Date(when).getMonth()]}` : ""; };
 const factsOf = card => ({ asked: !!card?.reasons?.length, step: card?.loop?.name || null, made: card?.loop?.build ? BUILT : card?.loop?.investigate ? "report written" : null,
@@ -64,17 +64,17 @@ const needOf = reasons => !reasons.length ? null : reasons.length > 1 ? reasons.
   : needRow(reasons[0]).ask?.(reasons[0]) ?? "Needs you.";
 const neverOf = (wait, nameOf) => wait.odd ? "its waits cell is not a task id" : wait.breakdown ? `the breakdown of its milestone is ${wait.breakdown.state === "dropped" ? "dropped" : "lost"}`
   : wait.loop ? `its waits make a loop through ${nameOf(wait.id)}` : wait.state === null ? `${wait.id} is not in the logbook` : `${nameOf(wait.id)} was abandoned`;
-function waitsOf(waits, nameOf) {
+export function waitText({ waits = [] }, nameOf, before = "after") {
   const never = waits.filter(wait => wait.never);
-  if (never.length) return `cannot start, because ${andOf(never.map(wait => neverOf(wait, nameOf)))}`;
-  return `waits for ${andOf(waits.map(wait => wait.breakdown ? wait.breakdown.state === "changing" ? "the new breakdown" : "your approval of the breakdown" : nameOf(wait.id)))}`;
+  if (never.length) return `because ${andOf(never.map(wait => neverOf(wait, nameOf)))}`;
+  return `${before} ${andOf(waits.map(wait => wait.breakdown ? wait.breakdown.state === "changing" ? "the new breakdown" : "your approval of the breakdown" : nameOf(wait.id)))}`;
 }
 const ROWS = { needs: ["needs you", "need"], work: ["in progress", "run"], waits: ["waiting", ""], done: ["done", "done"], stopped: ["stopped", ""] };
 const rowMark = row => ({ mark: MARKS[ROWS[row]?.[0]] ?? MARKS.unknown, tone: ROWS[row]?.[1] ?? "" });
 export function taskSentence(card, nameOf = id => id, asks = card.state !== "abandoned") {
   const { word } = taskWord(card), reasons = asks ? card.reasons ?? [] : [], problems = card.problems ?? [], agents = ENDS[card.state] ? 0 : (card.agents ?? []).length;
   const waiting = !!word && !ENDS[card.state] && !!card.waitLine && ["framed", "briefed"].includes(card.state), never = waiting && !!card.waitLine.never;
-  const says = `${!word ? `the board cannot read the state "${card.state}"` : waiting ? waitsOf(card.waitLine.waits ?? [], nameOf) : phraseOf(card)}${agents ? `, ${agents} ${agents === 1 ? "agent" : "agents"} at work` : ""}`;
+  const says = `${!word ? `the board cannot read the state "${card.state}"` : waiting ? `${never ? "cannot start, " : ""}${waitText(card.waitLine, nameOf, "waits for")}` : phraseOf(card)}${agents ? `, ${agents} ${agents === 1 ? "agent" : "agents"} at work` : ""}`;
   const need = needOf(reasons), flag = problems[0]?.text ?? null;
   const shown = rowMark(need ? "needs" : ENDS[card.state] === "stopped" ? "stopped" : ENDS[card.state] ? "done" : agents ? "work" : "waits");
   const mark = need ? shown.mark : flag ? MARKS.problem : never ? MARKS["cannot start"] : !word ? MARKS.unknown : !agents && card.state === "framed" && !waiting ? MARKS["not started"] : shown.mark;
@@ -178,9 +178,17 @@ const STEP = { __proto__: null, designing: "Plan", "awaiting-you": "Plan", repla
 export const UP_NEXT = "Up next";
 export const stepOf = task => STEP[task.state] === "Done" || task.state === "abandoned" ? "Done" : !task.agents && (task.state === "framed" || task.waits) ? UP_NEXT : task.state === "framed" ? "Plan" : STEP[task.state] ?? UP_NEXT;
 export const NO_AGENT = "no agent works on it now";
-const checked = task => task.column === "ready" && task.pr ? "ready to merge" : "checks passed";
-const DOES = { __proto__: null, repairing: task => task.agents ? "fixing a problem" : "a problem to fix", held: () => "on hold", verified: checked, "pr-ready": checked };
-export const doesNow = task => DOES[task.state]?.(task) ?? `in ${stepOf(task)}`;
+export const isKnown = state => state === "framed" || !!STEP[state];
+const checked = task => task.ready ? "ready to merge" : "checks passed";
+const DOES = { __proto__: null, repairing: task => task.agents ? "fixing a problem" : "a problem to fix", held: () => "on hold by the chief", verified: checked, "pr-ready": checked };
+export const doesMore = task => DOES[task.state]?.(task) ?? null;
+export const doesNow = task => doesMore(task) ?? `in ${stepOf(task)}`;
+const PROBLEM_TAG = { __proto__: null, run: "Stopped", repair: "A problem to fix", need: "A problem" };
+export function cardTag(task, { asked, problem }) {
+  const more = doesMore(task);
+  return asked ? ["Needs you", "am"] : problem ? [PROBLEM_TAG[problem], "rd"] : task.cannotStart ? ["Cannot start", "rd"] : more ? [cap(more), task.state === "repairing" ? "rd" : task.ready ? "gd" : ""] : [null, ""];
+}
+export const goOnRequest = ({ project, task, quiet }) => `No agent works on task ${task.id} "${task.name}" in ${project}.${quiet ? ` The ${quiet.replace("activity", "activity was")}.` : ""} Go on with it, or tell me what stops it.`;
 const restartRequest = ({ project, task, run, live }) => run ? `In ${project}, the agent run ${run.id} (${run.role}) of task ${task.id} "${task.name}" stopped. Look at the run, then start the task again, or tell me why it cannot go on.`
   : `In ${project}, task ${task.id} "${task.name}" waits for a repair, and ${live === null ? "the board cannot tell if its chief is live" : "its chief is not live"}. Look at the task, then repair it, or tell me why it cannot go on.`;
 const repairRequest = project => `The board cannot read the logbook of ${project}. Repair the logbook, then tell me what you changed.`;

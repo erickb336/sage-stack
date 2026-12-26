@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PairBox, StopBoard, useAccess } from "./actions.jsx";
 import { ArchivePage, RestoreButton, askArchive } from "./archive.jsx";
 import { listLink } from "./address.js";
+import { Dialog } from "./dialog.jsx";
 import { Icon } from "./icons.jsx";
 import { KeyList } from "./keys.jsx";
 import { closePanel, openPanel, usePanel } from "./panel.js";
@@ -24,19 +25,19 @@ function Menu({ all, theme, flip }) {
   </div>;
 }
 
-function Projects({ all, page, path }) {
+function Projects({ all, page, path, view }) {
   const [find, setFind] = useState(""), words = find.trim().toLowerCase(), paired = useAccess() === "paired";
   const questions = new Map(page.projects.map(item => [item.key, item.questions])), asks = project => project.archived ? project.needs : questions.get(project.key), found = all.projects.filter(project => project.name.toLowerCase().includes(words));
   const row = project => (
     <li key={project.key}>
-      <a className="mi" href={listLink(path, project.key)} onClick={closePanel} data-project={project.key}><span>{controlsShown(project.name)}<small className={asks(project) ? "am" : undefined}>{asks(project) ? plural(asks(project), "question") : unseen([project]) ? "" : plural(project.open, "open task")}</small></span></a>
+      <a className="mi" href={listLink(path, project.key, view)} onClick={closePanel} data-project={project.key}><span>{controlsShown(project.name)}<small className={asks(project) ? "am" : undefined}>{asks(project) ? plural(asks(project), "question") : unseen([project]) ? "" : plural(project.open, "open task")}</small></span></a>
       {project.archived ? <RestoreButton project={project} /> : <button type="button" className="lnk" aria-label={`Archive ${project.name}`} onClick={() => askArchive(project.key)}>Archive</button>}
     </li>
   );
   const live = found.filter(project => !project.archived), archived = found.filter(project => project.archived);
   return <>
     <input type="search" value={find} onChange={event => setFind(event.target.value)} placeholder="Find a project" aria-label="Find a project" />
-    <ul className="mlist">{!words && <li><a className="mi" href={listLink(path)} onClick={closePanel}>All projects</a></li>}{live.map(row)}</ul>
+    <ul className="mlist">{!words && <li><a className="mi" href={listLink(path, null, view)} onClick={closePanel}>All projects</a></li>}{live.map(row)}</ul>
     {!found.length && <p className="muted">No project matches.</p>}
     {archived.length > 0 && <><h3>Archived</h3><ul className="mlist">{archived.map(row)}</ul>{!paired && <p className="muted">Pair this browser to restore a project.</p>}</>}
   </>;
@@ -64,20 +65,19 @@ const PAGES = {
   archive: [project => `Archive ${project.name}?`, ArchivePage],
 };
 
-function Dialog({ name, projectKey, all, ...rest }) {
-  const dialog = useRef(null), heading = useRef(null), access = useAccess(), project = all?.projects.find(item => item.key === projectKey), [title, Page] = PAGES[name];
-  useLayoutEffect(() => { const box = dialog.current; box.showModal(); return () => box.close(); }, []);
+function MenuPage({ name, projectKey, all, ...rest }) {
+  const heading = useRef(null), access = useAccess(), project = all?.projects.find(item => item.key === projectKey), [title, Page] = PAGES[name];
   useEffect(() => { heading.current.focus(); }, [name, access]);
   return (
-    <dialog className="panel" ref={dialog} aria-labelledby="panel-h" onClose={closePanel} onClick={event => { if (event.target === dialog.current) closePanel(); }}>
+    <Dialog label="panel-h" onClose={closePanel}>
       <div className="panel-top">{name === "menu" ? <span /> : <button type="button" className="b" onClick={() => openPanel("menu")}>‹ Board</button>}<button type="button" className="icb" aria-label="Close" onClick={closePanel}><Icon name="close" /></button></div>
       <div className="panel-in"><h2 id="panel-h" ref={heading} tabIndex={-1}>{typeof title === "string" ? title : title(project)}</h2><Page all={all} project={project} tasks={all?.tasks} {...rest} /></div>
-    </dialog>
+    </Dialog>
   );
 }
 
 export function Panel(props) {
   const open = usePanel();
   useEffect(() => { addEventListener("hashchange", closePanel); return () => removeEventListener("hashchange", closePanel); }, []);
-  return open && <Dialog name={open.name} projectKey={open.key} {...props} />;
+  return open && <MenuPage name={open.name} projectKey={open.key} {...props} />;
 }

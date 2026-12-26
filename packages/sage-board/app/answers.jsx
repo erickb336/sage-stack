@@ -1,10 +1,9 @@
-import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { DesignPreview, PairLine, UndoButton, paired, post, useAccess } from "./actions.jsx";
-import { questionLink, taskLink } from "./address.js";
+import { useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { PairLine, UndoButton, paired, post, useAccess } from "./actions.jsx";
+import { questionLink } from "./address.js";
 import { controlsShown } from "./task.jsx";
-import { clock } from "./time.js";
 import { LinkLost } from "./use-model.js";
-import { DESIGN_OPTIONS, WORDS_MAX, nextStep, withWords } from "../../sage-core/state-words.mjs";
+import { DESIGN_OPTIONS, WORDS_MAX, withWords } from "../../sage-core/state-words.mjs";
 
 const DOUBLE_CLICK_TIME = 500;
 let sent = new Map(), sends = 0;
@@ -58,8 +57,9 @@ export const Unsent = ({ answers }) => answers.map(answer => <NotSent key={answe
 export function AnswerButtons({ need, archived = false, onSent, children }) {
   const writes = useAccess(), lost = useContext(LinkLost), last = useSent().get(need.key), settled = useSettled(), [words, setWords] = useState(null);
   const off = !settled || lost || archived, choose = (option, text, asked = need) => { send(asked, option, text); onSent?.(); };
+  const restore = <p className="muted then">Restore the project to answer.</p>;
   const unsent = last?.refused && <NotSent answer={last}>{writes === "paired" && last.refused.again && <button type="button" className="b" disabled={off} onClick={() => choose(last.option, last.words, last.need)}>Try again</button>}</NotSent>;
-  if (writes !== "paired") return <>{unsent}<PairLine />{children}</>;
+  if (writes !== "paired") return <>{unsent}{archived ? restore : <PairLine />}{children}</>;
   return <>
     {words !== null ? <div className="words">
       <label><b>{DESIGN_OPTIONS[1]}</b><br /><span className="muted">Your words go with your answer.</span><textarea value={words} maxLength={WORDS_MAX} rows={3} onChange={event => setWords(event.target.value)} /></label>
@@ -70,28 +70,11 @@ export function AnswerButtons({ need, archived = false, onSent, children }) {
       return <button type="button" key={option} className={`b${option === need.recommendation ? " first" : ""}`} disabled={off} data-key={digit} onClick={() => need.design && option === DESIGN_OPTIONS[1] ? setWords("") : choose(i)}>{option}{digit && <kbd aria-hidden="true">{digit}</kbd>}</button>;
     })}{children}</div>}
     {lost && <p className="muted then">You can answer again when the link is back.</p>}
-    {archived && <p className="muted then">Restore the project to answer.</p>}
+    {archived && restore}
     {unsent}
   </>;
 }
 
 export function SentLine({ item, project }) {
   return <p className="sent" role="status" data-answered={item.key}><span>Sent: <b>{item.answer}</b> for {controlsShown(item.task.name)}{project && ` in ${project}`}</span><UndoButton logbook={item.logbook} gate={item.gateId} disabled={item.sending} onDone={result => result.ok && put(item.key, null)} /></p>;
-}
-
-const Of = ({ task }) => task && <> · <a href={taskLink(task.key)}>{controlsShown(task.name)}</a></>;
-
-export function Decide({ need, answered, archived = false, now, theme, task }) {
-  const { key, question, design } = answered ?? need, box = useRef(null);
-  const act = answered ? <SentLine item={answered} />
-    : !need.gate ? null : need.options?.length ? <AnswerButtons need={need} archived={archived} onSent={() => box.current?.focus({ preventScroll: true })} /> : <div className="btns"><a className="b" href={questionLink(key)}>Open the question</a></div>;
-  return (
-    <section className={`lv-decide${answered ? " done" : ""}`} data-decide={key} data-need={answered ? undefined : key} data-nav tabIndex={-1} ref={box}>
-      <p className="lbl2">{answered ? "Answered" : ["Needs you", need.askedAt ? `asked ${clock(need.askedAt, now)}` : need.gate && "time not recorded"].filter(Boolean).join(" · ")}<Of task={task} /></p>
-      <h2>{question}</h2>
-      {!answered && need.more.length > 0 && <p className="more">{need.more.join(" ")}</p>}
-      {!answered && nextStep(need) && <p className="more">{nextStep(need)}</p>}
-      {design ? <div className="two"><DesignPreview needKey={key} at={now} theme={theme} /><div>{act}</div></div> : act}
-    </section>
-  );
 }

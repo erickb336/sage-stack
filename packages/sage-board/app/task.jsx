@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { AgentRing, age, otherCounts, span, stateText, tokens } from "./agent.jsx";
 import { unseen } from "../../sage-core/board-page.mjs";
-import { CANNOT_TELL, MARKS, MILESTONE_UNKNOWN, OBJECTS, UNKNOWN, chiefName as nameOf, markKept, prName, shown, taskWord } from "../../sage-core/state-words.mjs";
-import { milestoneLink, pageOf, questionLink, runLink, taskLink } from "./address.js";
-import { atLeast, clock } from "./time.js";
+import { CANNOT_TELL, OBJECTS, UNKNOWN, chiefName as nameOf, markKept, shown } from "../../sage-core/state-words.mjs";
+import { FILE_TABS, filesLink, runLink } from "./address.js";
+import { clock } from "./time.js";
 import { answerOf, problemOf } from "./use-model.js";
 
 export const Name = ({ item }) => <span className={item.named === false ? "tn fb" : "tn"} title={item.named === false ? "A name from the title: the chief has not named it yet" : undefined}>{controlsShown(item.name)}</span>;
@@ -26,7 +25,7 @@ export function readLink(key, kind, arg) {
   const query = new URLSearchParams(document.documentElement.dataset.theme === "light" ? { theme: "light" } : {}).toString();
   return `/read/${encodeKey(key)}/${kind}${arg ? `/${arg}` : ""}${query ? `?${query}` : ""}`;
 }
-const TABS = ["About", "Artifacts", "Log", "Decisions"];
+const TAB_NAMES = { artifacts: "Files", log: "History" };
 
 export function useTask(key, at) {
   const [state, setState] = useState({ key, data: null, problem: null });
@@ -42,226 +41,27 @@ export function useTask(key, at) {
 }
 
 
-const UNKNOWN_WHY = (why) => <p className="unk"><strong>{UNKNOWN}</strong> · {why}</p>;
-const pct = (part, whole) => `${Math.round((100 * part) / whole)} %`;
-const Long = ({ text }) => <div className="long">{String(text).split(/\r?\n/).map((line, i) => <p key={i}>{controlsShown(line)}</p>)}</div>;
-const and = list => list.length > 1 ? [...list.slice(0, -1).flatMap((item, i) => [i > 0 && ", ", item]), " and ", list.at(-1)] : list;
-const hours = ms => { const m = Math.round(ms / 60_000); return m < 60 ? `${m} m` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} m` : ""}`; };
-const TRAIL = status => ["done", "fail"].includes(status) ? "done" : ["wait", "idle"].includes(status) ? "" : "now";
-const BLOCKS = { pe: "PE check", qa: "QA", "code-review": "reviews", "security-review": "reviews", "ux-review": "reviews" };
-const PHASE = { design: "plan", arena: "plan", "PE check": "plan", build: "build", investigate: "build" };
-function trailOf(task) {
-  if (task.state === "concluded" && task.route.includes("build")) return [];
-  const merged = task.steps.find(step => step.key === "merge")?.status === "done";
-  return [...new Set(task.route.map(block => BLOCKS[block] ?? block.replace("-", " ")))].map(label => {
-    const phase = PHASE[label] ?? "review", names = label === "reviews" ? ["code review", "security review", "UX review"] : [label];
-    const steps = task.steps.filter(step => step.key.startsWith(phase) || phase === "review" && /^(repair|again)/.test(step.key));
-    const open = steps.find(step => TRAIL(step.status) !== "done"), parts = (open?.parts ?? []).filter(part => names.includes(part.name)).map(part => TRAIL(part.status));
-    const mark = merged || steps.length && !open ? "done" : !open ? "" : !parts.length ? TRAIL(open.status) : parts.every(part => part === "done") ? "done" : parts.every(part => !part) ? "" : "now";
-    return { label, mark: task.ended && mark === "now" ? "" : mark };
-  });
-}
-
-function Linked({ items, word }) {
-  return and(items.map(item => <span key={item.id}>{item.key ? <a href={taskLink(item.key)} data-task={item.key}>{controlsShown(item.name || item.title || item.id)}</a> : item.id}{word && <span className="faint"> ({item.word === "done" ? "done" : item.word ?? UNKNOWN})</span>}</span>));
-}
-
-function Section({ label, extra, children }) {
-  return <section className="about-s"><h3>{label}{extra && <span className="extra">{extra}</span>}</h3>{children}</section>;
-}
-
-function Milestone({ task, hidden }) {
-  if (!task.milestone && hidden("milestones")) return <Section label="Milestone"><p>{CANNOT_TELL}</p></Section>;
-  if (!task.milestone) return <Section label="Milestone"><p>Not in a milestone. {task.release ? <>It is in release <strong>{controlsShown(task.release)}</strong>.</> : "It is in no release."}</p></Section>;
-  const p = task.progress;
-  return (
-    <Section label="Milestone">
-      <p><a className="strong" href={milestoneLink(task.milestone.key)}>{controlsShown(task.milestone.title)}</a></p>
-      {p?.goal ? <p>{controlsShown(p.goal)}</p> : UNKNOWN_WHY("The milestone has no goal in the logbook.")}
-      {p && <p className="meter"><svg viewBox="0 0 140 8" aria-hidden="true"><rect className="tr" x=".5" y=".5" width="139" height="7" rx="3.5" /><rect className="mg" x=".5" y=".5" width={Math.max(0, (139 * p.merged) / Math.max(1, p.total))} height="7" rx="3.5" /></svg><span><strong>{p.merged} of {p.total}</strong> tasks merged</span></p>}
-      {p?.abandoned > 0 && <p className="faint">{p.abandoned === 1 ? "1 task is abandoned" : `${p.abandoned} tasks are abandoned`}, so the milestone is done at {p.total - p.abandoned}.</p>}
-    </Section>
-  );
-}
-
-function Criteria({ brief }) {
-  if (brief.state !== "kept") return <Section label="Criteria">{UNKNOWN_WHY(brief.why)}</Section>;
-  if (!brief.criteria.length) return <Section label="Criteria">{UNKNOWN_WHY(`The brief of ${brief.run} has no ACCEPTANCE field.`)}</Section>;
-  const met = brief.criteria.filter(line => line.by);
-  return (
-    <Section label="Criteria" extra={`${met.length} of ${brief.criteria.length} met`}>
-      <ul className="crit">{brief.criteria.map((line, i) => <li key={i} className={line.by ? "met" : ""}><span className="dm" aria-hidden="true" /><span>{controlsShown(line.text)}<span className="faint"> · {line.by ? "met" : "not checked yet"}</span></span></li>)}</ul>
-      <details className="who"><summary>Who checked each line</summary>
-        {met.length ? <ul>{met.map((line, i) => <li key={i}>{controlsShown(line.text)} · <span className="mono">{line.by}</span></li>)}</ul> : <p className="faint">No review or QA report names a line yet. A line is met when a passing review or QA report names it.</p>}
-      </details>
-    </Section>
-  );
-}
-
-function Status({ task }) {
-  const { clean, required, reviews } = task.cycles, word = task.word ?? UNKNOWN;
-  const where = `${word.charAt(0).toUpperCase()}${word.slice(1)}:`;
-  const said = task.ended ? taskWord(task).reason.replace(/\.$/, "") : !task.route.length ? `the logbook records no route for this task` : !reviews ? "this route has no review cycle" : clean === null ? `${required} review ${required === 1 ? "cycle" : "cycles"} to pass; the count of passed cycles is ${UNKNOWN}` : `${clean} of ${required} review ${required === 1 ? "cycle" : "cycles"} passed`;
-  return (
-    <Section label="Status">
-      {task.needsYou && task.now.length ? <>
-        <p className="now"><strong>{where}</strong> {task.question ? <a href={questionLink(task.question)}>{controlsShown(task.now[0])}</a> : controlsShown(task.now[0])}</p>
-        {task.now.slice(1).map((line, i) => <p className="now" key={i}>{controlsShown(line)}</p>)}
-        {task.next && <p className="now">Next: {controlsShown(task.next)}</p>}
-      </> : <p className="now"><strong>{where}</strong> {controlsShown(said)}.{task.next && !task.ended && <> Next: {controlsShown(task.next)}</>}</p>}
-    </Section>
-  );
-}
-
-function Cost({ task, brief, hidden }) {
-  if (hidden("runs")) return <Section label="Cost"><p>{CANNOT_TELL}</p></Section>;
-  const { cost } = task, budget = brief.state === "kept" ? brief.budget : null;
-  const of = (value, limit, show, what) => limit ? <> of {show(limit)} <span className="faint">({pct(value, limit)})</span></> : <span className="faint"> of an unknown budget: {brief.state !== "kept" ? "the brief is not read" : !budget ? `the brief of ${brief.run} has no BUDGET field` : `its BUDGET names no ${what}`}</span>;
-  return (
-    <Section label="Cost" extra={cost.runs === 1 ? "1 run" : `${cost.runs} runs`}>
-      <p>Agent time: {cost.timed ? <><strong>{hours(cost.ms)}</strong>{of(cost.ms, budget?.ms, hours, "time")}</> : <><strong>{UNKNOWN}</strong> <span className="faint">· no run of this task has a start time</span></>}</p>
-      <p>Weighted tokens: {cost.counted ? <><strong>{tokens(cost.weighted)}</strong>{of(cost.weighted, budget?.tokens, tokens, "tokens")}</> : <strong>not measured</strong>}</p>
-      {otherCounts(cost) && <p className="faint">{otherCounts(cost)}</p>}
-    </Section>
-  );
-}
-
-const FROM = { failure: "the run's failure line", report: "the RESULT of its kept report", decision: "the chief's decision" };
-const later = (task, run) => task.runs.some(other => other.role === run.role && Date.parse(other.started) > Date.parse(run.started));
-function Failed({ task }) {
-  if (task.ended) return null;
-  return task.runs.filter(run => run.status === "failed" && !later(task, run)).map(run => (
-    <div className="failed-run" key={run.id} role="note">
-      <p className="lbl">Failed run</p>
-      <p><strong>{run.role} {run.id} failed.</strong> {run.failure ? `"${controlsShown(run.failure.text)}"` : "No reason recorded."}</p>
-      {run.failure && <p className="faint">From {FROM[run.failure.from]}{run.ended && `, ${clock(run.ended, task.at)}`}.</p>}
-      {run.report && <a href={readLink(task.key, "report", run.id)}>Open the report of {run.id}</a>}
-    </div>
-  ));
-}
-
-const USERS = '"What changes for users"';
-function Change({ task }) {
-  if (task.change === undefined) return null;
-  const { change } = task, pr = task.pr ? prName(task.pr) : "its pull request";
-  const from = !change ? `The board has no text for this change: the logbook kept no ${USERS} part of ${pr}, and the lead kept no report.`
-    : change.from === "pr" ? `From ${pr}'s description, part ${USERS}.` : `From the lead's report (RESULT of ${change.run}). The logbook kept no ${USERS} part of ${pr}.`;
-  return (
-    <Section label="What changed for you">
-      {change && <ul className="changed">{change.text.split(/\r?\n(?=\s*[-*+] )|\r?\n\s*\r?\n/).filter(item => item.trim()).map((item, i) => <li key={i}>{controlsShown(item.replace(/^\s*[-*+] /, "").replace(/\s*\n\s*/g, " "))}</li>)}</ul>}
-      <p className="faint">{from}{task.prUrl && <> <a href={task.prUrl} target="_blank" rel="noopener noreferrer">Open on GitHub</a></>}</p>
-    </Section>
-  );
-}
-
-function About({ task, hidden }) {
-  const { brief } = task, reports = task.files.kept.length + task.files.reports.length, noRuns = hidden("runs"), noBrief = noRuns && brief.state === "none";
-  return (
-    <div className="about-card">
-      <Change task={task} />
-      {task.conflicts.map(other => (
-        <div className="callout" key={other.key}>
-          <p><strong>May conflict with {other.id}</strong> ({controlsShown(other.chief)}). Both open branches change:</p>
-          <ul>{other.paths.slice(0, 20).map(path => <li key={path}><code>{controlsShown(path)}</code></li>)}</ul>
-          {other.paths.length > 20 && <p className="faint">and {other.paths.length - 20} more files.</p>}
-          <p className="faint">A warning only: nothing waits. The pull request that merges second may need a rebase.</p>
-        </div>
-      ))}
-      {brief.state === "unread" && <p className="stale" role="alert">The board cannot read the brief now. {controlsShown(brief.why)}</p>}
-      <Failed task={task} />
-      <Milestone task={task} hidden={hidden} />
-      <Section label="Before and after">
-        {!task.before.length && !task.after.length ? <p>No other task comes before or after it.</p> : <>
-          <p>Comes after: {task.before.length ? <Linked items={task.before} word /> : "no other task"}.</p>
-          <p>Needed by: {task.after.length ? <Linked items={task.after} /> : "no other task"}.</p>
-          {task.waits && !task.ended && <p className={`waits${task.cannotStart ? " never" : ""}`}><span aria-hidden="true">{task.cannotStart ? MARKS["cannot start"] : MARKS.waiting} </span>{controlsShown(task.waits)}</p>}
-        </>}
-      </Section>
-      <Section label="Goal">{noBrief ? <p>{CANNOT_TELL}</p> : brief.state === "kept" ? brief.goal ? <Long text={brief.goal} /> : UNKNOWN_WHY(`The brief of ${brief.run} has no GOAL field.`) : UNKNOWN_WHY(brief.why)}</Section>
-      <Section label="Why">{task.request ? <Long text={task.request} /> : <p className="faint">Not recorded. The chief did not record your request for this task.</p>}</Section>
-      {noBrief ? <Section label="Criteria"><p>{CANNOT_TELL}</p></Section> : <Criteria brief={brief} />}
-      <Status task={task} />
-      <Cost task={task} brief={brief} hidden={hidden} />
-      <p className="links">
-        {["kept", "unread"].includes(brief.state) ? <a className="btn" href={readLink(task.key, "brief", brief.run)}>Brief <span className="mono faint">{brief.run}</span></a> : <span className="btn off">Brief · {noBrief ? UNKNOWN : "none"}</span>}
-        <a className="btn" href={taskLink(task.key, "artifacts")} onClick={event => { event.preventDefault(); document.getElementById("tab-Artifacts")?.click(); document.getElementById("tab-Artifacts")?.focus(); }}>Reports · {atLeast(reports, noRuns)}</a>
-        {task.pr ? task.prUrl ? <a className="btn" href={task.prUrl} target="_blank" rel="noopener noreferrer">Pull request <span className="mono faint">{prName(task.pr)}</span></a> : <span className="btn off">{prName(task.pr)}</span> : <span className="btn off">Pull request · none{!task.ended && " yet"}</span>}
-        {task.milestone && <a className="btn" href={milestoneLink(task.milestone.key)}>Milestone</a>}
-      </p>
-    </div>
-  );
-}
-
-function Trail({ task }) {
-  const trail = trailOf(task);
-  return trail.length > 0 && <ol className="trail" aria-label="Steps">{trail.map(step => <li key={step.label} className={step.mark}>{step.label}{step.mark === "done" && <span className="ok" aria-hidden="true"> {MARKS.done}</span>}<span className="sr"> ({step.mark || "not started"})</span></li>)}</ol>;
-}
-
-function AtWork({ task, hidden }) {
-  const now = Date.parse(task.at) || Date.now(), live = task.runs.filter(run => ["running", "queued"].includes(run.status)), ended = task.runs.length - live.length;
-  return (
-    <div className="atwork">
-      <span className="lbl">At work now</span>
-      {live.length ? live.map(run => <a className="chipa" key={run.id} href={runLink(task.key, run.id)} data-run={run.id} data-nav><AgentRing run={{ ...run, task }} now={now} small /><strong>{run.role}</strong><span className="faint">{stateText(run)}{run.status === "running" && ` · ${age(run, now)}`}</span></a>) : <span className="faint">{hidden("runs") ? CANNOT_TELL : "No agent works on this task now."}</span>}
-      {ended > 0 && <span className="faint">+{ended} ended</span>}
-    </div>
-  );
-}
-
-const LIST_NAMES = { tasks: "Tasks", "pull-requests": "Pull requests", milestone: OBJECTS.milestone.label, question: OBJECTS.question.label, run: "Run" };
-const backName = from => {
-  const { path, params, name } = pageOf(`#${from}`);
-  return path === "task" ? `${OBJECTS.task.label} ${(params.get("key") ?? "").split("/").pop()}` : LIST_NAMES[path] ?? name;
-};
-export function TaskPage({ taskKey, tab: asked, at, project, from, children }) {
-  const { data: task, problem } = useTask(taskKey, at);
-  const [tab, setTab] = useState(TABS.find(name => name.toLowerCase() === asked) ?? TABS[0]);
-  const heading = useRef(null), tabs = useRef([]);
-  useEffect(() => { scrollTo(0, 0); heading.current?.focus({ preventScroll: true }); }, [taskKey]);
-  const pick = next => { setTab(next); history.replaceState(history.state, "", taskLink(taskKey, next.toLowerCase())); };
+export function FilesPage({ taskKey, tab: asked, at, project }) {
+  const { data: task, problem } = useTask(taskKey, at), [tab, setTab] = useState(FILE_TABS.includes(asked) ? asked : FILE_TABS[0]), heading = useRef(null), tabs = useRef(new Map());
+  useEffect(() => { heading.current?.focus({ preventScroll: true }); }, [taskKey]);
+  const pick = next => { setTab(next); history.replaceState(history.state, "", filesLink(taskKey, next)); };
   const move = event => {
-    const to = { ArrowRight: TABS.indexOf(tab) + 1, ArrowLeft: TABS.indexOf(tab) - 1, Home: 0, End: TABS.length - 1 }[event.key];
-    if (to === undefined) return;
+    if (!["ArrowRight", "ArrowLeft"].includes(event.key)) return;
     event.preventDefault();
-    const next = TABS[(to + TABS.length) % TABS.length];
-    pick(next); tabs.current[TABS.indexOf(next)]?.focus();
+    const next = FILE_TABS.find(name => name !== tab);
+    pick(next); tabs.current.get(next).focus();
   };
   const hidden = (...tables) => !!project && unseen([project], ...tables), noEvents = hidden("runs", "decisions", "findings", "ledger", "gates");
-  const back = typeof from === "string" ? backName(from) : null;
-  const counts = task && { Artifacts: atLeast(task.runs.length + (task.files.designs.versions || hasArena(task) ? 1 : 0) + task.files.recorded.length + task.artifacts.length + (task.files.pages?.length ?? 0) + task.files.kept.length, hidden("runs")), Log: atLeast(task.log.length + task.logMore, noEvents), Decisions: atLeast(task.decisions.length, hidden("gates")) };
   return (
     <article className="taskpage">
-      {back && <a className="back" href={`#${from}`} onClick={event => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); history.back(); } }}><span aria-hidden="true">‹ </span>{back}</a>}
-      <div className="tp-head">
-        <p className="kind">{!task ? "\u00a0" : task.milestone ? `Task in ${MARKS.milestone} ${controlsShown(task.milestone.name)}` : hidden("milestones") ? `Task · ${MILESTONE_UNKNOWN.toLowerCase()}` : "Task · not in a milestone"}{task?.named === false && <> <span className="badge">name from the title</span></>}</p>
-        <h1 ref={heading} tabIndex={-1}>{task ? <Name item={task} /> : problem === "gone" ? "This task is not on the board" : problem ? "The board cannot read this task now" : "Reading the task"}{task && <> <span className="mono faint tid">{task.id}</span></>}</h1>
-        {task && <>
-          <p>{controlsShown(`${task.says.charAt(0).toUpperCase()}${task.says.slice(1)}.`)} {task.need ? <span className="ask">{task.need}</span> : !task.ended && !hidden("gates") && "Nothing needs you."}</p>
-          {task.flag && <p className="flag">{MARKS.problem} {controlsShown(task.flag)}</p>}
-          {task.title && <p className="tp-what"><span className="faint">What it is: </span>{controlsShown(task.title)}</p>}
-        </>}
-      </div>
-      {problem && !task && <p className="none" role="alert">{problem === "gone" ? "The logbook has no task with this name. Go back and pick a task from a list." : problem === "read" ? "It tries again when the logbook changes." : problem}</p>}
-      {problem && task && <p className="stale" role="status">{problem === "gone" ? "This task is no longer on the board. The page shows what it read last." : problem === "read" ? "The page could not refresh. It shows what it read last, and tries again when the logbook changes." : `${problem} The page shows what it read last.`}</p>}
-      {!task && !problem && <div className="about-skel" role="status" aria-label="Reading the task">{["Milestone", "Before and after", "Goal", "Why", "Criteria", "Status", "Cost"].map(label => <section className="about-s" key={label}><h3>{label}</h3><i /></section>)}</div>}
-      {task && <>
-        <p className="facts-line">
-          <span className={`badge word ${(task.word ?? UNKNOWN).replace(" ", "-")}`}>{task.word ?? UNKNOWN}</span>
-          {[task.priority ?? "no priority", task.size ?? `size ${UNKNOWN}`, task.risk && `risk flag ${task.risk}`, task.kind, task.step?.label, `${task.chief ? "Run by " : ""}${chiefName(task.chief)}${task.chief?.id && !task.chief.old && !task.ended ? ` (${CHIEF_FACT[liveness(task.chief.stopped)]})` : ""}`].filter(Boolean).join(" · ")}
-          {task.branch && <> · <code>{controlsShown(task.branch)}</code></>}
-        </p>
-        <Trail task={task} />
-        {children}
-        <AtWork task={task} hidden={hidden} />
-        <section className="card records">
-          <div className="tabs" role="tablist" aria-label="Task records" onKeyDown={move}>
-            {TABS.map((name, i) => <button type="button" role="tab" key={name} id={`tab-${name}`} ref={el => { tabs.current[i] = el; }} aria-selected={tab === name} aria-controls="tab-panel" tabIndex={tab === name ? 0 : -1} onClick={() => pick(name)}>{name}{counts[name] !== undefined && <> <span className="faint">{counts[name]}</span></>}</button>)}
-          </div>
-          <div id="tab-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
-            {tab === "About" ? <About task={task} hidden={hidden} /> : tab === "Artifacts" ? <Artifacts task={task} hidden={hidden} /> : tab === "Log" ? <Log task={task} hidden={noEvents} /> : <Decisions task={task} hidden={hidden} />}
-          </div>
-        </section>
-      </>}
+      <h1 ref={heading} tabIndex={-1}>{task ? controlsShown(task.name) : problem === "gone" ? "This task is not on the board" : problem ? "The board cannot read this task now" : "Reading the task"}</h1>
+      {problem && <p className={task ? "stale" : "none"} role="alert">{problem === "gone" ? "The logbook has no task with this name now." : problem === "read" ? "It tries again when the logbook changes." : problem}</p>}
+      {task && <section className="card records">
+        <div className="tabs" role="tablist" aria-label="Files and history" onKeyDown={move}>
+          {FILE_TABS.map(name => <button type="button" role="tab" key={name} id={`tab-${name}`} ref={el => { tabs.current.set(name, el); }} aria-selected={tab === name} aria-controls="tab-panel" tabIndex={tab === name ? 0 : -1} onClick={() => pick(name)}>{TAB_NAMES[name]}</button>)}
+        </div>
+        <div id="tab-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>{tab === "log" ? <Log task={task} hidden={noEvents} /> : <Artifacts task={task} hidden={hidden} />}</div>
+      </section>}
     </article>
   );
 }
@@ -339,17 +139,3 @@ function Log({ task, hidden }) {
     </>
   );
 }
-
-function Decisions({ task, hidden }) {
-  if (!task.decisions.length) return <p className="none">{hidden("gates") ? CANNOT_TELL : "No question was asked about this task."}</p>;
-  return (
-    <ul className="decs">{task.decisions.map(gate => (
-      <li key={gate.id}>
-        <p>{controlsShown(gate.question)}</p>
-        <p className={gate.answer || gate.pending || !gate.waits ? "by" : "by need"}>{gate.answer ? `You answered: ${controlsShown(gate.answer)}` : gate.pending ? `You answered on the board: ${controlsShown(gate.pending)}. It waits for the chief to pick it up.` : gate.waits ? "Open: it waits for your answer." : "Not answered. No chief waits for this answer now."}{gate.recommendation && gate.waits && !gate.pending && ` Recommended: ${controlsShown(gate.recommendation)}.`}</p>
-        <p className="faint">{gate.id} · {clock(gate.at, task.at)}</p>
-      </li>
-    ))}</ul>
-  );
-}
-

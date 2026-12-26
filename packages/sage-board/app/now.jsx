@@ -27,19 +27,19 @@ function Work({ page, shown, project }) {
   if (still) counts.unshift(["No agent", atLeast(still, noRuns)]);
   return (
     <section className="nc work" aria-labelledby="work-h" data-part="work">
-      <div className="nh"><h2 id="work-h">Your work now</h2><a className="pill" href={listLink("tasks", project)}>{rows.length > ROWS ? `all ${rows.length}` : "all work"}</a></div>
+      <div className="nh"><h2 id="work-h">Your work now</h2><a className="pill" href={listLink("work", project)}>{rows.length > ROWS ? `all ${rows.length}` : "all work"}</a></div>
       <div className="nrows">{rows.length ? shownRows(rows).map(row => <Row key={row.key} taskKey={row.key} name={row.name} kind={row.kind} text={row.text} step={row.step} />) : <p className="muted">{unseen(shown) ? CANNOT_TELL : project ? "Nothing moves in this project." : "Nothing moves."}</p>}</div>
       <dl className="counts"><div><dt>Tasks moving</dt><dd className="big">{atLeast(moving, noRuns)}</dd></div>{counts.map(([label, count, tone]) => <div key={label}><dt>{label}</dt><dd className={tone}>{count}</dd></div>)}</dl>
     </section>
   );
 }
 
-function Asked({ item, task, onSent }) {
+export function Asked({ item, task, archived, onSent }) {
   const { need } = item, writes = useAccess(), next = nextStep(need);
   const full = need.gate && <a className="lnk" href={questionLink(need.key)}>{writes === "paired" && !next ? "See the costs first" : "Read the full question"}</a>;
-  if (need.gate && isDesign(need)) return <div className="btns"><a className="b first" href={task ? taskLink(task.key) : questionLink(need.key)}>Open the design to answer</a></div>;
+  if (need.gate && isDesign(need)) return <div className="btns"><a className="b first" href={questionLink(need.key, "design")}>Open the design to answer</a></div>;
   if (next) return <div className="btns"><b>{next}</b>{full || task && <a className="lnk" href={taskLink(task.key)}>{task.pr ? "See the checks first" : "Open the task"}</a>}</div>;
-  return <AnswerButtons key={need.key} need={need} onSent={onSent}>{full}</AnswerButtons>;
+  return <AnswerButtons key={need.key} need={need} archived={archived} onSent={onSent}>{full}</AnswerButtons>;
 }
 
 function Question({ item, count, rows, now, onSent }) {

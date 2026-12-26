@@ -1,6 +1,6 @@
 import { LINE } from "./logbook-fields.mjs";
 import { ENDED } from "./milestone-rules.mjs";
-import { rowState } from "./board-model.mjs";
+import { inDesign, rowState } from "./board-model.mjs";
 import { boardOverview, isMoving, milestoneSays } from "./board-overview.mjs";
 import { headlineOf } from "./board-page.mjs";
 import { BOARD_PORT } from "./message.mjs";
@@ -32,7 +32,7 @@ function waitNext(task) {
   if (!task.waitLine || task.loop.now.needs && !task.waitLine.never) return null;
   const open = task.waits.filter(wait => !wait.met);
   return task.waitLine.never ? "Nothing until the wait changes. Ask the chief to remove the wait, or to drop this task."
-    : `Starts when ${open.map(wait => wait.breakdown ? "you approve the breakdown" : `${wait.id} merges`).join(" and ")}.${task.column === "design" ? " Its design and PE may run before." : ""}`;
+    : `Starts when ${open.map(wait => wait.breakdown ? "you approve the breakdown" : `${wait.id} merges`).join(" and ")}.${inDesign(task) ? " Its design and PE may run before." : ""}`;
 }
 const goneText = task => { const note = goneNote(task); return note ? `\nThe folder ${md(note.name)} of ${md(note.run)} is not on this Mac now, so sage cannot read the branch there. The next review step of ${md(task.id)} stops until the folder is back.` : ""; };
 const providerText = (name, task) => name ? md(name) : `${md(title(task.providerStandIn))} (${task.shared ? "the run names no chief" : "logbook source"})`;
@@ -152,7 +152,7 @@ export function renderBoardText(model, { port = BOARD_PORT } = {}) {
       ...order.filter(item => !item.reason.breakdown).flatMap(item => needLines(model, item.task, item.reason, ref)),
       ...stopped.map(chief => (ref([chief.key, chief.id]), `- ${chief.named ? `The chief ${plain(chief.name)}` : `A ${chiefName(null, chief.provider) || "sage"} chief`} stopped at ${localTime(stoppedAt(chief)).time} with ${plural(chief.tasks, "open task")}. ${chief.tasks === 1 ? "It stays open until a free session takes it. To move it" : "They stay open until a free session takes each one. To move one"} now, tell any chat to take it.`)),
     ];
-    const shown = model.columns.flatMap(column => column.tasks).filter(mine);
+    const shown = model.shown.filter(mine);
     const moving = shown.filter(isMoving).sort((a, b) => b.agents.some(agent => !agent.stale) - a.agents.some(agent => !agent.stale));
     const done = shown.filter(task => rowState(task) === "done" && task.completedAt && localTime(new Date(task.completedAt).toISOString()).date >= yesterday).sort((a, b) => b.completedAt - a.completedAt);
     const releases = (model.releases ?? []).filter(entry => mine(entry) && !entry.archived).flatMap(entry => entry.releases.filter(release => release.missing || !["done", "stopped"].includes(release.word)));

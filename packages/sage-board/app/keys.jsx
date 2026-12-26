@@ -4,9 +4,10 @@ import { openPanel } from "./panel.js";
 
 const KEYS = [
   ["1 2 3", "Answer the selected question"],
-  ["j k", "Select the next, the previous"],
+  ["j k", "Select the next, the previous. In an open task: go to it"],
+  ["← ↑ ↓ →", "Move between the cards of the board"],
   ["Enter o", "Open"],
-  ["u", "One step back"],
+  ["u", "Close the open task, or one step back"],
   ["g then i", "Needs you"],
   ["g then p", "Projects"],
   ["?", "This list"],
@@ -16,7 +17,11 @@ const G_WAIT = 1500;
 const typing = el => !!el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
 const shown = el => el.getClientRects().length > 0;
 const rows = () => [...document.querySelectorAll(".main [data-nav]")].filter(shown);
-export const rowOf = el => el?.closest?.(".main [data-nav]") ?? null;
+export const rowOf = el => el?.closest?.(".main [data-nav], .panel [data-nav]") ?? null;
+export function neighbours(key) {
+  const keys = [...new Set([...document.querySelectorAll(".main [data-task][data-nav]")].filter(shown).map(row => row.dataset.task))], at = keys.indexOf(key);
+  return at < 0 ? [] : [keys[at - 1], keys[at + 1]];
+}
 
 export function selectRow(row, came = false) {
   if (!row) return;
@@ -26,18 +31,20 @@ export function selectRow(row, came = false) {
   if (came) row.classList.add("came");
 }
 
-export function useKeys(up) {
+export function useKeys(up, side) {
   const now = useRef({ g: 0 });
-  now.current.up = up;
+  now.current.up = up; now.current.side = side;
   useEffect(() => {
     const press = event => {
-      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || typing(event.target) || document.querySelector("dialog[open]")) return;
-      const { key } = event, g = Date.now() - now.current.g < G_WAIT, row = rowOf(document.activeElement);
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || typing(event.target) || document.querySelector("dialog[open]:not(:has(.side))")) return;
+      const { key } = event, open = now.current.side, g = Date.now() - now.current.g < G_WAIT, row = rowOf(document.activeElement);
       now.current.g = key === "g" && !g ? Date.now() : 0;
       if (g && key === "i") return document.querySelector(".nav [data-bar=needs]").click();
       if (g && key === "p") return openPanel("projects");
       if (key === "?") return openPanel("keys");
+      if (open && (key === "u" || key === "Escape")) { event.preventDefault(); return open.close(); }
       if (key === "j" || key === "k") {
+        if (open) { const [previous, next] = neighbours(open.key), to = key === "j" ? next : previous; return to && open.swap(to); }
         const all = rows(), i = all.indexOf(row);
         return selectRow(all[i < 0 ? (key === "j" ? 0 : all.length - 1) : Math.max(0, Math.min(all.length - 1, i + (key === "j" ? 1 : -1)))]);
       }
