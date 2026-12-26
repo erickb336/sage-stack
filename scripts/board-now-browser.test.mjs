@@ -293,7 +293,7 @@ test("F-T1631-13: on a first visit, the first screen of each page shows an examp
   }
 });
 
-test("F-T1631-14, F-T1631-15: with all projects, each row of Work names its project and Agents says the one limit once, with the counts of all", async t => {
+test("F-T1631-14: with all projects, each row of Work names its project", async t => {
   const f = await board(t, "question");
   for (const [name, row] of [["tasks", ".row"], ["pull-requests", ".prow"]]) {
     const all = await open(t, f, { hash: `#${name}` }), one = await open(t, f, { hash: `#${name}?project=${SHOP}` });
@@ -301,11 +301,17 @@ test("F-T1631-14, F-T1631-15: with all projects, each row of Work names its proj
     assert.deepEqual((await lines(all.locator(row))).filter(line => !/Sample (?:shop|notes|maps)/.test(line)), [], name);
     assert.deepEqual((await lines(one.locator(row))).filter(line => /Sample shop/.test(line)), [], `${name}: one project needs no name`);
   }
+});
+
+test("F-T1631-15: with all projects, Agents says the one limit once, with the counts of all", async t => {
+  const f = await board(t, "question");
   editTable(join(f.logbooks, SHOP), "runs", rows => [...rows, { ...rows[0], id: "R90", status: "queued", ended: "" }]);
   editTable(join(f.logbooks, NOTES), "runs", rows => [...rows, { ...rows[0], id: "R91", status: "queued", ended: "" }]);
   const agents = await open(t, f, { hash: "#agents" });
+  await agents.locator(".book").nth(2).waitFor();
+  assert.equal(await agents.locator(".seats").count(), 1);
   await agents.locator('[data-count=queued] .n', { hasText: "2" }).waitFor();
-  assert.deepEqual([await agents.locator(".seats").count(), await agents.locator("[data-count=agents] .n").allTextContents(), await agents.locator(".book").count()], [1, ["6 of 40"], 3]);
+  assert.deepEqual(await agents.locator("[data-count=agents] .n").allTextContents(), ["6 of 40"]);
 });
 
 test("F-T1631-19: a new question looks off while it takes no answer yet", async t => {

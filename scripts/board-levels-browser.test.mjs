@@ -179,6 +179,11 @@ test("F-T1631-16: when the reply of a saved answer is lost, the answer shows as 
   assert.equal((await until(page, () => w.answered("G1")))?.answer, "yes");
   await page.locator(`[data-answered="${w.key("G1")}"]`, { hasText: "Sent: yes for" }).locator("button:enabled").waitFor();
   assert.deepEqual([tries, await unsent.count()], [1, 0]);
+  await page.unroute("**/api/answer");
+  await page.route("**/api/answer", route => route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ ok: false, first: "yes", text: "Another answer came first: \"yes\". The first answer counts." }) }));
+  await choices(page).first().click();
+  await page.locator(`[data-answered="${w.key("G2")}"] button:enabled`).waitFor();
+  assert.equal(await unsent.count(), 0, "the same answer is there already, so nothing was refused");
 });
 
 test("F-T1398-10: when the link to the server is lost, no answer can be clicked on Now or on the task page, and the page says why", async t => {
