@@ -165,8 +165,8 @@ test("npm run check refuses a wall-clock or CPU time under a fixed number in a t
     assert.ok(n, passed.stdout);
     return Number(n);
   };
-  const before = bounds(), marks = c.read("scripts/sage-hook-tests.mjs").split("\n").filter((line) => /timing-ok: \S/.test(line)).length;
-  assert.ok(marks > 0 && before >= marks, `the check counts the ${marks} marks of sage-hook-tests.mjs, which a test file imports`);
+  const before = bounds(), marks = c.read("scripts/sage-hook.test.mjs").split("\n").filter((line) => /timing-ok: \S/.test(line)).length;
+  assert.ok(marks > 0 && before >= marks, `the check counts the ${marks} marks of sage-hook.test.mjs`);
   sample("escape-0.test.mjs", "const t0 = Date.now();\nwork();\nassert.ok(Date.now() - t0 < 3000, \"timing-ok: the hook's own 10 s budget\");");
   sample("escape-1.test.mjs", "assert.ok(process.cpuUsage().user < 200_000, 'timing-ok: a generous bound detects an endless reader');");
   assert.equal(bounds(), before + 2, "an explicit escape passes, and the check counts it");

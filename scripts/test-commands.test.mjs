@@ -11,28 +11,29 @@ test("each scripts/*.test.mjs runs with no list to edit, a browser one in test:b
   const write = (path, text = "") => { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), text); };
   for (const path of [
     "scripts/a.test.mjs", "scripts/b-browser.test.mjs", "scripts/browser-c.test.mjs", "scripts/publication-env.test.mjs",
-    "scripts/x-tests.mjs", "scripts/x-1.test.mjs", "pkg/d.test.mjs", "scripts/helper.mjs",
+    "scripts/x-tests.mjs", "scripts/x.test.mjs", "pkg/d.test.mjs", "scripts/helper.mjs",
     "scripts/fixtures/e.test.mjs", "pkg/sub/f.test.mjs",
     "plugins/p.test.mjs", "node_modules/m.test.mjs", "pkg/node_modules/n.test.mjs", ".claude/w.test.mjs",
   ]) write(path);
   assert.deepEqual(testFiles(root), {
-    test: ["scripts/a.test.mjs", "scripts/x-1.test.mjs"],
+    test: ["scripts/a.test.mjs", "scripts/x.test.mjs"],
     browser: ["scripts/b-browser.test.mjs", "scripts/browser-c.test.mjs", "scripts/publication-env.test.mjs"],
   });
   assert.deepEqual(unrunTestFiles(root), ["pkg/d.test.mjs", "pkg/sub/f.test.mjs", "scripts/fixtures/e.test.mjs"]);
 });
 
 const STAND_INS = ["a", "b", "c", "d", "e", "f", "g"].map((name) => `scripts/${name}.test.mjs`);
+const everything = [...STAND_INS.slice(1).map((file) => `${file} only`), "scripts/a.test.mjs one", "scripts/a.test.mjs two"].sort();
+const body = (file, names) => [
+  'import { appendFileSync } from "node:fs";',
+  'import { test } from "node:test";',
+  ...names.map((name) => `test(${JSON.stringify(name)}, () => { appendFileSync(process.env.RAN_LOG, ${JSON.stringify(`${file} ${name}`)} + "\\n"); if (process.env.STAND_IN_FAIL === ${JSON.stringify(name)}) throw new Error("a stand-in fails"); });`),
+].join("\n");
 function standIns(t) {
   const root = tempDir("sage-test-runner-", t);
   t.after(() => rmSync(`${root}-link`, { force: true }));
   mkdirSync(join(root, "scripts"));
   copyFileSync(join(import.meta.dirname, "test-commands.mjs"), join(root, "scripts/test-commands.mjs"));
-  const body = (file, names) => [
-    'import { appendFileSync } from "node:fs";',
-    'import { test } from "node:test";',
-    ...names.map((name) => `test(${JSON.stringify(name)}, () => { appendFileSync(process.env.RAN_LOG, ${JSON.stringify(`${file} ${name}`)} + "\\n"); if (process.env.STAND_IN_FAIL === ${JSON.stringify(name)}) throw new Error("a stand-in fails"); });`),
-  ].join("\n");
   for (const file of STAND_INS) writeFileSync(join(root, file), body(file, file === "scripts/a.test.mjs" ? ["one", "two"] : ["only"]));
   for (const file of ["scripts/h-browser.test.mjs", "scripts/i-browser.test.mjs"]) writeFileSync(join(root, file), body(file, ["only"]));
   let runs = 0;
@@ -60,7 +61,7 @@ test("the test runner runs nothing for --help or an unknown argument: --help pri
 test("the test runner passes --test-* options to node's test runner, and exits 1 when a test fails, 0 when all pass (T1317)", (t) => {
   const { runner, run } = standIns(t);
   const all = runner();
-  assert.deepEqual([all.status, all.ran.sort()], [0, [...STAND_INS.slice(1).map((file) => `${file} only`), "scripts/a.test.mjs one", "scripts/a.test.mjs two"].sort()], all.stderr);
+  assert.deepEqual([all.status, all.ran.sort()], [0, everything], all.stderr);
   const pattern = runner("--all", "--test-name-pattern=two");
   assert.deepEqual([pattern.status, pattern.ran], [0, ["scripts/a.test.mjs two"]], pattern.stderr);
   const failed = run(["scripts/test-commands.mjs", "--all", "--test-name-pattern=two"], { env: { STAND_IN_FAIL: "two" } });
@@ -69,9 +70,8 @@ test("the test runner passes --test-* options to node's test runner, and exits 1
   assert.deepEqual([passed.status, passed.ran], [0, ["scripts/a.test.mjs one"]], passed.stderr);
 });
 
-test("the test runner lists or runs only the files that a filter or --shard <n>/<m> picks, and --shard and CI's TEST_SHARD pick the files that node's --test-shard picks (T1317)", (t) => {
+test("the test runner lists or runs only the files that a filter picks (T1317)", (t) => {
   const { root, runner, run } = standIns(t);
-  const files = (r) => [...new Set(r.ran.map((line) => line.split(" ")[0]))].sort();
   assert.deepEqual(runner("--list", "a.test", "c.test").stdout, "scripts/a.test.mjs\nscripts/c.test.mjs\n");
   assert.deepEqual(runner("--list", "browser", "h-").stdout, "scripts/h-browser.test.mjs\n");
   symlinkSync(root, `${root}-link`);
@@ -81,19 +81,26 @@ test("the test runner lists or runs only the files that a filter or --shard <n>/
   const none = runner("no-such-file");
   assert.deepEqual([none.status, none.ran, none.stdout], [1, [], ""], none.stderr);
   assert.match(none.stderr, /no test file matches no-such-file; nothing ran/);
-  for (let n = 1; n <= 3; n++) {
-    const node = run(["--test", `--test-shard=${n}/3`, ...STAND_INS]);
-    assert.equal(node.status, 0, node.stderr);
-    assert.ok(files(node).length >= 2, `node's shard ${n}/3 of ${STAND_INS.length} files`);
-    assert.deepEqual(runner("--list", "--shard", `${n}/3`).stdout.trimEnd().split("\n"), files(node), `--list --shard ${n}/3`);
-    if (n === 2) assert.deepEqual(files(runner("--shard", "2/3")), files(node), "--shard 2/3");
-    if (n === 3) assert.deepEqual(files(run(["scripts/test-commands.mjs"], { env: { TEST_SHARD: "3/3" } })), files(node), "TEST_SHARD=3/3");
-  }
+});
+
+test("--shard <n>/<m> and TEST_SHARD run the same share: each long file in every shard with its share of the tests, before the other files, and each other file in one shard; with no shard a long file runs all its tests", (t) => {
+  const { root, runner, run } = standIns(t), LONG = "scripts/long.test.mjs", long = ["1", "2", "3", "4"].map((name) => `${LONG} ${name}`);
+  copyFileSync(join(import.meta.dirname, "test-split.mjs"), join(root, "scripts/test-split.mjs"));
+  writeFileSync(join(root, LONG), body(LONG, ["1", "2", "3", "4"]).replace('import { test } from "node:test";', 'import { splitTest } from "./test-split.mjs";\nconst test = splitTest();'));
+  const shares = [1, 2, 3].map((n) => {
+    const { status, ran, stderr } = runner("--shard", `${n}/3`, "--test-concurrency=1"), files = [...new Set(ran.map((line) => line.split(" ")[0]))];
+    assert.deepEqual([status, files[0]], [0, LONG], stderr);
+    assert.deepEqual(runner("--list", "--shard", `${n}/3`).stdout.trimEnd().split("\n"), files.sort());
+    assert.deepEqual(run(["scripts/test-commands.mjs"], { env: { TEST_SHARD: `${n}/3` } }).ran.sort(), ran.toSorted(), `TEST_SHARD=${n}/3`);
+    return ran;
+  });
+  assert.deepEqual(shares.flat().sort(), [...everything, ...long].sort());
+  assert.deepEqual(runner("long.test").ran, long);
+  assert.deepEqual(run(["scripts/test-commands.mjs", "--shard", "2/3", "long.test"], { env: { TEST_SHARD: "1/3" } }).ran, [long[1]], "--shard goes before TEST_SHARD");
 });
 
 test("the test runner runs every file only with no argument or --all: an argument that picks every file, or an empty argument, exits 2 with the usage and runs nothing (T1325)", (t) => {
   const { runner } = standIns(t);
-  const everything = [...STAND_INS.slice(1).map((file) => `${file} only`), "scripts/a.test.mjs one", "scripts/a.test.mjs two"].sort();
   for (const args of [["test"], ["s"], ["a.test", "scripts/"], [""], ["b.test", ""], ["--shard", "1/3", ""], ["--test-name-pattern=two"], ["--list", ".mjs"], ["browser", "browser."]]) {
     const r = runner(...args);
     assert.deepEqual([r.status, r.ran, r.stdout], [2, [], ""], `${JSON.stringify(args)}: ${r.stderr}`);
