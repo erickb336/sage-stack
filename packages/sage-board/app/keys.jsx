@@ -42,11 +42,12 @@ export function useKeys(up, side) {
   useEffect(() => {
     const press = event => {
       const { key } = event, mod = MAC ? event.metaKey : event.ctrlKey;
+      if (event.repeat && /^(?:[1-3o]|Enter)$/.test(key) && !typing(event.target)) event.preventDefault();
       if (event.defaultPrevented || event.altKey) return;
       if (mod && key.toLowerCase() === "k") { event.preventDefault(); return openPanel("jump"); }
       if (event.ctrlKey || event.metaKey || typing(event.target) || key.length === 1 && root.dataset.keys === "off") return;
-      const over = document.querySelector("dialog[open]:not([data-home=''])"), choose = place => {
-        const answer = /^[1-3]$/.test(key) && !event.repeat && place?.querySelector(`[data-key="${key}"]`);
+      const over = [...document.querySelectorAll("dialog[open]:not([data-home=''])")].at(-1), choose = place => {
+        const answer = /^[1-3]$/.test(key) && place?.querySelector(`[data-key="${key}"]`);
         if (answer) { event.preventDefault(); answer.click(); }
       };
       if (over) return choose(over);

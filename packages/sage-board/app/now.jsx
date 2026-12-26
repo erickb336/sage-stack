@@ -39,13 +39,13 @@ export function Waits({ all, item: { need, name }, task, pick }) {
   return <p className="muted">{subjectOf(all, need) || controlsShown(name)} waits for this.{pr && <> Its pull request is {pr}.</>}{pick && " The first answer is the chief's pick."}</p>;
 }
 
-function Question({ item, all, count, rows, project, now }) {
+function Question({ item, all, count, rows, now }) {
   const { need } = item, task = need.task && rows.get(need.task.key), paired = useAccess() === "paired", text = questionText(need, item.task);
   return <div data-nav tabIndex={-1}>
     <div className="nh"><h2 className="am">Needs you</h2><span className="pill">{[`1 of ${count}`, need.askedAt && `asked ${ago(need.askedAt, now)}`].filter(Boolean).join(" · ")}</span></div>
     <p className="q">{controlsShown(text)}</p>
     <Waits all={all} item={item} task={task} pick={paired && need.gate && !isDesign(need) && hasPick(need)} />
-    <Ask need={need} task={task} project={project} />
+    <Ask need={need} task={task} />
   </div>;
 }
 
@@ -75,7 +75,7 @@ function Hero({ page, all, rows, project, now }) {
   const kind = questions.length ? "need" : problems.length ? "bad" : "calm";
   return (
     <section className={`nc hero ${kind}`} tabIndex={-1} data-home="" aria-label={kind === "bad" ? "A problem" : "Needs you"} data-part="needs">
-      {kind === "need" ? <Question key={questions[0].need.key} item={questions[0]} all={all} count={questions.length} rows={rows} project={project} now={now} />
+      {kind === "need" ? <Question key={questions[0].need.key} item={questions[0]} all={all} count={questions.length} rows={rows} now={now} />
         : kind === "bad" ? <Problem problem={problems[0]} count={problems.length} rows={rows} /> : <><h2>Needs you</h2><Calm moving={page.moving} still={page.still} blind={page.blind} /></>}
       <Unsent all={all} />
       {sent.map(item => <SentLine key={item.key} item={item} all={all} />)}

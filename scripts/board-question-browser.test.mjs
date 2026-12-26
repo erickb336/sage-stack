@@ -155,7 +155,7 @@ test("T1222, T1639: a design question opens its design with the answers under it
     await page.keyboard.type(WORDS);
     await w.shot(`needs-words-${viewport.width}`);
     await send.click();
-    await page.locator(".qlist").getByText(`Sent: Approve with your words: ${WORDS}`).waitFor();
+    await page.locator("[data-answered]").getByText(`Sent: Approve with your words: ${WORDS}`).waitFor();
     assert.equal(JSON.parse(w.gate("G3").answered).answer, `Approve with your words: ${WORDS}`);
     assert.deepEqual(w.writes.at(-1).slice(0, 8), ["gate", "answer", "G3", "--via", "board", "--option", "2", "--other-hex"]);
     await page.goto(linkOf(w, "G3"));

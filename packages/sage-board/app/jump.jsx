@@ -13,29 +13,29 @@ const wordsOf = text => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boole
 
 function placesOf({ cards }, { projects, milestones, agents }) {
   const names = new Map(projects.map(project => [project.key, project.name]));
-  const place = (group, key, name, project, href, { id, pr, says } = {}) => {
-    const words = ` ${wordsOf(name).join(" ")}`;
-    return { group, key: `${group} ${key}`, name: controlsShown(name), beside: controlsShown([names.get(project), says].filter(Boolean).join(" · ")), href, words, all: `${words} ${wordsOf(names.get(project) ?? "").join(" ")} ${id ?? ""}`, exact: [id, id?.slice(1), pr && `pr${pr}`], pr };
+  const place = (group, key, name, project, href, { id = "", exact = [id], pr, task } = {}) => {
+    const words = ` ${wordsOf(name).join(" ")}`, from = names.get(project);
+    return { group, key: `${group} ${key}`, name: controlsShown(name), from, task, href, words, all: `${words} ${wordsOf(from ?? "").join(" ")} ${id}`, exact, pr };
   };
   return [
-    ...cards.filter(({ task }) => !task.moved).map(card => place("Tasks", card.task.key, card.task.name, card.task.project, taskLink(card.task.key), { id: card.task.id.toLowerCase(), pr: card.task.pr, says: says(card) })),
-    ...milestones.map(({ key, name, project }) => place("Milestones", key, name, project, milestoneLink(key))),
+    ...cards.filter(({ task }) => !task.moved).map(({ task: { key, id, pr, name, project } }) => place("Tasks", key, name, project, taskLink(key), { id: id.toLowerCase(), exact: [id.toLowerCase(), id.slice(1), `pr${pr}`], pr, task: key })),
+    ...milestones.map(({ key, id, name, project }) => place("Milestones", key, name, project, milestoneLink(key), { id: id.toLowerCase() })),
     ...agents.flatMap(book => book.runs.filter(run => run.status === "running").map(run => place("Agents", `${run.task.key} ${run.id}`, `${cap(AGENT_WORD[run.role] ?? run.role)}, ${run.task.name}`, book.project, runLink(run.task.key, run.id)))),
   ];
 }
 
 function find(places, text) {
   const words = wordsOf(text).slice(0, WORDS), one = words.join(""), start = ` ${words.join(" ")}`;
-  if (!one) return text.trim() ? [] : places.slice(0, SHOWN);
+  if (!one) return [text.trim() ? [] : places.slice(0, SHOWN), 0];
   const rank = ({ exact, pr, words: name, all }) => exact.includes(one) ? 0 : pr === one ? 1 : name.startsWith(start) ? 2 : words.every(word => name.includes(` ${word}`)) ? 3 : words.every(word => all.includes(word)) ? 4 : null;
   const best = [[], [], [], [], []];
   for (const place of places) best[rank(place)]?.push(place);
-  const found = best.flat().slice(0, SHOWN), groups = [...new Set(found.map(({ group }) => group))];
-  return groups.flatMap(group => found.filter(place => place.group === group));
+  const matches = best.flat(), found = matches.slice(0, SHOWN), groups = [...new Set(found.map(({ group }) => group))];
+  return [groups.flatMap(group => found.filter(place => place.group === group)), matches.length];
 }
 
 export function Jump({ all, facts }) {
-  const [text, setText] = useState(""), [at, setAt] = useState(0), places = useMemo(() => placesOf(facts, all), [facts, all]), found = useMemo(() => find(places, text), [places, text]), chosen = Math.min(at, found.length - 1);
+  const [text, setText] = useState(""), [at, setAt] = useState(0), places = useMemo(() => placesOf(facts, all), [all.tasks, all.projects, all.milestones, all.agents]), [found, matches] = useMemo(() => find(places, text), [places, text]), chosen = Math.min(at, found.length - 1);
   const press = event => {
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
     if (event.nativeEvent.isComposing) return;
@@ -50,12 +50,12 @@ export function Jump({ all, facts }) {
       <input autoFocus type="text" role="combobox" aria-label="Jump to a task, a milestone or an agent" aria-expanded={found.length > 0} aria-controls="jump-list" aria-autocomplete="list" aria-activedescendant={found.length ? `jump-${chosen}` : undefined}
         placeholder="A name or a number" autoComplete="off" spellCheck="false" maxLength={LETTERS} value={text} onChange={event => { setText(event.target.value); setAt(0); }} onKeyDown={press} />
       <button type="button" className="esc" aria-label="Close" onClick={closePanel}><kbd>Esc</kbd><Icon name="close" /></button></div>
-    <div id="jump-list" role="listbox" aria-label="Results">{found.map((place, i) => <div key={place.key}>
-      {place.group !== found[i - 1]?.group && <p className="lab" aria-hidden="true">{place.group}</p>}
-      <a role="option" id={`jump-${i}`} tabIndex={-1} aria-selected={i === chosen} aria-label={`${place.name}, ${place.beside}`} href={place.href} onClick={closePanel} ref={i === chosen ? row => row?.scrollIntoView({ block: "nearest" }) : undefined}><span>{place.name}</span><span className="muted">{place.beside}</span></a>
-    </div>)}</div>
+    <div id="jump-list" role="listbox" aria-label="Results">{found.map(({ key, group, name, from, task, href }, i) => { const beside = controlsShown([from, task && says(facts.byKey.get(task))].filter(Boolean).join(" · ")); return <div key={key}>
+      {group !== found[i - 1]?.group && <p className="lab" aria-hidden="true">{group}</p>}
+      <a role="option" id={`jump-${i}`} tabIndex={-1} aria-selected={i === chosen} aria-label={`${name}, ${beside}`} href={href} onClick={closePanel} ref={i === chosen ? row => row?.scrollIntoView({ block: "nearest" }) : undefined}><span>{name}</span><span className="muted">{beside}</span></a>
+    </div>; })}</div>
     {!found.length && <p className="muted none-found">Nothing matches. Try a name, or a number like 32.</p>}
-    <p className="sr" role="status">{plural(found.length, "result")}</p>
+    <p className={matches > SHOWN ? "muted none-found" : "sr"} role="status">{matches > SHOWN ? `${SHOWN} of ${matches} results. Type more to find the others.` : plural(found.length, "result")}</p>
   </Dialog>;
 }
 

@@ -106,7 +106,7 @@ test("T1216 J1, T1631: one click on a choice on Now answers the question, with U
   const onNow = w.answered("G1");
   assert.equal(onNow.via, "board");
   assert.match(await hero(page).locator(".q").textContent(), /^Approve the design of /, "the next question takes the place");
-  assert.match(await sent.textContent(), /^Sent: yes for .+Undo$/);
+  await sent.filter({ hasText: /^Sent: yes for .+Undo$/ }).waitFor();
   await shot(page, "answered-1440");
   await sent.getByRole("button", { name: "Undo" }).click();
   assert.equal(await until(page, () => !w.answered("G1")), true, "Undo takes the answer back");

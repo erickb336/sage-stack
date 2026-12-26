@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { filesLink, milestoneLink, needsLink, taskLink } from "./address.js";
-import { Ask } from "./answers.jsx";
+import { filesLink, milestoneLink, taskLink } from "./address.js";
+import { useNeedsLink } from "./answers.jsx";
 import { Dialog } from "./dialog.jsx";
 import { Icon } from "./icons.jsx";
 import { controlsShown } from "./task.jsx";
@@ -19,12 +19,12 @@ function fileOf(gate, id) {
 }
 
 const Line = ({ href, icon, children }) => <li><a className="file" href={href}><Icon name={icon} /><span>{children}</span></a></li>;
-export function Material({ gate, q, about, isTask, subject, project, children }) {
-  const { items = [], more = 0 } = gate?.material ?? {};
+export function Material({ gate, q, about, isTask, subject, children }) {
+  const { items = [], more = 0 } = gate?.material ?? {}, link = useNeedsLink();
   return <section className="nc mat" aria-labelledby="mat-h">
     <h2 id="mat-h">{children}</h2>
     <ul>
-      {items.map(item => item.src && !item.gone ? <Line key={item.id} href={needsLink({ project, q, file: item.id })} icon="file">{controlsShown(item.title)}</Line>
+      {items.map(item => item.src && !item.gone ? <Line key={item.id} href={link({ q, file: item.id })} icon="file">{controlsShown(item.title)}</Line>
         : <li key={item.id} className="file muted"><Icon name="file" /><span>{controlsShown(item.title)}, {item.gone ? "the file is gone" : "not on this board"}</span></li>)}
       {more > 0 && <Line href={filesLink(gate.task.key)} icon="file">{more} more files</Line>}
       {about && <Line href={isTask ? taskLink(about) : milestoneLink(about)} icon="work">The {isTask ? "task" : "milestone"}: {subject}</Line>}
@@ -32,8 +32,8 @@ export function Material({ gate, q, about, isTask, subject, project, children })
   </section>;
 }
 
-function Frame({ item, gate, project, theme, side, setTitle }) {
-  const src = item.frame === "reader" && theme === "light" ? `${item.src}&theme=light` : item.src;
+function Frame({ item, gate, theme, side, setTitle }) {
+  const needsLink = useNeedsLink(), src = item.frame === "reader" && theme === "light" ? `${item.src}&theme=light` : item.src;
   const loaded = event => {
     const doc = event.target.contentDocument;
     if (!doc) return;
@@ -45,26 +45,26 @@ function Frame({ item, gate, project, theme, side, setTitle }) {
       if (!url || url.origin !== location.origin) return;
       const own = url.pathname.startsWith(pagesPath(gate)) && url.pathname.endsWith(".html");
       if (url.pathname === "/app/" && new URLSearchParams(url.hash.split("?")[1]).get("q") === gate.key) { click.preventDefault(); side.close(); }
-      else if (own) { click.preventDefault(); side.over(needsLink({ project, q: gate.key, file: `${gate.task.id}/${decodeURIComponent(url.pathname.slice(pagesPath(gate).length))}` })); }
+      else if (own) { click.preventDefault(); side.over(needsLink({ q: gate.key, file: `${gate.task.id}/${decodeURIComponent(url.pathname.slice(pagesPath(gate).length))}` })); }
     }, true);
   };
-  return item.frame === "picture" ? <img src={src} alt={item.title} />
+  return item.frame === "picture" ? <img src={src} alt={controlsShown(item.title)} />
     : /\.pdf$/i.test(item.file) ? <p className="muted">The board does not show a PDF inside the page. Open it in its own tab.</p>
-    : <iframe key={src} src={src} sandbox={SANDBOX[item.frame]} referrerPolicy="no-referrer" title={item.title} onLoad={loaded} />;
+    : <iframe key={src} src={src} sandbox={SANDBOX[item.frame]} referrerPolicy="no-referrer" title={controlsShown(item.title)} onLoad={loaded} />;
 }
 
-export function FilePanel({ file, gate, question, need, archived, full, project, theme, side }) {
+export function FilePanel({ file, gate, theme, side, children }) {
   const item = fileOf(gate, file), [title, setTitle] = useState(null), shown = item?.src && !item.gone;
   return <Dialog look="wide" label="file-h" home="#ask" onClose={side.close}>
     <div className="panel-top"><button type="button" className="b" onClick={side.close}>‹ The question</button><button type="button" className="icb" aria-label="Close" onClick={side.close}><Icon name="close" /></button></div>
     <div className="panel-in">
-      <h2 id="file-h">{controlsShown(title ?? item?.title ?? "This file is not on the board")}</h2>
+      <h2 id="file-h" tabIndex={-1}>{controlsShown(title ?? item?.title ?? "This file is not on the board")}</h2>
       {shown ? <>
         {item.frame === "script" && <p className="muted">{SCRIPT_PAGE_NOTE}</p>}
-        <Frame item={item} gate={gate} project={project} theme={theme} side={side} setTitle={setTitle} />
+        <Frame item={item} gate={gate} theme={theme} side={side} setTitle={setTitle} />
         <a className="lnk" href={item.open} target="_blank" rel="noopener noreferrer">Open in its own tab ↗</a>
       </> : <p className="muted">The file is gone, or it moved.</p>}
-      {need && <div className="askbox" data-nav><p className="askq">{question}</p><Ask need={need} project={project} archived={archived} full={full} /></div>}
+      {children}
     </div>
   </Dialog>;
 }

@@ -89,12 +89,12 @@ The word at the top right says how fresh the page is: "live", "from 14:05, updat
 <img alt="The page Needs you, with SAMPLE DATA: the list of what waits, the question with one card for each answer, its next step and its cost, the chief's pick first, and the pages to read first." src="../assets/board-question-light.png#gh-light-mode-only" width="100%">
 <img alt="The page Needs you, with SAMPLE DATA: the list of what waits, the question with one card for each answer, its next step and its cost, the chief's pick first, and the pages to read first." src="../assets/board-question.png#gh-dark-mode-only" width="100%">
 
-The page shows one question in full, and the list of all that waits for you. The order is the same as on Now: the questions, the oldest first, then the problems.
+The page shows one question in full, and the list of all that waits for you. The order is the same as on Now: a merge that waits for you, the questions, the oldest first, then the problems.
 
 - **Each answer** says what it leads to and what it costs, with the chief's pick first. One click on "Choose" sends it, in a [paired browser](#act-from-the-board).
-- **After your answer,** the next question opens. The line "Sent" in the list has Undo until the chief takes the answer.
+- **After your answer,** the next question opens. The line "Sent" in the list has Undo until the chief takes the answer. In a narrow window, the last answer stays at the bottom of the screen.
 - **To read first** has the pages that the question names, then the design and the pages of its task. A page opens over the question, with the answers under it.
-- **A design question** has the button "Open the design". "Approve with your words" opens a field for your words.
+- **A design question** has the button "Open the design". "Approve with your words" opens a field for your words. The question stays while this field or a page is open, also when an earlier answer did not arrive: a line under the question says so.
 - **A problem** says what happened, and gives a request to copy for the chief.
 
 ### Jump to anything
@@ -103,8 +103,9 @@ The page shows one question in full, and the list of all that waits for you. The
 
 Type a part of a name or a number. The box finds each task, each milestone and each agent at work, in all projects.
 
-- **A number** such as `T32`, `32` or `PR 28` puts that task first.
+- **A number** such as `T32`, `32` or `PR 28` puts that task first, and `M2` finds that milestone.
 - **The arrow keys** choose a row, and Enter opens it.
+- **More than 9 matches:** a line says how many there are. Type more to find the others.
 - **Esc** closes the box and brings you back.
 
 ### Keys and small screens

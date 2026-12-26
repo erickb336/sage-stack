@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ChiefChips, CopyButton, PairNote, Stopped, useStopped } from "./actions.jsx";
 import { BAR, listLink, nowLink } from "./address.js";
 import { Agents } from "./agents.jsx";
@@ -18,7 +18,7 @@ import { Side } from "./side.jsx";
 import { Stats } from "./stats.jsx";
 import { FilesPage, controlsShown } from "./task.jsx";
 import { clock } from "./time.js";
-import { LinkLost, useModel, useNow } from "./use-model.js";
+import { Filter, LinkLost, mediaHook, useModel, useNow } from "./use-model.js";
 import { usePage } from "./use-page.js";
 import { Work, WorkLoading } from "./work.jsx";
 import { boardFacts, missingOf, nowOf } from "../../sage-core/board-page.mjs";
@@ -84,11 +84,10 @@ function Bar({ page, scope, asked, problems }) {
   );
 }
 
-const WIDE = matchMedia("(min-width: 1240px)");
-const onWide = fn => { WIDE.addEventListener("change", fn); return () => WIDE.removeEventListener("change", fn); };
+const useWide = mediaHook("(min-width: 1240px)");
 
 export function App() {
-  const read = useModel("/app/events"), { link, notice } = read, now = useNow(), all = useAnswers(read.model), [page, side] = usePage(!!all), wide = useSyncExternalStore(onWide, () => WIDE.matches);
+  const read = useModel("/app/events"), { link, notice } = read, now = useNow(), all = useAnswers(read.model), [page, side] = usePage(!!all), wide = useWide();
   const [theme, flip] = useTheme(), [chosen, setChief] = useChiefFilter(), stopped = useStopped(), held = useHeld(!all && !notice && link === "connecting");
   const { path, params, project: asked, open } = page, project = all && projectNamed(all.projects, asked), scope = all ? project?.key : asked;
   const facts = useMemo(() => all && boardFacts(all, { now: Date.parse(now), clock: at => clock(at, now) }), [all, now]);
@@ -115,7 +114,7 @@ export function App() {
     : path === "needs" ? <Needs key={project?.key} page={here} facts={facts} all={all} project={project?.key} q={page.q} file={page.file} elsewhere={questions - here.questions.length} now={now} theme={theme} side={side} />
     : <Now page={here} all={all} rows={rows} project={project?.key} now={now} />;
   return (
-    <LinkLost.Provider value={link === "lost"}>
+    <LinkLost.Provider value={link === "lost"}><Filter.Provider value={scope}>
       <a className="skip" href="#main" onClick={event => { event.preventDefault(); document.getElementById("main").focus(); }}>Go to the page</a>
       <div className={beside ? "app beside" : "app"}>
         <header className="top">
@@ -139,6 +138,6 @@ export function App() {
       </div>
       {open && all && <Side open={open} beside={beside} facts={facts} all={all} side={side} now={now} />}
       <Panel all={all} facts={facts} page={everywhere} path={page.list ? path : "now"} view={page.view} theme={theme} flip={flip} now={now} />
-    </LinkLost.Provider>
+    </Filter.Provider></LinkLost.Provider>
   );
 }

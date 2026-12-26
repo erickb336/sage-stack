@@ -1,5 +1,6 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { PICK } from "./fixtures/board-now.mjs";
@@ -26,11 +27,34 @@ async function holdAnswers(page) {
   await page.route("**/api/answer", async route => { await held; await route.continue(); });
   return release;
 }
+const BUSY = { status: 409, contentType: "application/json", body: JSON.stringify({ ok: false, again: true, text: "This project is busy now. Try again in a moment." }) };
+async function refuseFirstLate(page) {
+  const posts = [];
+  let release;
+  const held = new Promise(done => { release = done; });
+  await page.route("**/api/answer", async route => {
+    const { logbook, option } = route.request().postDataJSON();
+    if (posts.push(`${logbook.split("/")[1]} ${option}`) > 1) return route.continue();
+    await held;
+    await route.fulfill(BUSY);
+  });
+  return { posts, release };
+}
+const words = place => place.locator("textarea").evaluateAll(all => all.map(field => field.value)), anAlert = page => page.locator("[role=alert]").first().waitFor(), openFile = page => page.getByRole("dialog"), late = page => page.locator(".last [role=alert]");
+async function toTheDesign(page) {
+  await ready(page);
+  await page.keyboard.press("1");
+  await shows(page, CRASH);
+  await ready(page);
+  await page.keyboard.press("2");
+  await shows(page, DESIGN);
+  await ready(page);
+}
 
 test("T1639 Needs you: every open question in the order of Now, the chief's pick first with what each answer leads to and costs, what waits for it, and what to look at", async t => {
   const f = await board(t, "question"), page = await open(t, f, { hash: "#needs" });
   await page.locator("#ask dl").first().waitFor();
-  assert.deepEqual(await groups(page), [["Questions, oldest first", LISTS, CRASH, DESIGN]]);
+  assert.deepEqual(await groups(page), [["Questions", LISTS, CRASH, DESIGN]]);
   assert.deepEqual((await ask(page).locator(".opts li").allInnerTexts()).map(text => text.split("\n").filter(Boolean)), [
     [PICK, "the chief's pick", "Next", "The plan adds a \"Copy to my lists\" button.", "Cost", "1 to 2 h more agent time"], ["No", "Next", "Viewers can only read the list.", "Cost", "No extra time"]]);
   await ask(page).getByText("Shared lists waits for this.").waitFor();
@@ -106,6 +130,10 @@ test("T1639 on a phone: a thumb answers each question from the first screen, and
     await shows(page, next);
     const { y } = await ask(page).boundingBox();
     assert.ok(y >= 0 && y < 200, `${next}: the card starts on the screen, at ${y} px`);
+    const line = page.locator("[data-answered]", { hasText: answer }).filter({ visible: true }), place = await line.boundingBox();
+    assert.ok(place.y > 0 && place.y + place.height <= 844 - 70, `F-T1639-17: the last answer is on the screen, above the bar, at ${place.y} px`);
+    assert.equal(await line.getByRole("button", { name: "Undo" }).count(), 1, "one line, with Undo");
+    if (await ask(page).locator("button[data-key]").count()) assert.ok((await ask(page).locator("button[data-key]").first().boundingBox()).y + 44 < place.y, "and it covers no first answer");
   }
 });
 
@@ -212,7 +240,7 @@ test("F-T1639-2, -3, -4: with a filter, Needs you opens and keeps the questions 
   const f = await board(t, "question"), page = await openPaired(t, f, ALL, `#work?p=${NOTES}`), chosen = () => page.locator(".scope [aria-current=true]").evaluate(link => link.dataset.project);
   await page.locator(".nav [data-bar=needs]").click();
   await shows(page, CRASH);
-  assert.deepEqual([await groups(page), await chosen()], [[["Questions, oldest first", CRASH]], NOTES]);
+  assert.deepEqual([await groups(page), await chosen()], [[["Questions", CRASH]], NOTES]);
   await ready(page);
   await page.keyboard.press("1");
   await shows(page, "Nothing needs you.");
@@ -365,4 +393,187 @@ test("T1639 widths and themes: Needs you and the jump box are never wider than t
       await page.context().close();
     }
   }
+});
+
+test("F-T1639-9: while the owner types words, a late refusal changes nothing in the card; the refused answer shows under it, and comes up when the field is closed", async t => {
+  const f = await board(t, "question"), page = await openPaired(t, f, ALL, "#needs"), { posts, release } = await refuseFirstLate(page);
+  await toTheDesign(page);
+  await page.keyboard.press("2");
+  await page.keyboard.type("bigger map. ");
+  release();
+  await anAlert(page);
+  await page.keyboard.type("The list has 1 column", { delay: 60 });
+  assert.deepEqual([await words(ask(page)), posts], [["bigger map. The list has 1 column"], [`${SHOP} 1`, `${NOTES} 2`]], "the words stay, and no digit answers another question");
+  await late(page).filter({ hasText: /^Not sent: Yes, as a private list for Shared lists\. This project is busy now\./ }).waitFor();
+  await ask(page).getByRole("link", { name: "Open the design" }).click();
+  assert.deepEqual(await words(openFile(page)), ["bigger map. The list has 1 column"], "the file has the same words");
+  await page.keyboard.press("Escape");
+  await openFile(page).waitFor({ state: "detached" });
+  await shows(page, DESIGN);
+  await ask(page).getByRole("button", { name: "Back", exact: true }).click();
+  await shows(page, LISTS);
+  await ask(page).getByRole("alert").filter({ hasText: /^Not sent: Yes, as a private list\./ }).waitFor();
+  assert.equal(await late(page).count(), 0, "one line for one answer");
+});
+
+test("F-T1639-9: while a file is open, a late refusal does not close it or change its question; the refused answer comes up after the file", async t => {
+  const f = await board(t, "question"), page = await openPaired(t, f, ALL, "#needs"), { posts, release } = await refuseFirstLate(page);
+  await toTheDesign(page);
+  await ask(page).getByRole("link", { name: "Open the design" }).click();
+  await openFile(page).locator("button[data-key]:enabled").first().waitFor();
+  release();
+  await anAlert(page);
+  assert.deepEqual(await openFile(page).locator(".askq").allTextContents(), [DESIGN]);
+  await page.keyboard.press("1");
+  await openFile(page).waitFor({ state: "detached" });
+  await shows(page, LISTS);
+  assert.deepEqual(posts, [`${SHOP} 1`, `${NOTES} 2`, `${MAPS} 1`], "the digit answers the question of the file");
+});
+
+test("F-T1639-9: another browser answers while the owner types: the words and the question stay, the card says who was first, and a send says that it did not count", async t => {
+  const f = await board(t, "question"), at = `#needs?q=${q(key(MAPS, "G1"))}`, page = await openPaired(t, f, ALL, at), other = await openPaired(t, f, ALL, at), posts = [];
+  page.on("request", request => request.url().endsWith("/api/answer") && posts.push(request.postDataJSON()));
+  await ready(page);
+  await page.keyboard.press("2");
+  await page.keyboard.type("bigger map. ");
+  await ready(other);
+  await other.keyboard.press("3");
+  await list(page).getByText("Sent: New version for Start page").waitFor();
+  await page.keyboard.type("The list has 1 column", { delay: 60 });
+  assert.deepEqual([await words(ask(page)), posts], [["bigger map. The list has 1 column"], []]);
+  await ask(page).getByText(/^You answered on the board at .*: New version\./).waitFor();
+  await ask(page).getByRole("button", { name: "Send" }).click();
+  await late(page).filter({ hasText: /^Not sent: Approve with your words: bigger map\. The list has 1 column for Start page\. Another answer came first/ }).waitFor();
+  await shows(page, LISTS);
+  assert.equal(answerOf(f, MAPS, "G1"), "New version");
+});
+
+test("F-T1639-10: with a file open, no key reaches the question behind the jump box or the list of keys; a digit still answers in the file", async t => {
+  const f = await board(t, "question"), page = await openPaired(t, f, ALL, "#needs"), posts = [];
+  page.on("request", request => request.url().endsWith("/api/answer") && posts.push(request.postDataJSON().logbook));
+  await ready(page);
+  await page.getByRole("link", { name: "The plan", exact: true }).click();
+  await openFile(page).locator("button[data-key]:enabled").first().waitFor();
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByRole("combobox").waitFor();
+  await page.keyboard.press("Tab");
+  for (const one of ["1", "2", "j", "o", "u", "g", "n"]) await page.keyboard.press(one);
+  await nextFrame(page);
+  assert.deepEqual([posts, await page.locator("dialog").count()], [[], 2], "nothing acts behind the jump box");
+  await page.keyboard.press("Escape");
+  await page.getByRole("combobox").waitFor({ state: "detached" });
+  await page.keyboard.press("1");
+  await shows(page, CRASH);
+  assert.deepEqual(posts, [`shared/${SHOP}`]);
+});
+
+test("F-T1639-20: on Now an answer by click or tap leaves a clean card: no box, no bar, no ring and no numbers; a selection by key has the ring and the numbers, and no box", async t => {
+  const look = page => hero(page).evaluate(card => { const part = card.querySelector("[data-nav]"), { backgroundColor, boxShadow, outlineStyle } = getComputedStyle(part); return { box: [backgroundColor, boxShadow, outlineStyle], ring: getComputedStyle(card).outlineStyle, numbers: getComputedStyle(card.querySelector("kbd")).visibility }; });
+  const clean = { box: ["rgba(0, 0, 0, 0)", "none", "none"], ring: "none", numbers: "hidden" };
+  for (const [width, theme] of [[1440, "dark"], [390, "light"]]) {
+    const f = await board(t, "question"), page = await openPaired(t, f, ALL, "#now");
+    await page.setViewportSize({ width, height: 900 });
+    await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
+    await hero(page).locator("button[data-key]:enabled").first().click();
+    await hero(page).locator(".q", { hasText: CRASH }).waitFor();
+    await hero(page).locator("button[data-key]:enabled").first().waitFor();
+    assert.deepEqual(await look(page), clean, `${width} px, ${theme}, after a click`);
+    await page.keyboard.press("j");
+    await page.keyboard.press("k");
+    await hero(page).locator("[data-nav]:focus").waitFor();
+    assert.deepEqual(await look(page), { ...clean, ring: "solid", numbers: "visible" }, `${width} px, ${theme}, after k`);
+  }
+});
+
+test("F-T1639-11: the links of a question and of an answer keep the project filter", async t => {
+  const withDrawing = root => { const file = join(root, NOTES, "gates/G1.json"), gate = JSON.parse(readFileSync(file, "utf8")); gate.message.blocks.push({ t: "page", title: "The box", task: "T1", file: "box.html", answer: "Ask each time" }); writeFileSync(file, JSON.stringify(gate)); };
+  const f = await board(t, "question", { edit: withDrawing }), page = await openPaired(t, f, ALL, `#work?p=${NOTES}&open=${q(key(NOTES, "T1"))}`), kept = async hash => assert.equal(await hashOf(page), hash), at = `#needs?p=${NOTES}&q=${q(key(NOTES, "G1"))}`;
+  await side(page).getByRole("link", { name: "See the costs first" }).click();
+  await ready(page);
+  await kept(at);
+  assert.match(await ask(page).getByRole("link", { name: "See it in The box" }).getAttribute("href"), new RegExp(`^${at.replace(/[?.]/g, "\\$&")}&file=`));
+  await page.route("**/api/answer", async route => { inChat(f, NOTES, "G1", "On their own"); await route.continue(); });
+  await page.keyboard.press("1");
+  await late(page).getByRole("link", { name: "See the answer" }).click();
+  await kept(at);
+});
+
+test("F-T1639-12: each text of a logbook in the question part shows a hidden character as a mark", async t => {
+  const SLY = "Yes\u202E on", f = await board(t, "question", { edit: root => {
+    editTable(join(root, SHOP), "gates", rows => { rows[0].options = `${SLY}|No`; rows[0].recommendation = SLY; return rows; });
+    writeFileSync(join(root, SHOP, "gates/G1.json"), JSON.stringify({ message: { kind: "question", title: LISTS, blocks: [{ t: "table", head: ["Answer", "Next\u202E"], rows: [[SLY, "Go"]] }, { t: "field", label: "Choice\u202E", text: "One" }, { t: "table", head: ["Part\u202E"], rows: [["a"]] }, { t: "code", lines: ["run\u202E it"] }] } }));
+  } }), page = await openPaired(t, f, ALL, "#needs"), hidden = place => place.evaluate(part => [part.textContent, ...[...part.querySelectorAll("[aria-label]")].map(item => item.getAttribute("aria-label"))].filter(text => text.includes("\u202E")));
+  await page.route("**/api/answer", route => route.fulfill(BUSY));
+  await ready(page);
+  await ask(page).getByText("run\\u202e it").waitFor();
+  await page.keyboard.press("1");
+  await ask(page).getByRole("alert").waitFor();
+  assert.deepEqual(await hidden(ask(page)), []);
+  await page.goto(`${f.origin}/app/#now`);
+  await hero(page).locator("button[data-key]").first().waitFor();
+  assert.deepEqual(await hidden(hero(page)), []);
+});
+
+test("F-T1639-13: a held Enter answers once and opens nothing of the next question", async t => {
+  const f = await board(t, "question"), page = await openPaired(t, f, ALL, "#needs"), posts = [];
+  page.on("request", request => request.url().endsWith("/api/answer") && posts.push(request.postDataJSON().logbook));
+  await ready(page);
+  await ask(page).locator("button[data-key]").first().focus();
+  await page.keyboard.down("Enter");
+  await shows(page, CRASH);
+  await ready(page);
+  await ask(page).getByRole("link", { name: "Read the full question" }).waitFor();
+  for (let i = 0; i < 3; i++) await page.keyboard.down("Enter");
+  await nextFrame(page);
+  assert.deepEqual([new URL(page.url()).pathname, posts], ["/app/", [`shared/${SHOP}`]]);
+  await page.keyboard.up("Enter");
+});
+
+test("F-T1639-14: the open jump box makes its index again when a name changes, and not at a read with no change", async t => {
+  const f = await board(t, "large"), page = await open(t, f), split = () => page.evaluate(() => window.splits);
+  await hero(page).locator(".q").waitFor();
+  await f.server.idle(); await nextFrame(page);
+  await page.evaluate(() => { window.splits = 0; const { split } = String.prototype; String.prototype.split = function (...args) { window.splits++; return split.apply(this, args); }; });
+  await page.keyboard.press("/");
+  await page.getByRole("option").first().waitFor();
+  const whole = await split();
+  assert.ok(whole > 1600, `the first index reads each name, ${whole}`);
+  await page.evaluate(() => { window.splits = 0; window.boardModel.at = new Date(Date.parse(window.boardModel.at) + 60_000).toISOString(); window.boardSend({}); });
+  await nextFrame(page);
+  assert.ok(await split() < 100, `a read with no change: ${await split()} of ${whole}`);
+  const [, folder, id] = await page.evaluate(() => window.boardModel.tasks.find(item => item.state === "building").key.split("/"));
+  editTable(join(f.logbooks, folder), "tasks", rows => { rows.find(item => item.id === id).name = "Zebra"; return rows; });
+  await page.getByRole("combobox").fill("zebra");
+  await page.getByRole("option", { name: /^Zebra/ }).waitFor();
+});
+
+test("F-T1639-15: a question with no kept message has no link to the reader, and the link of the others follows the theme", async t => {
+  const f = await board(t, "question", { edit: root => rmSync(join(root, SHOP, "gates/G1.json")) }), page = await open(t, f, { hash: "#needs" }), full = ask(page).getByRole("link", { name: "Read the full question" });
+  await page.locator(".mat").waitFor();
+  await ask(page).locator(".sk").first().waitFor({ state: "detached" });
+  assert.equal(await full.count(), 0);
+  await page.keyboard.press("j");
+  await shows(page, CRASH);
+  for (const [flips, theme] of [[1, "light"], [2, null]]) {
+    await page.getByRole("button", { name: "Board menu" }).click();
+    for (let i = 0; i < flips; i++) await page.getByRole("button", { name: /^Light or dark/ }).click();
+    await page.keyboard.press("Escape");
+    await full.click();
+    await page.waitForURL("**/read/**");
+    assert.equal(new URL(page.url()).searchParams.get("theme"), theme);
+    await page.goBack();
+    await shows(page, CRASH);
+  }
+});
+
+test("F-T1639-16, -19: the jump box finds a milestone by its number, and says how many matches it leaves out", async t => {
+  const page = await open(t, await board(t, "each"), { hash: "#work" }), box = page.getByRole("combobox"), said = () => page.locator(".jump [role=status]");
+  await page.keyboard.press("/");
+  await box.fill("M2");
+  assert.deepEqual(await page.getByRole("option").evaluateAll(all => all.map(row => row.firstChild.textContent)), ["Sharing"]);
+  await box.fill("sample shop");
+  const [, shown, all] = /^(\d+) of (\d+) results\. Type more to find the others\.$/.exec(await said().innerText());
+  assert.ok(Number(shown) === await page.getByRole("option").count() && Number(all) > 9);
+  await box.fill("");
+  assert.equal(await said().evaluate(line => line.classList.contains("sr")), true, "no words about matches before a search");
 });
