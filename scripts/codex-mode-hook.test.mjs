@@ -746,12 +746,15 @@ test("T453: an unreadable mode file, or a mode folder that cannot be used, fails
   const dir = join(scratch, "folder-file", ".hooks", "codex");
   rmSync(modeFile(s, dir));
   mkdirSync(modeFile(s, dir));
-  const line = { systemMessage: `sage: the sage hook could not read or save the sage mode of this session, so it switched no mode. Check the folder ${dir}.` };
+  const line = { systemMessage: `sage: the sage hook could not read or save the sage mode of this session, so it switched no mode. Check the folder ${dir}, then send the phrase again.` };
   assert.deepEqual(await s.prompt("sage mode"), line);
   const home = join(scratch, "blocked");
   mkdirSync(home);
   writeFileSync(join(home, ".hooks"), "a file where the mode folder goes");
-  assert.deepEqual(await session({ SAGE_HOME: home }).prompt("sage mode"), { systemMessage: `sage: the sage hook could not read or save the sage mode of this session, so it switched no mode. Check the folder ${join(home, ".hooks", "codex")}.` });
+  assert.deepEqual(await session({ SAGE_HOME: home }).prompt("sage mode"), { systemMessage: `sage: the sage hook could not read or save the sage mode of this session, so it switched no mode. Check the folder ${join(home, ".hooks", "codex")}, then send the phrase again.` });
+  const blocked = `sage: the sage hook could not read or save the sage mode of this session, so it switched no mode. Check the folder ${join(home, ".hooks", "codex")}.`;
+  assert.deepEqual(await session({ SAGE_HOME: home }).prompt("fix the login bug"), { systemMessage: blocked }, "a normal message");
+  assert.match((await session({ SAGE_HOME: home }).prompt("autopilot off")).systemMessage, /it switched no mode\. Autopilot may still be on: press Esc to stop the work now\. Check the folder .+, then send the phrase again\.$/m);
   assert.equal(readFileSync(join(home, ".hooks"), "utf8"), "a file where the mode folder goes");
 });
 

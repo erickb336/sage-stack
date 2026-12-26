@@ -1,1 +1,1 @@
-export { PHRASES, exactPhrase, hasPhrase, phrasesNear, phraseHelp, switchModes } from "sage-core";
+export { MODE_DAMAGED, MODE_DAMAGED_NOTE, PHRASES, exactPhrase, hasPhrase, modeFault, phrasesNear, phraseHelp, readModeFile, switchModes, switchOf } from "sage-core";

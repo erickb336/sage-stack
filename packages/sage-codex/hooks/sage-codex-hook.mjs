@@ -2,7 +2,7 @@
 import { readdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { boardNote, exactPhrase, MODE_DAMAGED, parseBoardIntent, PHRASES, protectionNote, readModeFile, renderChiefInstructions, ROLE_PRINCIPLES, sessionsLine, switchModes } from "sage-core";
+import { boardNote, exactPhrase, MODE_DAMAGED, MODE_DAMAGED_NOTE, modeFault, parseBoardIntent, PHRASES, protectionNote, readModeFile, renderChiefInstructions, ROLE_PRINCIPLES, sessionsLine, switchModes } from "sage-core";
 import { hookOn, NEW_ON, onAgain, readRecord } from "./owner-record.mjs";
 import { markFile, modeDirectory, privateDirectory, readState, saveState, stateKey } from "./hook-state.mjs";
 import { sessionMeta } from "./report-gate.mjs";
@@ -34,7 +34,6 @@ export const TESTED_CODEX = ["0.164", "0.167"];
 const AUTOPILOT_ON = `sage: autopilot is on. In Codex, autopilot merges verified work with sage's merge command. After a task's clean cycles and a passing merge_check, run it from the main thread, escalated, as one command with no other words: ${mergeCommand("<n>", "<sha>")}. The hook admits it only while autopilot is on and the merge check passes, with no prompt.`;
 const UNKNOWN = `sage: the sage hook did not recognise this Codex event, so it switched no mode, and autopilot is off. Update the sage plugin, and keep Codex in the tested range (${TESTED_CODEX.join(" to ")}).`;
 const HOOK_OFF = "sage: the sage hook is off (SAGE_HOOKS=off), so this phrase switched no mode. Start Codex without SAGE_HOOKS=off to use the phrases.";
-const DAMAGED_NOTE = 'sage: the sage mode file of this session was damaged, so sage mode and autopilot are now off. This is a normal session until the user sends "sage mode" alone, also if the history shows the chief role: you may change files yourself. Tell the user this in one line of your reply.';
 const FORK_NOTE = 'sage: this thread is a fork, so sage mode and autopilot are off in it, also if the history shows the chief role: this is a normal session, and you may change files yourself. If the history shows the chief role, tell the user in one line of your reply that sage mode is off in this fork, and that the message "sage mode" alone turns it on.';
 const still = (on) => (on ? "Autopilot is still on, from the user's earlier on phrase." : "Autopilot is still off.");
 const switchedNone = (on, why, phrase) => `sage: this request switched no mode, because ${why.cause}. ${still(on)} ${on ? "For a new on phrase to count" : "To turn autopilot on"}, ${onAgain(why.onStep, phrase)}.${why.also ? ` ${why.also}.` : ""}`;
@@ -167,7 +166,7 @@ function threadAnswer(input, env) {
     const { state, damaged } = readModeFile(readState, file);
     if (damaged) {
       saveState(file, state);
-      const note = known(input) && !("agent_id" in input) ? context(input.hook_event_name, DAMAGED_NOTE) : {};
+      const note = known(input) && !("agent_id" in input) ? context(input.hook_event_name, MODE_DAMAGED_NOTE) : {};
       return { systemMessage: MODE_DAMAGED, ...note };
     }
     const before = JSON.stringify(state);
@@ -175,7 +174,8 @@ function threadAnswer(input, env) {
     if (JSON.stringify(state) !== before) saveState(file, state);
     return output;
   } catch {
-    return { systemMessage: `sage: the sage hook could not read or save the sage mode of this session, so it switched no mode. Check the folder ${dir}.` };
+    const message = known(input) && !("agent_id" in input) ? input.prompt : undefined;
+    return { systemMessage: modeFault({ dir, message }) };
   }
 }
 
