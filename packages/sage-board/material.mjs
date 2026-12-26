@@ -26,7 +26,7 @@ export function gateMaterial({ model, task, gate, message }) {
   const logbook = task.project.slice(task.project.indexOf("/") + 1), items = [], seen = new Set();
   const add = item => {
     const id = item && `${item.task}/${item.file ?? item.kind}`;
-    if (id && !seen.has(id)) { seen.add(id); items.push(item); }
+    if (id && !seen.has(id)) { seen.add(id); items.push({ id, ...item }); }
   };
   const blocks = [], walk = list => (Array.isArray(list) ? list : []).forEach(block => block?.t === "section" ? walk(block.body) : block?.t === "page" && blocks.push(block));
   walk(message?.blocks);

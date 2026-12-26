@@ -1,12 +1,12 @@
-import { memo, useRef } from "react";
+import { memo } from "react";
 import { CopyButton, CopyCommand, useAccess, useSeen } from "./actions.jsx";
-import { listLink, milestoneLink, nowLink, questionLink, taskLink } from "./address.js";
-import { AnswerButtons, SentLine, Unsent, hasPick } from "./answers.jsx";
+import { listLink, milestoneLink, nowLink, taskLink } from "./address.js";
+import { Ask, SentLine, Unsent, hasPick, subjectOf } from "./answers.jsx";
 import { openPanel } from "./panel.js";
 import { controlsShown } from "./task.jsx";
 import { ago, atLeast, clock, plural } from "./time.js";
 import { unseen } from "../../sage-core/board-page.mjs";
-import { CANNOT_TELL, START_PHRASE, isDesign, nextStep, prName, questionText } from "../../sage-core/state-words.mjs";
+import { CANNOT_TELL, START_PHRASE, isDesign, prName, questionText } from "../../sage-core/state-words.mjs";
 
 const ROWS = 8, PROJECTS = 4, GOT = 3;
 const TONE = { asks: "am", problem: "rd" };
@@ -34,21 +34,18 @@ function Work({ page, shown, project }) {
   );
 }
 
-export function Asked({ item, task, archived, onSent }) {
-  const { need } = item, writes = useAccess(), next = nextStep(need);
-  const full = need.gate && <a className="lnk" href={questionLink(need.key)}>{writes === "paired" && !next ? "See the costs first" : "Read the full question"}</a>;
-  if (need.gate && isDesign(need)) return <div className="btns"><a className="b first" href={questionLink(need.key, "design")}>Open the design to answer</a></div>;
-  if (next) return <div className="btns"><b>{next}</b>{full || task && <a className="lnk" href={taskLink(task.key)}>{task.pr ? "See the checks first" : "Open the task"}</a>}</div>;
-  return <AnswerButtons key={need.key} need={need} archived={archived} onSent={onSent}>{full}</AnswerButtons>;
+export function Waits({ all, item: { need, name }, task, pick }) {
+  const pr = task?.pr && !need.gate && (task.prUrl ? <a href={task.prUrl} target="_blank" rel="noopener noreferrer">{prName(task.pr)}</a> : prName(task.pr));
+  return <p className="muted">{subjectOf(all, need) || controlsShown(name)} waits for this.{pr && <> Its pull request is {pr}.</>}{pick && " The first answer is the chief's pick."}</p>;
 }
 
-function Question({ item, count, rows, now, onSent }) {
+function Question({ item, all, count, rows, project, now }) {
   const { need } = item, task = need.task && rows.get(need.task.key), paired = useAccess() === "paired", text = questionText(need, item.task);
   return <div data-nav tabIndex={-1}>
     <div className="nh"><h2 className="am">Needs you</h2><span className="pill">{[`1 of ${count}`, need.askedAt && `asked ${ago(need.askedAt, now)}`].filter(Boolean).join(" · ")}</span></div>
     <p className="q">{controlsShown(text)}</p>
-    <p className="muted">{(task || item.name) && `${controlsShown(task?.name ?? item.name)} waits for this.`}{task?.pr && !need.gate && <> Its pull request is {task.prUrl ? <a href={task.prUrl} target="_blank" rel="noopener noreferrer">{prName(task.pr)}</a> : prName(task.pr)}.</>}{paired && need.gate && !isDesign(need) && hasPick(need) && " The first answer is the chief's pick."}</p>
-    <Asked item={item} task={task} onSent={onSent} />
+    <Waits all={all} item={item} task={task} pick={paired && need.gate && !isDesign(need) && hasPick(need)} />
+    <Ask need={need} task={task} project={project} />
   </div>;
 }
 
@@ -63,7 +60,7 @@ function Problem({ problem, count, rows }) {
 }
 
 const GO_ON = "No agent works on the started tasks. Go on with them, or tell me what stops them.";
-function Calm({ moving, still, blind }) {
+export function Calm({ moving, still, blind }) {
   return <>
     <h2>Needs you</h2>
     <p className="q">{blind ? "Nothing that the board can read needs you." : "Nothing needs you."}</p>
@@ -74,15 +71,15 @@ function Calm({ moving, still, blind }) {
   </>;
 }
 
-export function Hero({ page, all, rows, project, now }) {
-  const box = useRef(null), { questions, problems } = page, sent = all.answered.filter(item => !project || item.project === project);
+function Hero({ page, all, rows, project, now }) {
+  const { questions, problems } = page, sent = all.answered.filter(item => !project || item.project === project);
   const kind = questions.length ? "need" : problems.length ? "bad" : "calm";
   return (
-    <section className={`nc hero ${kind}`} ref={box} tabIndex={-1} aria-label={kind === "bad" ? "A problem" : "Needs you"} data-part="needs">
-      {kind === "need" ? <Question key={questions[0].need.key} item={questions[0]} count={questions.length} rows={rows} now={now} onSent={() => box.current.focus({ preventScroll: true })} />
+    <section className={`nc hero ${kind}`} tabIndex={-1} data-home="" aria-label={kind === "bad" ? "A problem" : "Needs you"} data-part="needs">
+      {kind === "need" ? <Question key={questions[0].need.key} item={questions[0]} all={all} count={questions.length} rows={rows} project={project} now={now} />
         : kind === "bad" ? <Problem problem={problems[0]} count={problems.length} rows={rows} /> : <Calm moving={page.moving} still={page.still} blind={page.blind} />}
-      <Unsent answers={all.unsent} />
-      {sent.map(item => <SentLine key={item.key} item={item} />)}
+      <Unsent all={all} />
+      {sent.map(item => <SentLine key={item.key} item={item} all={all} />)}
       {kind === "need" && problems.length > 0 && <p className="rd then">Also: {controlsShown(problems[0].say)}</p>}
     </section>
   );

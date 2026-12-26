@@ -12,7 +12,7 @@ const useArchive = () => useSyncExternalStore(fn => { listeners.add(fn); return 
 let undoTimer;
 
 export const askArchive = key => { set({ note: null }); openPanel("archive", key); };
-export const day = at => new Date(at).toLocaleDateString([], { day: "numeric", month: "short" });
+const day = at => new Date(at).toLocaleDateString([], { day: "numeric", month: "short" });
 
 const logbookNames = (labels = []) => labels.length ? `The ${labels.join(" and ")} ${labels.length === 1 ? "logbook" : "logbooks"}` : "A logbook";
 const noteFromBoard = (note, shown) => {
@@ -45,6 +45,8 @@ export function RestoreButton({ project, primary, after }) {
   return <button type="button" className={`btn${primary ? " primary" : ""}`} disabled={!!busy} aria-label={busy === project.key ? undefined : `Restore ${project.name}`} onClick={() => { send("restore", project); after?.(); }}>{busy === project.key ? "Restoring…" : "Restore"}</button>;
 }
 
+export const Archived = ({ project }) => project.archived && <div className="btns"><p>This project is archived, so its work waits.</p><RestoreButton project={project} /></div>;
+
 function Kept({ project }) {
   const { tasks = 0, milestones = 0, findings = 0, answers = 0 } = project.kept ?? {};
   return <p className="kept">{[plural(tasks, "task"), plural(milestones, "milestone"), plural(findings, "finding"), plural(answers, "answer")].join(" · ")}<br /><span className="hint">The logbook keeps all of it.</span></p>;
@@ -71,7 +73,7 @@ export function ArchivePage({ project, tasks }) {
 
 function Note({ note, shown }) {
   const { project } = note, button = useRef(null);
-  useEffect(() => { if (!document.activeElement?.matches(".answer input")) button.current?.focus(); }, [note]);
+  useEffect(() => { button.current?.focus(); }, [note]);
   if (note.kind === "restored") return <div className="banner" role="status" tabIndex={-1} ref={button}><div><b>{project.name} is restored.</b> The chief can start work in it again, and you can answer its questions here.</div></div>;
   if (note.kind === "archived") return (
     <div className="banner" role="status"><div><b>{project.name} is archived.</b> It is in the Archived list. <button type="button" className="btn" ref={button} onClick={() => send("restore", project)}>Undo</button></div></div>
