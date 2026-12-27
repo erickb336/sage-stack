@@ -513,7 +513,7 @@ for (const [name, own, other] of pairs) {
     w.owner("finding", "move", "T1", "F-T1-1", "--into", "T2");
     w.lead(lead, "task", "T2", "set", "state=reviewing");
     assert.throws(() => w.lead(lead, "finding", "close", "T2", "F-T2-1"), /T2 has a medium or high finding triaged fix and is not repairing: run round T2 first/);
-    assert.match(w.lead(lead, "round", "T2"), /^T2 repairing · round 1 of 3 · fix F-T2-1 · after the repair's commit, move T2 to reviewing: the next cycle confirms each fix, with qa in it$/);
+    assert.match(w.lead(lead, "round", "T2"), /^T2 repairing · round 1 of 3 · fix F-T2-1 · after the repair's commit and its CI, move T2 to reviewing: the next cycle confirms each fix, with qa in it$/);
     w.owner("task", "T2", "set", "state=reviewing", "pr=5");
     const check = w.lead(lead, "run", "add", "T2", "--role", "qa").split(" ")[0];
     own.keepReport(w.project, { task: "T2", run: check, role: "qa", sha: SHA, text: reportFor("qa-pass") }, w.env);
@@ -1493,11 +1493,11 @@ for (const [name, own, other] of pairs) {
     autopilot(w, name, true);
     spent(w, 3);
     assert.equal(w.owner("round", "T1"), "T1 held: 3 repair rounds did not make it clean. Stop and ask the user the hold question: sage gate add T1 --hold --recommend <n> --message <file>.", "an extra round needs a reason");
-    assert.equal(w.owner("round", "T1", "--why", "the fix is close: one test left"), "T1 repairing · round 4 of 4 · fix F-T1-4 · after the repair's commit, move T1 to reviewing: the next cycle confirms each fix, with qa in it", "from the round hold");
+    assert.equal(w.owner("round", "T1", "--why", "the fix is close: one test left"), "T1 repairing · round 4 of 4 · fix F-T1-4 · after the repair's commit and its CI, move T1 to reviewing: the next cycle confirms each fix, with qa in it", "from the round hold");
     assert.equal(row(w.cells("tasks"), "T1").hold, "");
     assert.deepEqual(decisions(w).slice(-1), ["T1\tround 4 given by C1 on autopilot\tthe fix is close: one test left"]);
     nextFix(w, 5);
-    assert.equal(w.owner("round", "T1", "--why", "a new edge case"), "T1 repairing · round 5 of 5 · fix F-T1-5 · after the repair's commit, move T1 to reviewing: the next cycle confirms each fix, with qa in it", "from reviewing");
+    assert.equal(w.owner("round", "T1", "--why", "a new edge case"), "T1 repairing · round 5 of 5 · fix F-T1-5 · after the repair's commit and its CI, move T1 to reviewing: the next cycle confirms each fix, with qa in it", "from reviewing");
     assert.deepEqual(decisions(w).slice(-1), ["T1\tround 5 given by C1 on autopilot\ta new edge case"]);
     nextFix(w, 6);
     assert.equal(w.owner("round", "T1", "--why", "one more"), "T1 held: 5 repair rounds did not make it clean. Stop and ask the user the hold question: sage gate add T1 --hold --recommend <n> --message <file>.");

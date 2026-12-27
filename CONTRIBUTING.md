@@ -25,6 +25,7 @@ Edit only the sources. The build makes everything else, and `npm run check` fail
 | `scripts/graphics.mjs` (draws the README's graphics) | `docs/assets/*.svg` (drawn by the script) |
 | `scripts/board-shots.mjs` (takes the board screenshots) | `docs/assets/board-*.png` and `learn-*.png` (taken by the script) |
 | `scripts/board-tour.mjs` (records the tour of the board) | `docs/assets/board-tour.mp4` (recorded by the script) |
+| `scripts/board-clip.mjs` (films the two board clips of the README) | `docs/assets/board-story-*.avif`, `board-still-*.png` and `board-tabs-*` (filmed by the script) |
 
 To add a principle, add `principles/<name>.md`. A principle adapted from pstack has `source: pstack principle-<name>`, with the credit and the pstack version and commit that it was checked against (see [Credit](#credit)).
 
@@ -126,13 +127,30 @@ To export a name from core, add one line to `packages/sage-core/index.mjs`, at i
 
 ## The board screenshots
 
-The board screenshots of the README, the [board guide](docs/guide/board.md) and [Learn sage in 5 minutes](docs/guide/learn-sage.md) come from `scripts/board-shots.mjs`. It writes sample logbooks (made-up data, from `scripts/fixtures/board-app.mjs` and `scripts/fixtures/board-walkthrough.mjs`) to a temporary folder, starts a board server on a free port with the built app, and opens each page in Playwright's Chromium. Each shot is at laptop width (1280 by 800 CSS pixels; the narrow shot is 390 by 844) and 2x, and carries a SAMPLE DATA label. The three pictures of the README (`needs`, `moves` and `where`) show one part of a page, 560 pixels wide, so that the words stay large. It uses the same browser as the browser tests (step 7 above):
+The board screenshots of the [board guide](docs/guide/board.md) and [Learn sage in 5 minutes](docs/guide/learn-sage.md) come from `scripts/board-shots.mjs`. It writes sample logbooks (made-up data, from `scripts/fixtures/board-app.mjs` and `scripts/fixtures/board-walkthrough.mjs`) to a temporary folder, starts a board server on a free port with the built app, and opens each page in Playwright's Chromium. Each shot is at laptop width (1280 by 800 CSS pixels; the narrow shot is 390 by 844) and 2x, and carries a SAMPLE DATA label. It uses the same browser as the browser tests (step 7 above):
 
 ```sh
 node scripts/board-shots.mjs
 ```
 
 `npm run check` fails when a PNG is missing, or when the sample data changed after the last screenshots. It does not compare pixels.
+
+## The board clips
+
+The README shows the real board in motion: two clips, each an animated AVIF, in dark and in light. Film a clip again after a visible change of the board, not after each one: a new recording adds about 4 MB to the history. One command writes every file. With a name, it writes only the files of that clip, and `--help` lists the names and the files:
+
+```sh
+npm run clip
+npm run clip -- tabs
+```
+
+- **What they show:** in `story`, one request goes from a card to "Merged", with one answer from you (`scripts/board-clip-films.mjs`). In `tabs`, the pages Now, Needs you, Agents and Results each answer one question (`scripts/board-tabs-films.mjs`). The look around the board is in `scripts/board-clip-stage.mjs`. The first frame equals the last, so that the loop has no visible cut.
+- **To add a clip,** add it to `CLIPS` in `scripts/board-clip.mjs`: its first page, its sample data, and its files. An `.avif` file holds the whole film, and a `.png` file holds its last frame. A clip with no `now` films today.
+- **A still** is for a person who turned motion off, and for a browser with no AVIF.
+- **What it reads:** its own sample logbooks (`scripts/fixtures/board-clip-data.mjs` and `board-tabs-data.mjs`), in a temporary folder. The answer goes to a stand-in for the state tool.
+- **It stops** when a frame shows the temporary folder, the home folder or the user name.
+- **It needs** ffmpeg 6 or later with the encoder `libsvtav1`, on PATH or in `FFMPEG`, and stops before it films when that is missing. It uses Playwright's Chromium, or the browser in `BOARD_BROWSER_PATH`. CI films it only at a few frames a second, and writes no file.
+- **Before you commit,** watch each clip that you filmed. Keep each at 2.5 MB or less.
 
 ## The board tour
 

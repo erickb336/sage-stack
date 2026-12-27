@@ -224,7 +224,7 @@ test("repair rounds are bounded, and a round that fixes nothing re-plans the tas
   assert.match(s.no("finding", "triage", "T1", "F-T1-1", "fix"), /^sage: F-T1-1 is low, and a low finding never joins a repair round\. A low finding stays open on the task's polish list and never blocks a merge; dismiss it with a reason \(sage finding triage <T> <K> dismiss --reason "<r>"\)/, "T1411 cut 3: the triage of a low to fix is refused, and the line names the polish list and the dismissal");
   finding(s, "T1", "--source", "qa", "--severity", "high", "--summary", "crash");
   s.ok("finding", "triage", "T1", "F-T1-2", "fix");
-  assert.equal(s.ok("round", "T1"), "T1 repairing · round 1 of 3 · fix F-T1-2 · after the repair's commit, move T1 to reviewing: the next cycle confirms each fix, with qa in it", "the low finding stays out of the round");
+  assert.equal(s.ok("round", "T1"), "T1 repairing · round 1 of 3 · fix F-T1-2 · after the repair's commit and its CI, move T1 to reviewing: the next cycle confirms each fix, with qa in it", "the low finding stays out of the round");
   s.ok("task", "T1", "set", "state=reviewing");
   assert.equal(s.ok("round", "T1"), "T1 replan: round 1 did not fix F-T1-2. Attack the premise (read skills/principle-attack-the-premise/SKILL.md in the sage plugin's folder), then brief again.");
   for (const plugin of ["sage", "sage-codex"]) assert.ok(existsSync(new URL(`../plugins/${plugin}/skills/principle-attack-the-premise/SKILL.md`, import.meta.url)), `${plugin}: the path of the message is in the plugin`);
@@ -1005,7 +1005,7 @@ test("round names the roles of the next cycle: the sources of the medium and hig
   finding(s, "T1", "--source", "code-reviewer", "--severity", "low", "--summary", "a typo in the error");
   finding(s, "T1", "--source", "code-reviewer", "--severity", "medium", "--summary", "the date is off by one");
   for (const k of ["F-T1-1", "F-T1-3"]) s.ok("finding", "triage", "T1", k, "fix");
-  assert.equal(s.ok("round", "T1"), "T1 repairing · round 1 of 3 · fix F-T1-1,F-T1-3 · after the repair's commit, move T1 to reviewing: the next cycle confirms each fix, with code-reviewer,qa in it");
+  assert.equal(s.ok("round", "T1"), "T1 repairing · round 1 of 3 · fix F-T1-1,F-T1-3 · after the repair's commit and its CI, move T1 to reviewing: the next cycle confirms each fix, with code-reviewer,qa in it");
 });
 
 test("finding move: a medium or low finding goes to a follow-up task, which holds it, and no longer blocks the merge; a high one cannot move", () => {
@@ -1267,7 +1267,7 @@ test("F-T301-40, T1411: an open medium fix of the current round never moves with
   finding(s, "T1", "--source", "code-reviewer", "--severity", "medium", "--summary", "the export skips the last row");
   finding(s, "T1", "--source", "code-reviewer", "--severity", "low", "--summary", "a typo in the error");
   s.ok("finding", "triage", "T1", "F-T1-1", "fix");
-  assert.equal(s.ok("round", "T1"), "T1 repairing · round 1 of 3 · fix F-T1-1 · after the repair's commit, move T1 to reviewing: the next cycle confirms each fix, with code-reviewer in it");
+  assert.equal(s.ok("round", "T1"), "T1 repairing · round 1 of 3 · fix F-T1-1 · after the repair's commit and its CI, move T1 to reviewing: the next cycle confirms each fix, with code-reviewer in it");
   assert.equal(s.no("finding", "move", "T1", "F-T1-1", "--to", "later"), KEY_STAYS("F-T1-1"));
   assert.match(s.ok("finding", "move", "T1", "F-T1-2", "--to", "Typo"), /^F-T1-2 moved to T2 as F-T2-1 /, "a low finding is no fix key, so it moves with no reason and no gate");
   finding(s, "T1", "--source", "code-reviewer", "--severity", "medium", "--summary", "the fix saves a blank row");

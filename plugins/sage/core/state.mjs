@@ -12,7 +12,7 @@ import { projectName as shownName } from "./board-model.mjs";
 import { ADMIT_LEASE_MS, COUNT_KEYS, KEPT_FILE_MAX, KEPT_TEXT_MAX, LAPSED, bootTime, mayRun, queueOrder, slug, stableOn, testsOnMac } from "./logbook-fields.mjs";
 import { READ_LIMIT, checkoutFact, logbookIdentity } from "./board-reader.mjs";
 import { approvalWait } from "./github-review.mjs";
-import { EVALS_FOLDER, PR, USERS_FOLDER, USERS_TITLE, evalPagePull, githubReads, lateMerge, mainOverlap, pullRequestBody, pullRequestHead, usersPart } from "./pull-request.mjs";
+import { EVALS_FOLDER, PR, USERS_FOLDER, USERS_TITLE, evalPagePull, githubReads, lateMerge, mainOverlap, pullMerge, pullRequestBody, pullRequestHead, usersPart } from "./pull-request.mjs";
 import { SlowRead, timeLeft } from "./host-limits.mjs";
 import { cachedMachine, cachedRoot } from "./start-cache.mjs";
 import { BACKS, REPORT_FIELDS } from "./report.mjs";
@@ -21,7 +21,7 @@ import { ROLES, ROLE_PRINCIPLES } from "./roles.mjs";
 import { guideFiles } from "./guides.mjs";
 import { CANDIDATES, TEAM, WRITERS, article } from "./role-policy.mjs";
 import { BREAKS, COMMIT_EMAIL, COMMIT_NAME, FINDING_CLASSES, HIDDEN, HOLD_GATE, HOLD_OPTIONS, LINE, MAX_AGENTS, PRIORITIES, PRIORITY_SCALE, ROUND_CEILING, START_SAGE_MODE, TABLES as PLAIN_TABLES, TASK_ADDED, TASK_KINDS, asksHold, boardAnswer, breakdownLine, countOf, findingMoveOf, gateDigest, heldByRound, nameProblem, optionsOf, proposalOf } from "./logbook-fields.mjs";
-import { BREAKDOWN, ENDED, GATE_ID, MET, MILESTONE_ID, TASK_ID, breakdownGate, renameRows, renamedIds, byIds, dead, droppedBy, gateLines, lostClause, milestoneState, milestoneWordOf, progressOf, progressText, releaseKey, releaseNameProblem, releasesOf, shownGraph, shownMilestoneState, shownWaits, unmetWaits, waitGraph, waitWords, waitsOf, waitsWithState } from "./milestone-rules.mjs";
+import { BREAKDOWN, ENDED, GATE_ID, MET, MILESTONE_ID, OUTSIDE_MERGE, TASK_ID, breakdownGate, renameRows, renamedIds, byIds, dead, droppedBy, endedByMerge, gateLines, lostClause, milestoneState, milestoneWordOf, progressOf, progressText, releaseKey, releaseNameProblem, releasesOf, shownGraph, shownMilestoneState, shownWaits, unmetWaits, waitGraph, waitWords, waitsOf, waitsWithState } from "./milestone-rules.mjs";
 import { FILES_MAX, FILE_PATH_MAX_BYTES, OBSERVATIONS_MAX_BYTES, OBSERVATION_DATA_MAX_BYTES, validateObservation, validateObservations } from "./observations.mjs";
 import { pushedBranches } from "./push-policy.mjs";
 import { MOVES, PLAN_MAX, checkoutGone, checkoutLine, createSharedRoot, githubRemote, sharedRoot, unreadableFolder } from "./shared-root.mjs";
@@ -40,6 +40,7 @@ import { missesText } from "./message-misses.mjs";
 import { OWNER_DONE, OWNER_NOTE, PICKUP_TABLES, SIDES, factsOf, handoverOf, stateText, stoppedState, takeDelta, takeWords, toldTo, workList } from "./pickup.mjs";
 import { LEAD_COMMANDS, leadProblem as leadPolicy, leadRequest } from "./lead-policy.mjs";
 import { renderMessage } from "./message-checks.mjs";
+import { joinedRound, takesCiFailure } from "./lead-policy.mjs";
 import { KINDS as MESSAGE_KINDS, MAX_SECTIONS, PAGE_DEPTH, PAGE_MAX, PAGE_TYPES, pageType, pageUrl, pickFirst } from "./message.mjs";
 import { boardPort, pageFile, pageTaskFolder } from "./page-files.mjs";
 import { DESIGN_GATE, copyDesign, designFiles, designPathOk } from "./design-copy.mjs";
@@ -253,7 +254,7 @@ const candidateBar = (task, landing, candidates, runs) => {
 };
 const landingBar = (task, runs) => candidateBar(task, task.branch, runs.filter(isCandidate), runs);
 const moveBar = (state, task, runs) => (state === "verified" ? landingBar(task, runs) : state === "concluded" ? openBar(task, runs) : "");
-const whyBar = (id) => `--why gives the reason of an abandon, of a dropped step, of a move back that is not a step of the table of moves, of an added step, of a larger size, or of a skip of the design step: for example sage task ${id} set state=abandoned --why "<reason>". Nothing changed.`;
+const whyBar = (id) => `--why gives the reason of an abandon, of a dropped step, of a move back that is not a step of the table of moves, of a merge record whose pull request comes from no branch of the task, of an added step, of a larger size, or of a skip of the design step: for example sage task ${id} set state=abandoned --why "<reason>". Nothing changed.`;
 const candidateOf = (value) => {
   const k = cell(value);
   return /^[1-9]\d*$/.test(k) ? k : refuse(`--candidate is a whole number from 1, not ${JSON.stringify(visible(String(value)))}. Nothing changed.`);
@@ -2336,7 +2337,7 @@ const missing = (what, ids) => refuse(`no ${what}. ${ids.length ? `The latest: $
 
 const POLISH = "A low finding stays open on the task's polish list and never blocks a merge; dismiss it with a reason (sage finding triage <T> <K> dismiss --reason \"<r>\"), or move it to a follow-up task (sage finding move <T> <K> --to \"<title>\", the chief).";
 const roundKeys = (task) => String(task.keys ?? "").split(",").filter(Boolean);
-const inThisRound = (task, f) => roundKeys(task).includes(f.key) && Number(f.round) < Number(task.round);
+const inThisRound = (task, f) => roundKeys(task).includes(f.key) && (Number(f.round) < Number(task.round) || joinedRound(task, f));
 function repairIn(task, mine, { all = mine, next = "a" } = {}) {
   if (ENDED.includes(task.state)) return `a task that has not ended (${task.id} is ${task.state}: push a new commit, and record its verdicts only there)`;
   const toReviewing = `sage task ${task.id} set state=reviewing`, cycle = "run the next cycle on that commit";
@@ -2479,7 +2480,8 @@ function planTaskChanges(before, id, changes, at, facts) {
       reasoned ||= back || skipped;
       walked = path;
     } else if (k === "pr") {
-      decided.push(...(notHeld(task, "pr="), setPr(task, v, "task set", at)));
+      if (!facts.merge) notHeld(task, "pr=");
+      decided.push(...setPr(task, v, "task set", at));
       if (v) apartFromPilot(task, graph, [...decisions, ...decided], facts.ledger, "pr", had);
     }
     else if (k === "branch") notHeld(task, "branch="), task.branch = v && (mayName(tasks, task, branchOf(v)) ? v : refuse(`${JSON.stringify(v)} is not a branch of ${task.id}: use [<prefix>/]${task.id.toLowerCase()}[-<words>], for example sage task ${task.id} set branch=sage/${task.id.toLowerCase()}, or the branch of another task of this logbook, to share its pull request`));
@@ -2565,8 +2567,51 @@ function planTaskChanges(before, id, changes, at, facts) {
     const bar = moveBar(walked[i], task, runs);
     if (bar) throw walkRefusal(new Refusal(bar), task, walked, i);
   }
-  if (facts.reason && !reasoned) refuse(whyBar(task.id));
-  return { task, tasks, runs, decisions: [...decisions, ...decided], note, same, walked };
+  if (facts.reason && !reasoned && !facts.merge) refuse(whyBar(task.id));
+  return { task, tasks, runs, decisions: [...decisions, ...decided], note, same, walked, reasoned };
+}
+
+function githubMerge(dir, project, before, id, changes, facts, env) {
+  const rest = changes.filter((kv) => kv !== "state=merged"), was = before.tasks.find((t) => t.id === id), from = was.state, late = from === "merged";
+  const renumbered = rest.some((kv) => kv.startsWith("pr=") && !["pr=", `pr=${was.pr}`].includes(kv));
+  const plain = !renumbered && (late || (NEXT[from].includes("merged") && !unmetWaits(was, waitGraph(before.tasks, facts.milestones, facts.gates, before.decisions)).length));
+  if (plain || (!late && rest.length === changes.length)) return undefined;
+  if (rest.some((kv) => kv.startsWith("state=")) || !builds(was) || !prRepository(project)) return undefined;
+  const plan = planTaskChanges(before, id, rest, now(), { ...facts, merge: true }), { task } = plan, again = `sage task ${id} set state=merged`;
+  const same = `sage task ${id} set ${changes.map((kv) => kv.replace(/=(.*)$/s, (_, value) => `=${value && shell(value)}`)).join(" ")}${facts.reason ? ` --why ${shell(facts.reason)}` : ""}`;
+  const no = (why, next) => refuse(`${id} stays ${from}: ${why}. ${next} Nothing changed.`);
+  if (!task.pr) no(`it has no pull request, so GitHub cannot show its merge`, `Give the number in the same command: ${again} pr=<n>.`);
+  let pull;
+  try { pull = pullMerge(githubReads(project, env), task.pr); }
+  catch (error) { no(`sage cannot read PR ${task.pr} from GitHub (${visible(error.message)})`, `Check the number (${again} pr=<n> sets another one), gh (gh auth status) and the network, then run it again: ${same}.`); }
+  if (!pull.merged && pull.state === "open") no(`GitHub shows PR ${task.pr} as open`, "Record the merge after GitHub shows it.");
+  if (!pull.merged) no(`GitHub shows PR ${task.pr} as closed without a merge`, `If another pull request brought the change in, give its number: ${again} pr=<n>.`);
+  if (pull.base !== pull.main) no(`GitHub shows PR ${task.pr} as merged into ${visible(pull.base)}, not into the default branch ${visible(pull.main)}`, `When another pull request brings the change into ${visible(pull.main)}, give its number: ${again} pr=<n>.`);
+  const own = task.pr === was.pr || branchOfTask(was, pull.ref) || sameBranch(was.branch, pull.ref), ref = visible(pull.ref ?? "?");
+  const others = before.tasks.filter((t) => t.id !== id && t.pr === task.pr).map((t) => t.id);
+  if (!own && !facts.reason) no(`PR ${task.pr} comes from the branch ${ref}, which is not a branch of ${id}${others.length ? `, and it is the pull request of ${others.join(" and ")}` : ""}`, `Check the number. If it is right, say why: ${again} pr=${task.pr} --why "<how this pull request brought the change of ${id} in>".`);
+  if (own && facts.reason && !plan.reasoned) refuse(whyBar(id));
+  const live = plan.runs.filter((r) => r.task === id && LIVE.includes(r.status)).map((r) => `${r.id} (${r.role}${r.status === "queued" ? ", queued" : ""})`);
+  if (live.length) no(`${live.join(" and ")} still ${live.length === 1 ? "works" : "work"} on it`, `Wait for the end of ${live.length === 1 ? "that run" : "those runs"}, then run it again: ${same}.`);
+  let checkout = project;
+  try { checkout = branchCheckout(dir, project, was.branch, env); } catch (error) { if (!(error instanceof Refusal)) throw error; }
+  let main;
+  try { if (pull.commit !== pull.head) main = git(["-C", checkout, "rev-parse", "--verify", "--quiet", "--end-of-options", `${pull.commit}^1`], env).trim(); } catch {}
+  const n = logbookView(project, env).cleanCycles(id, pull.head, checkout, main), cfg = config(env, dir), carry = carryOver(checkout, was, pull.head, facts.ledger.filter((r) => r.task === id), main);
+  const checked = judge(dir, { ...task, state: "verifying" }, facts.findings, before.decisions, id, carry.rows, cyclesFor(was, cfg), { cfg, from: carry.from, lint: lintNeed(checkout, main), docs: docsOf(dir, checkout, pull.head, main), runs: before.runs, gates: facts.gates, ledger: facts.ledger }).ok;
+  const why = `PR ${task.pr} was merged on GitHub by ${pull.by ? cell(pull.by) : "an account that GitHub does not name"} at ${pull.merged}, as merge commit ${pull.commit} of head ${pull.head}. ${id} was ${from}, and ${n === null ? "its route needs no review of that head" : `sage has ${n} clean cycle${n === 1 ? "" : "s"} for that head`}.`;
+  const text = `${checked ? why : `${OUTSIDE_MERGE}${why} Sage did not check this merge.`}${own ? "" : ` The branch ${ref} is not a branch of ${id}. Why PR ${task.pr} counts for ${id}: ${facts.reason}`}`;
+  const row = late ? plan.decisions.findLast((d) => d.task === id && d.decision.startsWith("PR ")) : { at: now(), task: id, decision: "state merged" };
+  row.why = text;
+  if (!late) {
+    Object.assign(task, { state: "merged", hold: "", keys: "" });
+    if (before.decisions.findLast((d) => d.task === id && d.decision.startsWith("state "))?.why !== text) plan.decisions.push(row);
+  }
+  const asked = facts.gates.filter((g) => g.task === id && !g.answer && !pendingOf(g) && endedByMerge(g, task, [row])).map((g) => g.id);
+  const open = blockingOf(facts.findings, id), medium = open.find((f) => f.severity === "medium");
+  plan.note += ` · ${text}${asked.length ? ` · no longer asked, and kept as not answered: ${asked.join(", ")}` : ""}${open.length ? ` · still open: ${open.map((f) => `${f.key} (${f.severity})`).join(", ")}` : ""}`
+    + `${medium ? `. Move a medium one into another task: sage finding move ${id} ${medium.key} --into <T>` : ""}${open.some((f) => f.severity === "high") ? `. A high one does not move: frame its fix as a new task` : ""}`;
+  return { ...plan, pull };
 }
 
 const SKIPPED = "skipped the design step";
@@ -2802,22 +2847,22 @@ const kindsOf = (task, docs, decisions) => (docs?.only ? lateSteps(task, decisio
 const cleanCycles = (task, rows, docs, decisions) => [...new Set(rows.map((r) => r.cycle))].filter((c) => kindsOf(task, docs, decisions).every((k) => rows.some((r) => r.cycle === c && r.kind === k))).length;
 const docsOf = (dir, checkout, sha, mergedInto) => (checkout === undefined ? null : checkoutFact("docs", [checkout, sha, jsonObject(join(dir, "config.json"))?.docs_paths, mergedInto], null));
 
-function carryProblem(checkout, from, head, rows) {
+function carryProblem(checkout, from, head, rows, mergedInto) {
   const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
   const ends = (r) => FOUND.includes(r.kind);
   if (rows.some((r) => same(r.sha, head) && ends(r))) return "it has a findings or qa-fail verdict of its own, so only its own cycles count";
   const between = new Set(rows.filter((r) => ends(r) && /^[0-9a-f]{40}$/.test(r.sha) && !same(r.sha, from) && !same(r.sha, head)).map((r) => r.sha));
-  return checkoutFact("carry", [checkout, from, head, [...between]], "the board has not read the checkout yet");
+  return checkoutFact("carry", [checkout, from, head, [...between], mergedInto], "the board has not read the checkout yet");
 }
 
-function carryOver(checkout, task, head, all) {
+function carryOver(checkout, task, head, all, mergedInto) {
   const own = all.filter((r) => String(r.sha).toLowerCase() === String(head).toLowerCase());
   if (!task || checkout === undefined) return { rows: own };
   const earlier = new Map();
   for (const r of all) if (r.sha !== head && /^[0-9a-f]{40}$/.test(r.sha) && REVIEWED.includes(r.kind)) (earlier.get(r.sha) ?? earlier.set(r.sha, []).get(r.sha)).push(r);
   const [best] = [...earlier].reverse().map(([sha, rows]) => ({ sha, rows, n: cleanCycles(task, rows) })).filter((c) => c.n).sort((a, b) => b.n - a.n);
   if (!best || cleanCycles(task, own) >= best.n) return { rows: own };
-  const why = carryProblem(checkout, best.sha, head, all);
+  const why = carryProblem(checkout, best.sha, head, all, mergedInto);
   return why ? { rows: own, why: `The cycles of ${best.sha} do not carry to this SHA: ${why}.` } : { rows: [...own.filter((r) => !REVIEWED.includes(r.kind)), ...best.rows], from: best.sha };
 }
 
@@ -2939,7 +2984,7 @@ function adoptTask(dir, g, opt, project, env) {
   return `\n${framed(dir, task)} · its brief: ${page}${own ? "" : `\nThe owner's yes covers the install of ast-grep ${AST_GREP_VERSION} in sage's tools folder, from the lockfile that sage pins. Run it before the build: ${installCommand(tools)}`}`;
 }
 
-const lintNeed = (checkout) => (checkout === undefined ? null : checkoutFact("lint", [checkout], null));
+const lintNeed = (checkout, mergedInto) => (checkout === undefined ? null : checkoutFact("lint", [checkout, mergedInto], null));
 
 const LIST_WRITE = "sage init";
 function mergeCheck(sha, env = process.env, options = {}) {
@@ -2969,8 +3014,20 @@ function assessMerge(sha, env, options, logbook = null) {
   const wait = judged.ok && !overlap && seen.review ? approvalWait(options.pr, String(sha), seen.gh) : null;
   const refused = overlap ? { ok: false, reason: overlap } : !wait ? judged : wait.ok ? { ...judged, reason: `${judged.reason}; ${wait.reason}` } : wait;
   const ready = !judged.ok && onlyChiefStep === true && { ready: true };
+  const landed = options.pr && seen.gh ? mergedAlready(options.pr, seen, env) : "";
   const verdict = { ...(!refused.ok && seen.docs?.only ? { ...refused, reason: `${refused.reason} ${docsNote(seen.docs, seen.late)}` } : refused), ...ready };
+  if (landed) verdict.reason = `${verdict.reason.replace(/[^.!?]$/, "$&.")} ${landed}`;
   return skipped.length ? { ...verdict, reason: `${verdict.reason} Skipped ${skipped.map(visible).join(", ")}: a saved change is incomplete there, and it has no row for this commit. Any write there finishes it or says what to do.` } : verdict;
+}
+
+function mergedAlready(pr, { gh, project }, env) {
+  try {
+    const view = prRepository(project) && pullMerge(gh, pr);
+    if (!view?.merged || view.base !== view.main) return "";
+    const tasks = read(storeDir(project, env), "tasks").filter((t) => prNumber(t.pr) === prNumber(pr)), open = tasks.filter((t) => t.state !== "merged");
+    if (tasks.length && !open.length) return "";
+    return `GitHub shows PR ${pr} as merged into ${visible(view.main)} already. Record that in the logbook: ${open.map((t) => `sage task ${t.id} set state=merged`).join(", then ") || `sage task <T> set state=merged pr=${pr}`}.`;
+  } catch { return ""; }
 }
 
 const taskBranch = (ids, pr) => `the branch to a task name (for example sage/${ids[0].toLowerCase()}-<words>; GitHub then closes PR ${pr}, so open a new pull request and set its number as the pr= of ${ids.join(" and ")})`;
@@ -3181,8 +3238,8 @@ function status(dir, save) {
   assertNoPendingWrite(dir);
   const tasks = read(dir, "tasks");
   const runs = read(dir, "runs");
-  const all = read(dir, "gates"), gates = all.filter((g) => !g.answer && !pendingOf(g)), board = all.filter(pendingOf);
-  const graph = shownGraph(waitGraph(tasks, read(dir, "milestones"), all, read(dir, "decisions")), all);
+  const all = read(dir, "gates"), decisions = read(dir, "decisions"), gates = all.filter((g) => !g.answer && !pendingOf(g) && !endedByMerge(g, tasks.find((t) => t.id === g.task), decisions)), board = all.filter(pendingOf);
+  const graph = shownGraph(waitGraph(tasks, read(dir, "milestones"), all, decisions), all);
   const count = {};
   for (const t of tasks) count[t.state] = (count[t.state] ?? 0) + 1;
   const lines = [
@@ -3281,11 +3338,11 @@ function logbookView(project, env = process.env, { max = Infinity } = {}) {
     due: (run) => (dueRuns(dir).includes(run) ? dueLine(dir, run) : ""),
     recordedAtStop: (run) => rows("runs").some((r) => r.id === run && r.report === recordedRef(run)),
     fixes: (task, run) => rows("decisions").filter((d) => d.task === task && d.why.startsWith(`${run}'s `)).map((d) => /^(F-T\d+-\d+) (closed|not confirmed)$/.exec(d.decision)).filter(Boolean).reduce((last, [, key, outcome]) => [...last.filter((f) => f.key !== key), { key, closed: outcome === "closed" }], []),
-    cleanCycles: (id, sha) => {
+    cleanCycles: (id, sha, from, mergedInto) => {
       const task = one(rows("tasks").filter((t) => t.id === id));
       if (!task) return 0;
-      const checkout = branchCheckout(dir, project, task.branch, env), docs = docsOf(dir, checkout, sha);
-      const carry = carryOver(checkout, task, sha, rows("ledger").filter((r) => r.task === id));
+      const checkout = from ?? branchCheckout(dir, project, task.branch, env), docs = docsOf(dir, checkout, sha, mergedInto);
+      const carry = carryOver(checkout, task, sha, rows("ledger").filter((r) => r.task === id), mergedInto);
       if (carry.from && !judge(dir, task, rows("findings"), rows("decisions"), id, carry.rows, 1, { docs, runs: rows("runs"), gates: rows("gates"), ledger: rows("ledger") }).ok) return 0;
       return kindsOf(task, docs, rows("decisions")).length ? cleanCycles(task, carry.rows, docs, rows("decisions")) : null;
     },
@@ -3775,7 +3832,7 @@ function undoAnswer(dir, gates, g) {
   refuse(`${g.id} has the answer "${visible(g.answer)}" ${placeOf(answered)}. An answer acts at once unless it comes from the board, so only a board answer that no chief picked up yet has an undo. Nothing changed.`);
 }
 function openOf(dir, me, env) {
-  const all = read(dir, "gates"), gates = all.filter((g) => !g.answer), picker = gates.length ? pickerOf(dir, all, env) : undefined;
+  const all = read(dir, "gates"), tasks = read(dir, "tasks"), decisions = read(dir, "decisions"), gates = all.filter((g) => !g.answer && (pendingOf(g) || !endedByMerge(g, tasks.find((t) => t.id === g.task), decisions))), picker = gates.length ? pickerOf(dir, all, env) : undefined;
   return gates.filter((g) => [me, ""].includes(picker(g)));
 }
 function ownGates(project, { native, chief } = {}, env = process.env) {
@@ -4232,10 +4289,11 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       const why = opt.why === undefined ? undefined : [cell(opt.why), opt.chief && `abandoned by ${opt.chief}`].filter(Boolean).join(" · ");
       if (id === "set") {
         const before = { tasks, runs: read(dir, "runs"), decisions: read(dir, "decisions") };
-        const planned = planTaskChanges(before, task.id, more, now(), { ...Object.fromEntries(["findings", "ledger", "gates", "milestones", "releases"].map((t) => [t, read(dir, t)])), maxRounds: config(env, dir).max_rounds, arena: config(env, dir).arena, why, reason: cell(opt.why ?? ""), chief: opt.chief, project, env });
+        const facts = { ...Object.fromEntries(["findings", "ledger", "gates", "milestones", "releases"].map((t) => [t, read(dir, t)])), maxRounds: config(env, dir).max_rounds, arena: config(env, dir).arena, why, reason: cell(opt.why ?? ""), chief: opt.chief, project, env };
+        const planned = githubMerge(dir, project, before, task.id, more, facts, env) ?? planTaskChanges(before, task.id, more, now(), facts);
         if (planned.same && ["tasks", "runs", "decisions"].every((t) => JSON.stringify(planned[t]) === JSON.stringify(before[t]))) return `${task.id} is ${task.state} already. Nothing changed.`;
         const merging = task.state !== "merged" && planned.task.state === "merged";
-        if (planned.walked.slice(1).includes("verified") || (planned.task.state === "verified" && planned.task.pr !== task.pr)) usersPartBar(project, planned.task, env);
+        if ((!planned.pull && planned.walked.slice(1).includes("verified")) || (planned.task.state === "verified" && planned.task.pr !== task.pr)) usersPartBar(project, planned.task, env);
         const page = evalPageBar(project, planned, more, env);
         if (page) planned.decisions.push({ at: now(), task: task.id, decision: `eval page PR ${page.pr}`, why: "task set" });
         if (JSON.stringify(planned.decisions) !== JSON.stringify(before.decisions)) write(dir, "decisions", planned.decisions);
@@ -4333,11 +4391,19 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       const why = cell(opt.why), held = task.state === "held" && task.hold === "round";
       if (opt.why !== undefined && opt.lead !== undefined) refuse(`only the chief gives an extra repair round, so a lead runs round ${task.id} with no --why. Nothing changed.`);
       if (!["reviewing", "verifying", "repairing"].includes(task.state) && !(held && why)) refuse(`${task.id} is ${task.state}. A repair starts from reviewing, verifying or repairing${held ? `, or from this round hold with round ${task.id} --why "<reason>" while autopilot is on` : ""}.`);
-      const fix = read(dir, "findings").filter((f) => f.task === task.id && f.status === "open" && f.triage === "fix" && f.severity !== "low");
+      const all = read(dir, "findings").filter((f) => f.task === task.id), last = roundKeys(task);
+      const fix = all.filter((f) => f.status === "open" && f.triage === "fix" && f.severity !== "low");
       const keys = fix.map((f) => f.key).sort().join(",");
       if (!keys) refuse(`${task.id} has no open findings marked fix that a round takes: a round takes only medium and high findings. ${POLISH}`);
       const round = Number(task.round) + 1;
       let limit = config(env, dir).max_rounds + extraOf(task), given;
+      const added = fix.filter((f) => !last.includes(f.key)), head = () => (task.branch ? branchTip(project, task.branch, env) : "");
+      if (added.length && takesCiFailure(logbookView(project, env), task) && added.every((f) => Number(f.round) === Number(task.round) && proofOf(dir, f, "fix", undefined, head))) {
+        const joins = added.map((f) => f.key).join(","), roles = [...new Set(all.filter((f) => last.includes(f.key)).map((f) => f.source))].sort().join(",");
+        task.keys = [...last, ...added.map((f) => f.key)].sort().join(",");
+        write(dir, "tasks", tasks);
+        return `${task.id} repairing · round ${task.round} of ${limit} · the CI failure ${joins} joined round ${task.round} · fix ${joins} · when CI passes on the repair's commit, close ${joins}, then move ${task.id} to reviewing: the next cycle, with ${roles}, confirms ${last.join(",")}`;
+      }
       if (round > limit) {
         const granted = why && round <= ROUND_CEILING && autopilotOf(dir, opt.chief, env);
         if (!granted && held) refuse(`${task.id} stays held: ${round > ROUND_CEILING ? `round ${round} is past the ${ROUND_CEILING} rounds that the chief may give` : "autopilot is off for this chief's session"}, so only the owner's gate gives round ${round}. Nothing changed.`);
@@ -4352,8 +4418,8 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         given = { at: now(), task: task.id, decision: `round ${round} given by ${opt.chief} on autopilot`, why };
       }
       const save = () => (write(dir, "tasks", tasks), given && write(dir, "decisions", [...read(dir, "decisions"), given]));
-      const last = roundKeys(task);
-      if (last.length && last.every((k) => keys.split(",").includes(k))) {
+      const cycled = last.filter((k) => !all.some((f) => f.key === k && joinedRound(task, f)));
+      if (last.length && (cycled.length ? cycled : last).every((k) => keys.split(",").includes(k))) {
         task.state = "replan";
         save();
         return `${task.id} replan: round ${round - 1} did not fix ${task.keys}. Attack the premise (read skills/principle-attack-the-premise/SKILL.md in the sage plugin's folder), then brief again.`;
@@ -4361,7 +4427,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       Object.assign(task, { state: "repairing", round, keys });
       save();
       const roles = [...new Set(fix.map((f) => f.source))].sort().join(",");
-      return `${task.id} repairing · round ${round} of ${limit} · fix ${keys} · after the repair's commit, move ${task.id} to reviewing: the next cycle confirms each fix, with ${roles} in it`;
+      return `${task.id} repairing · round ${round} of ${limit} · fix ${keys} · after the repair's commit and its CI, move ${task.id} to reviewing: the next cycle confirms each fix, with ${roles} in it`;
     }
     case "run": {
       const runs = read(dir, "runs");

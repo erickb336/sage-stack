@@ -55,15 +55,15 @@ $ sage finding triage T1 F-T1-3 dismiss --proof R5
 $ sage finding triage T1 F-T1-1 fix --proof R5
 → F-T1-1 open · fix · R3's verdict findings on <sha7>, cycle 1
 $ sage round T1
-→ T1 repairing · round 1 of 3 · fix F-T1-1 · after the repair's commit, move T1 to reviewing: the next cycle confirms each fix, with code-reviewer in it
+→ T1 repairing · round 1 of 3 · fix F-T1-1 · after the repair's commit and its CI, move T1 to reviewing: the next cycle confirms each fix, with code-reviewer in it
 $ sage run add T1 --role implementer --branch sage/t1-example
 → R6 running · implementer on T1
 > R6 sage:implementer
 < R6 done: none
 $ sage run done R6 --status done
-$ sage task T1 set state=reviewing
 $ wait T1 --ci
 → CI pass · PR 12 · <sha>
+$ sage task T1 set state=reviewing
 $ git rev-parse sage/t1-example
 → <sha>
 $ sage run add T1 --role code-reviewer

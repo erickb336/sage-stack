@@ -8,6 +8,8 @@ Send `autopilot on` alone while sage mode is on, or `sage mode and autopilot on`
 
 With autopilot on, a verified pull request merges after its clean cycles on the same commit: 1 for a tiny, small or fix task, 2 for a large task or a task with a risk flag (the `cycles.*` settings on the [limits page](limits.md#the-limits)). A tiny task without a risk flag or an arena has no review and no QA, so it needs only its checks. With autopilot off, the chief prepares the pull request, its head commit and its evidence, and you merge it.
 
+You can also merge a pull request on GitHub before sage is done with it. Tell the chief, and it runs `sage task <T> set state=merged`: when GitHub shows the pull request as merged into the default branch, the task is merged from any state but concluded, and its history says that sage did not check that merge, unless its last commit had passed sage's checks. When the pull request comes from the branch of another task, the chief also gives the reason why it counts.
+
 When autopilot turns on, sage checks once whether GitHub requires a pull request for the default branch. If not, the confirmation adds one warning line with the steps to turn that rule on.
 
 ## What a merge needs
@@ -35,7 +37,9 @@ Each review and QA run reports findings, each with a severity: high, medium or l
 | High, not shown again or with no proof | The chief decides. |
 | Low | It stays on the task's polish list, or moves to a follow-up task. It never starts a round. |
 
-A task has 3 repair rounds by default (`max_rounds`). After the last one, the task is held, and the chief asks you a [hold question](questions.md#a-hold-question). When CI fails on a head, the lead repairs it in a round too.
+A task has 3 repair rounds by default (`max_rounds`). After the last one, the task is held, and the chief asks you a [hold question](questions.md#a-hold-question).
+
+When CI fails on a head, the lead repairs it in a round too. When CI fails on the commit of a repair, the lead repairs that in the same round, once for each round.
 
 ## The push rules
 
