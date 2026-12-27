@@ -119,22 +119,23 @@ In *Naruto*, a sage stays still to gather natural energy, and sees more than in 
 
 ## The board
 
-On your Mac, the board shows what your agents do in all your projects. Send `show board` in a chief's chat and click the link, which also pairs your browser; an unpaired one only reads. Watch the [tour](docs/assets/board-tour.mp4) (50 seconds, sample data) or read the [guide](docs/guide/board.md).
+See what your agents do in all your projects, and answer their questions with one click.
 
-### What needs you?
-The question that holds up the work, with the next step and cost of each answer. One click answers it.
+<p>
+<picture>
+  <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme:dark)" srcset="docs/assets/board-still-dark.png">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/board-still-light.png">
+  <source media="(prefers-color-scheme: dark)" type="image/avif" srcset="docs/assets/board-story-dark.avif">
+  <source type="image/avif" srcset="docs/assets/board-story-light.avif">
+  <img alt="Sample data: a request becomes a card, agents move it across the board, you answer one question with a click, and it is merged." src="docs/assets/board-still-light.png" width="100%">
+</picture>
+</p>
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/board-needs.png"><img alt="A question with SAMPLE DATA, and the cost of each answer." src="docs/assets/board-needs-light.png" width="560"></picture>
+The other four pages answer your next questions:
 
-### What moves, and when is it done?
-Grey plans, blue builds, pink reviews, and amber waits for you. Stripes after "now" are the likely finish: a range from past tasks, not a promise.
+<p><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/board-tabs-still.png"><source media="(prefers-color-scheme: dark)" type="image/avif" srcset="docs/assets/board-tabs-dark.avif"><source type="image/avif" srcset="docs/assets/board-tabs-light.avif"><img alt="Sample data: what finishes next, what needs you, who does what, and what you got." src="docs/assets/board-tabs-still.png" width="100%"></picture></p>
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/board-moves.png"><img alt="Time lines with SAMPLE DATA: two tasks wait for you, three have a likely finish." src="docs/assets/board-moves-light.png" width="560"></picture>
-
-### Where is a task, and why does it wait?
-Its card says what it waits for: your answer, another task or an agent.
-
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/board-where.png"><img alt="Three columns with SAMPLE DATA: tasks, and why they wait." src="docs/assets/board-where-light.png" width="560"></picture>
+Send `show board` in a chief's chat and click the link. Watch the [tour](docs/assets/board-tour.mp4) (50 seconds, sample data) or read the [guide](docs/guide/board.md).
 
 ## Learn more
 
