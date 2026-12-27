@@ -38,7 +38,7 @@ const AGENT = {
 export const agentWord = role => AGENT[role]?.[0] ?? role;
 export const agentDoes = role => AGENT[role] ? `It ${AGENT[role][1]}.` : null;
 export const cap = text => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
-const MARKED = /(\*\*\*|\*\*|`+|(?<![\p{L}\p{N}])__(?!\w+__)|(?<![\p{L}\p{N}*])\*(?=[\p{L}\p{N}\p{Pi}"'(`_])|(?<![\p{L}\p{N}_])_(?!_))(?=\S)(.*?\S)\1(?![\p{L}\p{N}])/gu, LONG_LINE = 2000;
+const MARKED = /((?<!\/)\*{2,3}|`+|(?<![\p{L}\p{N}])__(?!\w+__)|(?<![\p{L}\p{N}*/])\*(?=[\p{L}\p{N}\p{Pi}"'(`_])|(?<![\p{L}\p{N}_])_(?!_))(?=\S)(.*?\S)(?!(?<=\/)\*)\1(?![\p{L}\p{N}])/gu, LONG_LINE = 2000;
 function unmarked(line) {
   if (line.length < LONG_LINE) line = line.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1");
   for (let before = null; before !== line && line.length < LONG_LINE;) { before = line; line = line.replace(MARKED, "$2"); }

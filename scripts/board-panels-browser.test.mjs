@@ -110,6 +110,98 @@ test("F-T1645-27, F-T1645-34: after the jump box opens a file, a task, an agent 
   assert.equal(await page.evaluate(() => document.activeElement.id), "main");
 });
 
+const onNeeds = async page => { await page.goto(page.url().replace(/#.*/, "#now")); await page.locator(".nav [data-bar=needs]").click(); await page.locator("#ask h2").waitFor(); }, asksIn = place => place.locator(".askq").allTextContents();
+function pagesOf(id, files) { for (const [name, text] of Object.entries(files)) { const file = join(process.env.SAGE_WORKTREES, SHOP, "pages", id, name); mkdirSync(join(file, ".."), { recursive: true }); writeFileSync(file, text); } }
+test("F-T1645-49, F-T1645-53: on Needs you from the bar, with no question in the address, a link and each kind of jump open their panel; Esc, Back and a reload work as on the other pages", async t => {
+  const f = await board(t, "each", { edit: release });
+  pagesOf("T9", { "notes.md": "# Sample notes\n" });
+  design("v1", "A list of sample rows.");
+  for (const [width, height] of [[1440, 900], [390, 844]]) {
+    const page = await open(t, f, { width, height }), link = page.getByRole("link", { name: "The task: Offline maps" });
+    await onNeeds(page);
+    for (const back of ["Escape", "u", "Back"]) {
+      await link.focus();
+      await page.keyboard.press("Enter");
+      await shows(page, "Offline maps");
+      assert.equal(await hashOf(page), `#needs?open=${q(key("T14"))}`);
+      if (back === "Back") await page.goBack(); else await page.keyboard.press(back);
+      await closed(page);
+      assert.deepEqual([await hashOf(page), await link.evaluate(one => one === document.activeElement)], ["#needs", true], `${width} px, ${back}`);
+    }
+    for (const [words, name, title] of [["Checkout fix", /^Checkout fix/, "Checkout fix"], ["Checkout fix lead", /^Lead/, "Lead"], ["M1", /^Checkout,/, "Checkout"], ["1.0", /^◎ 1\.0/, "1.0"], ["notes.md", /^notes\.md/, "notes.md"], ["Shared lists design", /^Design/, "Design of Shared lists"]]) {
+      await jumpTo(page, words, name);
+      await shows(page, title);
+      await page.reload();
+      await shows(page, title);
+      await page.keyboard.press("Escape");
+      await closed(page);
+      assert.equal(await hashOf(page), "#needs", `${width} px, ${words}`);
+    }
+  }
+});
+
+test("F-T1645-53: under a file on Needs you stand the answers of the question that waits for it, and of no other; a digit never answers the question behind a panel", async t => {
+  const f = await board(t, "each"), asks = "Can a viewer copy a shared list into their own lists?", ofShared = `#needs?q=${q(key("G5"))}`;
+  pagesOf("T5", { "plan.md": "# The plan\n" });
+  pagesOf("T9", { "notes.md": "# Sample notes\n" });
+  design("v1", "A list of sample rows.");
+  const page = await openPaired(t, f, SHOP, ofShared), posts = [], go = async hash => { await page.evaluate(to => { location.hash = to; }, hash); await panel(page).locator("h2").waitFor(); };
+  page.on("request", request => request.method() === "POST" && posts.push(request.url()));
+  for (const [thing, title] of [["T5/plan.md", "plan.md"], ["T5/designs/v1/screen.svg", "screen.svg"], ["design", "Design of Shared lists"]]) {
+    await go(`${ofShared}&open=${thing === "design" ? thing : q(key(thing))}`);
+    await shows(page, title);
+    await panel(page).locator(".askq").waitFor();
+    assert.deepEqual(await asksIn(panel(page)), [asks], thing);
+  }
+  await go(`#question?key=${q(key("G5"))}&open=${q("T9/notes.md")}`);
+  await shows(page, "notes.md");
+  assert.deepEqual(await asksIn(panel(page)), []);
+  await page.evaluate(to => { location.hash = to; }, ofShared);
+  await closed(page);
+  await jumpTo(page, "notes.md", /^notes\.md/);
+  await shows(page, "notes.md");
+  assert.deepEqual(await asksIn(panel(page)), []);
+  await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.press("1");
+  await page.keyboard.press("j");
+  assert.equal(await hashOf(page), `${ofShared}&open=${q(key("T9/notes.md"))}`);
+  assert.deepEqual(posts, []);
+  await page.keyboard.press("Escape");
+  await closed(page);
+  assert.equal(await hashOf(page), ofShared);
+  await go(`#needs?q=${q(key("G99"))}&open=${q(key("T9/notes.md"))}`);
+  await shows(page, "notes.md");
+  await go(`#needs?q=${q(key("G99"))}&open=design`);
+  await shows(page, "This task is not on the board");
+});
+
+test("F-T1645-53: with no project at work, the jump box opens a task on Needs you", async t => {
+  const page = await open(t, await board(t, "archived"), { hash: "#needs" });
+  await jumpTo(page, "Checkout fix", /^Checkout fix/);
+  await shows(page, "Checkout fix");
+  await page.keyboard.press("Escape");
+  await closed(page);
+  assert.equal(await hashOf(page), "#needs");
+});
+
+test("F-T1645-41, F-T1645-50: the jump box says that it looks for files until the board answers, and asks again by itself", async t => {
+  const f = await board(t, "each"), page = await open(t, f, { hash: "#work" }), looking = page.locator("p.none-found", { hasText: "Looking for files…" }), nothing = page.getByText("Nothing matches.");
+  pagesOf("T9", { "zebra.md": "# Sample\n" });
+  let ready = false;
+  await page.route("**/app/find?**", route => ready ? route.continue() : route.fulfill({ status: 503, body: "" }));
+  await page.keyboard.press("/");
+  const refused = page.waitForResponse(answer => answer.status() === 503);
+  await page.getByRole("combobox").fill("zebra");
+  await refused;
+  await looking.waitFor();
+  assert.equal(await nothing.count(), 0);
+  ready = true;
+  await page.getByRole("option", { name: /^zebra\.md/ }).waitFor();
+  await page.getByRole("combobox").fill("zebra crossing");
+  await nothing.waitFor();
+  assert.equal(await looking.count(), 0);
+});
+
 test("F-T1645-16, F-T1645-39, F-T1645-17: the back button names the release and the role of an ended agent, and an ended agent has its chief", async t => {
   const f = await board(t, "each", { edit: release }), page = await open(t, f, { hash: "#work" }), up = page.locator("dialog .up");
   await jumpTo(page, "1.0", /^◎ 1\.0/);

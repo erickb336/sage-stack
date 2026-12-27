@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CopyButton } from "./actions.jsx";
 import { RestoreButton } from "./archive.jsx";
-import { DESIGN, listLink, placeOfItem } from "./address.js";
+import { DESIGN, listLink, opened, placeOfItem } from "./address.js";
 import { Ask, SentLine, UndoButton, Unsent, bare, subjectOf, unsentOf, useNeedsLink } from "./answers.jsx";
 import { isAnswers, useGate } from "./gate.jsx";
-import { Material, designOf } from "./material.jsx";
+import { Material, designOf, isMaterial } from "./material.jsx";
 import { Calm, Waits } from "./now.jsx";
 import { Side } from "./side.jsx";
 import { controlsShown, inWords, readLink } from "./task.jsx";
@@ -96,7 +96,8 @@ export function Needs({ page, facts, all, project, q, open: asked, elsewhere, th
   const live = items.find(item => item.key === key) ?? facts.asking.find(item => item.key === key), writes = draft?.item.key === key, item = live ?? (writes ? draft.item : undefined), need = item?.say ? null : item?.need, asks = need?.gate || key && !item;
   const { gate, problem, full } = useGate(asks ? key : null, `${all.at} ${!!live}`, writes ? draft.text : null, text => setDraft(text === null ? null : { item, text })), about = item ? item.about : gate?.task.key, task = facts.tasks.get(about);
   const archived = all.projects.find(entry => entry.archived && entry.key === (item ?? task)?.project);
-  const design = gate && designOf(gate), open = asked === DESIGN ? gate && (design ? placeOfItem(gate, design) : `${gate.task.key}/${DESIGN}`) : asked;
+  const reading = asks && full.reading, design = gate && designOf(gate), open = asked !== DESIGN || !q ? asked : gate ? design ? placeOfItem(gate, design) : `${gate.task.key}/${DESIGN}` : reading ? null : asked;
+  const waitsForIt = q && open && opened(open).thing && (reading || gate && isMaterial(gate, open));
   const told = !live && gate && (gate.answer || gate.answered) && <Answered gate={gate} archived={archived} />;
   const sent = all.answered.filter(item => !project || item.project === project), unsent = unsentOf(all, live ? [key] : []), under = stacked && !unsent.length && sent.find(item => item.key === last);
   useEffect(() => { if (q && key !== q) side.move(link({ q: key })); }, [q, key]);
@@ -122,10 +123,10 @@ export function Needs({ page, facts, all, project, q, open: asked, elsewhere, th
       <Group name="Problems">{problems.map(item => row(item, item.say, "rd"))}</Group>
       <Group name="Answered, the chief picks it up">{sent.filter(item => item !== under).map(item => <li key={item.key}><SentLine item={item} all={all} /></li>)}</Group>
     </section>}
-    {(about || gate?.material.items.length > 0) && !(asks && full.reading) && <Material gate={gate} q={key} about={about} isTask={!!task} subject={task ? controlsShown(task.name) : item && subjectOf(all, need ?? item.need ?? {})}>{gate?.material.items.length ? "To read first" : "Look closer"}</Material>}
-    {open && key === q && <Side open={open} facts={facts} all={all} side={side} now={now} theme={theme} question={<>
-      {need && <div className="askbox" data-nav><p className="askq">{inWords(gate?.message?.title ?? questionText(need, item.task))}</p><Ask need={need} archived={!!archived} full={full} /></div>}
+    {(about || gate?.material.items.length > 0) && !reading && <Material gate={gate} q={key} about={about} isTask={!!task} subject={task ? controlsShown(task.name) : item && subjectOf(all, need ?? item.need ?? {})}>{gate?.material.items.length ? "To read first" : "Look closer"}</Material>}
+    {open && (!q || key === q) && <Side open={open} facts={facts} all={all} side={side} now={now} theme={theme} question={waitsForIt ? <>
+      {gate && need && <div className="askbox" data-nav><p className="askq">{inWords(gate.message?.title ?? questionText(need, item.task))}</p><Ask need={need} archived={!!archived} full={full} /></div>}
       {told}
-    </>} />}
+    </> : null} />}
   </div>;
 }

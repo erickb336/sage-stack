@@ -87,7 +87,7 @@ export function App() {
   const everywhere = useMemo(() => facts && nowOf(facts), [facts]), here = useMemo(() => project ? nowOf(facts, project.key) : everywhere, [everywhere, project?.key]);
   const questions = everywhere?.questions.length ?? 0, problems = everywhere?.problems.length ?? 0;
   useReadAhead(everywhere?.questions);
-  useKeys(open && all && path !== "needs" ? { ...side, key: open } : null);
+  useKeys(open && all ? { ...side, key: open } : null);
   useEffect(() => { document.title = `${questions ? `(${questions}) ` : ""}${page.name} · sage board`; }, [questions, page.name]);
   if (stopped) return <Stopped at={stopped} />;
   if (held) return null;
@@ -122,7 +122,7 @@ export function App() {
           {body}
         </main>
       </div>
-      {open && all && path !== "needs" && <Side open={open} beside={beside} facts={facts} all={all} side={side} now={now} theme={theme} />}
+      {open && all && (path !== "needs" || start) && <Side open={open} beside={beside} facts={facts} all={all} side={side} now={now} theme={theme} />}
       <Panel all={all} facts={facts} page={everywhere} path={path} view={page.view} theme={theme} flip={flip} now={now} />
     </Filter.Provider></LinkLost.Provider>
   );

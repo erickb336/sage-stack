@@ -210,12 +210,13 @@ test("T1631 finding 12: a release shows with its milestones and its other tasks,
   assert.equal(facts.releaseOf({ key: `${BOOK}/T999` }), null);
 });
 
-test("T1631 findings 7, 9, 11: a recorded text shows its words, with no Markdown marks and no written line break", () => {
+test("T1631 findings 7, 9, 11, F-T1645-46: a recorded text shows its words, with no Markdown marks and no written line break; a file pattern keeps its signs", () => {
   for (const [text, words] of [
     ["**Bold** words and `code`", "Bold words and code"], ["Refused:\\n- F-1 is open\\n- F-2 is open", "Refused:\n- F-1 is open\n- F-2 is open"], ["# A heading\ntext", "A heading\ntext"],
     ["[the page](https://example.com/a_b)", "the page"], ["snake_case_name and 2 * 3 * 4", "snake_case_name and 2 * 3 * 4"], ["", ""],
     ["Delete *.log,*.tmp in the build folder?", "Delete *.log,*.tmp in the build folder?"], ["Remove __init__ and __main__?", "Remove __init__ and __main__?"], ["Check src/*.js and lib/*.js", "Check src/*.js and lib/*.js"], ["`*.log` and `__init__`", "*.log and __init__"],
     ["__Bold words__, *one* word, _two_ and ***three***", "Bold words, one word, two and three"], ["**.env** and *\"quoted\"*", ".env and \"quoted\""],
+    ...["Delete packages/**/dist and plugins/**/dist?", "Delete cache/*old and logs/*?", "Delete src/*_test.js and lib/*_test.js?", "Delete **/dist and lib/**?"].map(text => [text, text]), ["**/app/start** and `src/`", "/app/start and src/"],
   ]) assert.equal(plainWords(text), words, text);
 });
 

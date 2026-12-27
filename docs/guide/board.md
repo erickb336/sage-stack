@@ -146,7 +146,8 @@ A design is one row, "Design", and it opens with its versions side by side.
 - **A number** such as `T32`, `32` or `PR 28` puts that task first. `M2` finds that milestone, `R12` that agent, and `1.0` that release.
 - **The arrow keys** choose a row, and Enter opens it.
 - **More than 9 matches:** a line says how many there are. Type more to find the others.
-- **Esc** closes the box and brings you back. When the box opened something, Esc or Back closes that too, and the focus returns to where you were before the box.
+- **"Looking for files…"** stands in the box while the board still looks and nothing else matches.
+- **Esc** closes the box and brings you back. When the box opened something, Esc or Back closes that too, and the focus returns to where you were before the box. If a panel was open below the box, Back returns to it, and Esc closes all of them and goes to the page.
 
 ### Keys and small screens
 
@@ -252,7 +253,7 @@ The line at the top names the milestone and the release of the task. A click ope
 
 <img alt="The report of a code reviewer open in the panel over the page Work, with SAMPLE DATA: its result, then its findings, and the link Open in its own tab." src="../assets/board-file.png" width="100%">
 
-A file opens in the panel too: from a task, an agent, a question or the jump box. The button at the top left goes back to where you were, for example "‹ Sample shared limits". When a question waits for the file, its answers stand under it.
+A file opens in the panel too: from a task, an agent, a question or the jump box. The button at the top left goes back to where you were, for example "‹ Sample shared limits". When you open it from the question that waits for it, the answers stand under it.
 
 - **A brief, a report or a Markdown page** opens as text, with its parts.
 - **A page in HTML, a prototype, a picture or a text file** opens as it is. A prototype has the name of its version, for example "Version 2 prototype".
