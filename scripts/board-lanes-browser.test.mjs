@@ -11,6 +11,7 @@ const at = (id, thing = "/agents") => `#work?open=${encodeURIComponent(`shared/$
 const panel = page => page.locator(".side"), rows = page => panel(page).locator("[data-lane]"), lanes = page => panel(page).locator("a.lane"), leads = page => panel(page).locator("button.lead");
 const flat = texts => texts.map(text => text.replace(/\s*\n\s*/g, " | ").trim());
 const said = async page => flat(await rows(page).locator(".hd").allInnerTexts());
+const widths = page => panel(page).locator(".lt i").evaluateAll(all => all.map(bar => Math.round(bar.getBoundingClientRect().width)));
 const focused = page => page.evaluate(() => document.activeElement.dataset.lane ?? document.activeElement.textContent);
 const focusIs = (page, lane) => page.waitForFunction(id => document.activeElement.dataset.lane === id, lane);
 const timeline = async (t, id, view = {}) => { const f = await board(t, "lanes"), page = await open(t, f, { hash: at(id), ...view }); await panel(page).locator(".lanes, h2 + p").first().waitFor(); return { f, page }; };
@@ -37,13 +38,14 @@ test("T1640: a lane says when its agent failed, is blocked, asked a question, wa
   assert.deepEqual(await said(page), ["Engineering checker | 12 min", "Lead 1 | 2 h 0 min", "Builder | 54 min", "Builder | ! failed · 42 min", "Lead 2 | at work · 6 h 0 min", "Builder | blocked · 54 min", "Designer · candidate A | 30 min", "Tester | ended with a question · 12 min", "Security reviewer | end not recorded", "Code reviewer | waits for a free place"]);
   const bars = await lanes(page).evaluateAll(all => all.map(lane => lane.querySelectorAll(".lt i").length));
   assert.deepEqual(bars, [1, 1, 1, 1, 1, 1, 1, 1, 1, 0], "an agent that waits for a place has no time yet");
+  assert.equal((await widths(page)).at(-1), 4, "with no end time, only the start has a mark");
 });
 
-test("T1640: an agent that stopped with no report says so in its lane, and its bar does not go on", async t => {
+test("T1640: an agent that stopped with no report says so in its lane, and only its start has a mark", async t => {
   const page = await open(t, await board(t, "flags"), { hash: `#work?open=${encodeURIComponent("shared/sample-notes-6b1c2d/T1/agents")}` });
   await panel(page).getByText("2 agents under 1 lead.").waitFor();
   assert.deepEqual(await said(page), ["Lead | ! stopped with no report", "Security reviewer | ! stopped with no report"]);
-  assert.deepEqual([await panel(page).locator(".lt i.None").count(), await panel(page).locator(".axis span").last().textContent()], [2, "01:00"], "the board knows only when each one started");
+  assert.deepEqual([await widths(page), await panel(page).locator(".axis span").last().textContent()], [[4, 4], "01:00"], "the board knows only when each one started");
 });
 
 test("T1640 with the keyboard only: the lanes are one Tab stop, the arrow keys move, Enter opens the agent, Back returns to its lane, and Esc returns to the card", async t => {

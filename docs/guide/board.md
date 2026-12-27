@@ -257,7 +257,7 @@ The line at the top names the milestone and the release of the task. A click ope
 In the panel of a task, a click on "See each agent" opens **Agents over time**. It shows who worked on the task, and when.
 
 - **Each agent has one line** with its role, how long it worked, and a bar at its time. The helpers stand under the lead that was at work when they started. An agent that started with no lead at work stands alone.
-- **The words of the line** say when an agent is at work, failed, is blocked, ended with a question, waits for a free place, or has no end time in the records.
+- **The words of the line** say when an agent is at work, failed, is blocked, ended with a question, waits for a free place, or has no end time in the records. With no end time, only its start has a mark.
 - **"Repair 1"** stands above the agents of the first repair round, and so on for each round.
 - **A task with more than 12 agents** has one line for each lead, with the newest open. A click on a lead opens and closes its agents. The page shows 20 of them, and "Show more" shows the rest.
 - **A click on an agent** opens it. Back returns to its line.

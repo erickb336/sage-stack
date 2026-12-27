@@ -25,8 +25,8 @@ function Scale({ from, to, labels, children }) {
 }
 function Bars({ runs, from }) {
   return <span className="lt">{drawn(runs).map(run => {
-    const to = time(run.ended), known = to !== null || works(run);
-    return <i key={run.id} className={known ? markOf(run) : "None"} style={{ "--a": (time(run.started) - from) / MINUTE, ...to !== null && { "--b": (to - from) / MINUTE } }} />;
+    const start = time(run.started), to = time(run.ended) ?? (works(run) ? null : start);
+    return <i key={run.id} className={markOf(run)} style={{ "--a": (start - from) / MINUTE, ...to !== null && { "--b": (to - from) / MINUTE } }} />;
   })}</span>;
 }
 

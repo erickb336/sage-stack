@@ -35,12 +35,14 @@ export function wentOf(tasks, at) {
   const projects = new Map(), ended = tasks.filter(task => !task.moved && ["merged", "concluded", "abandoned"].includes(task.state) && task.completedAt > at - WENT_DAYS * DAY && task.completedAt <= at).sort((a, b) => b.completedAt - a.completedAt);
   for (const task of ended) {
     const went = projects.get(task.group) ?? projects.set(task.group, { key: task.group, tasks: 0, led: 0, again: 0, newest: [], agents: 0, timed: 0, helped: 0, ms: 0, alone: 0, tokens: new Map() }).get(task.group);
-    const runs = task.runs.filter(run => run.status !== "queued"), leads = runs.filter(run => run.role === "lead"), helpers = runs.filter(run => run.role !== "lead").map(whole).filter(Boolean);
-    went.tasks++; went.agents += runs.length; went.timed += runs.filter(whole).length;
+    const runs = task.runs.filter(run => run.status !== "queued"), leads = [], helpers = [];
+    for (const run of runs) (run.role === "lead" ? leads : helpers).push(whole(run));
+    const ledIn = leads.filter(Boolean), helpedIn = helpers.filter(Boolean);
+    went.tasks++; went.agents += runs.length; went.timed += ledIn.length + helpedIn.length;
     if (leads.length) went.led++;
     if (leads.length > 1 && went.again++ < NEWEST) went.newest.push(task.key);
-    for (const [from, to] of leads.map(whole).filter(Boolean)) {
-      const beside = union(helpers.filter(([start, end]) => start < to && end > from));
+    for (const [from, to] of ledIn) {
+      const beside = union(helpedIn.filter(([start, end]) => start < to && end > from));
       if (!beside.length) continue;
       went.helped++; went.ms += to - from; went.alone += lengthOf(without([[from, to]], beside), from, to);
     }
