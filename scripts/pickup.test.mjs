@@ -594,7 +594,7 @@ test("T1581: the old commands are gone, and each names sage pickup; an old takeo
 
 for (const [name, other] of [["Claude and Codex", codex], ["two Claude sessions", claude]]) test(`T1589: ${name}: the list never offers a task that the owner said to wait with, whoever wrote the words, until the session that has it ends the wait`, (t) => {
   at(t, 0);
-  const s = two(t, other), { w, c1, c2 } = s, day = `on ${ran(0).slice(0, 10)} UTC`, SAYS = "wait with this one", why = (words = SAYS) => `the owner said "${words}" ${day}, so it waits for the owner's word`;
+  const s = two(t, other), { w, c1, c2 } = s, day = (minute) => `on ${ran(minute).slice(0, 10)} UTC`, SAYS = "wait with this one", why = () => `the owner said "${SAYS}" ${day(0)}, so it waits for the owner's word`;
   const free = () => [...c2("pickup").matchAll(/^\d+\. (T\d+)/gm)].map((m) => m[1]), line = (id) => c2("pickup").split("\nNot free yet:\n")[1]?.split("\n").find((l) => l.startsWith(`- ${id} "`)), minutes = (n) => { at(t, n); s.alive("C1", "C2"); };
   for (const title of ["its own session heard it", "another session heard it", "a note of another session", "nobody has it", "not started"]) s.add(c1, title);
   for (const id of ["T1", "T2", "T3", "T4"]) w.set("tasks", id, { state: "building" });
@@ -625,7 +625,7 @@ for (const [name, other] of [["Claude and Codex", codex], ["two Claude sessions"
   const long = "x".repeat(299) + "\u{1F438}tail";
   c1("log", "T2", "and then wait", ...NOTE);
   c1("log", "T2", long, ...NOTE);
-  assert.ok(line("T2").includes(`the owner said "and then wait" ${day} and "${"x".repeat(299)}\u{1F438}…" ${day}, so it waits`), `${line("T2")}: each open note, at most 300 characters of it`);
+  assert.ok(line("T2").includes(`the owner said "and then wait" ${day(75)} and "${"x".repeat(299)}\u{1F438}…" ${day(75)}, so it waits`), `${line("T2")}: each open note, at most 300 characters of it`);
 });
 
 for (const [name, other] of [["Claude and Codex", codex], ["two Claude sessions", claude]]) test(`F-T1589-24: ${name}: a session that follows the refusal of a take passes on "make the button blue", and the task stays free under today's rules`, (t) => {
@@ -671,9 +671,11 @@ test("T1589: the rows and questions of an older sage's takeover are plain text: 
   merging(w, { C1: claude }, { C1: c1 }).cycle("C1");
   c1("gate", "add", "T1", "--question", "Ship it?", "--options", "yes|no", "--recommend", "yes", "--message", QUESTION);
   w.set("gates", "G1", { kind: "replace", chief: "C1", options: "approve|decline", recommendation: "approve", question: ASK });
+  for (const mark of [NOTE, DONE]) c1("log", "T1", "a wait that ended", ...mark);
   const file = join(w.dir, "decisions.tsv"), text = readFileSync(file, "utf8"), cols = text.split("\n")[0].split("\t"), time = ran(1);
   const rows = [{ task: "T1", decision: `${ASK} → approve`, why: "the user's answer" }, { task: "", decision: "pick-up from C2 to C1", why: "pick-up", handover: JSON.stringify({ from: "C2", to: "C1", tasks: ["T9"], lost: ["R1"], gates: [] }) }, { task: "T1", decision: "a damaged cell", why: "w", handover: "{" }];
   writeFileSync(file, text + rows.map((r) => cols.map((c) => ({ at: time, ...r })[c] ?? "").join("\t") + "\n").join(""));
+  assert.deepEqual(w.rows("decisions").slice(-3).map((d) => d.handover ?? ""), rows.map((r) => r.handover ?? ""), "the old typed cell and the damaged cell are in the logbook");
   assert.equal(merging(w, { C1: claude }, { C1: c1 }).check("C1"), CLEAN);
   assert.ok(claude.sage(["log", "T1", "--project", w.project], w.env).includes(`${ASK} → approve`));
   assert.match(c1("pickup"), /^No task is free now\./);
