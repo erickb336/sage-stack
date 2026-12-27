@@ -3,20 +3,21 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { record } from "./board-clip.mjs";
+import { CLIPS, record } from "./board-clip.mjs";
 import { LENS, STAGE, STAGE_PAGE, drawStage } from "./board-clip-stage.mjs";
 import { requireBrowser } from "./browser-prerequisite.mjs";
 
 const chromium = requireBrowser();
 
-test("T1664: the clip still films the real board from the request to Merged, and its last frame equals its first, so the loop has no cut", async t => {
-  const frames = tempDir("sage-clip-story-", t), count = await record({ film: "story", theme: "dark", frames, fps: 6 });
-  const files = readdirSync(frames).sort(), bytes = files.map(name => readFileSync(join(frames, name)));
-  assert.equal(files.length, count);
-  assert.ok(count / 6 >= 10 && count / 6 <= 20, `the clip is ${count / 6} s long`);
-  assert.ok(bytes.at(-1).equals(bytes[0]), "the last frame equals the first");
-  assert.ok(new Set(bytes.map(file => file.toString("base64"))).size > count / 2, "the board moves");
-});
+for (const [name, shows] of [["story", "the request from its card to Merged"], ["tabs", "the pages Now, Needs you, Agents and Results"]])
+  test(`T1664, T1665: the ${name} clip still films the real board (${shows}), and its last frame equals its first, so the loop has no cut`, async t => {
+    const clip = CLIPS[name], frames = tempDir(`sage-clip-${name}-`, t), count = await record({ clip, ...clip.files[`board-${name}-dark.avif`], frames, fps: 6 });
+    const files = readdirSync(frames).sort(), bytes = files.map(name => readFileSync(join(frames, name)));
+    assert.equal(files.length, count);
+    assert.ok(count / 6 >= 10 && count / 6 <= 20, `the clip is ${count / 6} s long`);
+    assert.ok(bytes.at(-1).equals(bytes[0]), "the last frame equals the first");
+    assert.ok(new Set(bytes.map(file => file.toString("base64"))).size > count / 2, "the board moves");
+  });
 
 test("T1664: an agent whose card goes past the right edge keeps its pointer and its name inside the window", async () => {
   const browser = await chromium.launch();

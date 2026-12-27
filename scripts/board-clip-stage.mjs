@@ -3,8 +3,8 @@ export const STAGE = { width: 830, height: 522 };
 export const LENS = { x: 24, y: 20 + BAR, width: 782, height: 782 * APP.height / APP.width };
 const FONT = `ui-sans-serif,-apple-system,"Segoe UI",system-ui,sans-serif`;
 const LOOK = {
-  dark: { bg: "radial-gradient(120% 130% at 22% 0%,#3d4c78 0%,#28335a 42%,#171d38 100%)", bar: "#15171d", line: "rgba(255,255,255,.13)", text: "#a3a7b4", shadow: "0 40px 90px rgba(4,6,18,.6),0 8px 24px rgba(4,6,18,.45)", pill: "#0d0f16", ink: "#f2f3f7", dim: "#a9aebf", edge: "rgba(255,255,255,.14)" },
-  light: { bg: "radial-gradient(120% 130% at 22% 0%,#dfe8f8 0%,#c3d2ec 48%,#a9bde0 100%)", bar: "#fbfbfd", line: "rgba(20,24,40,.14)", text: "#565c6b", shadow: "0 40px 90px rgba(38,56,102,.34),0 8px 24px rgba(38,56,102,.2)", pill: "#ffffff", ink: "#14161d", dim: "#565c6b", edge: "rgba(20,24,40,.12)" },
+  dark: { bg: "radial-gradient(120% 130% at 22% 0%,#3d4c78 0%,#28335a 42%,#171d38 100%)", bar: "#15171d", line: "rgba(255,255,255,.13)", text: "#a3a7b4", shadow: "0 40px 90px rgba(4,6,18,.6),0 8px 24px rgba(4,6,18,.45)", pill: "#0d0f16", ink: "#f2f3f7", name: "rgba(255,255,255,.17)", dim: "#a9aebf", edge: "rgba(255,255,255,.14)" },
+  light: { bg: "radial-gradient(120% 130% at 22% 0%,#dfe8f8 0%,#c3d2ec 48%,#a9bde0 100%)", bar: "#fbfbfd", line: "rgba(20,24,40,.14)", text: "#565c6b", shadow: "0 40px 90px rgba(38,56,102,.34),0 8px 24px rgba(38,56,102,.2)", pill: "#ffffff", ink: "#14161d", name: "rgba(20,24,40,.1)", dim: "#565c6b", edge: "rgba(20,24,40,.12)" },
 };
 export const STAGE_PAGE = theme => { const c = LOOK[theme]; return `<!doctype html><meta charset="utf-8"><style>
   *{box-sizing:border-box}html,body{margin:0;overflow:hidden}
@@ -17,6 +17,7 @@ export const STAGE_PAGE = theme => { const c = LOOK[theme]; return `<!doctype ht
   #app{display:block;width:${APP.width}px;height:${APP.height}px;border:0}
   .pill{position:absolute;bottom:11px;height:32px;display:flex;align-items:center;padding:0 13px;border-radius:15px;background:${c.pill};border:1px solid ${c.edge};white-space:nowrap}
   #cap{left:50%;font-size:16px;font-weight:550;color:${c.ink}}
+  #cap b{margin:0 10px 0 -7px;padding:3px 11px 4px;border-radius:11px;font-weight:650;background:${c.name}}
   #tag{right:24px;font-size:12px;color:${c.dim};height:24px;bottom:15px;padding:0 10px}
   #crew,#ring,.pill{pointer-events:none}
   .who{position:absolute;left:0;top:0;transform-origin:0 0;filter:drop-shadow(0 2px 5px rgba(0,0,0,.35))}
@@ -27,7 +28,8 @@ export const STAGE_PAGE = theme => { const c = LOOK[theme]; return `<!doctype ht
 export function drawStage(st) {
   const el = id => document.getElementById(id), { cam } = st;
   el("world").style.transform = `translate(${cam.tx}px,${cam.ty}px) scale(${cam.s})`;
-  el("cap").textContent = st.cap.text;
+  const [, pageName = "", says] = /^(.+?): (.+)$/.exec(st.cap.text) ?? [, "", st.cap.text];
+  el("cap").replaceChildren(...[["b", pageName], ["span", says]].filter(([, text]) => text).map(([tag, textContent]) => Object.assign(document.createElement(tag), { textContent })));
   el("cap").style.cssText = `opacity:${st.cap.a};transform:translate(-50%,${(1 - st.cap.a) * 6}px)`;
   const at = p => ({ x: cam.tx + p.x * cam.s, y: cam.ty + p.y * cam.s });
   const inWindow = p => ({ ...p, x: Math.min(p.x, el("lens").clientWidth - 24) });
@@ -76,7 +78,6 @@ export function installFilmInBoardPage() {
     },
     dissolve(t, dur) { clean(); const old = document.querySelector(".app").cloneNode(true); old.style.cssText = "position:absolute;inset:0;z-index:40;pointer-events:none;background:var(--bg)"; old.inert = true; for (const card of old.querySelectorAll("[data-task]")) card.removeAttribute("data-task"); for (const kan of old.querySelectorAll(".kan, .kcol")) kan.classList.add("old"); document.body.append(old); veil = { t, dur, old }; },
     closePanel(t) { slide = { t, from: 0, to: 1 }; },
-    where(key) { clean(); const card = cards().find(node => node.dataset.task === key); return card && box(card); },
     draw(t) {
       clean();
       const live = new Map(cards().map(card => [card.dataset.task, card])), seen = [], places = new Map([...live].map(([key, card]) => [key, box(card)]));

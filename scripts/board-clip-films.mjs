@@ -5,11 +5,12 @@ import { HERO } from "./fixtures/board-clip-data.mjs";
 const ease = p => curve(Math.min(1, Math.max(0, p)));
 const CREW = { planner: { name: "planner", tone: "#6d7590" }, builder: { name: "builder", tone: "#2f7bd8" }, reviewer: { name: "reviewer", tone: "#c2417a" }, chief: { name: "chief", tone: "#0f8a73" } };
 
-const FIT = LENS.width / APP.width, WHOLE = { x: APP.width / 2, y: APP.height / 2, z: 1 };
+const FIT = LENS.width / APP.width;
+export const WHOLE = { x: APP.width / 2, y: APP.height / 2, z: 1 };
 const inside = (at, size, z) => Math.min(size - size / 2 / z, Math.max(size / 2 / z, at));
 const place = ({ x, y, z }) => ({ s: FIT * z, tx: LENS.width / 2 - inside(x, APP.width, z) * FIT * z, ty: LENS.height / 2 - inside(y, APP.height, z) * FIT * z });
 
-function director({ page, board, book, fps, shot }) {
+export function director({ page, board, book, fps, shot }) {
   const st = { t: 0, cam: place(WHOLE), cap: { text: "", a: 0 }, you: { x: 520, y: 480, a: 0, press: false, label: "you" }, ring: null };
   let camera = { ...WHOLE }, moves = {}, pointer = null, caption = null;
   const tick = async () => {
@@ -55,7 +56,7 @@ function director({ page, board, book, fps, shot }) {
 
 const START = { "Order tracking": { step: "review", ago: 34 }, "Faster checkout": { step: "build", ago: 28, pr: "" }, "Split the costs": { step: "plan", ago: 19 } };
 
-async function story(context) {
+export async function story(context) {
   const d = director(context), { board, page, book, onAnswer } = context, who = name => ({ who: CREW[name] });
   onAnswer(() => book.set({ [HERO]: { step: "answered" } }));
   await d.play(0.1);
@@ -117,10 +118,8 @@ async function story(context) {
   await d.play(0.85);
 }
 
-async function still(context) {
+export async function still(context) {
   const d = director(context);
   await d.change({ "Order tracking": { step: "done", ago: 2 }, [HERO]: { step: "ask" } }, { still: true });
   d.say("One question needs you"); await d.play(0.6);
 }
-
-export const FILMS = { story, still };

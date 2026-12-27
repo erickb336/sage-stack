@@ -175,15 +175,15 @@ export function noonZone(now) {
   return `Etc/GMT${hours > 0 ? "-" : "+"}${Math.abs(hours)}`;
 }
 
-export async function filmBoard({ browserPath = process.env.BOARD_BROWSER_PATH, writeSample, server: options }, film) {
+export async function filmBoard({ browserPath = process.env.BOARD_BROWSER_PATH, now = new Date(), writeSample, server: options }, film) {
   const { chromium } = createRequire(import.meta.url)("playwright");
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-film-")));
-  const saved = Object.fromEntries(["SAGE_HOME", "SAGE_SHARED_HOME", "SAGE_WORKTREES"].map(name => [name, process.env[name]]));
-  for (const name of Object.keys(saved)) process.env[name] = join(dir, name.toLowerCase());
+  const saved = Object.fromEntries(["TZ", "SAGE_HOME", "SAGE_SHARED_HOME", "SAGE_WORKTREES"].map(name => [name, process.env[name]])), timezoneId = noonZone(now);
+  for (const name of Object.keys(saved)) process.env[name] = name === "TZ" ? timezoneId : join(dir, name.toLowerCase());
   let browser, server;
   try {
     browser = await chromium.launch({ headless: true, ...(browserPath ? { executablePath: browserPath } : {}) });
-    const now = new Date(), sample = writeSample(dir, now.toISOString());
+    const sample = writeSample(dir, now.toISOString());
     const stateDir = join(dir, "board-state");
     mkdirSync(stateDir, { mode: 0o700 });
     server = quietBoard({
@@ -196,7 +196,7 @@ export async function filmBoard({ browserPath = process.env.BOARD_BROWSER_PATH, 
     const base = `http://127.0.0.1:${port}`, problems = [];
     const local = [dir, homedir(), ...[process.env.USER, process.env.LOGNAME].filter(name => name && name.length > 2)];
     const openBoard = async ({ theme, ...view }) => {
-      const context = await browser.newContext({ deviceScaleFactor: 1, ...view, colorScheme: theme, reducedMotion: "reduce", locale: "en-US", timezoneId: noonZone(now) });
+      const context = await browser.newContext({ deviceScaleFactor: 1, ...view, colorScheme: theme, reducedMotion: "reduce", locale: "en-US", timezoneId });
       await context.route("**/*", route => route.request().url().startsWith(`${base}/`) ? route.continue() : route.abort());
       await context.addInitScript(value => localStorage.setItem("board-theme", value), theme);
       const page = await context.newPage();
@@ -210,7 +210,7 @@ export async function filmBoard({ browserPath = process.env.BOARD_BROWSER_PATH, 
       refuseLocalText(text, local);
       if (problems.length) throw new Error(`the board page failed: ${problems.join("; ")}`);
     };
-    return await film({ browser, dir, base, now, sample, openBoard, checkFrame });
+    return await film({ browser, dir, base, now, sample, server, openBoard, checkFrame });
   } finally {
     await browser?.close();
     await server?.close();

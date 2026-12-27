@@ -131,6 +131,10 @@ See what your agents do in all your projects, and answer their questions with on
 </picture>
 </p>
 
+The other four pages answer your next questions:
+
+<p><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/board-tabs-still.png"><source media="(prefers-color-scheme: dark)" type="image/avif" srcset="docs/assets/board-tabs-dark.avif"><source type="image/avif" srcset="docs/assets/board-tabs-light.avif"><img alt="Sample data: what finishes next, what needs you, who does what, and what you got." src="docs/assets/board-tabs-still.png" width="100%"></picture></p>
+
 Send `show board` in a chief's chat and click the link. Watch the [tour](docs/assets/board-tour.mp4) (50 seconds, sample data) or read the [guide](docs/guide/board.md).
 
 ## Learn more

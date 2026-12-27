@@ -2,7 +2,7 @@ import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { TABLES, TASK_ADDED } from "../../packages/sage-core/logbook-fields.mjs";
 
-const HOUR = 3_600_000, MIN = 60_000;
+const MIN = 60_000;
 export const HERO = "Gift cards", QUESTION = "Can a gift card pay for shipping too?";
 const YES = "A: yes, the whole order", NO = "B: no, only the items";
 const BRIEF = `ROLE        Designer
@@ -25,7 +25,6 @@ const PROJECTS = {
 const STATE = { next: "framed", plan: "designing", ask: "awaiting-you", answered: "awaiting-you", build: "building", review: "reviewing", done: "merged" };
 const AGENTS = { plan: ["designer"], build: ["implementer"], review: ["code-reviewer", "qa"] };
 const PAST = ["Coupons", "Sign-in", "Saved carts", "Photo zoom", "Receipts", "Reviews", "Gift wrap", "Stock count", "Sale page", "Order notes", "Returns", "Store hours"];
-const SHA = "3f9c1ab27d5e4c60918a7b3e2d1f0c4a5b6978d1";
 
 export function clipLogbook(root, now) {
   const books = Object.fromEntries(Object.entries(PROJECTS).map(([folder, tasks]) => [folder, Object.fromEntries(Object.entries(tasks).map(([id, [name, step, ago, extra = {}]]) => [id, { name, step, ago, pr: "", ...extra }]))]));
