@@ -7,7 +7,7 @@ import { controlsShown, inWords } from "./task.jsx";
 import { dayOf, plural } from "./time.js";
 import { pathOf, useAnswer } from "./use-model.js";
 import { plain, useKept } from "./work.jsx";
-import { GUIDE_KINDS, NOT_COUNTED, NO_USE, agentWord, cap, guideNote, guideRequest, guideScope, guideTotal, noGuideUse } from "../../sage-core/state-words.mjs";
+import { GUIDE_KINDS, NOT_COUNTED, NO_USE, agentWord, cap, guideNote, guideRequest, guideScope, guideTotal, guideUsed, noGuideUse } from "../../sage-core/state-words.mjs";
 
 const ROWS = 6, ROLES = 3, FILTER_MAX = 80, KINDS = Object.keys(GUIDE_KINDS), CHIEF = "chief-of-staff";
 const LOOKS = { used: "used", uncounted: "uncounted", new: "new" }, lookOf = guide => LOOKS[guide.state] ?? "none", ORDER = ["used", "uncounted", "none", "new"];
@@ -99,8 +99,8 @@ function Request({ act, guide, use, open, side, up }) {
   return (
     <Frame open={open} side={side} up={up} name={act === "remove" ? "Remove it?" : "Update it?"}>
       <p>The board changes nothing. It writes this request, and you send it in a chief's chat.</p>
-      {act === "remove" && guide.used > 0 && <p className="rd">Agents still use it: {guide.used} {use.since ? `since ${dayOf(use.since)}` : "in 30 days"}.</p>}
-      <label className="grequest"><span className="lab">Your request. You can change it.</span><textarea value={text} rows={9} onChange={event => setText(event.target.value)} /></label>
+      {act === "remove" && guide.used > 0 && <p className="rd">Agents still use it. {guideUsed(guide, use, dayOf)}</p>}
+      <label className="grequest"><span className="lab">Your request. You can change it.</span><textarea value={text} rows={11} onChange={event => setText(event.target.value)} /></label>
       <div className="btns"><CopyButton text={text} className="b calm">Copy the request</CopyButton><button type="button" className="b" onClick={up.go}>Cancel</button></div>
     </Frame>
   );

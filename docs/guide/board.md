@@ -329,7 +329,7 @@ The view **Guides** shows what sage gives to its agents to read: the principles,
 | Not in use: no role gets it | A principle that is in no agent's start. |
 | Not in use: for rare work | sage knows the work that needs it, for example a task on a cloud. |
 | Not in use, and sage does not know why | Look at these first. |
-| Not counted yet | Only the chief or a Codex agent opens it, or agents start with it and the record does not count that. |
+| Not counted yet | Only the chief or a Codex agent opens it, or agents start with it and the record does not count that. A principle is here too when an agent that gets it worked, and no such agent has a record. |
 
 **What each agent starts with** is at the end of the page. A click on a role shows its whole start text.
 
@@ -338,6 +338,9 @@ The view **Guides** shows what sage gives to its agents to read: the principles,
 A click on a guide opens it in the panel: its use, who gets it at the start, the tasks that used it, and its text as an agent gets it. The text is that of the plugin that the board runs from, for Claude or for Codex.
 
 **Update it** and **Remove it** show when one of your projects is sage itself. Each one writes a request that you can change, copy and send in a chief's chat. The board changes nothing.
+
+- The request says how many agents have no record.
+- For a guide in use, **Update it** has a line for what you want to change.
 
 ### An agent
 

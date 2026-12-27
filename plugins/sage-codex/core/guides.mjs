@@ -2,7 +2,7 @@ import { readdirSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { DAY } from "./board-page.mjs";
 import { ROLE_PRINCIPLES } from "./roles.mjs";
-import { GUIDES_ENOUGH, agentWord } from "./state-words.mjs";
+import { GUIDES_ENOUGH, agentWord, cap } from "./state-words.mjs";
 
 export function guideFiles(root) {
   const files = ["skills", join("core", "references")].flatMap(part => readdirSync(join(root, part), { recursive: true }).map(file => join(part, file)));
@@ -38,20 +38,22 @@ function lastLines(record) {
   return last;
 }
 
-const anAgent = role => `${/^[aeiou]/.test(agentWord(role)) ? "an" : "a"} ${agentWord(role)}`;
-function reasonOf({ name, notCounted }, roles, { ran, enough }) {
+const anAgent = role => role === CHIEF ? "the chief" : `${/^[aeiou]/.test(agentWord(role)) ? "an" : "a"} ${agentWord(role)}`;
+function reasonOf({ name, notCounted }, roles, { ended, recorded, enough }) {
+  const hidden = roles.filter(role => role === CHIEF || (ended.has(role) && !recorded.has(role)));
   if (notCounted) return ["uncounted", notCounted];
   if (AT_START.has(name)) return ["uncounted", null];
   if (roles.length === 1 && roles[0] === CHIEF) return ["uncounted", "Only the chief gets it."];
   if (REASONS[name] === CHIEF_OPENS) return ["uncounted", CHIEF_OPENS];
   if (name.startsWith(PRINCIPLE) && !roles.length) return ["norole", "No role gets it now."];
-  if (enough && roles.length && !roles.some(role => ran.has(role))) return ["rare", `Only ${roles.filter(role => role !== CHIEF).map(anAgent).join(" or ")} gets it, and none worked in this time.`];
+  if (recorded.size && hidden.length) return ["uncounted", `${cap(hidden.map(anAgent).join(" or "))} gets it at the start, and sage has no record of that.`];
+  if (enough && roles.length && !roles.some(role => ended.has(role))) return ["rare", `Only ${roles.map(anAgent).join(" or ")} gets it, and none ended in this time.`];
   return REASONS[name] ? ["rare", REASONS[name]] : ["unknown", null];
 }
 
 export function guideUse({ guides, books, now, weeks, complete = true, starts = ROLE_PRINCIPLES }) {
   const ended = books.flatMap(({ runs, record }) => { const lines = lastLines(record); return runs.filter(run => run.ended <= now).map(run => ({ ...run, line: lines.get(run.id) })); }).sort((a, b) => b.ended - a.ended);
-  const first = ended.findLast(run => run.line)?.ended ?? null, from = Math.max(now - WINDOW, first ?? 0), agents = ended.filter(run => run.ended >= from), counted = agents.filter(run => run.line?.read === true), ran = new Set(counted.map(run => run.role));
+  const first = ended.findLast(run => run.line)?.ended ?? null, from = Math.max(now - WINDOW, first ?? 0), agents = ended.filter(run => run.ended >= from), counted = agents.filter(run => run.line?.read === true), rolesOf = list => new Set(list.map(run => run.role)), known = { ended: rolesOf(agents), recorded: rolesOf(counted) };
   const shown = first === null ? [] : weeks.filter((_, i) => !(weeks[i + 1] <= first)), enough = complete && counted.length >= GUIDES_ENOUGH;
   const newUse = () => ({ started: 0, opened: 0, used: 0, weeks: shown.map(() => 0), tasks: new Map() }), uses = new Map(guides.filter(guide => !guide.notCounted).map(({ name }) => [name, newUse()]));
   for (const run of ended) {
@@ -73,9 +75,9 @@ export function guideUse({ guides, books, now, weeks, complete = true, starts = 
     weeks: shown.map(start => new Date(start).toISOString()), enough, complete,
     guides: guides.map(guide => {
       const { name, kind, since = null } = guide, { tasks, ...use } = uses.get(name) ?? newUse(), roles = name.startsWith(PRINCIPLE) ? Object.keys(starts).filter(role => starts[role].includes(name.slice(PRINCIPLE.length))) : [];
-      const after = since === null ? null : counted.filter(run => run.ended >= since).length, isNew = since !== null && (now - since < NEW_FOR || after < GUIDES_ENOUGH);
-      const [known, why] = use.used ? ["used", null] : reasonOf(guide, roles, { ran, enough }), state = SETTLED.has(known) ? known : isNew ? "new" : enough ? known : "early";
-      return { name, kind, state, why, roles, atStart: AT_START.has(name), ...(state === "new" && { since: new Date(since).toISOString(), after }), ...use, tasks: [...tasks].slice(0, NEWEST_TASKS), taskCount: tasks.size };
+      const later = since === null ? [] : ended.filter(run => run.ended >= since), after = later.filter(run => run.line?.read === true).length, isNew = since !== null && (now - since < NEW_FOR || after < GUIDES_ENOUGH);
+      const [rule, why] = use.used ? ["used", null] : reasonOf(guide, roles, { ...known, enough }), state = SETTLED.has(rule) ? rule : isNew ? "new" : enough ? rule : "early";
+      return { name, kind, state, why, roles, atStart: AT_START.has(name), ...(state === "new" && { since: new Date(since).toISOString(), after, later: later.length }), ...use, tasks: [...tasks].slice(0, NEWEST_TASKS), taskCount: tasks.size };
     }),
   };
 }

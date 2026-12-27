@@ -44,7 +44,7 @@ test("the numbers equal a second count on a record of 2,000 agents with double l
 const ROWS = [
   ["a principle that no role gets", { guide: "principle-nobody-gets-it" }, "norole", "No role gets it now."],
   ["a guide for rare work", { guide: "readme-guide" }, "rare", "Only a README task needs it."],
-  ["a principle whose role did not run", { guide: "principle-exhaust-the-design-space", starts: { designer: ["exhaust-the-design-space"] } }, "rare", "Only a designer gets it, and none worked in this time."],
+  ["a principle whose role did not run", { guide: "principle-exhaust-the-design-space", starts: { designer: ["exhaust-the-design-space"] } }, "rare", "Only a designer gets it, and none ended in this time."],
   ["a guide that only the chief opens", { guide: "arena" }, "uncounted", "Only the chief opens it."],
   ["a principle that only the chief gets", { guide: "principle-attack-the-premise", starts: { "chief-of-staff": ["attack-the-premise"] } }, "uncounted", "Only the chief gets it."],
   ["a skill that agents start with", { guide: "report" }, "uncounted", "Agents start with it."],
@@ -79,11 +79,45 @@ test("a record of only some agents says how many, and which have none", () => {
   assert.match(guideScope(use(["report"], all, [...lines, line(all.at(-1).id, { read: false })]), day), /60 of 94 agents counted\. No record: 31 Codex agents and 3 more\./);
 });
 
+const mixed = (seen, unseen, role, more = {}) => [[...runs(seen, 30), ...runs(unseen, 29, { role, ...more }).map(run => ({ ...run, id: `U${run.id}` }))], runs(seen, 30).map(run => line(run.id))];
+
+test("a role that worked but has no record makes no claim that its principle is not in use", () => {
+  const starts = { designer: ["sample", "chief-too"], "arena-judge": ["sample"], "chief-of-staff": ["chief-too"] }, names = ["principle-sample", "principle-chief-too"];
+  const says = ([all, lines], more) => { const found = use(names, all, lines, { starts, ...more }); return [unusedIn(found.guides).length, ...found.guides.map(guide => guideNote(guide, day).join(": "))]; };
+  const none = "Not counted yet: A designer gets it at the start, and sage has no record of that.", chief = who => `Not counted yet: ${who} gets it at the start, and sage has no record of that.`;
+  assert.deepEqual(says(mixed(40, 5, "designer", { codex: true })), [0, none, chief("A designer or the chief")]);
+  const [all, lines] = mixed(40, 5, "designer");
+  assert.deepEqual(says([all, [...lines, ...all.slice(40).map(run => line(run.id, { read: false }))]]), [0, none, chief("A designer or the chief")]);
+  assert.deepEqual(says(mixed(8, 5, "designer")), [0, none, chief("A designer or the chief")], "also before 30 agents are counted");
+  assert.deepEqual(says(mixed(40, 5, "qa")), [1, "Not in use: Only a designer or a judge gets it, and none ended in this time.", chief("The chief")]);
+});
+
+test("with agents that have no record, each number and each \"no agent\" speaks of the counted agents and names the others", () => {
+  const [all, lines] = mixed(47, 22, "qa"), some = all.map((run, i) => ({ ...run, codex: i >= 52 })), item = { title: "A title", file: "x.md" };
+  const found = use(["readme-guide", "working-rules", { name: "proof-check", since: ago(5) }], some, [line("R1", { opened: [["working-rules", "x"]] }), ...lines.slice(1)]), [rare, used, fresh] = found.guides.map(guide => ({ ...guide, ...item }));
+  const scope = "Only 47 of 69 agents are counted: 17 Codex agents and 5 more have no record.";
+  assert.equal(guideRequest("remove", rare, found, day), `Remove the guide “A title” (readme-guide, the file x.md of the plugin) from sage. No counted agent started with it or opened it since 2026-11-27. ${scope} Only a README task needs it. Before you remove it, find each text that names it. Show me what changes before you merge.`);
+  for (const act of ["remove", "update"]) assert.ok(guideRequest(act, used, found, day).includes(` 1 counted agent started with it or opened it since 2026-11-27. ${scope} `), act);
+  assert.match(guideTotal(found, day)[1], /no role gets them, or no counted agent opened them since/);
+  assert.match(guideNote(fresh, day)[1], /^New since 2026-12-22\. 8 of 12 agents that ended after it are counted\. It is too early/);
+  const part = { ...found, agents: 47, codex: 0, complete: false };
+  assert.match(guideRequest("remove", rare, part, day), /No counted agent started with it or opened it since 2026-11-27\. The board cannot read a part of the record\. Only a README/);
+  assert.equal(noGuideUse({ ...part, agents: 0, counted: 0, ran: false }, day)[0], "The board cannot read a part of the record.");
+});
+
+test("an old guide with few counted agents says how many of all the agents after it are counted", () => {
+  const old = runs(50, 40).map(run => ({ ...run, id: `O${run.id}`, ended: run.ended - 10 * DAY })), all = runs(8, 9);
+  const [item] = use([{ name: "proof-check", since: ago(60) }], [...all, ...old], all.map(run => line(run.id))).guides;
+  assert.match(guideNote(item, day)[1], /^New since 2026-10-28\. 8 of 58 agents that ended after it are counted\./);
+});
+
 test("a request names the guide, its file and its use, and asks for the change before a merge", () => {
   const all = runs(60, 30), found = use(["readme-guide", "proof-check", "report"], all, all.map((run, i) => line(run.id, { opened: i < 4 ? [["proof-check", "x"]] : [] })));
   const [rare, used, start] = found.guides.map(guide => ({ ...guide, title: "A title", file: `core/references/${guide.name}.md` }));
   assert.equal(guideRequest("remove", rare, found, day), "Remove the guide “A title” (readme-guide, the file core/references/readme-guide.md of the plugin) from sage. No agent started with it or opened it since 2026-11-27. Only a README task needs it. Before you remove it, find each text that names it. Show me what changes before you merge.");
-  assert.match(guideRequest("update", used, found, day), /^Update .* 4 agents started with it or opened it since .* Show me the old and the new text side by side before you merge\.$/);
+  assert.equal(guideRequest("update", used, found, day), "Update the guide “A title” (proof-check, the file core/references/proof-check.md of the plugin) of sage.\nWhat I want to change: …\nIf I name no change, propose a clearer text. 4 agents started with it or opened it since 2026-11-27. Show me the old and the new text side by side before you merge.");
+  assert.match(guideRequest("update", rare, found, day), /of sage\. No agent started with it .* Find out why, then propose the new text, or who gets it\. Show me/);
+  assert.doesNotMatch(guideRequest("update", start, found, day), /Find out why/);
   assert.match(guideRequest("remove", start, found, day), /Its use is not counted yet\. Agents start with it\./);
   assert.match(guideRequest("remove", rare, use(["report"], [], []), day), /sage has no record of its use yet\./);
 });

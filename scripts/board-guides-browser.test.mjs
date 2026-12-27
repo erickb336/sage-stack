@@ -51,7 +51,7 @@ test("T1647 with a full record the unused guides come first with their reason, a
   const names = await page.locator(".gpage > section[aria-label]").evaluateAll(all => all.map(item => item.getAttribute("aria-label")));
   assert.deepEqual(names, ["All guides", "Not in use, and sage does not know why", "Not in use: no role gets it", "Not in use: for rare work", "Principles", "Skills", "Other guides", "Not counted yet"]);
   const counts = await page.locator(".gpage > section.unused h2 .lab").allInnerTexts(), unused = counts.slice(0, 3).reduce((sum, count) => sum + Number(count), 0);
-  assert.match(await words(page.locator(".gtotal")), new RegExp(`^${unused} of \\d+ guides are not in use: no role gets them, or nobody opened them in 30 days`));
+  assert.match(await words(page.locator(".gtotal")), new RegExp(`^${unused} of \\d+ guides are not in use: no role gets them, or no counted agent opened them in 30 days`));
   assert.match(await words(group(page, "Not in use: for rare work")), /Agent-ready tools Only a task that adds a tool needs it\./);
   const answer = await (await fetch(`${f.origin}/app/guides`)).json(), used = answer.guides.find(guide => guide.name === "working-rules");
   assert.equal(await row(page, "working-rules").locator(".gnum").innerText(), `${used.used}\nagents`);
@@ -119,13 +119,13 @@ test("T1647 Update it and Remove it write a request that the owner can change an
   const open = `${GUIDES}&open=g.readme-guide`, other = await guides(t, { hash: open });
   await other.page.getByText("This text comes with sage.").waitFor();
   assert.equal(await side(other.page).getByRole("link", { name: "Remove it" }).count(), 0);
-  const { page } = await guides(t, { hash: open, edit: logbooks => { record(logbooks); ownSage(logbooks); } });
+  const { f, page } = await guides(t, { hash: open, edit: logbooks => { record(logbooks); ownSage(logbooks); } });
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   const remove = side(page).getByRole("link", { name: "Remove it" });
   await remove.click();
   await heading(page).filter({ hasText: "Remove it?" }).waitFor();
   const box = side(page).getByRole("textbox", { name: "Your request. You can change it." });
-  assert.equal(await box.inputValue(), "Remove the skill “Write a project README” (readme-guide, the file skills/readme-guide/SKILL.md of the plugin) from sage. No agent started with it or opened it in 30 days. Only a README task needs it. Before you remove it, find each text that names it. Show me what changes before you merge.");
+  assert.match(await box.inputValue(), /^Remove the skill “Write a project README” \(readme-guide, the file skills\/readme-guide\/SKILL\.md of the plugin\) from sage\. No counted agent started with it or opened it in 30 days\. Only \d+ of \d+ agents are counted: \d+ Codex agents and \d+ more have no record\. Only a README task needs it\. Before you remove it, find each text that names it\. Show me what changes before you merge\.$/);
   await box.fill("Remove it today.");
   await side(page).getByRole("button", { name: "Copy the request" }).click();
   await side(page).getByRole("button", { name: "Copied" }).waitFor();
@@ -134,6 +134,18 @@ test("T1647 Update it and Remove it write a request that the owner can change an
   await heading(page).filter({ hasText: "Write a project README" }).waitFor();
   await side(page).getByRole("link", { name: "Update it" }).click();
   await heading(page).filter({ hasText: "Update it?" }).waitFor();
+  assert.match(await box.inputValue(), /Find out why/);
+  await page.goto(`${f.origin}/app/${GUIDES}&open=g.working-rules.update`);
+  await heading(page).filter({ hasText: "Update it?" }).waitFor();
+  assert.match(await box.inputValue(), /of sage\.\nWhat I want to change: …\nIf I name no change, propose a clearer text\. \d+ counted agents started with it or opened it in 30 days\. Only \d+ of \d+ agents are counted: /);
+  await page.goto(`${f.origin}/app/${GUIDES}&open=g.working-rules.remove`);
+  await side(page).getByText(/^Agents still use it\. \d+ counted agents started with it or opened it in 30 days\.$/).waitFor();
+});
+
+test("T1647 a principle whose role worked but has no record is not counted yet, never not in use", async t => {
+  const { page } = await guides(t, { edit: logbooks => { record(logbooks); const file = join(logbooks, SHOP, "guides.jsonl"); writeFileSync(file, readFileSync(file, "utf8").split("\n").filter(line => !line.includes("principle-exhaust-the-design-space")).join("\n")); } });
+  await page.getByRole("searchbox", { name: "Filter the guides" }).fill("exhaust the design");
+  assert.equal(await words(page.locator(".gpage")), "Not counted yet 1 Exhaust the design space A designer gets it at the start, and sage has no record of that.");
 });
 
 test("T1647 the text of a guide comes only by a name of the list: no other name reaches a file, and a text that is gone says so", async t => {
@@ -166,7 +178,7 @@ test("T1647 a guide that came with an update is new, not unused, and a long name
     mkdirSync(join(guidesRoot, "skills", name));
     writeFileSync(join(guidesRoot, "skills", name, "SKILL.md"), `---\nname: ${name}\ndescription: "Apply when you test."\n---\n\n# ${title}\n\nText.\n`);
   } });
-  assert.match(await words(group(page, "New, no use yet")), /^New, no use yet 1 A guide with \w+ New since \w+ \d+\. \d+ agents? ended after it\. It is too early to say that it has no use\.$/);
+  assert.match(await words(group(page, "New, no use yet")), /^New, no use yet 1 A guide with \w+ New since \w+ \d+\. 0 of \d+ agents that ended after it are counted\. It is too early to say that it has no use\.$/);
   await row(page, name).click();
   await heading(page).filter({ hasText: title }).waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll(".nc, .panel")].every(box => box.scrollWidth <= box.clientWidth)));
