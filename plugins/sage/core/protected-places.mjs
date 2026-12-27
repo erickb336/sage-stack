@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { accessSync, closeSync, constants, existsSync, lstatSync, lutimesSync, openSync, readdirSync, readlinkSync, realpathSync, statSync, unlinkSync } from "node:fs";
+import { accessSync, closeSync, constants, existsSync, lchownSync, lstatSync, lutimesSync, openSync, readdirSync, readlinkSync, realpathSync, statSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
@@ -70,9 +70,10 @@ export const showHome = (env, home = homeOf(env)) => (path) => (within(path, hom
 const modeAllows = (folder) => { try { accessSync(folder, constants.W_OK | constants.X_OK); return true; } catch { return false; } };
 const refused = (error, path) => ["EPERM", "EROFS"].includes(error.code) || (error.code === "EACCES" && modeAllows(dirname(path)));
 const failed = (error, path) => (refused(error, path) ? "refused" : `not proved (${error.code})`);
+const tryHidden = (path) => { try { lchownSync(path, -1, -1); return "open"; } catch (error) { return failed(error, path); } };
 const tryPlace = (path) => {
   let stat;
-  try { stat = lstatSync(path, { bigint: true }); } catch (error) { return error.code === "ENOENT" || error.code === "ENOTDIR" ? "not present" : `not proved (${error.code})`; }
+  try { stat = lstatSync(path, { bigint: true }); } catch (error) { return error.code === "ENOENT" || error.code === "ENOTDIR" ? "not present" : refused(error, path) ? tryHidden(path) : failed(error, path); }
   try { lutimesSync(path, Number(stat.atimeNs) / 1e9, Number(stat.mtimeNs) / 1e9); return "open"; } catch (error) { return failed(error, path); }
 };
 const makeFile = (path) => closeSync(openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600));
@@ -80,7 +81,7 @@ const tryMissing = (path, show) => {
   try { makeFile(path); } catch (error) { return failed(error, path); }
   try { unlinkSync(path); return "open"; } catch (error) { return `open, and the probe could not remove the file that it made: ${show(path)} (${error.code})`; }
 };
-const inside = (folder) => { try { return readdirSync(folder).map((name) => join(folder, name)); } catch (error) { return ["ENOENT", "ENOTDIR"].includes(error.code) ? [] : undefined; } };
+const inside = (folder) => { try { return readdirSync(folder).map((name) => join(folder, name)); } catch (error) { return ["ENOENT", "ENOTDIR", "ELOOP"].includes(error.code) ? [] : undefined; } };
 export function sandboxProbe(rows, env = process.env, places = {}) {
   const show = showHome(env), holds = holdsHome(env), markers = Object.values(places).map((place) => place.marker), logbook = rows.findLast((row) => row.place === LOGBOOK && existsSync(row.path))?.path;
   if (!logbook) return "Not proved: no logbook folder exists, so the probe has no place for its check file. Nothing changed. Run sage init in the project first, then run the probe again.";
@@ -89,10 +90,10 @@ export function sandboxProbe(rows, env = process.env, places = {}) {
     makeFile(check);
   } catch (error) {
     if (!refused(error, check) || !markers.some((name) => env[name])) return `Not proved: the check file in ${show(logbook)} gave ${error.code}, not a refusal of the sandbox. Nothing changed. Fix that error, such as a folder that your user cannot write, then run the probe again.`;
-    const found = new Map();
+    const found = new Map(), hidden = new Set();
     for (const row of rows) {
       const lines = linesOf(row), end = lines.at(-1), seen = found.get(row.place) ?? {}, children = holds(end) ? [] : inside(end);
-      if (!children) seen.hidden ??= show(end);
+      if (!children) hidden.add(show(end));
       for (const line of [...lines, ...(children ?? [])]) {
         const first = tryPlace(line), state = first === "not present" && line === end ? tryMissing(line, show) : first;
         if (line === row.path && first !== "not present") seen.exists = true;
@@ -100,11 +101,11 @@ export function sandboxProbe(rows, env = process.env, places = {}) {
       }
       found.set(row.place, seen);
     }
-    const all = [...found], open = all.flatMap(([, seen]) => (seen.open ? [seen.open] : [])), missing = all.filter(([, seen]) => !seen.exists).length, hidden = all.flatMap(([, seen]) => seen.hidden ?? []);
+    const all = [...found], open = all.flatMap(([, seen]) => (seen.open ? [seen.open] : [])), missing = all.filter(([, seen]) => !seen.exists).length;
     const head = open.length
       ? `Not proved: the OS refused the check file in ${show(logbook)}, but it did not refuse a change to ${open.length} of the ${all.length} places: ${open.map(([label]) => label).join(", ")}. Add the lines of sage sandbox entries to your list, take out each line that lets a command write under them, then run the probe again.`
       : `Sandbox live: the OS refused the check file in ${show(logbook)} and a change to each of the ${all.length} places${missing ? `, also where a place does not exist yet (${missing})` : ""}. The probe changed nothing.`;
-    const untried = hidden.length ? ` Not tried: the files inside ${hidden.join(", ")}, because the sandbox does not let the probe list them. Run sage sandbox to check that your list closes them.` : "";
+    const untried = hidden.size ? ` Not tried: what ${[...hidden].join(", ")} holds or links to, because the sandbox hides it. Run sage sandbox to check that your list closes it.` : "";
     return [head + untried, ...all.map(([place, seen]) => (seen.open ?? [place, seen.exists ? "refused" : "refused (does not exist yet)"]).join(": "))].join("\n");
   }
   let removed = "the probe removed it";

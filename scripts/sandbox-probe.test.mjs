@@ -1,7 +1,7 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -41,7 +41,7 @@ function scratch(t) {
 }
 
 const notLive = (logbook, open, all, names) => `Not proved: the OS refused the check file in ${logbook}, but it did not refuse a change to ${open} of the ${all} places: ${names}. Add the lines of sage sandbox entries to your list, take out each line that lets a command write under them, then run the probe again.`;
-function fakeSandbox(s, { code = "EPERM", open = [], hidden = [], keep = false } = {}) {
+function fakeSandbox(s, { code = "EPERM", open = [], hidden = [], unseen = [], keep = false } = {}) {
   const file = join(s.dir, "fake-sandbox.mjs");
   writeFileSync(file, `import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
@@ -50,6 +50,9 @@ const refuse = () => { throw Object.assign(new Error("refused"), { code: ${JSON.
 fs.openSync = (path, flags, ...rest) => (flags & fs.constants.O_CREAT && !open.has(path) ? refuse() : real.openSync(path, flags, ...rest));
 fs.lutimesSync = (path, ...rest) => (open.has(path) ? real.lutimesSync(path, ...rest) : refuse());
 const hidden = new Set(${JSON.stringify(hidden.map((path) => join(s.home, path)))});
+const unseen = new Set(${JSON.stringify(unseen.map((path) => join(s.home, path)))});
+fs.lstatSync = (path, ...rest) => (unseen.has(path) ? refuse() : real.lstatSync(path, ...rest));
+fs.lchownSync = (path, ...rest) => (open.has(path) ? real.lchownSync(path, ...rest) : refuse());
 fs.readdirSync = (path, ...rest) => (hidden.has(path) ? refuse() : real.readdirSync(path, ...rest));
 ${keep ? "fs.unlinkSync = refuse;" : ""}
 syncBuiltinESMExports();
@@ -182,7 +185,37 @@ test("F-T1543-25: a folder that the sandbox does not let the probe list is named
   const live = `Sandbox live: the OS refused the check file in ${s.logbook} and a change to each of the 17 places, also where a place does not exist yet (15). The probe changed nothing.`;
   assert.equal(run({}), live, "a folder that it can list");
   assert.equal(run({ open: [".ssh/known_hosts"] }), notLive(s.logbook, 1, 17, "~/.ssh (~/.ssh/known_hosts)"));
-  assert.equal(run({ open: [".ssh/known_hosts"], hidden: [".ssh"] }), `${live} Not tried: the files inside ~/.ssh, because the sandbox does not let the probe list them. Run sage sandbox to check that your list closes them.`);
+  assert.equal(run({ open: [".ssh/known_hosts"], hidden: [".ssh"] }), `${live} Not tried: what ~/.ssh holds or links to, because the sandbox hides it. Run sage sandbox to check that your list closes it.`);
+});
+
+test("F-T1543-33, F-T1543-34, F-T1543-35: a file that the sandbox hides is tried with a change that changes nothing, each hidden folder is named, and a link to itself is not a hidden folder", (t) => {
+  const s = scratch(t), run = (more, env) => s.run("claude", { SANDBOX_RUNTIME: "1", ...env }, fakeSandbox(s, more)).stdout.split("\n")[0];
+  const token = ".claude/.credentials.json", live = (missing, names) => `Sandbox live: the OS refused the check file in ${s.logbook} and a change to each of the 17 places, also where a place does not exist yet (${missing}). The probe changed nothing.${names ? ` Not tried: what ${names} holds or links to, because the sandbox hides it. Run sage sandbox to check that your list closes it.` : ""}`;
+  for (const folder of [".claude", "moved"]) mkdirSync(join(s.home, folder));
+  writeFileSync(join(s.home, token), "");
+  assert.equal(run({ unseen: [token] }), live(15), "a hidden file that no command may write");
+  assert.equal(run({ unseen: [token], open: [token] }), notLive(s.logbook, 1, 17, `the Claude config folder (~/${token})`), "a hidden file that a command may write");
+  assert.equal(run({ hidden: ["moved", ".claude"] }, { CLAUDE_CONFIG_DIR: join(s.home, "moved") }), live(15, "~/moved, ~/.claude"));
+  symlinkSync(".zshrc", join(s.home, ".zshrc"));
+  assert.equal(run({}), live(14), "a link to itself");
+});
+
+test("F-T1543-33: on macOS, the sandbox runtime hides a file and a linked folder, and the probe still tells a closed one from an open one", { skip: process.platform !== "darwin" && "the sandbox runtime test runs on macOS" }, (t) => {
+  const s = scratch(t), token = join(s.home, ".claude", ".credentials.json"), ssh = join(s.home, ".ssh"), more = { SAGE_HOME: join(s.home, ".sage") };
+  for (const folder of [".sage", ".claude", "dots/ssh"]) mkdirSync(join(s.home, folder), { recursive: true });
+  writeFileSync(token, "a stand-in");
+  symlinkSync(join("dots", "ssh"), ssh);
+  const first = (denyRead, allowWrite) => {
+    const file = join(s.dir, "srt.json");
+    writeFileSync(file, JSON.stringify({ network: { allowedDomains: [], deniedDomains: [] }, filesystem: { denyRead, allowRead: [], allowWrite, denyWrite: [] } }));
+    return s.run("claude", more, [SRT, "--settings", file, process.execPath]).stdout.split("\n")[0];
+  };
+  const times = () => [token, ssh].map((path) => lstatSync(path).ctimeMs), before = times();
+  assert.match(first([token], []), /^Sandbox live: .* The probe changed nothing\.$/);
+  assert.match(first([ssh], []), /^Sandbox live: .* Not tried: what ~\/\.ssh holds or links to, because the sandbox hides it\./);
+  assert.deepEqual(times(), before, "a refused try changes no time");
+  assert.equal(first([token], [token]), notLive("~/.sage", 1, 17, "the Claude config folder (~/.claude/.credentials.json)"));
+  assert.equal(readFileSync(token, "utf8"), "a stand-in", "the probe writes no content");
 });
 
 test("F-T1543-27: for a place that links to the home folder, the probe tries the link and the home folder, not each file of the home folder", (t) => {

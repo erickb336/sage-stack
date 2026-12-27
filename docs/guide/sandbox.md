@@ -243,7 +243,8 @@ What the result means:
 
 - `Sandbox live:` at the start: the operating system refused every try, at each of the 17 places. Nothing changed.
 - `Not proved:` with a list of places: the operating system did not refuse a try there. The list names each place and the path. An open place gets a new change time, and so does the folder where the probe made a file.
-- `Not tried:` in the result: the sandbox hides a folder, so the probe cannot list it and tries only the folder itself. Claude Code hides `~/.ssh` by default ([Claude Code: Bash sandboxing reference](https://code.claude.com/docs/en/sandbox-reference.md#credentials-hidden-by-default)). There, only `sage sandbox` checks the files inside, through your list.
+- `Not tried:` in the result: the sandbox hides a folder, so the probe tries only the folder itself. Claude Code hides `~/.ssh` by default ([Claude Code: Bash sandboxing reference](https://code.claude.com/docs/en/sandbox-reference.md#credentials-hidden-by-default)). There, only `sage sandbox` checks what the folder holds or links to, through your list.
+- On Linux, the sandbox library puts an empty copy in place of a hidden folder. The probe can then name that folder as open, although only the copy is. sage has not tested this case.
 - The probe does not look deeper than one level inside a place.
 
 In a session that starts in a project, the sandbox refuses almost every home place also without your list. So there the probe proves the sandbox, and `sage sandbox` checks your list.
