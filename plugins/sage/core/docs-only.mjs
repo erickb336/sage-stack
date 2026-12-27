@@ -3,7 +3,7 @@ import { posix } from "node:path";
 import { defaultBranch, readLocalGit } from "./local-git.mjs";
 
 const NAMES = ["readme", "changelog", "license", "contributing"];
-const PAGES = ["md", "rst", "adoc", "png", "jpg", "jpeg", "gif", "webp", "svg"], TEXT = ["md", "txt", "rst", "adoc"];
+const PAGES = ["md", "rst", "adoc", "png", "jpg", "jpeg", "gif", "webp", "avif", "svg"], TEXT = ["md", "txt", "rst", "adoc"];
 const WIDE = ["x.mjs", "src/x.py", ".github/workflows/ci.yml"];
 const AGENT_TEXT = /(?:^|\/)(?:agents(?:\.override)?|claude(?:\.local)?|\.claude\/rules\/.+)\.md$/i, FRONTMATTER = /^---\s*\n([\s\S]*?)---\s*\n?/;
 const NEVER = ["100755", "120000", "160000"];

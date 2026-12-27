@@ -17,7 +17,7 @@ export const TOUR = "docs/assets/board-tour.mp4";
 export const VIEW = { width: 1320, height: 800 };
 const FPS = 20, MARGIN = 28, BAR = 36, CAPTION = 40, BAND = 104;
 const CANVAS = { width: VIEW.width + 2 * MARGIN, height: VIEW.height + BAR + BAND + 2 * MARGIN };
-const FFMPEG_HELP = "The tour needs ffmpeg 6 or later to write the video. Install it (macOS: brew install ffmpeg; Debian or Ubuntu: sudo apt-get install ffmpeg), or give its path in FFMPEG.";
+const FFMPEG_HELP = "The film needs ffmpeg 6 or later. Install it (macOS: brew install ffmpeg; Debian or Ubuntu: sudo apt-get install ffmpeg), or give its path in FFMPEG.";
 export const CAPTIONS = {
   now: ["Now", "what needs you, what moves, what finishes next"],
   needs: ["Needs you", "the next step and the cost of each answer"],
@@ -40,7 +40,7 @@ export function ffmpegCommand(env = process.env) {
 
 export function refuseLocalText(text, words) {
   const found = words.find(word => text.includes(word));
-  if (found) throw new Error(`a frame shows the local text ${JSON.stringify(found)}: the tour shows only sample data`);
+  if (found) throw new Error(`a frame shows the local text ${JSON.stringify(found)}: a film shows only sample data`);
 }
 
 export function camera(rect, scale, view = VIEW) {
@@ -48,8 +48,8 @@ export function camera(rect, scale, view = VIEW) {
   return { s: scale, tx: at(view.width, rect.x + rect.w / 2), ty: at(view.height, rect.y + rect.h / 2) };
 }
 
-const ease = p => (p < 0.5 ? 4 * p ** 3 : 1 - (-2 * p + 2) ** 3 / 2);
-const mix = (a, b, p) => a + (b - a) * p;
+export const ease = p => (p < 0.5 ? 4 * p ** 3 : 1 - (-2 * p + 2) ** 3 / 2);
+export const mix = (a, b, p) => a + (b - a) * p;
 
 const DRAW = st => {
   const make = (id, css, tag = "div") => {
@@ -170,20 +170,67 @@ export function encode({ ffmpeg, fps = FPS, frames, window, captions, out }) {
   if (done.status !== 0) throw new Error(`ffmpeg could not write ${out}: ${done.stderr || done.error}`);
 }
 
-export async function record({ fps = FPS, browserPath = process.env.BOARD_BROWSER_PATH, framesDir = null, out = TOUR } = {}) {
-  const { ffmpeg, version } = ffmpegCommand();
+export function noonZone(now) {
+  const hours = 12 - now.getUTCHours();
+  return `Etc/GMT${hours > 0 ? "-" : "+"}${Math.abs(hours)}`;
+}
+
+export async function filmBoard({ browserPath = process.env.BOARD_BROWSER_PATH, writeSample, server: options }, film) {
   const { chromium } = createRequire(import.meta.url)("playwright");
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-film-")));
+  const saved = Object.fromEntries(["SAGE_HOME", "SAGE_SHARED_HOME", "SAGE_WORKTREES"].map(name => [name, process.env[name]]));
+  for (const name of Object.keys(saved)) process.env[name] = join(dir, name.toLowerCase());
+  let browser, server;
+  try {
+    browser = await chromium.launch({ headless: true, ...(browserPath ? { executablePath: browserPath } : {}) });
+    const now = new Date(), sample = writeSample(dir, now.toISOString());
+    const stateDir = join(dir, "board-state");
+    mkdirSync(stateDir, { mode: 0o700 });
+    server = quietBoard({
+      sources: [{ id: "shared", label: "Shared", path: join(dir, "logbooks") }],
+      port: await boardCommandPort(), app: loadBoardApp(join(ROOT, "plugins/sage/board/app")), stateDir,
+      pairCommand: "node <sage>/board/cli.mjs board --pair", ...options(now),
+    });
+    const { port } = await server.start();
+    await server.ready();
+    const base = `http://127.0.0.1:${port}`, problems = [];
+    const local = [dir, homedir(), ...[process.env.USER, process.env.LOGNAME].filter(name => name && name.length > 2)];
+    const openBoard = async ({ theme, ...view }) => {
+      const context = await browser.newContext({ deviceScaleFactor: 1, ...view, colorScheme: theme, reducedMotion: "reduce", locale: "en-US", timezoneId: noonZone(now) });
+      await context.route("**/*", route => route.request().url().startsWith(`${base}/`) ? route.continue() : route.abort());
+      await context.addInitScript(value => localStorage.setItem("board-theme", value), theme);
+      const page = await context.newPage();
+      page.on("pageerror", error => problems.push(String(error)));
+      await page.goto(`${base}/app/#pair=${startLink(stateDir)}`);
+      await page.getByText(/^This browser is paired\./).waitFor();
+      await page.getByRole("button", { name: "Close" }).click();
+      return page;
+    };
+    const checkFrame = text => {
+      refuseLocalText(text, local);
+      if (problems.length) throw new Error(`the board page failed: ${problems.join("; ")}`);
+    };
+    return await film({ browser, dir, base, now, sample, openBoard, checkFrame });
+  } finally {
+    await browser?.close();
+    await server?.close();
+    for (const [name, value] of Object.entries(saved)) if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+export async function record({ fps = FPS, browserPath, framesDir = null, out = TOUR } = {}) {
+  const { ffmpeg, version } = ffmpegCommand();
   if (framesDir) {
     mkdirSync(framesDir, { recursive: true });
     if (readdirSync(framesDir).length) throw new Error(`--frames needs a new or empty folder, so that the video takes only this run's frames: ${framesDir} is not empty`);
   }
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-tour-"))), frames = framesDir ? resolve(framesDir) : join(dir, "frames");
-  const saved = Object.fromEntries(["SAGE_HOME", "SAGE_SHARED_HOME", "SAGE_WORKTREES"].map(name => [name, process.env[name]]));
-  for (const name of Object.keys(saved)) process.env[name] = join(dir, name.toLowerCase());
-  mkdirSync(frames, { recursive: true });
-  const browser = await chromium.launch({ headless: true, ...(browserPath ? { executablePath: browserPath } : {}) });
-  let server;
-  try {
+  return filmBoard({
+    browserPath, writeSample: (dir, now) => writeShowcaseLogbook(dir, now, process.env.SAGE_WORKTREES),
+    server: () => ({ write: () => ({ code: 0, text: "Sample: the answer is not written." }) }),
+  }, async ({ browser, dir, base, openBoard, checkFrame }) => {
+    const frames = framesDir ? resolve(framesDir) : join(dir, "frames");
+    mkdirSync(frames, { recursive: true });
     const windowPage = await browser.newPage({ viewport: CANVAS, deviceScaleFactor: 1 });
     await windowPage.setContent(WINDOW);
     await windowPage.screenshot({ path: join(dir, "window.png"), omitBackground: true });
@@ -192,34 +239,14 @@ export async function record({ fps = FPS, browserPath = process.env.BOARD_BROWSE
     await band.setContent(BAND_PAGE);
     mkdirSync(caps);
 
-    const now = new Date(), toNoon = 12 - now.getUTCHours();
-    writeShowcaseLogbook(dir, now.toISOString(), process.env.SAGE_WORKTREES);
-    const stateDir = join(dir, "board-state");
-    mkdirSync(stateDir, { mode: 0o700 });
-    server = quietBoard({
-      sources: [{ id: "shared", label: "Shared", path: join(dir, "logbooks") }],
-      port: await boardCommandPort(), app: loadBoardApp(join(ROOT, "plugins/sage/board/app")), stateDir,
-      pairCommand: "node <sage>/board/cli.mjs board --pair", write: () => ({ code: 0, text: "Sample: the answer is not written." }),
-    });
-    const { port } = await server.start();
-    await server.ready();
-    const base = `http://127.0.0.1:${port}`;
-    const context = await browser.newContext({ viewport: VIEW, deviceScaleFactor: 1, colorScheme: "dark", reducedMotion: "reduce", locale: "en-US", timezoneId: `Etc/GMT${toNoon > 0 ? "-" : "+"}${Math.abs(toNoon)}` });
-    await context.route("**/*", route => route.request().url().startsWith(`${base}/`) ? route.continue() : route.abort());
-    await context.addInitScript(() => localStorage.setItem("board-theme", "dark"));
-    const page = await context.newPage(), problems = [];
-    page.on("pageerror", error => problems.push(String(error)));
-    await page.goto(`${base}/app/#pair=${startLink(stateDir)}`);
-    await page.getByText(/^This browser is paired\./).waitFor();
-    await page.getByRole("button", { name: "Close" }).click();
-    const local = [dir, homedir(), ...[process.env.USER, process.env.LOGNAME].filter(name => name && name.length > 2)];
+    const page = await openBoard({ theme: "dark", viewport: VIEW });
     const st = { fps, cam: { s: 1, tx: 0, ty: 0 }, cursor: { x: 1180, y: 560, press: false }, ring: null, cap: { parts: CAPTIONS.now, a: 1 } };
     let count = 0, lastCap = null;
     const scenes = [];
     const shot = async () => {
       await page.evaluate(DRAW, st);
       const seen = await page.evaluate(() => ({ text: document.body.innerText, heading: document.querySelector("main h1")?.textContent ?? "" }));
-      refuseLocalText(seen.text, local);
+      checkFrame(seen.text);
       const scene = { caption: st.cap.parts[0], heading: seen.heading };
       if (JSON.stringify(scene) !== JSON.stringify(scenes.at(-1))) scenes.push(scene);
       const name = `${String(count++).padStart(4, "0")}.png`, file = join(frames, name), cap = JSON.stringify(st.cap);
@@ -229,16 +256,10 @@ export async function record({ fps = FPS, browserPath = process.env.BOARD_BROWSE
       return file;
     };
     await film(page, base, shot, st);
-    if (problems.length) throw new Error(`the board page failed: ${problems.join("; ")}`);
     const target = resolve(ROOT, out);
     encode({ ffmpeg, fps, frames, window: join(dir, "window.png"), captions: caps, out: target });
     return { out, bytes: statSync(target).size, frames: count, seconds: count / fps, ffmpeg: version, scenes };
-  } finally {
-    await browser.close();
-    await server?.close();
-    for (const [name, value] of Object.entries(saved)) if (value === undefined) delete process.env[name]; else process.env[name] = value;
-    rmSync(dir, { recursive: true, force: true });
-  }
+  });
 }
 
 if (isMain(import.meta.url)) {
