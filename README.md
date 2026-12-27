@@ -121,6 +121,7 @@ In *Naruto*, a sage stays still to gather natural energy, and sees more than in 
 
 See what your agents do in all your projects, and answer their questions with one click.
 
+<p>
 <picture>
   <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/assets/board-still-dark.png">
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/board-still-light.png">
@@ -128,6 +129,7 @@ See what your agents do in all your projects, and answer their questions with on
   <source type="image/avif" srcset="docs/assets/board-story-light.avif">
   <img alt="Sample data: a request becomes a card, agents move it across the board, you answer one question with a click, and it is merged." src="docs/assets/board-still-light.png" width="100%">
 </picture>
+</p>
 
 Send `show board` in a chief's chat and click the link. Watch the [tour](docs/assets/board-tour.mp4) (50 seconds, sample data) or read the [guide](docs/guide/board.md).
 
