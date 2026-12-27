@@ -94,7 +94,7 @@ sage keeps the facts that a measurement of its own work needs. The hooks and the
 | Fact | Where |
 | --- | --- |
 | Each hook refusal, with its rule id, role, task and run | `refusals.jsonl` in the logbook folder |
-| The guides (skills, principles and references) of each ended Claude agent: the principles that it started with, and each guide that it opened with the Read tool or the Skill tool, with the time of the first opening. Only names and times. `read` is false when sage could not read the agent's record | `guides.jsonl` in the logbook folder; the last line of a run counts |
+| The guides (skills, principles and references) of each ended Claude agent: the principles that it started with, and each guide that it opened with the Read tool, the Skill tool or a shell command, with the time of the first opening. Only names and times. `read` is false when sage could not read the agent's record | `guides.jsonl` in the logbook folder; the last line of a run counts |
 | Each review run's own result (clean, low, medium, high or unreadable) and its head | The `result` and `result_sha` columns of `runs.tsv` |
 | Why a reviewed head was replaced | `heads.jsonl` in the logbook folder |
 | The weighted tokens of each run | The `spend_*` columns of `runs.tsv` |
@@ -102,7 +102,9 @@ sage keeps the facts that a measurement of its own work needs. The hooks and the
 | The kind and the place of a fault, and "came back" | The `fault` column of `tasks.tsv`, and a decision row with its date |
 | The trials of speed changes, and each task's arm | `trials.json`, and a decision row for each task |
 
-A guide with no name in `guides.jsonl` can still be in use. sage does not record a guide that an agent reads with a shell command, such as `cat`, or a skill that is not a principle and that an agent starts with, such as `report`. A Codex agent has no line, because no test has shown yet what its record holds for an opened guide.
+A shell command counts when it did not fail and `cat`, `sed`, `head`, `tail`, `less`, `awk`, `nl` or `bat` is the first word of a part that names the guide's full path; a search, a listing, a path in a variable, a path relative to a `cd` and all text after `<<` do not count.
+
+A guide with no name in `guides.jsonl` can still be in use. sage does not record a skill that is not a principle and that an agent starts with, such as `report`. A Codex agent has no line, because no test has shown yet what its record holds for an opened guide.
 
 ## Speed trials
 

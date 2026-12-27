@@ -91,10 +91,10 @@ test("the record holds only names of the plugin's guides and times, also with ho
   symlinkSync(fake, out);
   for (const file_path of [fake, out, `${PLUGIN}/../${SECRET}/${reference}`, `${PLUGIN}/skills/../../../${SECRET}.md`, `${PLUGIN}/core/references/${SECRET}.md`, `${PLUGIN}/${"x".repeat(100_000)}.md`, `${file}\0${SECRET}.md`, reference, "", 7, null, { path: file }, [file]]) a.use("Read", { file_path }, T(1));
   for (const skill of [SECRET, `sage:${SECRET}`, nameOf(principle), `other:${nameOf(principle)}`, `sage:${nameOf(reference)}`, "sage:", "sage:__proto__", `sage:${"x".repeat(100_000)}`, 7, null]) a.use("Skill", { skill }, T(1));
-  a.use("Bash", { command: `cat ${file} # ${SECRET}` }, T(1));
+  for (const command of [undefined, 7, null, [`cat ${file}`], { command: `cat ${file}` }]) a.use("Bash", { command }, T(1));
   a.use("Grep", { path: file, pattern: SECRET }, T(1));
   a.use("Read", { file_path: file }, SECRET);
-  a.use("Read", { file_path: file }, undefined);
+  for (const time of [undefined, null, 7, [T(1)], { toString: 1 }]) a.use("Read", { file_path: file }, time);
   a.use("Read", undefined, T(1));
   a.add(`{"type":"assistant","usage" ${file} ${SECRET}`);
   a.add({ type: "user", timestamp: T(1), message: { role: "user", content: `the owner names ${file}, sage:${nameOf(principle)} and "usage" ${SECRET}` } });
@@ -111,6 +111,56 @@ test("the record holds only names of the plugin's guides and times, also with ho
   assert.deepEqual(p.lines().at(-1).opened, [[nameOf(reference), kept(6)], [nameOf(principle), kept(7)]], "another way to write a guide's own path counts, by the guide's name");
   const text = readFileSync(p.file, "utf8");
   assert.ok(!text.includes(SECRET) && !text.includes("/"), text);
+});
+
+test("a guide that a shell command shows counts once, with the time of its first opening, whichever way it was opened", (t) => {
+  const p = project(t), a = agent(p), files = [...REFERENCES, ...SKILL_FILES], opened = [];
+  const next = (n) => {
+    const file = files.shift();
+    opened.push([nameOf(file), kept(n)]);
+    return join(PLUGIN, file);
+  };
+  const again = next(1), later = next(1);
+  a.use("Bash", { command: `cat ${again} ${later}` }, T(1));
+  a.use("Read", { file_path: again }, T(2));
+  a.use("Bash", { command: `cat ${later}` }, T(2));
+  a.use("Read", { file_path: next(3) }, T(3));
+  for (const form of [
+    (file) => `sed -n '1,80p' ${file}`, (file) => `head -n 5 "${file}"`, (file) => `cat '${file}' | tail -5`, (file) => `cd /tmp && nl ${file} 2>/dev/null; ls`,
+    (file) => `# don't stop; here\nls || awk '/a;b|c/ { print "x" }' ${file}`, (file) => `cat \\\n  ${file} \\\n  > out.txt`, (file) => `git commit -m "it's; done" && less ${file}`,
+    (file) => `bat ${file} - <<'EOF'\nx\nEOF`, (file) => `(cat ${file})`, (file) => `echo "a \\" b"; tail ${file}`,
+  ]) a.use("Bash", { command: form(next(5)) }, T(5));
+  a.stop();
+  assert.deepEqual(p.lines()[0].opened, opened);
+});
+
+test("a shell command that shows no guide gives no name, and nothing of a command reaches the record, also when it is hostile", (t) => {
+  const p = project(t), a = agent(p), file = join(PLUGIN, reference), fake = join(p.folder, reference);
+  mkdirSync(dirname(fake), { recursive: true });
+  writeFileSync(fake, SECRET);
+  for (const command of [
+    `grep -n ${SECRET} ${file}`, `ls ${file}`, `wc -l ${file}`, `git diff ${file}`, `diff ${file} ${file}`, `echo cat ${file}`, `cat x | grep y ${file}`, `cat $(grep -l x ${file})`,
+    `cat > ${file}`, `cat a >> "${file}"`, `cat a 2>${file}`, `cat > f <<'EOF'\ncat ${file}\nEOF\ncat ${file}`, `git commit -m "$(cat <<'EOF'\n"\ncat ${file}\nEOF\n)"`,
+    `git commit -m "x; cat ${file}"`, `git commit -m 'x\ncat ${file}\n'`, `echo "\\"; cat ${file}"`, `ls # ; cat ${file}`, `echo x \\; cat ${file}`,
+    `cat ${fake}`, `cat ${reference}`, `cd ${PLUGIN} && cat ${reference}`, `F=${file}; cat $F`, `cat "$P${file}"`, `cat ${file}.bak`, `cat ${PLUGIN}/core/references/${SECRET}.md`, `cat ${file}\0${SECRET}.md`,
+  ]) a.use("Bash", { command }, T(1));
+  a.use("Bash", { command: `cat ${file} ${join(PLUGIN, other)}; false` }, T(1), true);
+  const big = (text) => text.repeat(Math.ceil(1_000_000 / text.length));
+  for (const command of [`cat ".md ${big(`${SECRET} `)}`, `cat .md ${big("\\")}`, `cat ${big(`"' `)}.md`, big(`cat /${SECRET}/x.md;`), big(`cat ${fake}\n`), `cat /${big(SECRET)}.md`, big(`# ' cat ${file}`)]) a.use("Bash", { command }, T(1));
+  assert.equal(a.stop(), undefined);
+  const { at, ...line } = p.lines()[0];
+  assert.deepEqual(line, { run: a.run, read: true, starts: START, opened: [] });
+  assert.equal(a.report(), FIELDS);
+});
+
+test("one odd time in a record loses only its own entry", (t) => {
+  const p = project(t), a = agent(p), file = join(PLUGIN, reference);
+  a.use("Read", { file_path: file }, T(1));
+  a.use("Read", { file_path: file }, { toString: 1 });
+  a.use("Read", { file_path: join(PLUGIN, other) }, [T(2)]);
+  a.use("Read", { file_path: join(PLUGIN, other) }, T(3));
+  a.stop();
+  assert.deepEqual(p.lines().map((line) => line.opened), [[[nameOf(reference), kept(1)], [nameOf(other), kept(3)]]]);
 });
 
 test("an agent with no readable record gives read: false, and its end works as before", (t) => {
