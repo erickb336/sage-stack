@@ -20,17 +20,19 @@ The chief runs a link (`sage link --to <folder>` or `sage link --separate`) only
 | --- | --- |
 | An agent works on it, or waits for a place | 30 minutes after the last agent ends |
 | A question waits for you | 30 minutes after your answer |
+| You told a session to wait with it | 30 minutes after its session ends the wait |
 | You answered "keep held" to its hold question | You say what comes next |
 | Its session put it on hold | That session or you move it on |
 | You gave it to Claude or to Codex | You take that back: "Any session may take T12" |
 | It is verified, and autopilot is off in its session | You merge it |
 | It changed in the last 30 minutes | 30 minutes after its last change |
 
-- **When a session stops,** its agents, its questions, its holds and the 30 minutes no longer keep its tasks. Your "keep held" still does. A session is stopped when it ended cleanly, when its program is surely gone, or after 8 h with no action, no agent at work and no open question of yours.
+- **When a session stops,** its agents, its questions, its holds and the 30 minutes no longer keep its tasks. Your words to wait and your "keep held" still do. A session is stopped when it ended cleanly, when its program is surely gone, or after 8 h with no action, no agent at work and no open question of yours.
 - **Your answer on the board** to a question of a stopped session goes to the next session that works in the project.
 - **Your words stay with the task:** the session that takes it sees your request, your answers and what you said at each earlier take, the newest last. They still hold, and a later word counts before an earlier one.
-- **When you tell a session to wait with a task,** it writes your words on the task with `sage log`, and the task merges only after the session that has it answers them. This is also so for a session that takes the task later: the take shows it your words. Any later line that the session writes on the task counts as its answer.
-- **To keep the task with its session,** tell the session to put it on hold (only while it builds) or to ask you a question. An open question to you does not hold the merge: say that the task must wait.
+- **When you tell a session to wait with a task,** it writes your words on the task with `sage log`. No other session then takes it without your word. When no agent works on it and no question is open, the list shows it under "Not free yet", with your words and the day.
+- **The merge waits too,** until the session that has the task ends the wait with a line that says so: `sage log T12 "<why the wait ends>" --why "<reason>" --owner done`. It does that when your condition is met or you agree, and no other line ends the wait. A session that takes the task later sees your words at the take, and the same rule holds for it.
+- **When you say something else about a task of another session,** such as "make the button blue", the session that hears it writes your words on the task as a plain line. A session can also leave a note of its own there. Such a line holds only the merge, until the session that has the task answers it, and it does not keep the task from a free session.
 - **Your word is enough:** say "Take T12 now" in any chat. That chief takes T12 also when it is not free, and the agents that work on it, or wait for a place, end. The branch and the pull request stay.
 - **For one side only:** say "T12 is for Codex", and only a Codex session takes it.
 - A task that moves between Claude and Codex runs one fresh cycle of reviews and QA before it merges.

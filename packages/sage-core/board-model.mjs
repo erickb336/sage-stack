@@ -5,9 +5,7 @@ import { HOLD_OPTIONS, LINE, PRIORITIES, TASK_KINDS, boardAnswer, findingMoveOf,
 import { ENDED, MET, breakdownGate, dead, endedByMerge, gateLines, lostWhy, milestoneName, milestoneWordOf, namedText, progressOf, progressText, releasesOf, shownGraph, shownMilestoneState, shownWaits, waitGraph, waitsOf } from "./milestone-rules.mjs";
 import { MOVED_COPY, TABLE_FACTS, agentWord, chiefName, isKnown, taskWord } from "./state-words.mjs";
 import { AGENT_QUIET_MS, agentFlag, agentFlagAt, flagRank, needsLook, usualTop } from "./agent-flag.mjs";
-import { offerOf, replaceOf } from "./chiefs.mjs";
 import { boardChiefs } from "./chief-live.mjs";
-import { pickupsOf } from "./pickup.mjs";
 import { checkoutLabel, plainName } from "./shared-root.mjs";
 import { DESIGN_GATE } from "./design-copy.mjs";
 import { WRITERS } from "./role-policy.mjs";
@@ -301,20 +299,13 @@ function card(source, project, group, task, now, graph, landing, waits, moved) {
   const gateOwner = gate => (gate.kind === "replace" && gate.chief) || task.chief || gate.chief || null;
   const reasons = gates.map(gate => {
     const { breakdown, name, lost } = gateGraph(gate, graph);
-    const replace = gate.kind === "replace" && replaceOf(gate), options = optionsOf(gate);
-    const more = replace ? replace.tasks.length - 1 : 0, what = more ? `this task and ${more} more` : `this task${task.pr ? " and its pull request" : ""}`;
-    const ended = replace ? replace.runs.length : 0, failed = !ended ? "No run ends as failed." : `${ended} ${ended === 1 ? "run ends" : "runs end"} as failed.`;
-    const text = replace ? `${replace.from ? `Hand ${what} from ${label(replace.from)} to ${label(replace.to)}?` : `Hand ${what} to ${label(replace.to)}? It has no owning chief.`} ${failed}${replace.fresh ? ` ${label(replace.to)} runs one fresh cycle before it merges.` : ""}` : [...gateLines(gate, graph.milestones), ...lost].join(LINE);
-    const offered = replace && offerOf(task), handed = offered && offered.from === replace.from && offered.to === replace.to;
-    const why = !replace ? "" : handed ? `because ${label(replace.from)} offered this task to ${label(replace.to)}` : !replace.from ? "because this task has no owning chief" : replace.runs.length ? `when you know that ${label(replace.from)} stopped` : `because no run of ${more ? "these tasks" : "this task"} ends as failed`;
-    const recommendation = replace && gate.recommendation === options[0] ? `${options[0]}, ${why}` : gate.recommendation || null;
-    return { kind: "gate", ...(replace && { replace: true }), ...(more && { tasks: replace.tasks.map(id => ({ key: `${project.key}/${id}`, id })) }), ...(gate.kind === DESIGN_GATE && { design: true }), key: `${project.key}/${gate.id}`, text, recommendation, gateId: gate.id, options, digest: gateDigest(gate), owner: shared ? gateOwner(gate) : null, logbook: project.key,
+    return { kind: "gate", ...(gate.kind === DESIGN_GATE && { design: true }), key: `${project.key}/${gate.id}`, text: gate.kind === "replace" ? OLD_TAKEOVER : [...gateLines(gate, graph.milestones), ...lost].join(LINE), recommendation: gate.kind !== "replace" && gate.recommendation || null, gateId: gate.id, options: optionsOf(gate), digest: gateDigest(gate), owner: shared ? gateOwner(gate) : null, logbook: project.key,
       breakdown: breakdown ? { key: `${project.key}/${breakdown}`, id: breakdown, name } : null };
   });
   const milestoneOf = gate => { const { breakdown } = gateGraph(gate, graph); return breakdown && `${project.key}/${breakdown}`; };
-  const boardAnswers = allGates.filter(boardAnswer).map(gate => ({ key: `${project.key}/${gate.id}`, gateId: gate.id, logbook: project.key, milestone: milestoneOf(gate), question: String(gate.question ?? "").split(LINE)[0], answer: boardAnswer(gate).answer, at: boardAnswer(gate).at, owner: shared ? gateOwner(gate) : null, takeover: gate.kind === "replace", ...(gate.kind === DESIGN_GATE && { design: true }) }));
+  const boardAnswers = allGates.filter(boardAnswer).map(gate => ({ key: `${project.key}/${gate.id}`, gateId: gate.id, logbook: project.key, milestone: milestoneOf(gate), question: String(gate.question ?? "").split(LINE)[0], answer: boardAnswer(gate).answer, at: boardAnswer(gate).at, owner: shared ? gateOwner(gate) : null, ...(gate.kind === DESIGN_GATE && { design: true }) }));
   if (task.state === "awaiting-you" && !gates.length && !allGates.at(-1)?.answer && !boardAnswer(allGates.at(-1))) reasons.push({ kind: "design", text: "The design waits for your answer." });
-  const unknown = shared && !reasons.some(reason => reason.replace) ? unknownChief(task, runs, label) : null;
+  const unknown = shared ? unknownChief(task, runs, label) : null;
   if (unknown) reasons.push(unknown);
   const round = Number(task.round || 0), repairing = task.state === "repairing";
   const verdicts = task.pr ? ledger.filter(row => String(row.pr) === task.pr && /^[0-9a-f]{40}$/.test(row.sha)) : [];
@@ -408,9 +399,10 @@ function holderOf(project, task, label) {
   return { shared: true, owner, who: String(owner?.provider ?? "").toLowerCase(), holder: owner ? owner.label : "Unclaimed" };
 }
 
+const OLD_TAKEOVER = "An older sage asked to move this task to another chief. An answer only closes the question and moves nothing. To move the task, tell any chat to take it.";
 function unknownChief(task, runs, label) {
   const run = task.chief && !ENDED.includes(task.state) ? runs.find(run => run.status === "running" && run.chief === task.chief && run.clock.stale) : null;
-  return run ? { kind: "chief-unknown", text: `The owning chief, ${label(task.chief)}, may have stopped: ${run.id} shows no change for over 24 h.`, recommendation: "if it stopped, any free session can take the task: sage pickup." } : null;
+  return run ? { kind: "chief-unknown", text: `The owning chief, ${label(task.chief)}, may have stopped: ${run.id} shows no change for over 24 h.`, recommendation: "if its session stopped and you did not ask to wait, a free session may take the task: sage pickup. To move it now, tell any chat to take it." } : null;
 }
 
 const title = value => String(value ?? "").charAt(0).toUpperCase() + String(value ?? "").slice(1);
@@ -437,7 +429,6 @@ function approvedDesigns(sources, byKey) {
 const DAY_MS = 86400000, ACTIVE_DAYS = 14, OLDER_DAYS = 30;
 const PROBLEM_NEEDS = ["logbook", "limit", "milestones", "releases", "missing", "source", "unread", "orphan"];
 const bookLast = memo((decisions, gates) => [...decisions.map(row => row.at), ...gates.flatMap(gate => [gate.at, boardAnswer(gate)?.at])].map(time).reduce((last, at) => at === null ? last : Math.max(last, at), 0));
-const pickupsIn = memo(pickupsOf);
 const logbookLabel = ({ source }) => source.provider ? source.label ?? source.provider : "shared";
 function archiveFacts(books) {
   let archivedAt = null;
@@ -789,8 +780,7 @@ export function buildBoardModel(input, { now = new Date().toISOString(), landing
     const own = before.filter(task => task.group === group.key), live = shownBefore.filter(task => task.group === group.key);
     const last = Math.max(0, ...own.map(recent), ...group.books.map(book => bookLast(book.project.tables.decisions ?? NONE, book.project.tables.gates ?? NONE))), extra = milestoneNeeds.filter(need => need.group === group.key), needsOwner = live.filter(task => rowState(task) === "needs").length + extra.length;
     const shared = group.books.filter(book => book.project.shared && !book.project.old);
-    const pickups = shared.flatMap(({ project }) => pickupsIn(project.tables.decisions ?? NONE).filter(item => at - Date.parse(item.at) <= 7 * 86400000).map(item => ({ ...item, logbook: project.key })));
-    const chiefs = shared.flatMap(({ project }) => boardChiefs({ pickups: pickups.filter(item => item.logbook === project.key), rows: project.chiefs ?? NONE, live: fresh.get(project.key).chiefLive, names: fresh.get(project.key).chiefNames, runs: own.filter(task => task.project === project.key).flatMap(task => runningIn(task.runs)), waits: own.filter(task => task.project === project.key && !ENDED.includes(task.state)).flatMap(task => [...task.reasons, ...task.boardAnswers].filter(item => item.owner).map(item => item.owner)), owners: own.filter(task => task.project === project.key && isOpen(task) && task.owner).map(task => task.owner.id), now: at }).map(chief => ({ key: `${project.key}/${chief.id}`, ...chief })));
+    const chiefs = shared.flatMap(({ project }) => boardChiefs({ rows: project.chiefs ?? NONE, live: fresh.get(project.key).chiefLive, names: fresh.get(project.key).chiefNames, runs: own.filter(task => task.project === project.key).flatMap(task => runningIn(task.runs)), waits: own.filter(task => task.project === project.key && !ENDED.includes(task.state)).flatMap(task => [...task.reasons, ...task.boardAnswers].filter(item => item.owner).map(item => item.owner)), owners: own.filter(task => task.project === project.key && isOpen(task) && task.owner).map(task => task.owner.id), now: at }).map(chief => ({ key: `${project.key}/${chief.id}`, ...chief })));
     return { key: group.key, name: group.name, sub: group.sub, pathSub: group.pathSub ?? null, terms: group.terms, paths: group.paths, books: group.books.map(book => book.project.key), providers: group.providers, chiefs, archived: group.archived, mixed: group.mixed, problem: group.problem, unread: group.books.map(book => ({ logbook: bookName(book.source, book.project), tables: TABLE_NAMES.filter(name => cannotRead(book.project, name)), ...(book.project.overLimit && { overLimit: `its ${bookName(book.source, book.project)} logbook ${overLimitText(book.project)}` }) })).filter(book => book.tables.length || book.overLimit), tasks: own.length, needsOwner, problems: extra.filter(need => PROBLEM_NEEDS.includes(need.kind)).length, agents: live.reduce((n, task) => n + task.agents.filter(agent => !agent.stale).length, 0), lastActivity: last ? new Date(last).toISOString() : null,
       list: listOf(group.archived, needsOwner, last, at), ...archiveFacts(group.books.filter(book => !book.project.old)) };
   }).sort((a, b) => LISTS.indexOf(a.list) - LISTS.indexOf(b.list) || (a.list === "needs" ? b.needsOwner - a.needsOwner : 0) || (Date.parse(b.lastActivity ?? 0) || 0) - (Date.parse(a.lastActivity ?? 0) || 0) || a.name.localeCompare(b.name));

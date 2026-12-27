@@ -86,7 +86,7 @@ for (const [name, provider, say, tool, session] of providers) {
     assert.equal(head, "id\tprovider\tnative\tat", "chiefs.tsv keeps its four columns");
     assert.deepEqual(rows.map((row) => row.split("\t").slice(0, 3)), [["C1", provider, session]]);
     const live = json(w.live("C1"));
-    assert.deepEqual({ ...live, at: undefined }, { provider, checkout: realpathSync(w.project), sageMode: true, autopilot: false, at: undefined, onAt: live.at });
+    assert.deepEqual({ ...live, at: undefined }, { provider, checkout: realpathSync(w.project), sageMode: true, autopilot: false, at: undefined });
     assert.ok(Math.abs(Date.parse(live.at) - Date.now()) < MINUTE, live.at);
   });
 
@@ -755,7 +755,7 @@ test("T1173: the board model marks a running run of a stopped session lost, and 
   const [headline, ...rest] = renderBoardText(model).split("\n");
   assert.equal(headline, "Problem: project: task T1 stopped.", "T1396: the first line is the one answer, about the stopped chief's agent only");
   const chiefLines = rest.filter((line) => /chief/i.test(line));
-  assert.deepEqual(chiefLines, [`- A Claude chief stopped at ${hhmm} with 1 open task. It stays open until a free session takes it. To move it now, tell any chat to take it.`], "the chat digest has one Needs you line for the stopped chief, and none for the live one (T1217)");
+  assert.deepEqual(chiefLines, [`- A Claude chief stopped at ${hhmm} with 1 open task. A free session may take it, unless it waits for your word. To move it now, tell any chat to take it.`], "the chat digest has one Needs you line for the stopped chief, and none for the live one (T1217)");
 });
 
 function modeOnWith(t, others) {
@@ -795,27 +795,22 @@ function beatsDue(w) {
     for (const name of existsSync(dir) ? readdirSync(dir) : []) writeFileSync(join(dir, name), JSON.stringify({ ...json(join(dir, name)), at: 0 }));
   }
 }
-const passOn = (w, at) => writeFileSync(join(w.dir, "decisions.tsv"), ["at\ttask\tdecision\twhy\tchief\thandover",
-  [new Date(at).toISOString(), "", "pick-up from C1 to C9", "pick-up", "C9", JSON.stringify({ from: "C1", to: "C9", fromProvider: "claude", toProvider: "claude", reason: "ended", since: "", tasks: ["T1"], lost: [], queued: [], gates: [] })].join("\t")].join("\n") + "\n");
-const passedOnOf = (w) => boardOf(w, Date.now()).project.chiefs.find((c) => c.id === "C1").passedOn;
+const sessionOf = (w) => boardOf(w, Date.now()).project.chiefs.find((c) => c.id === "C1").session;
 
-for (const [name, say, tool] of [["Claude", claudeSay, claudeTool], ["Codex", codexSay, codexTool]]) test(`F-T1186-10: ${name}: a stopped chief's passed-on note stays while its session keeps beating with sage mode off, and goes when sage mode comes back`, (t) => {
+for (const [name, say, tool] of [["Claude", claudeSay, claudeTool], ["Codex", codexSay, codexTool]]) test(`F-T1186-10: ${name}: a chief stays stopped while its session keeps beating with sage mode off, and works again when sage mode comes back`, (t) => {
   const w = linkedAt(t);
   say(w, "sage mode");
   say(w, "sage mode off");
   const back = (ms) => new Date(Date.now() - ms).toISOString(), file = w.live("C1");
-  writeFileSync(file, JSON.stringify({ ...json(file), at: back(20 * MINUTE), ended: { reason: "off", at: back(20 * MINUTE) }, onAt: back(20 * MINUTE) }));
-  passOn(w, Date.now() - 10 * MINUTE);
+  writeFileSync(file, JSON.stringify({ ...json(file), at: back(20 * MINUTE), ended: { reason: "off", at: back(20 * MINUTE) } }));
   beatsDue(w);
   tool(w);
   const record = recordOf(w, "C1");
   assert.deepEqual([record.ended, record.at > Date.now() - MINUTE], ["off", true], "a new heartbeat, the ended mark kept");
-  assert.equal(passedOnOf(w)?.to, "C9", "the chief is still stopped, so the note stays");
+  assert.equal(sessionOf(w), "stopped");
   say(w, "sage mode");
-  say(w, "sage mode off");
-  beatsDue(w);
-  tool(w);
-  assert.equal(passedOnOf(w), null, "F-T1186-9: the chief came back with sage mode on after the pass-on, so the old note goes");
+  assert.equal(recordOf(w, "C1").ended, null);
+  assert.equal(sessionOf(w), "live");
 });
 
 test("F-T1077-17: a chief's stored name stays whole for the rename field, also when it ends in the chief's id; the id that the board adds to tell twins apart is not part of it", () => {
