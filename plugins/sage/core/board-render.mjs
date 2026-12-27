@@ -76,7 +76,7 @@ const lostText = milestone => `${!milestone.gate ? "it names no breakdown questi
   : milestone.named !== undefined ? `its breakdown question names ${milestone.named ? "another milestone" : "no milestone"}` : "the question that it names is not a breakdown question on its pilot task"}. Ask the chief to repair the logbook, or to propose the milestone again.`;
 const joined = lines => lines.reduce((text, line) => text ? `${text}${text.endsWith(":") ? " " : " · "}${line}` : line, "");
 function askText(model, task, reason) {
-  const gate = reason.kind === "gate" && !reason.replace && task.gates.find(row => row.id === reason.gateId);
+  const gate = reason.kind === "gate" && task.gates.find(row => row.id === reason.gateId);
   if (!gate) return { text: ownText(task, reason.text), lost: [] };
   const lost = (model.milestones ?? []).filter(milestone => milestone.state === "lost" && milestone.gate === gate.id && milestone.project === task.project);
   const question = reason.breakdown ? joined(String(gate.question ?? "").split(LINE).map(plain).filter(Boolean)) : plain(gate.question);
@@ -84,7 +84,7 @@ function askText(model, task, reason) {
 }
 function needLines(model, task, reason, ref) {
   const { text, lost } = askText(model, task, reason);
-  ref([task.key, task.id], ...(reason.breakdown ? [[reason.breakdown.key, reason.breakdown.id]] : []), [reason.key, reason.gateId && reason.key], ...(task.pr ? [[`${task.key}/pr`, `PR ${task.pr}`]] : []), ...lost.map(milestone => [milestone.key, milestone.id]), ...(reason.tasks ?? []).map(other => [other.key, other.id]));
+  ref([task.key, task.id], ...(reason.breakdown ? [[reason.breakdown.key, reason.breakdown.id]] : []), [reason.key, reason.gateId && reason.key], ...(task.pr ? [[`${task.key}/pr`, `PR ${task.pr}`]] : []), ...lost.map(milestone => [milestone.key, milestone.id]));
   return [`- ${sentence(cut(reason.breakdown?.name || task.name), text)}`, ...(reason.options?.length ? [`  Options: ${reason.options.map((option, i) => `${i + 1} ${plain(option)}`).join(" · ")}.`] : []),
     ...(reason.recommendation ? [`  Recommended: ${sentence(ownText(task, reason.recommendation))}`] : [])];
 }

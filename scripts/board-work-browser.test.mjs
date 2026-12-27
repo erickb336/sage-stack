@@ -467,7 +467,7 @@ const TASK_NEEDS = [
   ["merge", { name: "Price labels", state: "verified", verdicts: ["checks-pass", "review-clean"] }, `Merge Price labels into main? ${IN_CHAT}`],
   ["merge-check", { name: "Order emails", state: "verified" }, `Merge Order emails into main? The board has not checked it. ${IN_CHAT} The chief runs the merge check first.`],
   ["review-wait", { name: "Login page", state: "reviewing", chief: "C2" }, "Login page needs your review of its pull request. Review it, then tell the chief in its chat."],
-  ["gate", { name: "Tag colours", state: "building", ...asks(HANDOVER, { options: "approve|decline", kind: "replace", chief: "C2" }) }, "Hand this task from Claude · C1 to Codex · C2?"],
+  ["gate", { name: "Tag colours", state: "building", ...asks(HANDOVER, { options: "approve|decline", kind: "replace", chief: "C2" }) }, "Hand T7 from C1 (claude) to C2 (codex)?"],
   ["chief-unknown", { name: "Slow uploads", ...SILENT }, `Slow uploads ${MAY_HAVE_STOPPED}`],
   ["chief-unknown", { name: "Search filters", ...SILENT, ...asks("Keep the old filter?") }, `Search filters ${MAY_HAVE_STOPPED}`, "Keep the old filter?"],
   ["run", { name: "Photo upload", state: "building", failed: 1 }, `Photo upload stopped. Its agent failed at 11:00, and nobody has started it again. ${COPY}`],

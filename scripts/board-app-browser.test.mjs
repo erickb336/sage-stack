@@ -280,26 +280,3 @@ test("F-T1168-8: a board that only reads says so once on Now", async t => {
   assert.equal(count(/the chief's chat/g), 1, "one place to answer: the chief's chat");
   assert.equal(count(/Pair/g), 0, "no pairing advice on a board that cannot pair");
 });
-
-test("F-T1186-3, F-T1186-5, F-T1186-4: the Agents page says at a chief what it picked up, with the lost runs, and with a date for an older pick-up", async t => {
-  const dir = tempDir("sage-board-app-pickups-", t), shared = join(dir, "shared"), checkout = join(dir, "app"), now = Date.now(), at = h => new Date(now - h * 3_600_000).toISOString();
-  mkdirSync(join(checkout, ".git"), { recursive: true });
-  const project = writeAppLogbook(shared, new Date(now).toISOString()), picked = at(30);
-  writeFileSync(join(shared, "bindings.tsv"), `root\tfolder\tcommits\tat\n${checkout}\tsample-app-abc123\t${"a".repeat(40)}\t2026-10-01T00:00:00Z\n`);
-  writeFileSync(join(project, "chiefs.tsv"), `id\tprovider\tnative\tat\nC1\tclaude\tsession-a\t${at(48)}\nC3\tclaude\tsession-c\t${at(48)}\n`);
-  mkdirSync(join(project, "live"));
-  writeFileSync(join(project, "live", "C1.json"), JSON.stringify({ provider: "claude", at: at(31), sageMode: true, ended: { at: at(31), reason: "prompt_input_exit" } }));
-  const handover = { from: "C1", to: "C3", fromProvider: "claude", toProvider: "claude", reason: "ended", since: at(31), tasks: ["T2", "T3"], lost: ["R2"], queued: [], gates: ["G5"] };
-  const decisions = join(project, "decisions.tsv"), [head, ...lines] = readFileSync(decisions, "utf8").trim().split("\n");
-  writeFileSync(decisions, [`${head}\thandover`, ...lines.map(line => `${line}\t`), [picked, "", "pick-up from C1 to C3", "pick-up", JSON.stringify(handover)].join("\t")].join("\n") + "\n");
-  const server = quietBoard({ sources: [{ id: "shared", path: shared, label: "Shared" }], port: await boardCommandPort(), app: APP });
-  const { port } = await server.start(), context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
-  await server.ready();
-  t.after(async () => { await context.close(); await server.close(); });
-  const page = await context.newPage();
-  await page.goto(`http://127.0.0.1:${port}/app/#agents`);
-  await page.locator(".chiefs li").first().waitFor();
-  const text = async id => page.locator(".chiefs li").filter({ hasText: id }).first().textContent();
-  assert.match(await text("C3"), /[Pp]icked up 2 tasks and 1 question at [^·]*[A-Z][a-z]{2}[^·]*\d{2}:\d{2}, 1 run lost/);
-  assert.deepEqual(await page.locator(".chiefs b").allTextContents(), ["Claude · C3"], "a stopped chief whose tasks all moved is not in the list");
-});

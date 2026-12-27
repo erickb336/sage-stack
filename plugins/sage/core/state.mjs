@@ -37,7 +37,7 @@ import { formOf, namesNoChief, writerClass } from "./state-forms.mjs";
 import { preview } from "./preview.mjs";
 import { NAMES_FILE, boardChiefs, chiefNames, readLiveRecord } from "./chief-live.mjs";
 import { missesText } from "./message-misses.mjs";
-import { PICKUP_TABLES, SIDES, factsOf, handoverOf, stateText, stoppedState, takeDelta, takeWords, workList } from "./pickup.mjs";
+import { OWNER_NOTE, PICKUP_TABLES, SIDES, factsOf, handoverOf, stateText, stoppedState, takeDelta, takeWords, workList } from "./pickup.mjs";
 import { LEAD_COMMANDS, leadProblem as leadPolicy, leadRequest } from "./lead-policy.mjs";
 import { renderMessage } from "./message-checks.mjs";
 import { KINDS as MESSAGE_KINDS, MAX_SECTIONS, PAGE_DEPTH, PAGE_MAX, PAGE_TYPES, pageType, pageUrl, pickFirst } from "./message.mjs";
@@ -3661,7 +3661,7 @@ function ownerBar(dir, task, chief, env, lead = false) {
   const owner = task.chief ? `${task.id} belongs to chief ${chiefLabel(dir, task.chief)}, not to ${chief}.` : `${task.id} has no chief.`;
   if (lead) return `${owner} Nothing changed. Report this to your chief: a lead writes only while its chief owns the task.`;
   const { held } = factsOf(task, workFacts(dir, env));
-  return held ? `${owner} Nothing changed. ${taskLabel(task)} is not free: ${held}. When the owner says in your chat to take it now: sage pickup ${task.id} --why "<the owner's words>". To pass on the owner's words: sage log ${task.id} "<the words>" --why "<reason>".`
+  return held ? `${owner} Nothing changed. ${taskLabel(task)} is not free: ${held}. When the owner says in your chat to take it now: sage pickup ${task.id} --why "<the owner's words>". To pass on the owner's words: sage log ${task.id} "<the words>" --why "<reason>" --owner yes.`
     : `${task.id} is free: take it with sage pickup ${task.id}. Nothing changed. It is ${taskLabel(task)}, ${task.chief ? `last with chief ${chiefLabel(dir, task.chief)}` : "with no chief"}.`;
 }
 const liveBar = (dir, task, chief, env) => (ENDED.includes(task.state) ? "" : ownerBar(dir, task, chief, env));
@@ -3795,10 +3795,13 @@ function pickupAnswers(project, native, env = process.env) {
 }
 function pickOne(dir, id, me, project, env) {
   const gates = read(dir, "gates"), g = gates.find((x) => x.id === id), { at: asked, answer } = pendingOf(g), at = now();
-  const before = gateChief(dir, g, read(dir, "tasks")), left = g.task && before && before !== me ? ` · ${g.task} was with ${before}, whose session stopped: to go on with it, run sage pickup ${g.task}` : "";
+  const before = gateChief(dir, g, read(dir, "tasks")), left = () => {
+    const facts = workFacts(dir, env), task = before && before !== me && facts.rows.tasks.find((t) => t.id === g.task), held = task && factsOf(task, facts).held;
+    return task ? ` · ${g.task} was with ${before}, whose session stopped: ${held ? `it is not free: ${held}. When the owner says in your chat to take it: sage pickup ${g.task} --why "<the owner's words>"` : `to go on with it, run sage pickup ${g.task}`}` : "";
+  };
   const head = `${g.id}${g.task ? ` (${g.task})` : ""}: the owner answered "${visible(answer)}" on the board at ${asked}`;
   try {
-    return `${head}. Picked up at ${at}, so it has no undo now: ${applyAnswer(dir, gates, g, answer, { answered: { at: asked, via: "board" }, picked: { chief: me, at } }, me ? { chief: me } : {}, project, env)}${left}`;
+    return `${head}. Picked up at ${at}, so it has no undo now: ${applyAnswer(dir, gates, g, answer, { answered: { at: asked, via: "board" }, picked: { chief: me, at } }, me ? { chief: me } : {}, project, env)}${left()}`;
   } catch (error) {
     if (!(error instanceof Refusal)) throw error;
     const fresh = read(dir, "gates");
@@ -4663,9 +4666,9 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       const text = flat(need(id, "the decision")), look = text.startsWith("Look:"), why = need(opt.why, "--why");
       if (look && !named) refuse("a pair of pictures belongs to its screen task: give the task id, not -. Nothing changed.");
       const decision = look ? keepLook({ dir, pages: pagesRoot(project, env), task: on, decision: text, save: swap, refuse }) : id;
-      write(dir, "decisions", [...rows, { at: now(), task: on, decision, why, ...(task && { by: `${own ? "own " : ""}${opt.chief}` }) }]);
+      write(dir, "decisions", [...rows, { at: now(), task: on, decision, why, ...(task && { by: `${own ? "own " : ""}${opt.chief}`, ...(opt.owner && { handover: OWNER_NOTE }) }) }]);
       if (notes) return `logged. It counts as your answer to this: ${notes}. Do what it asks before ${sub} merges.`;
-      return !task || own || ENDED.includes(task.state) ? "logged" : `logged. The merge of ${sub} now waits until the session that has it answers this note (${task.chief ? `chief ${chiefLabel(dir, task.chief)}` : "no session has it now"}).`;
+      return !task || own || ENDED.includes(task.state) ? "logged" : `logged. The merge of ${sub} now waits until the session that has it answers this note (${task.chief ? `chief ${chiefLabel(dir, task.chief)}` : "no session has it now"}).${opt.owner ? " Until then, no session takes it without the owner's words." : ""}`;
     }
     case "status":
       return [status(dir), updateOf(dir, env)].filter(Boolean).join("\n");

@@ -77,7 +77,7 @@ export const NEEDS = {
   "review-wait": { rung: "question", next: "Review it, then tell the chief in its chat.", say: task => `${task} needs your review of its pull request.` },
   move: { rung: "question" },
   "chief-unknown": { rung: "problem", say: task => `${task} may have stopped.`, more: "Its agent shows no change for over a day.",
-    request: (project, need) => `In ${project}, task ${need.task.id} "${need.task.name}" may have stopped. ${sentence(need.question)} Look at the task, then start it again, or tell me why it cannot go on.` },
+    request: (project, need) => `In ${project}, task ${need.task.id} "${need.task.name}" may have stopped. ${sentence(need.question)} Look at the task. If it is yours, start it again. If it is free, take it with sage pickup and go on. Else tell me why it is not free, and I say what comes next.` },
   lost: { rung: "problem", say: () => "The approval of a milestone is lost.", request: lostRow }, stuck: { rung: "problem", next: IN_CHAT },
   missing: { rung: "problem", say: () => "A milestone is missing from the logbook.", request: lostRow }, orphan: { rung: "problem", say: () => "A task is missing from the logbook.", request: lostRow },
   unread: UNREAD, logbook: UNREAD, milestones: UNREAD, releases: UNREAD,
@@ -176,10 +176,6 @@ export const agentNote = ({ status, flag }) => status === "queued" ? ["waits for
 export const prName = number => `PR ${number}`;
 export const chiefName = (id, provider) => [provider && `${String(provider).charAt(0).toUpperCase()}${String(provider).slice(1)}`, id].filter(Boolean).join(" · ");
 
-const counted = (count, one) => `${count} ${count === 1 ? one : `${one}s`}`;
-const MOVED = [["tasks", "task"], ["gates", "question"], ["queued", "queued run"]];
-const moved = counts => andOf(MOVED.filter(([kind]) => counts[kind]).map(([kind, word]) => counted(counts[kind], word))) || "no task";
-export const pickupNotes = ({ pickedUp, passedOn }, clock) => [pickedUp && `picked up ${moved(pickedUp)} at ${clock(pickedUp.at)}${pickedUp.lost ? `, ${counted(pickedUp.lost, "run")} lost` : ""}`, passedOn && `passed on to ${passedOn.to} at ${clock(passedOn.at)}`].filter(Boolean).join(" · ");
 export const stoppedAt = (chief) => chief.reason === "ended" ? chief.endedAt : chief.reason === "quiet-8h" ? new Date(Date.parse(chief.heartbeat) + 8 * 3_600_000).toISOString() : chief.heartbeat;
 export const chiefMark = (chief) => chief.session === "stopped" ? chief.reason === "ended" ? "ended" : "stopped" : ["live", "quiet"].includes(chief.session) ? chief.session : UNKNOWN;
 const CHIEF_STOPPED = [`${MARKS.stopped} stopped`, "rd"];

@@ -113,7 +113,7 @@ test("a shared project shows once, named from its bindings.tsv row, with its old
   assert.ok(!model.needsOwner.some(item => item.id === "T324"));
   assert.deepEqual(["T321", "T319", "T322"].map(id => card(model, id).runs.map(run => [run.id, run.provider])),
     [[["R407", "Claude"], ["R420", "Claude"]], [["R412", "Codex"]], [["R430", null]]]);
-  assert.match(renderBoardText(model), /Recommended: approve, when you know that Claude · C1 stopped/);
+  assert.match(renderBoardText(model), /Recommended: approve\./);
   assert.match(renderTaskText(card(model, "T319")), /R412 Codex · designer · in progress/);
   const damaged = world(t, { bindings: "root\tfolder\n/x\ty\n" }), broken = readBoardSources(damaged.sources, { now: NOW }).find(source => source.id === "shared").projects.find(project => project.key === `shared/${FOLDER}`);
   assert.deepEqual(broken.diagnostics, ["bindings: damaged table"]);
@@ -129,17 +129,17 @@ test("F-T1182-3: a left-over offer of an older sage shows no offer cell and no a
   assert.doesNotMatch(JSON.stringify(boardOverview(model)), /accepts|can accept|Offered to/, "the board in the browser");
 });
 
-test("Needs you: an open takeover gate asks its question in one line, and a stale run of the owning chief says that the chief may have stopped (G103 default)", t => {
+test("Needs you: an open takeover gate of an older sage asks its question in its own words, and a stale run of the owning chief says that the chief may have stopped (G103 default)", t => {
   const model = modelOf(world(t).sources);
   const replace = card(model, "T320").reasons, unknown = card(model, "T319").reasons;
-  assert.deepEqual(replace.map(reason => reason.text), ["Hand this task from Claude · C1 to Codex · C2? 2 runs end as failed."]);
-  assert.deepEqual(unknown.map(reason => [reason.kind, reason.text, reason.recommendation]), [["chief-unknown", "The owning chief, Codex · C2, may have stopped: R412 shows no change for over 24 h.", "if it stopped, any free session can take the task: sage pickup."]]);
+  assert.deepEqual(replace.map(reason => reason.text), [oldTakeover({ from: "C1", to: "C2", tasks: ["T320"], runs: ["R410 (lead)", "R411 (implementer)"] })]);
+  assert.deepEqual(unknown.map(reason => [reason.kind, reason.text, reason.recommendation]), [["chief-unknown", "The owning chief, Codex · C2, may have stopped: R412 shows no change for over 24 h.", "if its session stopped and you did not ask to wait, a free session may take the task: sage pickup. Or say so in any chat: Take T319 now."]]);
   assert.deepEqual(card(model, "T326").reasons, []);
   const lantern = model.projects.find(project => project.name === "lantern");
   assert.deepEqual(model.needsOwner.filter(item => item.group === lantern.key).map(item => item.id).sort(), ["T319", "T320"]);
   assert.equal(lantern.needsOwner, 2);
   const text = renderBoardText(model);
-  assert.match(text, /\. Hand this task from Claude · C1 to Codex · C2\? 2 runs end as failed\.\n/, "T1217: the task and run ids go to the Ref line");
+  assert.match(text, /\. Hand the task "x" to another chief\? Approve: that chief owns the work\. /);
   assert.match(text, /[.…] The owning chief, Codex · C2, may have stopped: its run shows no change for over 24 h\.\n/);
   assert.match(text.split("\n").at(-1), /^Ref: .*\bshared\/lantern-4be1a2\/G7\b/);
 });
@@ -609,20 +609,6 @@ test("F-T625-2, F-T625-5 and F-T625-6: a checkout name loses bidi characters; a 
   assert.match(renderTaskText(t320), /^R90 Claude · qa · checkout lantern \(not checked\) · in progress · /m);
 });
 
-test("T656: the takeover gate's recommendation says that the owning chief offered the task, when its open offer names the gate's new chief; a task with no owning chief says so", t => {
-  const w = world(t), file = join(w.shared, FOLDER, "gates.tsv");
-  const gate = (id, taskId, from, to, fresh = false) => [id, taskId, oldTakeover({ from, to, tasks: [taskId], fresh }), "approve|decline", "approve", "", "", iso(-MIN), "replace"].join("\t");
-  const old = ["G11", "T324", "Replace chief C9 of T324 with C1 (claude)? Runs that end as failed: none. Replace: C1 owns T324, each of those runs ends as failed and work that it did not report may be lost, C9 can no longer write T324, and an open offer is cleared. Then C1 goes on with T324. Keep: nothing changes, and C9 stays the owning chief. Title of T324: x", "replace|keep", "replace", "", "", iso(-MIN), "replace"].join("\t");
-  writeFileSync(file, `${readFileSync(file, "utf8")}${[gate("G8", "T321", "C1", "C2"), gate("G9", "T323", "C2", "C2"), gate("G10", "T322", "", "C1", true), old].join("\n")}\n`);
-  const model = modelOf(w.sources), first = id => card(model, id).reasons.find(reason => reason.replace);
-  assert.deepEqual([first("T321").text, first("T321").recommendation], ["Hand this task and its pull request from Claude · C1 to Codex · C2? No run ends as failed.", "approve, because Claude · C1 offered this task to Codex · C2"]);
-  assert.equal(first("T323").recommendation, "approve, because no run of this task ends as failed", "an offer to another chief is not this gate's");
-  assert.deepEqual([first("T322").text, first("T322").recommendation], ["Hand this task to Claude · C1? It has no owning chief. No run ends as failed. Claude · C1 runs one fresh cycle before it merges.", "approve, because this task has no owning chief"]);
-  assert.deepEqual([first("T324").text, first("T324").recommendation], ["Hand this task from C9 to Claude · C1? No run ends as failed.", "replace, because no run of this task ends as failed"]);
-  assert.equal(card(model, "T320").reasons[0].recommendation, "approve, when you know that Claude · C1 stopped", "a gate with no offer keeps the T631 text");
-  assert.match(renderBoardText(model), /\n  Recommended: approve, because Claude · C1 offered this task to Codex · C2\.\n/);
-});
-
 test("T656: inferred work on an open PR reads the owning chief's provider, not the codex/ prefix of the branch, which a takeover keeps", () => {
   const head = "c".repeat(40), at = iso();
   const pr = (taskId, number) => ({ id: `O${number}`, task: taskId, kind: "pr", source: "sample recorder", basis: "observed", observedAt: at, recordedAt: at, data: { number, head, state: "open" } });
@@ -704,17 +690,4 @@ test("F-T633-12: a folder named lantern #2 beside two lantern folders gets its o
   assert.match(text, /^\*\*Show the board in both providers\*\* T321/);
   const { lantern } = withRuns(w, [w.checkout]);
   assert.equal(lantern.sub, "sample-owner/lantern · 3 checkouts: lantern #1, lantern #2, lantern #2 #3");
-});
-
-test("T1267: a takeover gate of a list shows on its first task as one question with a count, and the chat board's Ref line names every task of the list", t => {
-  const w = world(t), file = join(w.shared, FOLDER, "gates.tsv");
-  assert.doesNotMatch(renderBoardText(modelOf(w.sources)).split("\n").at(-1), /\bT322\b/, "without the list, T322 is not in the Ref line");
-  const question = oldTakeover({ from: "C1", to: "C2", tasks: ["T320", "T322"], runs: ["R410 (T320 lead)", "R411 (T320 implementer)"], fresh: true });
-  writeFileSync(file, readFileSync(file, "utf8").replace(/^G7\tT320\t[^\t]*/m, `G7\tT320\t${question}`));
-  const model = modelOf(w.sources), [reason] = card(model, "T320").reasons;
-  assert.deepEqual([reason.text, reason.recommendation], ["Hand this task and 1 more from Claude · C1 to Codex · C2? 2 runs end as failed. Codex · C2 runs one fresh cycle before it merges.", "approve, when you know that Claude · C1 stopped"]);
-  assert.deepEqual(card(model, "T322").reasons, [], "the other task of the list asks no second question");
-  const text = renderBoardText(model);
-  assert.match(text, /\. Hand this task and 1 more from Claude · C1 to Codex · C2\? 2 runs end as failed\. /);
-  assert.match(text.split("\n").at(-1), /^Ref: .*\bT320\b.*\bT322\b/, "the Ref line names both tasks");
 });
