@@ -45,7 +45,7 @@ const ROWS = [
   ["a principle that no role gets", { guide: "principle-nobody-gets-it" }, "norole", "No role gets it now."],
   ["a guide for rare work", { guide: "readme-guide" }, "rare", "Only a README task needs it."],
   ["a principle whose role did not run", { guide: "principle-exhaust-the-design-space", starts: { designer: ["exhaust-the-design-space"] } }, "rare", "Only a designer gets it, and none ended in this time."],
-  ["a guide that only the chief opens", { guide: "arena" }, "uncounted", "Only the chief opens it."],
+  ...["arena", "commands", "cycles-and-merges", "merge-check-and-config"].map(guide => [`${guide}, a guide that only the chief opens`, { guide }, "uncounted", "Only the chief opens it."]),
   ["a principle that only the chief gets", { guide: "principle-attack-the-premise", starts: { "chief-of-staff": ["attack-the-premise"] } }, "uncounted", "Only the chief gets it."],
   ["a skill that agents start with", { guide: "report" }, "uncounted", "Agents start with it."],
   ["no use, and no reason", { guide: "fragile-patterns" }, "unknown", "sage does not know why."],
@@ -133,6 +133,12 @@ test("both plugins give a list with a title and a text for each guide, and each 
   }
   assert.deepEqual(pluginGuides(PLUGIN("sage-codex"), () => ({})).list.filter(guide => guide.notCounted).map(guide => guide.name).includes("roles"), true);
   assert.deepEqual([pluginGuides(null), pluginGuides(fileURLToPath(new URL("../packages", import.meta.url)))], [null, null], "a copy with no plugin folder has no list");
+});
+
+for (const role of Object.keys(ROLE_PRINCIPLES)) test(`the start text of ${role} on a Claude board is the file that Claude Code gives it, then its principles`, () => {
+  const plugin = pluginGuides(PLUGIN("sage"), () => ({})), file = readFileSync(join(plugin.root, "agents", `${role}.md`), "utf8"), own = file.slice(file.indexOf("\n---\n") + 5).trim(), text = startText(plugin, role).trim();
+  assert.ok(own && text.startsWith(own), "the whole text of the agent's file comes first, without its front matter");
+  for (const name of ROLE_PRINCIPLES[role]) assert.ok(text.indexOf(guideText(plugin, plugin.list.find(guide => guide.name === `principle-${name}`)).text.trim()) >= own.length, name);
 });
 
 test("a guide is new only from the second list on, and a guide whose file is gone keeps its row", t => {

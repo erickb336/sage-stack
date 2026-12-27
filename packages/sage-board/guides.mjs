@@ -28,10 +28,16 @@ export function guideText({ root }, { name, file }) {
 }
 
 export const STARTERS = [CHIEF, ...ROLES];
+function renderedRole({ root }, role) {
+  const bindings = name => JSON.parse(readFileSync(join(root, `${name}-bindings.json`), "utf8"));
+  if (role === CHIEF) return renderChiefInstructions(bindings("chief"));
+  const all = bindings("role");
+  return renderRoleInstructions(role, { ...all.common, ...all[role] });
+}
 export function startText(plugin, role) {
   try {
-    const bindings = name => JSON.parse(readFileSync(join(plugin.root, `${name}-bindings.json`), "utf8")), all = role === CHIEF ? bindings("chief") : bindings("role");
-    return [role === CHIEF ? renderChiefInstructions(all) : renderRoleInstructions(role, { ...all.common, ...all[role] }), ...ROLE_PRINCIPLES[role].map(name => guideText(plugin, plugin.list.find(guide => guide.name === PRINCIPLE + name)).text)].join("\n\n");
+    const own = plugin.provider === "claude" ? readFileSync(join(plugin.root, "agents", `${role}.md`), "utf8").replace(FRONT, "") : renderedRole(plugin, role);
+    return [own, ...ROLE_PRINCIPLES[role].map(name => guideText(plugin, plugin.list.find(guide => guide.name === PRINCIPLE + name)).text)].join("\n\n");
   } catch { return null; }
 }
 const wordsIn = text => text && Math.round(text.split(/\s+/).length / WORDS_STEP) * WORDS_STEP;

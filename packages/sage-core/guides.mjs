@@ -23,7 +23,7 @@ export const REASONS = {
   "project-log-skill": "Only a project with a live service needs it.",
   "readme-guide": "Only a README task needs it.",
   "remote-control": "Only the setup of a phone needs it.",
-  ...Object.fromEntries(["arena", "big-goal", "blocked-report", "branch-lock", "checks-without-ci", "design", "investigation", "lead-note", "milestone", "milestones", "presentation", "preview", "round-hold", "sage-help", "shared-logbook", "taste-page"].map(name => [name, CHIEF_OPENS])),
+  ...Object.fromEntries(["arena", "big-goal", "blocked-report", "branch-lock", "checks-without-ci", "commands", "cycles-and-merges", "design", "investigation", "lead-note", "merge-check-and-config", "milestone", "milestones", "presentation", "preview", "round-hold", "sage-help", "shared-logbook", "taste-page"].map(name => [name, CHIEF_OPENS])),
 };
 
 const SETTLED = new Set(["used", "uncounted"]);

@@ -98,7 +98,7 @@ test("T1647 with the keyboard: a row opens its panel, the text shows, Escape and
   await page.keyboard.press("Enter");
   await side(page).getByRole("link", { name: "Lead", exact: true }).click();
   await heading(page).filter({ hasText: "What the lead starts with" }).waitFor();
-  await page.frameLocator(".panel iframe").getByText("You coordinate one task").waitFor();
+  await page.frameLocator(".panel iframe").getByText("The sage records your run and starts you in the background").waitFor();
   await page.goBack();
   await heading(page).filter({ hasText: "Prove it works" }).waitFor();
   await page.reload();
