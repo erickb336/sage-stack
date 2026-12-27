@@ -91,10 +91,10 @@ test("the record holds only names of the plugin's guides and times, also with ho
   symlinkSync(fake, out);
   for (const file_path of [fake, out, `${PLUGIN}/../${SECRET}/${reference}`, `${PLUGIN}/skills/../../../${SECRET}.md`, `${PLUGIN}/core/references/${SECRET}.md`, `${PLUGIN}/${"x".repeat(100_000)}.md`, `${file}\0${SECRET}.md`, reference, "", 7, null, { path: file }, [file]]) a.use("Read", { file_path }, T(1));
   for (const skill of [SECRET, `sage:${SECRET}`, nameOf(principle), `other:${nameOf(principle)}`, `sage:${nameOf(reference)}`, "sage:", "sage:__proto__", `sage:${"x".repeat(100_000)}`, 7, null]) a.use("Skill", { skill }, T(1));
-  a.use("Bash", { command: `cat ${file} # ${SECRET}` }, T(1));
+  for (const command of [undefined, 7, null, [`cat ${file}`], { command: `cat ${file}` }]) a.use("Bash", { command }, T(1));
   a.use("Grep", { path: file, pattern: SECRET }, T(1));
   a.use("Read", { file_path: file }, SECRET);
-  a.use("Read", { file_path: file }, undefined);
+  for (const time of [undefined, null, 7, [T(1)], { toString: 1 }]) a.use("Read", { file_path: file }, time);
   a.use("Read", undefined, T(1));
   a.add(`{"type":"assistant","usage" ${file} ${SECRET}`);
   a.add({ type: "user", timestamp: T(1), message: { role: "user", content: `the owner names ${file}, sage:${nameOf(principle)} and "usage" ${SECRET}` } });
@@ -111,6 +111,70 @@ test("the record holds only names of the plugin's guides and times, also with ho
   assert.deepEqual(p.lines().at(-1).opened, [[nameOf(reference), kept(6)], [nameOf(principle), kept(7)]], "another way to write a guide's own path counts, by the guide's name");
   const text = readFileSync(p.file, "utf8");
   assert.ok(!text.includes(SECRET) && !text.includes("/"), text);
+});
+
+test("a guide that a shell command shows counts once, with the time of its first opening, whichever way it was opened", (t) => {
+  const p = project(t), a = agent(p), files = [...REFERENCES, ...SKILL_FILES], opened = [];
+  const next = (n) => {
+    const file = files.shift();
+    opened.push([nameOf(file), kept(n)]);
+    return join(PLUGIN, file);
+  };
+  const inPlugin = (file) => file.slice(PLUGIN.length + 1);
+  const again = next(1), later = next(1);
+  a.use("Bash", { command: `cat ${again} ${later}` }, T(1));
+  a.use("Read", { file_path: again }, T(2));
+  a.use("Bash", { command: `cat ${later}` }, T(2));
+  a.use("Read", { file_path: next(3) }, T(3));
+  for (const form of [
+    (file) => `sed -n '1,80p' ${file}`, (file) => `head -n 5 "${file}"`, (file) => `cat '${file}' | tail -5`, (file) => `cd /tmp && nl ${file} 2>/dev/null; ls`,
+    (file) => `# don't stop; here\nls || awk '/a;b|c/ { print "x" }' ${file}`, (file) => `cat \\\n  ${file} \\\n  > out.txt`, (file) => `git commit -m "it's; done" && less ${file}`,
+    (file) => `bat ${file} - <<'EOF'\nx\nEOF`, (file) => `(cat ${file})`, (file) => `echo "a \\" b"; tail ${file}`,
+    (file) => `P=${PLUGIN}; cat $P/${inPlugin(file)}`, (file) => `P="${PLUGIN}" && cat "\${P}/${inPlugin(file)}" | head`, (file) => `F=${file}; cat $F`, (file) => `R=${PLUGIN} Q=$R/${dirname(inPlugin(file))}\ncat x "$Q"/${basename(file)}`,
+    (file) => `cd ${PLUGIN} 2>/dev/null && cat ${inPlugin(file)}`, (file) => `P=${PLUGIN}; cd "$P"; head ./${inPlugin(file)}`, (file) => `(cd ${PLUGIN} && cat ${inPlugin(file)})`, (file) => `P=${PLUGIN}; (P=/x; cd /x); X=$(P=/x); Y=\`P=/x; ls\`; P=/x ls; cat $P/${inPlugin(file)}`,
+  ]) a.use("Bash", { command: form(next(5)) }, T(5));
+  const several = [next(6), next(6), next(6)].map(inPlugin);
+  a.use("Bash", { command: `P=${PLUGIN}; cat $P/${several[0]} $P/${several[1]}; cd $P; cat ${several[2]}` }, T(6));
+  a.stop();
+  assert.deepEqual(p.lines()[0].opened, opened);
+});
+
+test("a shell command that shows no guide gives no name, and nothing of a command reaches the record, also when it is hostile", (t) => {
+  const p = project(t), a = agent(p), file = join(PLUGIN, reference), fake = join(p.folder, reference);
+  mkdirSync(dirname(fake), { recursive: true });
+  writeFileSync(fake, SECRET);
+  for (const command of [
+    `grep -n ${SECRET} ${file}`, `ls ${file}`, `wc -l ${file}`, `git diff ${file}`, `diff ${file} ${file}`, `echo cat ${file}`, `cat x | grep y ${file}`, `cat $(grep -l x ${file})`,
+    `cat > ${file}`, `cat a >> "${file}"`, `cat a 2>${file}`, `cat > f <<'EOF'\ncat ${file}\nEOF\ncat ${file}`, `git commit -m "$(cat <<'EOF'\n"\ncat ${file}\nEOF\n)"`,
+    `git commit -m "x; cat ${file}"`, `git commit -m 'x\ncat ${file}\n'`, `echo "\\"; cat ${file}"`, `ls # ; cat ${file}`, `echo x \\; cat ${file}`,
+    `cat ${fake}`, `cat ${reference}`, `cat "$P${file}"`, `cat ${file}.bak`, `cat ${PLUGIN}/core/references/${SECRET}.md`, `cat ${file}\0${SECRET}.md`,
+  ]) a.use("Bash", { command }, T(1));
+  const P = `P=${PLUGIN}`, show = `cat $P/${reference}`, cd = `cd ${PLUGIN}`, relative = `cat ${reference}`;
+  for (const command of [
+    `cat $1${file}`, `${P}; cat $PLUGIN${file}`, `${P}; cat \${P:-x}/${reference}`, `${P}; cat \${P%/x}/${reference}`, `${P}; cat $(pwd)${file}`, `${P}; cat '$P/${reference}'`, `${P}; cat "\\$P/${reference}"`,
+    `${P}; P=x; ${show}`, `${P}; P=$(pwd); ${show}`, `${P}$(pwd); ${show}`, `P=/x; P+=${PLUGIN}; ${show}`, `P=$'${PLUGIN}'; ${show}`, `${P}; for P in x; do\n${show}; done`, `${P}; read P; ${show}`, `${P}; unset P; ${show}`, `${P}; export P=/x; ${show}`,
+    `${P} ${show}`, `${P} ls; ${show}`, `${show}; ${P}`, `(${P}); ${show}`, `${P}; grep x $P/${reference}`, `${P}; ls $P/${reference}`, `${P}; cat > $P/${reference}`,
+    ...["cd", "cd -", "cd ..", "cd x", "cd $X", "pushd /x"].map((move) => `${cd}; ${move}; ${relative}`), `${relative}; ${cd}`, `ROOT=$(${cd} && pwd); ${relative}`, `(${cd}); ${relative}`, `ROOT=\`${cd}; pwd\`; ${relative}`, `${cd}; wc ${reference}`, `${cd}; git diff ${reference}`,
+  ]) a.use("Bash", { command }, T(1));
+  a.use("Bash", { command: `cat ${file} ${join(PLUGIN, other)}; false` }, T(1), true);
+  a.use("Bash", { command: `${P}; ${show}; ${cd}; ${relative}; false` }, T(1), true);
+  const big = (text) => text.repeat(Math.ceil(1_000_000 / text.length));
+  for (const command of [`cat ".md ${big(`${SECRET} `)}`, `cat .md ${big("\\")}`, `cat ${big(`"' `)}.md`, big(`cat /${SECRET}/x.md;`), big(`cat ${fake}\n`), `cat /${big(SECRET)}.md`, big(`# ' cat ${file}`),
+    `P=/${SECRET};${big("P=$P$P;")}cat $P/x.md`, `P=/${SECRET};cat ${big("$P")}/x.md`, `P=/${big(SECRET)};cat ${big("$P/x.md ")}`, `cd /${SECRET.repeat(400)};cat ${big("x.md ")}`, `cat .md ${big("${")}`, big(`cd /${SECRET};(P=/${SECRET};cat $P/x.md y.md;`)]) a.use("Bash", { command }, T(1));
+  assert.equal(a.stop(), undefined);
+  const { at, ...line } = p.lines()[0];
+  assert.deepEqual(line, { run: a.run, read: true, starts: START, opened: [] });
+  assert.equal(a.report(), FIELDS);
+});
+
+test("one odd time in a record loses only its own entry", (t) => {
+  const p = project(t), a = agent(p), file = join(PLUGIN, reference);
+  a.use("Read", { file_path: file }, T(1));
+  a.use("Read", { file_path: file }, { toString: 1 });
+  a.use("Read", { file_path: join(PLUGIN, other) }, [T(2)]);
+  a.use("Read", { file_path: join(PLUGIN, other) }, T(3));
+  a.stop();
+  assert.deepEqual(p.lines().map((line) => line.opened), [[[nameOf(reference), kept(1)], [nameOf(other), kept(3)]]]);
 });
 
 test("an agent with no readable record gives read: false, and its end works as before", (t) => {

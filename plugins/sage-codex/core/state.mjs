@@ -876,8 +876,9 @@ function keepGuides(project, { run, role, root, opened } = {}, env = process.env
   const plugin = realpathSync.native(root), versions = dirname(plugin);
   const files = ["skills", join("core", "references")].flatMap((part) => readdirSync(join(plugin, part), { recursive: true }).map((file) => join(part, file)));
   const guides = new Map(files.filter((file) => file.endsWith(".md")).map((file) => [file, basename(basename(file) === "SKILL.md" ? dirname(file) : file, ".md")]));
+  const fileNames = new Set([...guides.keys()].map((file) => basename(file))), found = new Map();
   const guideAt = (path) => {
-    if (!isAbsolute(path) || !path.endsWith(".md")) return undefined;
+    if (!isAbsolute(path) || !fileNames.has(basename(path))) return undefined;
     let file;
     try { file = realpathSync.native(path); } catch { return undefined; }
     const version = versions.endsWith(INSTALLED) ? join(versions, relative(versions, file).split(sep)[0]) : plugin;
@@ -885,8 +886,10 @@ function keepGuides(project, { run, role, root, opened } = {}, env = process.env
   };
   const skill = (name) => guides.get(join("skills", name, "SKILL.md")), first = new Map();
   for (const { path, name, time } of opened ?? []) {
-    const guide = path === undefined ? skill(name) : guideAt(path);
-    if (guide && !first.has(guide) && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(time)) first.set(guide, `${String(time).slice(0, 19)}Z`);
+    if (typeof time !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(time)) continue;
+    if (path !== undefined && !found.has(path)) found.set(path, guideAt(path));
+    const guide = path === undefined ? skill(name) : found.get(path);
+    if (guide && !first.has(guide)) first.set(guide, `${time.slice(0, 19)}Z`);
   }
   const starts = (Object.hasOwn(ROLE_PRINCIPLES, role) ? ROLE_PRINCIPLES[role] : []).map((name) => skill(`principle-${name}`)).filter(Boolean);
   const file = join(dir, "guides.jsonl");
