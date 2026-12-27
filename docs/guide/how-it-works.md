@@ -217,7 +217,7 @@ A problem that a review marked for repair holds the merge until a review of a ne
 | verified | merged, pr-ready, reviewing |
 | pr-ready | merged, reviewing |
 
-Abandoned is not a row of the table: the chief stops a task with `state=abandoned` and a reason (`--why`). Your answer "merge as it is" to a hold question is not a row either: it moves a task that its repair rounds held to reviewing or verifying ([A hold question](questions.md#a-hold-question)).
+Abandoned is not a row of the table: the chief stops a task with `state=abandoned` and a reason (`--why`). Your answer "merge as it is" to a hold question is not a row either: it moves a task that its repair rounds held to reviewing or verifying ([A hold question](questions.md#a-hold-question)). Merged is a third exception: a pull request that you merged on GitHub without sage makes its task merged from any state, also from abandoned ([Autopilot, reviews and merges](autopilot.md)).
 
 **One command walks several steps.** The chief names the state that a task should reach, for example `sage task T12 set state=reviewing`. The state tool walks the shortest path in the table of moves, and each step on the way runs its own check:
 

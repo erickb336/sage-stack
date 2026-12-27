@@ -50,6 +50,10 @@ export function renameRows({ tasks, decisions, gates, milestones, programs }, at
     gates: gates.map((g) => (g.answer ? g : { ...g, question: String(g.question ?? "").replace(/^Approve program (PG[1-9]\d*)(?=[ ?])/, (_, id) => (renamed.has(id) ? `Approve milestone ${renamed.get(id)}` : _)) })),
   };
 }
+export const OUTSIDE_MERGE = "Merged outside sage: ";
+export const mergedOutside = (d, id) => d.task === id && d.decision === "state merged" && d.why.startsWith(OUTSIDE_MERGE);
+export const endedOutside = (gate, task, decisions) => task?.state === "merged" && gate.kind !== "replace" && gate.options !== BREAKDOWN
+  && decisions.some((d) => mergedOutside(d, task.id) && d.at >= gate.at);
 export const milestoneState = (gate, milestone, dropped) =>
   gate?.task !== milestone.pilot || gate.options !== BREAKDOWN
     ? dropped.has(milestone.id) ? "dropped" : "lost"
