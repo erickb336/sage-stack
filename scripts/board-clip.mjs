@@ -24,7 +24,7 @@ export async function record({ film, theme, frames, fps = FPS, browserPath }) {
   let onAnswer = () => {};
   mkdirSync(frames, { recursive: true });
   return filmBoard({
-    browserPath, hour: 10, writeSample: (dir, now) => clipLogbook(join(dir, "logbooks"), now),
+    browserPath, writeSample: (dir, now) => clipLogbook(join(dir, "logbooks"), now),
     server: now => ({ clock: () => now.toISOString(), write: async () => { await onAnswer(); return { code: 0, text: "" }; } }),
   }, async ({ base, now, sample: book, openBoard, checkFrame }) => {
     const page = await openBoard({ theme, viewport: STAGE, deviceScaleFactor: 2 }), context = page.context();

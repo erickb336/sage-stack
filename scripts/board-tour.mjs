@@ -170,7 +170,12 @@ export function encode({ ffmpeg, fps = FPS, frames, window, captions, out }) {
   if (done.status !== 0) throw new Error(`ffmpeg could not write ${out}: ${done.stderr || done.error}`);
 }
 
-export async function filmBoard({ browserPath = process.env.BOARD_BROWSER_PATH, hour, writeSample, server: options }, film) {
+export function noonZone(now) {
+  const hours = 12 - now.getUTCHours();
+  return `Etc/GMT${hours > 0 ? "-" : "+"}${Math.abs(hours)}`;
+}
+
+export async function filmBoard({ browserPath = process.env.BOARD_BROWSER_PATH, writeSample, server: options }, film) {
   const { chromium } = createRequire(import.meta.url)("playwright");
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-film-")));
   const saved = Object.fromEntries(["SAGE_HOME", "SAGE_SHARED_HOME", "SAGE_WORKTREES"].map(name => [name, process.env[name]]));
@@ -178,7 +183,7 @@ export async function filmBoard({ browserPath = process.env.BOARD_BROWSER_PATH, 
   let browser, server;
   try {
     browser = await chromium.launch({ headless: true, ...(browserPath ? { executablePath: browserPath } : {}) });
-    const now = new Date(), toHour = hour - now.getUTCHours(), sample = writeSample(dir, now.toISOString());
+    const now = new Date(), sample = writeSample(dir, now.toISOString());
     const stateDir = join(dir, "board-state");
     mkdirSync(stateDir, { mode: 0o700 });
     server = quietBoard({
@@ -191,7 +196,7 @@ export async function filmBoard({ browserPath = process.env.BOARD_BROWSER_PATH, 
     const base = `http://127.0.0.1:${port}`, problems = [];
     const local = [dir, homedir(), ...[process.env.USER, process.env.LOGNAME].filter(name => name && name.length > 2)];
     const openBoard = async ({ theme, ...view }) => {
-      const context = await browser.newContext({ deviceScaleFactor: 1, ...view, colorScheme: theme, reducedMotion: "reduce", locale: "en-US", timezoneId: `Etc/GMT${toHour > 0 ? "-" : "+"}${Math.abs(toHour)}` });
+      const context = await browser.newContext({ deviceScaleFactor: 1, ...view, colorScheme: theme, reducedMotion: "reduce", locale: "en-US", timezoneId: noonZone(now) });
       await context.route("**/*", route => route.request().url().startsWith(`${base}/`) ? route.continue() : route.abort());
       await context.addInitScript(value => localStorage.setItem("board-theme", value), theme);
       const page = await context.newPage();
@@ -221,7 +226,7 @@ export async function record({ fps = FPS, browserPath, framesDir = null, out = T
     if (readdirSync(framesDir).length) throw new Error(`--frames needs a new or empty folder, so that the video takes only this run's frames: ${framesDir} is not empty`);
   }
   return filmBoard({
-    browserPath, hour: 12, writeSample: (dir, now) => writeShowcaseLogbook(dir, now, process.env.SAGE_WORKTREES),
+    browserPath, writeSample: (dir, now) => writeShowcaseLogbook(dir, now, process.env.SAGE_WORKTREES),
     server: () => ({ write: () => ({ code: 0, text: "Sample: the answer is not written." }) }),
   }, async ({ browser, dir, base, openBoard, checkFrame }) => {
     const frames = framesDir ? resolve(framesDir) : join(dir, "frames");

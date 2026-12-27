@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { camera, encode, ffmpegCommand, refuseLocalText, VIEW } from "./board-tour.mjs";
+import { camera, encode, ffmpegCommand, noonZone, refuseLocalText, VIEW } from "./board-tour.mjs";
 
 const ffmpeg = (() => { try { return ffmpegCommand().ffmpeg; } catch { return null; } })();
 
@@ -25,6 +25,13 @@ test("T1166: a frame that shows a local path or the login name stops the tour", 
   assert.throws(() => refuseLocalText("Overview\nSaved in /home/someone/project", words), /local text "\/home\/someone"/);
   assert.throws(() => refuseLocalText("chief someone · C1", words), /local text "someone"/);
   assert.doesNotThrow(() => refuseLocalText("Overview\nchief Claude · C1\nT10 · Sample sync design", words));
+});
+
+test("F-T1664-1: at each UTC hour, the board is filmed in a time zone that exists, where it is noon", () => {
+  for (let hour = 0; hour < 24; hour++) {
+    const now = new Date(Date.UTC(2026, 11, 28, hour, 10)), timeZone = noonZone(now);
+    assert.equal(new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit" }).format(now), "12:10", `${hour}:10 UTC in ${timeZone}`);
+  }
 });
 
 test("F-T1187-1 and F-T1187-4: one RGBA frame among RGB frames loses no frame and no caption bar in the video", { skip: !ffmpeg && "needs ffmpeg 6 or later" }, () => {
