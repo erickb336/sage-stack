@@ -19,7 +19,7 @@ export const REASONS = {
   "cloud-access": "Only work on a live cloud service needs it.",
   "cloud-work": "Only a task on a cloud needs it.",
   "lead-blocked-example": "Only a lead that ends blocked needs it.",
-  "logbook-recovery": "Only a damaged logbook needs it.",
+  "logbook-recovery": "Only a damaged or busy logbook needs it.",
   "project-log-skill": "Only a project with a live service needs it.",
   "readme-guide": "Only a README task needs it.",
   "remote-control": "Only the setup of a phone needs it.",
