@@ -157,10 +157,10 @@ test("T1639, F-T1639-6, -7, -8: an answer is on its way until the server has it,
   await side(page).getByRole("button", { name: PICK }).click();
   await side(page).getByText("Your answer is on its way.").waitFor();
   assert.equal(await side(page).getByText(/is sent/).count(), 0, "not sent before the server has it");
-  assert.match(await page.locator(`.kc[data-task="${key(SHOP, "T5")}"]`).innerText(), /answer on its way/);
+  await page.locator(`.kc[data-task="${key(SHOP, "T5")}"]`, { hasText: /answer on its way/ }).waitFor();
   release();
   await side(page).getByText("Your answer is sent. The chief goes on when it picks it up.").waitFor();
-  assert.match(await page.locator(`.kc[data-task="${key(SHOP, "T5")}"]`).innerText(), /answer sent/);
+  await page.locator(`.kc[data-task="${key(SHOP, "T5")}"]`, { hasText: /answer sent/ }).waitFor();
   await side(page).locator("[data-answered]", { hasText: "On its way" }).waitFor({ state: "detached" });
   const both = ["Sent: approve for Sharing Undo", `Sent: ${PICK} for Shared lists Undo`].sort();
   assert.deepEqual((await said(side(page))).sort(), both);
