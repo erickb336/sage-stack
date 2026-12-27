@@ -1,0 +1,260 @@
+import { gitRepo, tempDir } from "./test-env.mjs";
+import { tname } from "./task-names.mjs";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
+import { boardOverview, taskPanel } from "../packages/sage-core/board-overview.mjs";
+import * as claude from "../plugins/sage/skills/sage/sage.mjs";
+import { tool as codex } from "../plugins/sage-codex/skills/sage/sage.mjs";
+import { readerPage, readerUrl } from "../packages/sage-board/reader.mjs";
+import { editTable } from "./fixtures/logbook-edit.mjs";
+import { QUESTION } from "./fixtures/question-message.mjs";
+import { backedSage } from "./verdict-backing.mjs";
+
+const HEAD = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", COMMIT = "c".repeat(40), WHEN = "2026-12-01T10:00:00Z";
+const LANDED = { state: "closed", merged: WHEN, by: "sample-owner", commit: COMMIT, head: HEAD, base: "main", main: "main", changed: 1, ref: "sage/t1" };
+const TABLES = ["tasks", "runs", "findings", "ledger", "gates", "decisions", "milestones"], KEPT = TABLES.filter((name) => !["tasks", "decisions"].includes(name));
+
+function world(t, tool = claude, { remote = "https://github.com/example/sample.git" } = {}) {
+  const base = tempDir("sage-t710-", t), fakes = join(base, "fakes"), calls = join(base, "gh-calls"), pulls = join(base, "pulls");
+  for (const folder of [fakes, pulls]) mkdirSync(folder);
+  writeFileSync(join(fakes, "gh"), `#!${process.execPath}
+const fs = require("node:fs"), args = process.argv.slice(2), n = /\\/pulls\\/(\\d+)$/.exec(args[1] ?? "")?.[1], file = ${JSON.stringify(pulls)} + "/" + n;
+fs.appendFileSync(${JSON.stringify(calls)}, args.slice(0, 3).join(" ") + "\\n");
+if (args[0] === "pr" && args[1] === "view") console.log(JSON.stringify({ body: "## What changes for users\\n\\nThe sample is faster." }));
+else if (fs.existsSync(file)) console.log(fs.readFileSync(file, "utf8"));
+else { console.error("gh: Not Found (HTTP 404)"); process.exit(1); }
+`, { mode: 0o755 });
+  writeFileSync(calls, "");
+  const env = { ...process.env, PATH: `${fakes}:${process.env.PATH}`, HOME: join(base, "home"), SAGE_HOME: join(base, "sage"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), SAGE_WORKTREES: join(base, "worktrees"), SAGE_TEST_PIDS: "{}", SAGE_GH_READ_MS: "60000" };
+  const project = gitRepo(join(base, "project"));
+  if (remote) execFileSync("git", ["-C", project, "remote", "add", "origin", remote]);
+  const as = backedSage(tool, project, env), dir = as("init").replace(/^\S+ /, "");
+  const files = () => Object.fromEntries(TABLES.map((name) => [name, existsSync(join(dir, `${name}.tsv`)) ? readFileSync(join(dir, `${name}.tsv`), "utf8") : null]));
+  const refused = (...args) => {
+    const before = files();
+    let message;
+    try { as(...args); } catch (error) { message = error.message; }
+    assert.ok(message !== undefined, `no refusal: ${args.join(" ")}`);
+    assert.deepEqual(files(), before, `a refusal changes nothing: ${args.join(" ")}`);
+    return message;
+  };
+  const rows = (name) => tool.read(dir, name);
+  const task = (state, more = {}, size = "small") => {
+    const id = as("task", "add", "--name", tname(), "--priority", "P2", "--title", "t", "--size", size).split(" ")[0];
+    editTable(dir, "tasks", (all) => all.map((row) => (row.id === id ? { ...row, state, pr: "7", ...more } : row)));
+    return id;
+  };
+  const pull = (n, fields = {}) => writeFileSync(join(pulls, String(n)), JSON.stringify({ ...LANDED, ...fields }));
+  const history = (id) => rows("decisions").filter((d) => d.task === id && d.decision === "state merged").map((d) => d.why);
+  const board = () => buildBoardModel([{ id: "claude", label: "claude", provider: null, config: {}, diagnostics: [], hooks: { present: false, slots: [], helpers: [], problem: null },
+    projects: [{ key: "claude/sample-abc123", source: "claude", name: "sample-abc123", checkout: project, displayName: "sample", diagnostics: [], warnings: [], tables: Object.fromEntries(TABLES.map((name) => [name, rows(name)])), observations: { version: 1, records: [] } }] }]);
+  const ghCalls = () => readFileSync(calls, "utf8").split("\n").filter(Boolean);
+  return { env, project, dir, as, files, refused, rows, task, pull, history, board, ghCalls, state: (id) => rows("tasks").find((row) => row.id === id).state };
+}
+const outside = (id, from, cycles, head = HEAD) => `Merged outside sage: PR 7 was merged on GitHub by sample-owner at ${WHEN}, as merge commit ${COMMIT} of head ${head}. ${id} was ${from}, and sage has ${cycles} for that head. Sage did not check this merge.`;
+const ask = (w, id) => w.as("gate", "add", id, "--question", "Which layout?", "--options", "one|two", "--recommend", "one", "--message", QUESTION).split(" ")[0];
+const others = (text, id) => text.split("\n").filter((row) => !row.startsWith(`${id}\t`));
+
+for (const [name, tool] of [["Claude Code", claude], ["Codex", codex]]) test(`T710: ${name}: a pull request that GitHub shows as merged makes its task merged from each state, with one true history line and nothing else`, (t) => {
+  const w = world(t, tool);
+  w.pull(7);
+  for (const from of ["framed", "designing", "awaiting-you", "briefed", "building", "reviewing", "repairing", "held", "replan", "verifying", "abandoned"]) {
+    const id = w.task(from, from === "held" ? { hold: "round", keys: "F-T1-1", round: "3" } : {}), before = w.files();
+    const said = w.as("task", id, "set", "state=merged"), after = w.files();
+    assert.match(said, new RegExp(`^${id} merged · small .* · Merged outside sage: PR 7 was merged on GitHub by sample-owner `), from);
+    assert.equal(w.state(id), "merged", from);
+    assert.deepEqual(w.history(id), [outside(id, from, "0 clean cycles")], from);
+    assert.equal(after.decisions.split("\n").length, before.decisions.split("\n").length + 1, `${from}: one new line in the history`);
+    for (const table of KEPT) assert.equal(after[table], before[table], `${from}: ${table} stays as it was`);
+    assert.deepEqual(others(after.tasks, id), others(before.tasks, id), `${from}: the other tasks stay as they were`);
+    assert.equal(w.rows("tasks").find((row) => row.id === id).hold ?? "", "");
+    const card = w.board().tasks.find((item) => item.id === id);
+    assert.deepEqual([card.state, card.word, card.completedAt === null], ["merged", "done", false], `the board: ${from}`);
+  }
+  assert.match(w.as("status"), /^tasks +11 · merged 11$/m);
+  assert.match(w.as("task", "T1", "set", "state=merged"), /^T1 is merged already\. Nothing changed\.$/);
+});
+
+test("T710: the line counts the clean cycles of the head that GitHub merged, not those of another head", (t) => {
+  const w = world(t), other = "b".repeat(40), seen = w.task("reviewing"), late = w.task("reviewing");
+  for (const id of [seen, late]) for (const kind of ["review-clean", "qa-pass"]) w.as("verdict", id, "--sha", HEAD, "--kind", kind, "--cycle", "1", "--pr", "7");
+  w.pull(7);
+  w.as("task", seen, "set", "state=merged");
+  assert.deepEqual(w.history(seen), [outside(seen, "reviewing", "1 clean cycle")]);
+  w.pull(7, { head: other });
+  w.as("task", late, "set", "state=merged");
+  assert.deepEqual(w.history(late), [outside(late, "reviewing", "0 clean cycles", other)]);
+});
+
+test("T710: a head that passed each of sage's checks is not a merge outside sage, also from reviewing, and its question ends; a later head on GitHub is one", (t) => {
+  const w = world(t), other = "b".repeat(40), ids = ["verifying", "verifying", "reviewing"].map((state, i) => w.task(state, { branch: `sage/t${i + 1}` })), gate = ask(w, ids[0]);
+  for (const id of ids) for (const kind of ["checks-pass", "review-clean", "qa-pass"]) w.as("verdict", id, "--sha", HEAD, "--kind", kind, "--cycle", "1", "--pr", "7");
+  w.pull(7);
+  assert.match(w.as("task", ids[0], "set", "state=merged"), new RegExp(` · no longer asked, and kept as not answered: ${gate} `));
+  assert.deepEqual(w.history(ids[0]), [`PR 7 was merged on GitHub by sample-owner at ${WHEN}, as merge commit ${COMMIT} of head ${HEAD}. ${ids[0]} was verifying, and sage has 1 clean cycle for that head.`]);
+  w.as("task", ids[2], "set", "state=merged");
+  assert.match(w.history(ids[2])[0], /^PR 7 was merged on GitHub by .* was reviewing, and sage has 1 clean cycle for that head\.$/);
+  w.pull(7, { head: other });
+  w.as("task", ids[1], "set", "state=merged");
+  assert.deepEqual(w.history(ids[1]), [outside(ids[1], "verifying", "0 clean cycles", other)]);
+});
+
+test("T710: a head that passed its checks still waits for the agent that works on the task, and a head with 1 of its 2 cycles is a merge outside sage", (t) => {
+  const w = world(t), checked = (more) => {
+    const id = w.task("verifying", more);
+    for (const kind of ["checks-pass", "review-clean", "qa-pass"]) w.as("verdict", id, "--sha", HEAD, "--kind", kind, "--cycle", "1", "--pr", "7");
+    return id;
+  };
+  w.pull(7);
+  const busy = checked({ branch: "sage/t1" }), run = w.as("run", "add", busy, "--role", "qa").split(" ")[0];
+  assert.match(w.refused("task", busy, "set", "state=merged"), new RegExp(`^${busy} stays verifying: ${run} \\(qa\\) still works on it\\. `));
+  const half = checked({ branch: "sage/t2" }), gate = ask(w, half);
+  editTable(w.dir, "tasks", (all) => all.map((row) => (row.id === half ? { ...row, state: "verifying", risk: "data" } : row)));
+  assert.match(w.as("task", half, "set", "state=merged"), new RegExp(` · no longer asked, and kept as not answered: ${gate}`));
+  assert.deepEqual(w.history(half), [outside(half, "verifying", "1 clean cycle")]);
+});
+
+test("T710: each other answer refuses with the next step, and the logbook stays as it was", (t) => {
+  const w = world(t);
+  for (const id of [w.task("reviewing"), w.task("abandoned")]) {
+    const from = w.state(id), again = `sage task ${id} set state=merged`;
+    w.pull(7, { state: "open", merged: null, by: null });
+    assert.equal(w.refused("task", id, "set", "state=merged"), `${id} stays ${from}: GitHub shows PR 7 as open. Record the merge after GitHub shows it. Nothing changed.`);
+    w.pull(7, { merged: null, by: null });
+    assert.equal(w.refused("task", id, "set", "state=merged"), `${id} stays ${from}: GitHub shows PR 7 as closed without a merge. If another pull request brought the change in, give its number: ${again} pr=<n>. Nothing changed.`);
+    w.pull(7, { base: "dev" });
+    assert.equal(w.refused("task", id, "set", "state=merged"), `${id} stays ${from}: GitHub shows PR 7 as merged into dev, not into the default branch main. When another pull request brings the change into main, give its number: ${again} pr=<n>. Nothing changed.`);
+    w.pull(7, { head: "short" });
+    assert.match(w.refused("task", id, "set", "state=merged"), new RegExp(`^${id} stays ${from}: sage cannot read PR 7 from GitHub \\(GitHub gave no time, merge commit or head commit of the merge of PR 7\\)\\. `));
+    assert.match(w.refused("task", id, "set", "state=merged", "pr=8"), new RegExp(`^${id} stays ${from}: sage cannot read PR 8 from GitHub \\(.*HTTP 404\\)\\)\\. Check the number \\(${again} pr=<n> sets another one\\), gh \\(gh auth status\\) and the network, then run it again\\. Nothing changed\\.$`));
+    editTable(w.dir, "tasks", (all) => all.map((row) => (row.id === id ? { ...row, pr: "" } : row)));
+    assert.equal(w.refused("task", id, "set", "state=merged"), `${id} stays ${from}: it has no pull request, so GitHub cannot show its merge. Give the number in the same command: ${again} pr=<n>. Nothing changed.`);
+  }
+});
+
+test("T710: a task whose writer worked in a checkout that is gone gets its record, with the cycles of the logbook", (t) => {
+  const w = world(t), id = w.task("reviewing", { branch: "sage/t1" });
+  for (const kind of ["review-clean", "qa-pass"]) w.as("verdict", id, "--sha", HEAD, "--kind", kind, "--cycle", "1", "--pr", "7");
+  const run = w.as("run", "add", id, "--role", "implementer", "--branch", "sage/t1").split(" ")[0];
+  w.as("run", "done", run, "--status", "done");
+  editTable(w.dir, "runs", (all) => all.map((row) => (row.id === run ? { ...row, checkout: join(w.project, "..", "old") } : row)));
+  editTable(w.dir, "tasks", (all) => all.map((row) => (row.id === id ? { ...row, state: "abandoned" } : row)));
+  w.pull(7);
+  w.as("task", id, "set", "state=merged");
+  assert.deepEqual([w.state(id), w.history(id).at(-1)], ["merged", outside(id, "abandoned", "1 clean cycle")]);
+});
+
+test("T710: a task with no pull request gets it in the same command, in either order", (t) => {
+  const w = world(t);
+  w.pull(7);
+  for (const changes of [["pr=7", "state=merged"], ["state=merged", "pr=7"]]) {
+    const id = w.task("abandoned", { pr: "" });
+    w.as("task", id, "set", ...changes);
+    assert.deepEqual([w.state(id), w.rows("tasks").find((row) => row.id === id).pr, w.history(id)], ["merged", "7", [outside(id, "abandoned", "0 clean cycles")]]);
+  }
+});
+
+test("T710: an agent that still works on the task refuses the record and is named; after its end the record passes", (t) => {
+  const w = world(t), id = w.task("reviewing");
+  w.pull(7);
+  const run = w.as("run", "add", id, "--role", "code-reviewer").split(" ")[0];
+  assert.equal(w.refused("task", id, "set", "state=merged"), `${id} stays reviewing: ${run} (code-reviewer) still works on it. Wait for the end of that run, then run it again: sage task ${id} set state=merged. Nothing changed.`);
+  w.as("run", "done", run, "--status", "failed", "--why", "stopped");
+  w.as("task", id, "set", "state=merged");
+  assert.equal(w.state(id), "merged");
+});
+
+test("T710: an open wait does not refuse the record, and a task that waits for this one may start", (t) => {
+  const w = world(t), first = w.task("briefed"), id = w.task("briefed", { waits: first }), next = w.task("briefed", { waits: id });
+  w.pull(7);
+  assert.match(w.refused("task", next, "set", "state=building"), new RegExp(`^${next} waits for ${id} `));
+  w.as("task", id, "set", "state=merged");
+  assert.match(w.as("task", next, "set", "state=building"), new RegExp(`^${next} building `));
+});
+
+test("T710: the task's open question asks nobody after the record and stays not answered; a question that comes later asks", (t) => {
+  const w = world(t), id = w.task("held", { hold: "" }), gate = ask(w, id), needs = () => boardOverview(w.board()).needs.map((need) => need.gate);
+  w.pull(7);
+  assert.deepEqual(needs(), [gate]);
+  assert.match(w.as("status"), new RegExp(`^gates +1 open · ${gate} `, "m"));
+  const before = w.files().gates;
+  assert.match(w.as("task", id, "set", "state=merged"), new RegExp(` · no longer asked, and kept as not answered: ${gate}`));
+  assert.equal(w.files().gates, before);
+  assert.deepEqual(needs(), []);
+  assert.match(w.as("status"), /^gates +0 open$/m);
+  assert.deepEqual(claude.ownGates(w.project, {}, w.env).open, []);
+  assert.deepEqual(taskPanel(w.board(), `claude/sample-abc123/${id}`).decisions.map(({ id, answer, pending, waits }) => ({ id, answer, pending, waits })), [{ id: gate, answer: null, pending: null, waits: false }]);
+  const page = (gateId) => readerPage({ model: w.board(), configured: [], url: readerUrl(`claude/sample-abc123/${id}`, "question", gateId), origin: "http://127.0.0.1:5000", render: String }).rest;
+  assert.match(page(gate), /Not answered, and no longer asked\./);
+  assert.doesNotMatch(page(gate), /Answer on the board/);
+  const later = ask(w, id);
+  editTable(w.dir, "gates", (all) => all.map((row) => (row.id === later ? { ...row, at: "2099-01-01T00:00:00Z" } : row)));
+  assert.deepEqual(needs(), [later]);
+  assert.match(page(later), /Answer on the board/);
+});
+
+test("T710: the open findings stay open, and the answer names them with the command that moves one, which then works", (t) => {
+  const w = world(t), id = w.task("reviewing"), into = w.task("briefed", { pr: "" });
+  const add = (severity) => w.as("finding", "add", id, "--source", "checks", "--severity", severity, "--summary", `a ${severity} problem`).split(" ")[0];
+  const [medium, high] = [add("medium"), add("high"), add("low")];
+  editTable(w.dir, "tasks", (all) => all.map((row) => (row.id === id ? { ...row, state: "repairing", round: "1", keys: `${medium},${high}` } : row)));
+  w.pull(7);
+  const before = w.files().findings, said = w.as("task", id, "set", "state=merged");
+  assert.ok(said.includes(` · still open: ${medium} (medium), ${high} (high). Move a medium one into another task: sage finding move ${id} ${medium} --into <T>. A high one does not move: frame its fix as a new task`), said);
+  assert.equal(w.files().findings, before);
+  assert.match(w.as("finding", "move", id, medium, "--into", into), new RegExp(`^${medium} moved to ${into} `));
+});
+
+test("T710: from verified and pr-ready the move is as before, and it reads no merge from GitHub", (t) => {
+  const w = world(t);
+  w.pull(7, { state: "open", merged: null });
+  for (const from of ["verified", "pr-ready"]) {
+    const id = w.task(from);
+    w.as("task", id, "set", "state=merged");
+    assert.deepEqual([w.state(id), w.history(id)], ["merged", ["task set"]]);
+  }
+  assert.deepEqual(w.ghCalls().filter((call) => call.startsWith("api")), []);
+});
+
+test("T710: a project with no GitHub remote asks GitHub nothing, and an investigation keeps its own end", (t) => {
+  const plain = world(t, claude, { remote: null }), id = plain.task("abandoned");
+  assert.equal(plain.refused("task", id, "set", "state=merged"), `${id} is abandoned, and an ended task does not move. Nothing changed.`);
+  const w = world(t), look = w.task("verifying", { pr: "" }, "investigate");
+  assert.match(w.refused("task", look, "set", "state=merged"), /has no build block, so it ends at concluded/);
+  assert.deepEqual([...plain.ghCalls(), ...w.ghCalls()], []);
+});
+
+test("T710: the merge check of a pull request that is merged already names the command, and does not change its decision", (t) => {
+  const w = world(t), id = w.task("reviewing", { branch: "sage/t1" });
+  const check = () => { try { return ["ok", w.as("merge-check", "--sha", HEAD, "--pr", "7")]; } catch (error) { return ["no", error.message]; } };
+  const names = `GitHub shows PR 7 as merged into main already. Record that in the logbook: sage task ${id} set state=merged.`;
+  w.pull(7, { state: "open", merged: null });
+  const [open, openText] = check();
+  assert.doesNotMatch(openText, /already/);
+  w.pull(7);
+  assert.deepEqual(check(), [open, `${openText} ${names}`]);
+  w.as("task", id, "set", "state=merged");
+  assert.doesNotMatch(check()[1], /merged into main already/, "the logbook has it now");
+  w.pull(9);
+  let none;
+  try { w.as("merge-check", "--sha", HEAD, "--pr", "9"); } catch (error) { none = error.message; }
+  assert.match(none, /GitHub shows PR 9 as merged into main already\. Record that in the logbook: sage task <T> set state=merged pr=9\.$/);
+});
+
+test("T710: a record that stopped after its history line ends with one line, and asks its question until then", (t) => {
+  const w = world(t), id = w.task("held", { hold: "" }), gate = ask(w, id), before = w.files().tasks;
+  w.pull(7);
+  w.as("task", id, "set", "state=merged");
+  writeFileSync(join(w.dir, "tasks.tsv"), before);
+  assert.deepEqual(boardOverview(w.board()).needs.map((need) => need.gate), [gate]);
+  w.as("task", id, "set", "state=merged");
+  assert.deepEqual([w.state(id), w.history(id).length], ["merged", 1]);
+  w.as("task", id, "set", "state=abandoned", "--why", "the wrong pull request");
+  w.pull(8);
+  w.as("task", id, "set", "state=merged", "pr=8");
+  assert.match(w.history(id)[1], /^Merged outside sage: PR 8 was merged on GitHub .* was abandoned, /, "a later record has its own line");
+});

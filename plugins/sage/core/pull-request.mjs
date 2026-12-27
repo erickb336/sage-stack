@@ -116,7 +116,13 @@ function laterFiles(read, base, after) {
   return after.map((m) => ({ n: m.number, files: files.get(m.number) }));
 }
 
-export const pullView = (gh, pr) => gh(["api", `${REPO}/pulls/${pr}`, "--jq", "{base: .base.ref, changed: .changed_files, ref: .head.ref}"]);
+export const pullView = (gh, pr) => gh(["api", `${REPO}/pulls/${pr}`, "--jq", "{base: .base.ref, changed: .changed_files, ref: .head.ref, state, merged: .merged_at, by: .merged_by.login, commit: .merge_commit_sha, head: .head.sha, main: .base.repo.default_branch}"]);
+export function pullMerge(gh, pr) {
+  const view = pullView(gh, pr), named = (text) => typeof text === "string" && text !== "";
+  if (!["open", "closed"].includes(view?.state) || !named(view.base) || !named(view.main)) throw new Error(`GitHub gave no state, base branch or default branch of PR ${pr}`);
+  if (view.merged && !(isTime(view.merged) && SHA.test(view.commit ?? "") && SHA.test(view.head ?? ""))) throw new Error(`GitHub gave no time, merge commit or head commit of the merge of PR ${pr}`);
+  return view;
+}
 export const headCommit = (gh, sha) => gh(["api", `${REPO}/commits/${sha}`, "--jq", "{date: .commit.committer.date, author: .author.login, committer: .committer.login}"]);
 
 export function githubReads(cwd, env = process.env) {
