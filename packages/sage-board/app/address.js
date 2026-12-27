@@ -3,12 +3,19 @@ const hashOf = (path, params) => { const text = Object.entries(params).filter(([
 export const nowLink = project => hashOf("now", { p: project });
 export const needsLink = ({ project, q, open } = {}) => hashOf("needs", { p: project, q, open });
 export const workLink = ({ view, project, open } = {}) => hashOf("work", { view, p: project, open });
-const MILESTONE = "m.", RELEASE = "r.", IN_TASK = /^(.+?\/T[1-9]\d*)(?:\/(.+))?$/;
+const MILESTONE = "m.", RELEASE = "r.", GUIDE = "g.", START = "s.", GUIDES = "guides", IN_TASK = /^(.+?\/T[1-9]\d*)(?:\/(.+))?$/;
 export const DESIGN = "design", AGENTS = "agents";
 export const taskLink = (key, thing) => workLink({ open: thing ? `${key}/${thing}` : key });
 export const milestoneLink = key => workLink({ open: MILESTONE + key });
 export const releaseLink = key => workLink({ open: RELEASE + key });
+const besideGuides = open => hashOf("agents", { view: GUIDES, open });
+export const guideLink = (name, act) => besideGuides(GUIDE + name + (act ? `.${act}` : ""));
+export const startLink = role => besideGuides(START + role);
+export const isGuide = open => open.startsWith(GUIDE) || open.startsWith(START);
+export const linkTo = open => isGuide(open) ? besideGuides(open) : workLink({ open });
 export function opened(open) {
+  if (open.startsWith(START)) return { start: open.slice(START.length) };
+  if (open.startsWith(GUIDE)) { const [, name, act] = /^g\.(.*?)(?:\.(update|remove))?$/.exec(open); return { guide: name, act }; }
   if (open.startsWith(MILESTONE)) return { milestone: open.slice(MILESTONE.length) };
   if (open.startsWith(RELEASE)) return { release: open.slice(RELEASE.length) };
   const [, task = open, thing = null] = IN_TASK.exec(open) ?? [];
@@ -16,7 +23,7 @@ export function opened(open) {
 }
 export const placeOfItem = ({ logbook }, item) => `${logbook}/${item.task}/${item.file ?? DESIGN}${item.at ? `#${item.at}` : ""}`;
 export const isWide = open => opened(open).thing === DESIGN;
-const VIEWS = ["list", "time", "week", "order"];
+const VIEWS = { work: ["list", "time", "week", "order"], agents: [GUIDES] };
 const ofQuestion = (q, file) => q && file && file !== DESIGN ? `${q.slice(0, q.lastIndexOf("/"))}/${file.replace(/\/arena$/, `/${DESIGN}`)}` : q && file;
 
 const ADDRESSES = {
@@ -49,7 +56,7 @@ function read(hash) {
 export const movedTo = hash => { const [path, params] = read(hash); return ADDRESSES[path].to?.(params) || null; };
 export function pageOf(hash) {
   const [path, params] = read(movedTo(hash) ?? hash);
-  return { path, name: BAR.find(([id]) => id === path)[1], project: params.get("p"), view: VIEWS.find(view => view === params.get("view")), q: params.get("q"), open: params.get("open") };
+  return { path, name: BAR.find(([id]) => id === path)[1], project: params.get("p"), view: VIEWS[path]?.find(view => view === params.get("view")), q: params.get("q"), open: params.get("open") };
 }
 export function withOpen(hash, open) {
   const { path, project, view, q } = pageOf(hash);

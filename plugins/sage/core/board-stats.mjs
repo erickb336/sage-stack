@@ -6,7 +6,7 @@ import { runMeasure } from "./usage.mjs";
 
 const WEEKS = 8, MINUTE = 60_000;
 const none = () => Array(WEEKS).fill(0);
-function mondays(at) {
+export function mondays(at) {
   const day = new Date(at), monday = day.getDate() - (day.getDay() + 6) % 7;
   return Array.from({ length: WEEKS + 1 }, (_, i) => new Date(day.getFullYear(), day.getMonth(), monday + 7 * (i + 1 - WEEKS)).getTime());
 }
@@ -30,6 +30,8 @@ export function spentOf(tasks, at) {
 }
 
 const WEIGHTED_BY = "claude";
+const providerFrom = (run, task, { weighted, provider }) => provider ?? (weighted !== null ? WEIGHTED_BY : (run.provider ?? task.providerStandIn).toLowerCase());
+export const providerOf = (run, task) => providerFrom(run, task, runMeasure(run));
 const whole = run => { const from = time(run.started), to = time(run.ended); return from !== null && to !== null && to >= from && [from, to]; };
 
 export function wentOf(tasks, at) {
@@ -48,7 +50,7 @@ export function wentOf(tasks, at) {
       went.helped++; went.ms += to - from; went.alone += lengthOf(without([[from, to]], beside), from, to);
     }
     for (const run of runs) {
-      const { weighted, own, provider } = runMeasure(run), name = provider ?? (weighted !== null ? WEIGHTED_BY : (run.provider ?? task.providerStandIn).toLowerCase()), count = weighted ?? own, step = markOf(run);
+      const measure = runMeasure(run), { weighted, own } = measure, name = providerFrom(run, task, measure), count = weighted ?? own, step = markOf(run);
       const spent = went.tokens.get(name) ?? went.tokens.set(name, { agents: 0, counted: 0, all: 0, checks: 0, builds: 0 }).get(name);
       spent.agents++;
       if (count === null) continue;

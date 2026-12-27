@@ -285,3 +285,37 @@ export const HEADLINE = {
   },
   quiet: () => ({ label: L.quiet, say: "Nothing moves and nothing needs you." }),
 };
+export const GUIDE_KINDS = { Principles: "principle", Skills: "skill", Playbooks: "playbook", "Other guides": "guide" };
+export const NO_USE = { unknown: "Not in use, and sage does not know why", norole: "Not in use: no role gets it", rare: "Not in use: for rare work", new: "New, no use yet", early: "No use yet" };
+export const NOT_COUNTED = "Not counted yet", GUIDES_ENOUGH = 30;
+export const unusedIn = guides => guides.filter(({ state }) => ["unknown", "norole", "rare"].includes(state));
+const spanOf = (use, day) => use.since ? `since ${day(use.since)}` : "in 30 days";
+export function guideScope(use, day) {
+  const others = use.agents - use.counted - use.codex, none = [use.codex && counted(use.codex, "Codex agent"), others && (use.codex ? `${others} more` : counted(others, "agent"))].filter(Boolean);
+  return `${use.since ? `Since ${day(use.since)}` : "30 days"} · ${use.counted} of ${counted(use.agents, "agent")} counted.${none.length ? ` No record: ${andOf(none)}.` : ""} The chief's openings are not counted yet.${use.complete ? "" : " The board cannot read a part of the record."} The real numbers can be higher.`;
+}
+export function noGuideUse(use, day) {
+  if (use.counted) return null;
+  const text = "You can read each text now.";
+  if (!use.agents) return [use.ran ? "No agent ran here in 30 days." : "No agent ran here yet.", `The counts start with your ${use.ran ? "next" : "first"} task. ${text}`];
+  return ["No record yet.", use.codex === use.agents ? `${counted(use.agents, "Codex agent")} ended here ${spanOf(use, day)}. sage counts only Claude agents now. ${text}` : `The counts start with the next Claude agent that ends. ${text}`];
+}
+export function guideTotal(use, day) {
+  const unused = unusedIn(use.guides).length;
+  return use.enough ? [unused, `guides are not in use: no role gets them, or nobody opened them ${spanOf(use, day)}`]
+    : [use.guides.filter(({ state }) => state === "used").length, `guides have a use ${spanOf(use, day)}. It is too early to say that a guide is not in use${use.complete ? `: that needs ${GUIDES_ENOUGH} counted agents` : ", because the board cannot read a part of the record"}.`];
+}
+const EARLY = "It is too early to say that it has no use.";
+export function guideNote({ state, why, since, after }, day) {
+  if (state === "used") return null;
+  if (state === "uncounted") return [NOT_COUNTED, why ?? "Agents start with it."];
+  if (state === "new") return [NO_USE.new, `New since ${day(since)}. ${counted(after, "agent")} ended after it. ${EARLY}`];
+  return state === "early" ? [NO_USE.early, [why, EARLY].filter(Boolean).join(" ")] : ["Not in use", why ?? "sage does not know why."];
+}
+export function guideRequest(act, guide, use, day) {
+  const none = `No agent started with it or opened it ${spanOf(use, day)}.`, [, note] = guideNote(guide, day) ?? [];
+  const known = !use.counted ? "sage has no record of its use yet." : guide.state === "used" ? `${counted(guide.used, "agent")} started with it or opened it ${spanOf(use, day)}.` : guide.state === "uncounted" ? `Its use is not counted yet. ${note}` : `${none} ${cap(note)}`;
+  const what = `the ${GUIDE_KINDS[guide.kind]} “${guide.title}” (${guide.name}, the file ${guide.file} of the plugin)`;
+  return act === "remove" ? `Remove ${what} from sage. ${known} Before you remove it, find each text that names it. Show me what changes before you merge.`
+    : `Update ${what} of sage. ${known} Find out why, then propose the new text, or who gets it. Show me the old and the new text side by side before you merge.`;
+}

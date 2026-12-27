@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { CopyButton, PairNote, Stopped, useStopped } from "./actions.jsx";
-import { BAR, isWide, listLink, nowLink } from "./address.js";
+import { BAR, isGuide, isWide, listLink, nowLink } from "./address.js";
 import { Agents } from "./agents.jsx";
 import { useAnswers } from "./answers.jsx";
 import { ArchiveLayer } from "./archive.jsx";
@@ -91,11 +91,11 @@ export function App() {
   useEffect(() => { document.title = `${questions ? `(${questions}) ` : ""}${page.name} · sage board`; }, [questions, page.name]);
   if (stopped) return <Stopped at={stopped} />;
   if (held) return null;
-  const start = here?.start && !project && !page.q && !all.refused.length, beside = open && all && path === "work" && !start && wide && !isWide(open);
+  const start = here?.start && !project && !page.q && !all.refused.length, beside = open && all && (path === "work" || isGuide(open)) && !start && wide && !isWide(open);
   const body = !all ? link === "connecting" && !notice && (path === "work" ? <WorkLoading view={page.view} /> : <Loading />)
     : start ? <Start archived={all.projects.length > 0} bar={path} />
     : path === "work" ? <Work facts={facts} page={page} project={project} />
-    : path === "agents" ? <Agents key={project?.key} all={all} facts={facts} project={project?.key} now={now} />
+    : path === "agents" ? <Agents key={project?.key} view={page.view} all={all} facts={facts} project={project?.key} now={now} />
     : path === "results" ? <Results key={project?.key} all={all} facts={facts} project={project?.key} now={now} />
     : path === "needs" ? <Needs key={project?.key} page={here} facts={facts} all={all} project={project?.key} q={page.q} open={open} elsewhere={questions - here.questions.length} theme={theme} side={side} now={now} />
     : <Now page={here} all={all} rows={facts.tasks} project={project?.key} now={now} />;
@@ -122,7 +122,7 @@ export function App() {
           {body}
         </main>
       </div>
-      {open && all && (path !== "needs" || start) && <Side open={open} beside={beside} facts={facts} all={all} side={side} now={now} theme={theme} />}
+      {open && all && (path !== "needs" || start) && <Side open={open} beside={beside} facts={facts} all={all} side={side} now={now} theme={theme} project={project?.key} />}
       <Panel all={all} facts={facts} page={everywhere} path={path} view={page.view} theme={theme} flip={flip} now={now} />
     </Filter.Provider></LinkLost.Provider>
   );

@@ -2,10 +2,11 @@ import { Fragment, useState } from "react";
 import { otherCounts, span, tokens } from "./agent.jsx";
 import { AgentPanel, History } from "./agent-panel.jsx";
 import { CopyButton } from "./actions.jsx";
-import { AGENTS, DESIGN, isWide, milestoneLink, opened, releaseLink, taskLink } from "./address.js";
+import { AGENTS, DESIGN, isGuide, isWide, milestoneLink, opened, releaseLink, taskLink } from "./address.js";
 import { Ask, SentLine, Unsent, unsentOf } from "./answers.jsx";
 import { Archived } from "./archive.jsx";
 import { Dialog } from "./dialog.jsx";
+import { GuideSide } from "./guides.jsx";
 import { Frame, Problems, Section, Skeleton, Text } from "./frame.jsx";
 import { AgentsOverTime, AgentsStrip } from "./lanes.jsx";
 import { DesignPanel, FileLine, FilePanel } from "./material.jsx";
@@ -198,14 +199,16 @@ function MilestonePanel({ open, group, release, facts, all, side }) {
 
 function nameOf(open, facts, all) {
   const { task, thing, run, milestone, release } = opened(open);
+  if (isGuide(open)) return "The guide";
   if (run) return cap(agentWord((all.agents.flatMap(book => book.runs).find(item => item.id === run && item.task.key === task) ?? heldAnswer(pathOf("run", task, run))?.run)?.role ?? `agent ${run}`));
   if (release) return `${MARKS.release} ${all.releases.find(item => item.key === release)?.name ?? "The release"}`;
   if (thing) return thing === AGENTS ? "Agents over time" : thing === DESIGN ? "The design" : "The file";
   return facts.byKey.get(task)?.task.name ?? all.milestones.find(item => item.key === milestone)?.name ?? "The task";
 }
 
-export function Side({ open, beside = false, facts, all, side, now, theme, question }) {
+export function Side({ project, open, beside = false, facts, all, side, now, theme, question }) {
   const { task: key, thing, run, milestone, release } = opened(open), card = facts.byKey.get(key), from = openedBefore() ?? (question ? null : key), [first] = milestone ? facts.progress(milestone).own : [];
+  if (isGuide(open)) return <Dialog beside={beside} label="side-h" home="" onClose={side.close}><GuideSide open={open} wanted={opened(open)} project={project} all={all} facts={facts} side={side} theme={theme} up={{ go: () => side.up(open.slice(0, open.lastIndexOf("."))) }} /></Dialog>;
   const group = milestone ? all.milestones.find(item => item.key === milestone) ?? (first && { ...first.task.milestone, project: first.task.project }) : all.releases.find(item => item.key === release);
   const up = from ? { name: nameOf(from, facts, all), go: () => side.up(from) } : { name: "The question", go: side.close }, shared = { open, up, card, facts, all, side, now };
   return <Dialog beside={beside} look={question || isWide(open) ? "wide" : ""} label="side-h" home={question ? "#ask" : ""} onClose={side.close}>

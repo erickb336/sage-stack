@@ -18,6 +18,7 @@ import { cachedMachine, cachedRoot } from "./start-cache.mjs";
 import { BACKS, REPORT_FIELDS } from "./report.mjs";
 import { RESULT_WORDS, branchCommits, fieldsOf, fixResults, notRun, proofResults, readReport, unreadFix, validProof } from "./report-reader.mjs";
 import { ROLES, ROLE_PRINCIPLES } from "./roles.mjs";
+import { guideFiles } from "./guides.mjs";
 import { CANDIDATES, TEAM, WRITERS, article } from "./role-policy.mjs";
 import { BREAKS, COMMIT_EMAIL, COMMIT_NAME, FINDING_CLASSES, HIDDEN, HOLD_GATE, HOLD_OPTIONS, LINE, MAX_AGENTS, PRIORITIES, PRIORITY_SCALE, ROUND_CEILING, START_SAGE_MODE, TABLES as PLAIN_TABLES, TASK_ADDED, TASK_KINDS, asksHold, boardAnswer, breakdownLine, countOf, findingMoveOf, gateDigest, heldByRound, nameProblem, optionsOf, proposalOf } from "./logbook-fields.mjs";
 import { BREAKDOWN, ENDED, GATE_ID, MET, MILESTONE_ID, TASK_ID, breakdownGate, renameRows, renamedIds, byIds, dead, droppedBy, gateLines, lostClause, milestoneState, milestoneWordOf, progressOf, progressText, releaseKey, releaseNameProblem, releasesOf, shownGraph, shownMilestoneState, shownWaits, unmetWaits, waitGraph, waitWords, waitsOf, waitsWithState } from "./milestone-rules.mjs";
@@ -874,9 +875,7 @@ function keepGuides(project, { run, role, root, opened } = {}, env = process.env
   const dir = storeDir(project, env);
   if (!existsSync(join(dir, "tasks.tsv")) || lstatSync(join(dir, "moved.json"), { throwIfNoEntry: false }) || !/^R[1-9]\d*$/.test(String(run))) return undefined;
   const plugin = realpathSync.native(root), versions = dirname(plugin);
-  const files = ["skills", join("core", "references")].flatMap((part) => readdirSync(join(plugin, part), { recursive: true }).map((file) => join(part, file)));
-  const guides = new Map(files.filter((file) => file.endsWith(".md")).map((file) => [file, basename(basename(file) === "SKILL.md" ? dirname(file) : file, ".md")]));
-  const fileNames = new Set([...guides.keys()].map((file) => basename(file))), found = new Map();
+  const guides = guideFiles(plugin), fileNames = new Set([...guides.keys()].map((file) => basename(file))), found = new Map();
   const guideAt = (path) => {
     if (!isAbsolute(path) || !fileNames.has(basename(path))) return undefined;
     let file;

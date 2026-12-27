@@ -7,6 +7,7 @@ import { Icon } from "./icons.jsx";
 import { controlsShown, ofChief } from "./task.jsx";
 import { atLeast, clock, plural, when } from "./time.js";
 import { Timed } from "./use-model.js";
+import { Guides } from "./guides.jsx";
 import { says } from "./work.jsx";
 import { byTime, unseen } from "../../sage-core/board-page.mjs";
 import { CANNOT_TELL, CHIEF_LOOK, MARKS, UNKNOWN, agentNote, agentWord, cap, chiefMark, chiefName, pickupNotes, stoppedAt } from "../../sage-core/state-words.mjs";
@@ -135,7 +136,7 @@ function Nobody({ still, blind, chief, project }) {
   return <section className="nc"><p className="stand">{say}</p>{more && <p className="muted">{more}</p>}{still > 0 && !blind && <a className="lnk" href={listLink("work", project, "list")}>See your work</a>}</section>;
 }
 
-export function Agents({ all, facts, project, now }) {
+function AtWork({ all, facts, project, now }) {
   const [filter, choose] = useChiefFilter(), [opened, setOpened] = useState(null), [most, setMost] = useState(TASKS);
   const inScope = item => project ? item.project === project : facts.live.has(item.project), scope = all.projects.filter(item => inScope({ project: item.key })), blind = unseen(scope, "runs");
   const names = new Map(scope.length > 1 ? scope.map(item => [item.key, item.name]) : []), own = facts.cards.filter(card => !card.end && inScope(card.task));
@@ -156,5 +157,13 @@ export function Agents({ all, facts, project, now }) {
       </div>
     </div>
     {about && <ChiefPanel key={opened} item={about} now={now} chosen={opened === chief?.key} choose={choose} onClose={() => setOpened(null)} />}
+  </>;
+}
+
+export function Agents({ view, ...page }) {
+  const link = to => listLink("agents", page.project, to), guides = view === "guides";
+  return <>
+    <div className="tools"><div className="pills" role="group" aria-label="View"><a className="pillopt" href={link()} aria-current={guides ? undefined : "true"}>At work</a><a className="pillopt" href={link("guides")} aria-current={guides ? "true" : undefined}>Guides</a></div></div>
+    {guides ? <Guides all={page.all} project={page.project} /> : <AtWork {...page} />}
   </>;
 }
