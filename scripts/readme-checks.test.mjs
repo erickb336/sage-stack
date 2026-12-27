@@ -150,12 +150,13 @@ test("a link to the repository root, a query and a link to a folder on GitHub pa
   ]);
 });
 
-test("npm run check fails on a README with no link to the releases page, a missing screenshot and a stale screenshot record", (t) => {
+test("npm run check fails on a README with no link to the releases page or with a missing picture in a srcset, a missing screenshot and a stale screenshot record", (t) => {
   const dir = copyRepo("sage-readme-");
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const readme = readFileSync(join(dir, "README.md"), "utf8");
   writeFileSync(join(dir, "README.md"), readme.replaceAll(`](${RELEASES})`, "](docs/README.md)"));
   rmSync(join(dir, "docs/assets/board-dark.png"));
+  rmSync(join(dir, "docs/assets/board-story-dark.avif"));
   writeFileSync(join(dir, "docs/assets/board-shots.json"), JSON.stringify({ sample: "0".repeat(64) }));
   const faq = readFileSync(join(dir, "docs/guide/faq.md"), "utf8");
   writeFileSync(join(dir, "docs/guide/faq.md"), `${faq.trimEnd()}\n\nOne. Two. Three. Four.\n`);
@@ -163,6 +164,7 @@ test("npm run check fails on a README with no link to the releases page, a missi
   assert.equal(r.status, 1);
   assert.match(r.stderr, new RegExp(`^✗ docs/guide/faq\\.md:${faq.trimEnd().split("\n").length + 2}: a paragraph of 4 sentences; keep it at 3 or fewer`, "m"));
   assert.ok(r.stderr.split("\n").includes(`✗ README.md: no link to the releases page (${RELEASES}); the release notes list the changes`), r.stderr);
+  assert.match(r.stderr, /^✗ README\.md:\d+: docs\/assets\/board-story-dark\.avif does not exist$/m);
   assert.match(r.stderr, /^✗ docs\/assets\/board-dark\.png: missing; run node scripts\/board-shots\.mjs \(see CONTRIBUTING\.md\)$/m);
   assert.match(r.stderr, /^✗ docs\/assets\/board-shots\.json: the sample logbook changed after the board screenshots; run node scripts\/board-shots\.mjs/m);
 });
@@ -198,12 +200,16 @@ test("the README names the system and Node version that CI runs, and the minimum
   assert.ok(readme.includes(`Node.js ${min20} or later (or ${min22} or later on Node ${line22}; CI runs the tests on Node ${ciNode})`), "the install steps give the minimum and the CI version");
 });
 
-test("each board picture of the README says SAMPLE DATA in its alt text, and the tour link says sample data and the true length of the film (T467-3, G226, T1392, T1649)", () => {
+test("the README shows one board picture: a still for reduced motion, then the clip, then a still for a browser with no AVIF; its alt text and the tour link say sample data, and the link the true length of the film (T467-3, G226, T1392, T1649, T1664)", () => {
   const readme = realReadme();
   const board = readme.slice(readme.indexOf("## The board"), readme.indexOf("## Learn more"));
-  const alts = [...readme.matchAll(/<img alt="([^"]*)" src="docs\/assets\/board[^"]*"/g)].map((m) => m[1]);
-  assert.ok(alts.length >= 2, "the README shows board pictures");
-  for (const alt of alts) assert.match(alt, /with SAMPLE DATA/, alt);
+  assert.deepEqual([...board.matchAll(/<source (?:media="([^"]*)" )?(?:type="([^"]*)" )?srcset="docs\/assets\/([^"]*)">/g)].map(m => m.slice(1)), [
+    ["(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)", undefined, "board-still-dark.png"],
+    ["(prefers-reduced-motion: reduce)", undefined, "board-still-light.png"],
+    ["(prefers-color-scheme: dark)", "image/avif", "board-story-dark.avif"],
+    [undefined, "image/avif", "board-story-light.avif"],
+  ], "a browser takes the first source that matches");
+  assert.deepEqual([...board.matchAll(/<img alt="(Sample data: )?[^"]*" src="docs\/assets\/([^"]*)"/g)].map(m => m.slice(1)), [["Sample data: ", "board-still-light.png"]]);
   const [, says] = board.match(/\[tour\]\(docs\/assets\/board-tour\.mp4\) \((\d+) seconds, sample data\)/);
   const film = readFileSync(join(ROOT, "docs/assets/board-tour.mp4")), header = film.indexOf("mvhd"), seconds = film.readUInt32BE(header + 20) / film.readUInt32BE(header + 16);
   assert.ok(seconds <= 60 && Math.round(seconds) === Number(says), `the film is ${seconds} s long, and the README says ${says}`);
