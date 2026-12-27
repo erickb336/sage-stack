@@ -1,10 +1,12 @@
 import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
-import { appendFileSync, cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { firstSeen } from "../plugins/sage/board/access.mjs";
+import { guideFiles } from "../plugins/sage/core/guides.mjs";
 import { NOW_STATES } from "./fixtures/board-now.mjs";
 import { bindCheckout } from "./fixtures/board-pr-checkout.mjs";
 import { measureContrast } from "./fixtures/contrast.mjs";
@@ -151,6 +153,21 @@ test("T1647 the text of a guide comes only by a name of the list: no other name 
   await side(page).getByText("The text is gone.").waitFor();
   await page.goto(`${f.origin}/app/${GUIDES}&open=g.${encodeURIComponent("../x")}`);
   await heading(page).filter({ hasText: "Not found" }).waitFor();
+});
+
+test("T1647 a guide that came with an update is new, not unused, and a long name stays inside its row and its panel", async t => {
+  const guidesRoot = join(tempDir("sage-guides-new-", t), "plugin"), name = `sample-${"long-".repeat(12)}guide`, title = `A guide with ${"averylongname".repeat(8)}`;
+  cpSync(PLUGIN, guidesRoot, { recursive: true });
+  const { page } = await guides(t, { guidesRoot, width: 390, edit: logbooks => {
+    record(logbooks);
+    firstSeen(join(logbooks, "..", "state"), "claude", [...guideFiles(guidesRoot).values()], "2026-01-01T00:00:00.000Z");
+    mkdirSync(join(guidesRoot, "skills", name));
+    writeFileSync(join(guidesRoot, "skills", name, "SKILL.md"), `---\nname: ${name}\ndescription: "Apply when you test."\n---\n\n# ${title}\n\nText.\n`);
+  } });
+  assert.match(await words(group(page, "New, no use yet")), /^New, no use yet 1 A guide with \w+ New since \w+ \d+\. \d+ agents? ended after it\. It is too early to say that it has no use\.$/);
+  await row(page, name).click();
+  await heading(page).filter({ hasText: title }).waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll(".nc, .panel")].every(box => box.scrollWidth <= box.clientWidth)));
 });
 
 test("T1647 a board that has no plugin folder says that it has no list", async t => {

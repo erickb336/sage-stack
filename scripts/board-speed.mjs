@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import { requireBrowser } from "./browser-prerequisite.mjs";
 import { writeLargeLogbooks } from "./fixtures/board-large.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
+import { guideLine } from "./fixtures/guide-record.mjs";
 import { editTable } from "./fixtures/logbook-edit.mjs";
 import { quietBoard } from "./fixtures/quiet-board.mjs";
 import { countRowRenders } from "./fixtures/react-renders.mjs";
@@ -36,6 +37,8 @@ editTable(join(logbooks, crowded), "runs", rows => {
     return { id: `R${90_000 + i}`, task: "T159", role: nth ? ["implementer", "code-reviewer", "qa"][nth % 3] : "lead", round: "0", status: "done", started: at(start), ended: at(nth ? start - 0.1 : from - 5.5), chief: "C1" };
   })];
 });
+const GUIDE_LINES = 10_000;
+editTable(join(logbooks, crowded), "runs", rows => { writeFileSync(join(logbooks, crowded, "guides.jsonl"), Array.from({ length: GUIDE_LINES }, (_, i) => guideLine(rows[i] ?? { ...rows[0], id: `R${100_000 + i}` }, i)).join("")); return rows; });
 const start = async () => { const server = quietBoard({ sources: [{ id: "shared", path: logbooks, label: "Shared" }], port: await boardCommandPort(), app: loadBoardApp(join(board, "app")), stateDir: join(dir, "state"), pairCommand: "node /sample/board/cli.mjs board --pair" }, { create: createBoardServer }); return { server, origin: `http://127.0.0.1:${(await server.start()).port}` }; };
 const browser = await chromium.launch();
 const open = async (origin, width = 1440, slow = 1) => {
@@ -72,6 +75,7 @@ const FILTER = ".find input", ON_WORK = [["the task that a card opens", ".kan a[
   ["the task that Order opens", ".order a[data-task]"], ["Esc on an open task of Order", "body", "Escape"], ["the first letter in the filter of Order", FILTER, "a"], ["the filter of Order cleared", FILTER, ""], ["the board from Order", ".tools .pillopt"]];
 const ESC = ["body", "Escape"], ON_AGENTS = [["Show more", ".agentspage > div > .kmore"], ["an agent", ".acards a[data-run]", null, ".side-facts"], ["Esc on an agent", ...ESC], ["a task from its card", ".acards a[data-task]", null, ".side-facts"],
   ["a file of the task", ".side a[href$='notes.md']", null, "iframe"], ["back to the task", "dialog .up"], ["a design", ".side a[href$=design]", null, ".ver img"], ["back from the design", "dialog .up"], ["a milestone", "dialog a[href*='open=m.']"], ["Esc on a milestone", ...ESC]];
+const GUIDE = "[data-guide=principle-prove-it-works] a", ON_GUIDES = [["the view", ".tools a[href*=guides]", null, ".gtotal"], ["the first letter in the filter", FILTER, "t"], ["the filter cleared", FILTER, ""], ["a guide", GUIDE, null, "iframe"], ["Esc on a guide", ...ESC], ["Show more", ".kmore"], ["back to At work", ".tools .pillopt"]];
 const filledAt = selector => {
   const item = document.querySelector(selector), page = item?.contentDocument;
   return (item?.tagName === "IFRAME" ? page?.body?.textContent.trim() && page.readyState === "complete" : item?.tagName === "IMG" ? item.complete && item.naturalWidth : item) && performance.now();
@@ -128,6 +132,20 @@ try {
         await act(page, ".nav a[data-bar=agents]");
       }
       for (const [name, list] of agents) result[`${where}, Agents: ${name}`] = ms(list);
+    }
+    if (await page.locator(".tools a[href*=guides]").count()) {
+      const guides = new Map(), add = (name, time) => guides.set(name, [...guides.get(name) ?? [], time]);
+      for (let i = 0; i < TIMES; i++) for (const [name, selector, type, full] of ON_GUIDES) {
+        await page.waitForTimeout(120);
+        if (name === "Show more" && !await page.locator(selector).count()) continue;
+        const from = await page.evaluate(() => performance.now());
+        add(name, await act(page, selector, type));
+        if (full) add(`${name}, with all its content`, await (await page.waitForFunction(filledAt, full)).jsonValue() - from);
+      }
+      for (const [name, list] of guides) result[`${where}, Guides: ${name}`] = ms(list);
+      const route = [];
+      for (let i = 0; i < TIMES; i++) { const from = performance.now(), answer = await (await fetch(`${origin}/app/guides`)).text(); route.push(performance.now() - from); result["bytes of the Guides route"] = answer.length; }
+      result[`the Guides route with ${GUIDE_LINES} lines`] = ms(route);
     }
     {
       await act(page, ".nav a[data-bar=work]");

@@ -1,10 +1,11 @@
 {
-  "sample": "32850d4791b028352be39ef9c87f44656612703aeb643389cbc5ef1917989d9f",
+  "sample": "99ec34397ecb4c1412a57c384a9d06cc7d47458e0526394b3265edb00ad461a6",
   "sources": [
     "scripts/board-shots.mjs",
     "scripts/fixtures/board-app.mjs",
     "scripts/fixtures/board-pr-checkout.mjs",
     "scripts/fixtures/board-walkthrough.mjs",
+    "scripts/fixtures/guide-record.mjs",
     "scripts/fixtures/logbook-edit.mjs",
     "scripts/fixtures/merge-head.mjs"
   ]
