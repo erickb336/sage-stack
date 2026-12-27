@@ -52,6 +52,18 @@ test("arena keeps failed and blocked candidate runs without saved artifacts", t 
   }
 });
 
+test("T1666: the arena page shows a question that a merge on GitHub ended as no longer asked", t => {
+  const w = arena(t);
+  w.change("final", data => { data.final.gate = "G1"; });
+  appendFileSync(join(w.logbook, "gates.tsv"), `G1\tT1\tWhich layout?\tone|two\tone\t\t\t${ARENA_NOW}\n`);
+  assert.match(w.read().text, /G1 waits for your answer: Which layout\?/);
+  const tasks = join(w.logbook, "tasks.tsv");
+  writeFileSync(tasks, readFileSync(tasks, "utf8").replace("\tbuilding\t", "\tmerged\t"));
+  appendFileSync(join(w.logbook, "decisions.tsv"), `${ARENA_NOW}\tT1\tstate merged\tMerged outside sage: PR 7 was merged on GitHub by sample-owner.\n`);
+  assert.match(w.read().text, /G1 is not answered, and no longer asked: Which layout\?/);
+  assert.doesNotMatch(w.read().text, /waits for your answer/);
+});
+
 test("arena never totals or selects a candidate with incomplete scores", t => {
   const w = arena(t);
   for (const scores of [[4, null, 4], [4, 3], [4, 3, 4, 4], [4, 5, 4]]) {
