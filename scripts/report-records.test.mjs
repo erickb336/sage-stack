@@ -87,7 +87,7 @@ test("T1411 walk: a medium and a low finding, a round with only the medium, a re
   assert.match(proof.out, /done · a proof check: F-T1-1 reproduced$/);
   assert.match(s.asLead("finding", "triage", "T1", "F-T1-1", "fix", "--proof", proof.run), new RegExp(`· ${review.run}'s verdict findings on ${s.h1.slice(0, 7)}, cycle 1$`));
   assert.match(s.leadNo("finding", "triage", "T1", "F-T1-2", "fix"), /F-T1-2 is low, and a low finding never joins a repair round\. A low finding stays open on the task's polish list/);
-  assert.match(s.asLead("round", "T1"), /^T1 repairing · round 1 of 3 · fix F-T1-1 · after the repair's commit, move T1 to reviewing: the next cycle confirms each fix, with code-reviewer in it$/);
+  assert.match(s.asLead("round", "T1"), /^T1 repairing · round 1 of 3 · fix F-T1-1 · after the repair's commit and its CI, move T1 to reviewing: the next cycle confirms each fix, with code-reviewer in it$/);
   assert.match(s.leadNo("task", "T1", "set", "state=reviewing"), /has verdicts already, so the repair's commit is not on the branch yet/);
   const h2 = s.commit("the repair");
   s.asLead("task", "T1", "set", "state=reviewing");
@@ -117,6 +117,118 @@ test("T1411 cut 1: a fix that the next cycle reports again stays open and joins 
   const row = s.table("findings").find((f) => f.key === "F-T1-1");
   assert.deepEqual([row.status, row.triage, row.round, row.run], ["open", "fix", "1", review.run], "one row, still open, now waiting for round 2");
   assert.match(s.asLead("round", "T1"), /^T1 replan: round 1 did not fix F-T1-1/);
+});
+
+const THREE = ["an empty name saves a blank row", "a long name is cut", "a failed save says saved"].map((what, k) => `\n- K${k + 1} medium src/app.js:${12 + k} ${what}\n  proof: \`node test${k + 1}.mjs\`\n  saw: \`not ok ${k + 1}\``).join("");
+const KEYS = ["F-T1-1", "F-T1-2", "F-T1-3"];
+function inRound1({ limit } = {}) {
+  const s = setup();
+  if (limit) s.ok("config", `max_rounds=${limit}`);
+  s.stop("code-reviewer", report({ result: "FINDINGS", findings: THREE, sha: s.h1 }), s.h1);
+  const proof = s.stop("qa", report({ result: "PASS", evidence: KEYS.map((k) => `\n- ${k} reproduced`).join(""), sha: s.h1 }), s.h1);
+  for (const key of KEYS) s.asLead("finding", "triage", "T1", key, "fix", "--proof", proof.run);
+  assert.match(s.asLead("round", "T1"), /^T1 repairing · round 1 of \d · fix F-T1-1,F-T1-2,F-T1-3 /);
+  return s;
+}
+function ciFails(s, sha, { add = ["--source", "checks"] } = {}) {
+  s.asLead("verdict", "T1", "--sha", sha, "--kind", "checks-fail", "--pr", "7");
+  const key = s.asLead("finding", "add", "T1", ...add, "--severity", "medium", "--summary", `ci-fails-on-${sha.slice(0, 7)}`).split(" ")[0];
+  s.asLead("finding", "triage", "T1", key, "fix");
+  return key;
+}
+const taskRow = (s) => (({ state, round, keys }) => ({ state, round, keys }))(s.table("tasks")[0]);
+
+test("T1663: CI fails on a repair's commit: the failure joins the round that runs, and after CI passes on the next commit one clean cycle confirms the round's findings", () => {
+  const s = inRound1(), h2 = s.commit("the repair of three findings");
+  assert.equal(ciFails(s, h2), "F-T1-4");
+  assert.equal(s.asLead("round", "T1"), "T1 repairing · round 1 of 3 · the CI failure F-T1-4 joined round 1 · fix F-T1-4 · when CI passes on the repair's commit, close F-T1-4, then move T1 to reviewing: the next cycle, with code-reviewer, confirms F-T1-1,F-T1-2,F-T1-3");
+  assert.deepEqual(taskRow(s), { state: "repairing", round: "1", keys: "F-T1-1,F-T1-2,F-T1-3,F-T1-4" });
+  assert.match(s.leadNo("finding", "close", "T1", "F-T1-4"), /checks failed on the head of T1's branch/, "no close while the head has the failure");
+  assert.match(s.leadNo("task", "T1", "set", "state=reviewing"), /has verdicts already, so the repair's commit is not on the branch yet/);
+  const h3 = s.commit("the repair of the CI failure");
+  s.asLead("finding", "close", "T1", "F-T1-4");
+  s.asLead("task", "T1", "set", "state=reviewing");
+  assert.match(s.stop("code-reviewer", report({ result: "CLEAN", evidence: KEYS.map((k) => `\n- ${k} fixed`).join(""), sha: h3 }), h3).out, /verdict review-clean on [0-9a-f]{7}, cycle 1 · fixed: F-T1-1, F-T1-2, F-T1-3 closed$/);
+  s.stop("qa", report({ result: "PASS", sha: h3 }), h3);
+  assert.match(s.asLead("task", "T1", "set", "state=verifying"), /^T1 verifying .* round 1 /);
+  s.ok("verdict", "T1", "--sha", h3, "--kind", "checks-pass");
+  assert.match(s.read("merge-check", "--sha", h3), /^T1 may merge/);
+});
+
+test("T1663: a lead that moves to reviewing before it closes the joined CI failure still closes it there, and the merge check names that step", () => {
+  const s = inRound1();
+  ciFails(s, s.commit("the repair"));
+  s.asLead("round", "T1");
+  const h3 = s.commit("the repair of the CI failure");
+  s.asLead("task", "T1", "set", "state=reviewing");
+  s.stop("code-reviewer", report({ result: "CLEAN", sha: h3 }), h3);
+  assert.match(s.no("merge-check", "--sha", h3), /this round \([^)]*sage finding close T1 F-T1-4\)/, "close it by hand, and start no second round");
+  assert.match(s.asLead("finding", "close", "T1", "F-T1-4"), /^F-T1-4 closed/);
+});
+
+test("T1663: a round takes one CI failure: a second one in it is a replan, and with the rounds spent a hold", () => {
+  for (const [limit, end] of [[3, /^T1 replan: round 1 did not fix F-T1-1,F-T1-2,F-T1-3,F-T1-4\./], [1, /^T1 held: 1 repair round did not make it clean\./]]) {
+    const s = inRound1({ limit });
+    ciFails(s, s.commit("the repair"));
+    assert.match(s.asLead("round", "T1"), /joined round 1/, `limit ${limit}: the failure joins, also in the last round`);
+    ciFails(s, s.commit("a repair that CI fails too"));
+    assert.match(s.asLead("round", "T1"), end);
+  }
+});
+
+test("T1663: a CI failure in a round that repairs a CI failure is a replan, also when the chief recorded the first one with source qa and the lead run", () => {
+  for (const byChief of [false, true]) {
+    const s = setup();
+    if (byChief) {
+      const lead = s.table("runs").find((r) => r.role === "lead").id;
+      s.ok("verdict", "T1", "--sha", s.h1, "--kind", "checks-fail");
+      s.ok("finding", "add", "T1", "--source", "qa", "--severity", "medium", "--summary", "ci fails", "--run", lead, "--class", "other");
+      s.ok("finding", "triage", "T1", "F-T1-1", "fix");
+    } else ciFails(s, s.h1);
+    assert.match(s.asLead("round", "T1"), /^T1 repairing · round 1 of 3 · fix F-T1-1 /);
+    ciFails(s, s.commit("a repair that CI fails too"));
+    assert.match(s.asLead("round", "T1"), /^T1 replan: round 1 did not fix F-T1-1\./, `by the chief: ${byChief}`);
+  }
+});
+
+test("T1663: only a checks finding with checks-fail on the head joins a round: a review's finding, one beside a CI failure, a checks finding with no failed head and an older failure are a replan", () => {
+  const review = (s, sha) => { s.asLead("finding", "add", "T1", "--source", "qa", "--severity", "medium", "--summary", "another problem", "--run", s.addRun("qa"), "--class", "other"); s.asLead("finding", "triage", "T1", "F-T1-4", "fix"); return sha; };
+  const cases = {
+    "a review's finding": (s, h2) => review(s, h2),
+    "a review's finding on a failed head": (s, h2) => { review(s, h2); s.asLead("verdict", "T1", "--sha", h2, "--kind", "checks-fail", "--pr", "7"); },
+    "a review's finding beside a CI failure": (s, h2) => { review(s, h2); ciFails(s, h2); },
+    "no failed head": (s) => { s.asLead("finding", "add", "T1", "--source", "checks", "--severity", "medium", "--summary", "ci"); s.asLead("finding", "triage", "T1", "F-T1-4", "fix"); },
+    "a failure on an older commit": (s, h2) => { ciFails(s, h2); s.commit("a newer head"); },
+  };
+  for (const [name, make] of Object.entries(cases)) {
+    const s = inRound1();
+    make(s, s.commit("the repair"));
+    assert.match(s.asLead("round", "T1"), /^T1 replan: round 1 did not fix F-T1-1,F-T1-2,F-T1-3\./, name);
+  }
+  const low = inRound1();
+  low.asLead("verdict", "T1", "--sha", low.commit("the repair"), "--kind", "checks-fail", "--pr", "7");
+  low.asLead("finding", "add", "T1", "--source", "checks", "--severity", "low", "--summary", "ci");
+  assert.match(low.leadNo("finding", "triage", "T1", "F-T1-4", "fix"), /F-T1-4 is low, and a low finding never joins a repair round/);
+});
+
+test("T1663: after a CI failure joined, a cycle that confirms no finding of the round is still a replan, and one that confirms some starts round 2, which takes a CI failure of its own", () => {
+  const again = (keys) => keys.map((k) => `\n- ${k} medium src/app.js:12 it still fails\n  proof: \`node test.mjs\`\n  saw: \`not ok 1\``).join("");
+  for (const fixed of [0, 2]) {
+    const s = inRound1();
+    ciFails(s, s.commit("the repair"));
+    s.asLead("round", "T1");
+    const h3 = s.commit("the repair of the CI failure");
+    s.asLead("finding", "close", "T1", "F-T1-4");
+    s.asLead("task", "T1", "set", "state=reviewing");
+    s.stop("code-reviewer", report({ result: "FINDINGS", evidence: KEYS.slice(0, fixed).map((k) => `\n- ${k} fixed`).join("") || "none", findings: again(KEYS.slice(fixed)), sha: h3 }), h3);
+    if (!fixed) {
+      assert.match(s.asLead("round", "T1"), /^T1 replan: round 1 did not fix /);
+      continue;
+    }
+    assert.match(s.asLead("round", "T1"), /^T1 repairing · round 2 of 3 · fix F-T1-3 /);
+    ciFails(s, s.commit("the repair of round 2"));
+    assert.match(s.asLead("round", "T1"), /^T1 repairing · round 2 of 3 · the CI failure F-T1-5 joined round 2 /);
+  }
 });
 
 test("T1411 cut 1: after a round, a findings verdict closes a fix key only when its report marks it fixed", () => {

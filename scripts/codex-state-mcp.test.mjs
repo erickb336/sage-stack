@@ -320,7 +320,7 @@ test("T552: a lead records its own task's cycle through the state server, from a
   const proof = await proofCheck(w, { "F-T1-1": "reproduced" });
   assert.match(await lead("verdict", { task: "T1", kind: "findings", sha: SHA, pr: 5, run: found }), /^T1 findings · 1111111/);
   assert.equal(await lead("finding_triage", { task: "T1", key: "F-T1-1", decision: "fix", proof }), "F-T1-1 open · fix");
-  assert.equal(await lead("round", { task: "T1" }), "T1 repairing · round 1 of 3 · fix F-T1-1 · after the repair's commit, move T1 to reviewing: the next cycle confirms each fix, with code-reviewer in it");
+  assert.equal(await lead("round", { task: "T1" }), "T1 repairing · round 1 of 3 · fix F-T1-1 · after the repair's commit and its CI, move T1 to reviewing: the next cycle confirms each fix, with code-reviewer in it");
   assert.equal((await lead("task_set", { task: "T1", fields: { state: "reviewing" } })).denied, "sage: the head of T1's branch cannot be read, so T1 stays at repairing", "a head that cannot be read stays at repairing");
   assert.match(await w.call("task_set", { task: "T1", fields: { state: "reviewing" } }), /^T1 reviewing/);
   assert.equal(await lead("finding_add", { task: "T1", source: "qa", severity: "low", summary: "d.js:4 slow", run: found, class: "speed" }), "F-T1-2 open · low · T1");
@@ -1116,7 +1116,7 @@ test("T804: the round tool takes why: with autopilot on in the root's mode file,
   onPhrase(true, undefined, "019a0000-0000-7000-8000-0000000000bb");
   assert.match((await s.call("round", { task: "T1", why: "close" })).error, /T1 stays held: autopilot is off/, "F-T1356-2: a start mark that names another session gives no extra round, also when the record and its on are this session's");
   onPhrase(true);
-  assert.equal(await s.call("round", { task: "T1", why: "close" }), "T1 repairing · round 4 of 4 · fix F-T1-4 · after the repair's commit, move T1 to reviewing: the next cycle confirms each fix, with qa in it");
+  assert.equal(await s.call("round", { task: "T1", why: "close" }), "T1 repairing · round 4 of 4 · fix F-T1-4 · after the repair's commit and its CI, move T1 to reviewing: the next cycle confirms each fix, with qa in it");
 });
 
 test("T594: the link tool starts a shared logbook or joins one, with the CLI's refusals, and the server finds both roots", async (t) => {
@@ -1286,7 +1286,7 @@ test("each tool writes the Codex logbook in CODEX_HOME/sage, and returns each re
   assert.match(readFileSync(join(logbook, "findings.tsv"), "utf8"), /\nT1\tF-T1-1\t0\tcode-reviewer\tmedium\ta\.js:1 bad\t\t\topen\tR2\tstate-edge\n/);
   assert.equal((await call("finding_triage", { task: "T1", key: "F-T1-1", decision: "dismiss" })).error, "sage: missing --reason for a dismissal");
   assert.equal(await call("finding_triage", { task: "T1", key: "F-T1-1", decision: "fix" }), "F-T1-1 open · fix");
-  assert.equal(await call("round", { task: "T1" }), "T1 repairing · round 1 of 3 · fix F-T1-1 · after the repair's commit, move T1 to reviewing: the next cycle confirms each fix, with code-reviewer in it");
+  assert.equal(await call("round", { task: "T1" }), "T1 repairing · round 1 of 3 · fix F-T1-1 · after the repair's commit and its CI, move T1 to reviewing: the next cycle confirms each fix, with code-reviewer in it");
   assert.match((await call("round", { task: "T9" })).error, /^sage: no task T9/);
   assert.equal((await call("finding_close", { task: "T1", key: "F-T1-9" })).error, "sage: no finding F-T1-9 on T1. The latest: F-T1-1.");
   assert.equal(await call("finding_close", { task: "T1", key: "F-T1-1" }), "F-T1-1 closed · fix");
@@ -1964,6 +1964,30 @@ test("T1212: a Codex lead records checks-fail on its own head and PR, never chec
   assert.match(await lead("verdict", fail), new RegExp(`^T1 checks-fail · ${head.slice(0, 7)} · cycle 1`), "its own head and PR, with no run");
   assert.equal((await lead("finding_triage", { task: "T1", key: "F-T1-1", decision: "fix" })).denied, undefined, "the checks-fail on the head backs the fix");
   assert.match(await lead("run_add", { task: "T1", role: "qa" }).then((r) => String(r.error)), /^sage: T1's head [0-9a-f]{7} has checks-fail in the ledger/, "T980: no QA on the failed head");
+});
+
+test("T1663: in Codex too, a CI failure on a repair's commit joins the round that runs, once; a second one in it is a replan", async (t) => {
+  const w = await reviewBranch(t), { lead } = w;
+  const commit = () => {
+    const git = (...args) => execFileSync("git", ["-C", w.project, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" }).trim();
+    git("commit", "-q", "--allow-empty", "-m", "a repair");
+    git("branch", "-f", "sage/t1-a");
+    return git("rev-parse", "sage/t1-a");
+  };
+  const ciFails = async (key) => {
+    assert.match(await lead("verdict", { task: "T1", kind: "checks-fail", sha: commit(), pr: 5 }), /^T1 checks-fail/);
+    assert.match(await lead("finding_add", { task: "T1", source: "checks", severity: "medium", summary: "the build fails in CI" }), new RegExp(`^${key} open`));
+    assert.equal(await lead("finding_triage", { task: "T1", key, decision: "fix" }), `${key} open · fix`);
+    return lead("round", { task: "T1" });
+  };
+  const run = (await lead("run_add", { task: "T1", role: "code-reviewer" })).split(" ")[0];
+  for (const n of [1, 2, 3]) {
+    await lead("finding_add", { task: "T1", source: "code-reviewer", severity: "medium", summary: `problem ${n}`, run, class: "other" });
+    assert.equal(await w.call("finding_triage", { task: "T1", key: `F-T1-${n}`, decision: "fix" }), `F-T1-${n} open · fix`);
+  }
+  assert.match(await lead("round", { task: "T1" }), /^T1 repairing · round 1 of 3 · fix F-T1-1,F-T1-2,F-T1-3 /);
+  assert.equal(await ciFails("F-T1-4"), "T1 repairing · round 1 of 3 · the CI failure F-T1-4 joined round 1 · fix F-T1-4 · when CI passes on the repair's commit, close F-T1-4, then move T1 to reviewing: the next cycle, with code-reviewer, confirms F-T1-1,F-T1-2,F-T1-3");
+  assert.match(await ciFails("F-T1-5"), /^T1 replan: round 1 did not fix F-T1-1,F-T1-2,F-T1-3,F-T1-4\./);
 });
 
 test("T1429: the stable tool reads for any caller; only the chief moves stable, never a role agent or a lead; with the setting off it does nothing", async (t) => {

@@ -296,7 +296,7 @@ test("T301 D3: after a CI failure the sage adds the finding for QA and triages i
     "! sage run done R1 --status blocked --tokens 1", "! sage verdict T1 --sha <sha> --kind checks-fail --cycle 1 --pr 12",
     sageSays("sage finding add <T> --source", { "<words>": "the CI build fails", "<R>": "R1" }, "They failed:"), "→ F-T1-1 open · medium · T1", sageSays("sage finding triage <T> <K> fix", { "<K>": "F-T1-1" }, "They failed:"),
     "! sage run add T1 --role lead", "→ R5 running · lead on T1", "! start lead-T1",
-    ...FRESH, "$ sage round T1", "→ T1 repairing · round 1 of 3 · fix F-T1-1 · after the repair's commit, move T1 to reviewing: the next cycle confirms each fix, with qa in it",
+    ...FRESH, "$ sage round T1", "→ T1 repairing · round 1 of 3 · fix F-T1-1 · after the repair's commit and its CI, move T1 to reviewing: the next cycle confirms each fix, with qa in it",
     "$ sage run add T1 --role implementer --branch sage/t1-example", "→ R6 running · implementer on T1", "> R6 sage:implementer", "< R6 done: none", "$ sage run done R6 --status done --tokens 1",
     "$ sage task T1 set state=reviewing",
     "$ sage run add T1 --role code-reviewer", "→ R7 running · code-reviewer on T1", "$ sage run add T1 --role qa", "→ R8 running · qa on T1", "> R7 sage:code-reviewer", "> R8 sage:qa",
@@ -315,7 +315,7 @@ const REPAIRED = (extra, limit = 3) => [...BUILT, `< R3 FINDINGS: - K1 medium a.
   "$ wait T1", "→ R5 stopped · qa · PASS · sha <sha7> · recorded: no finding · no verdict",
   ...(extra === "medium" ? ["$ sage finding triage T1 F-T1-1 fix --proof R5", "$ sage finding triage T1 F-T1-2 fix --proof R5", "→ F-T1-2 open · fix · R3's verdict findings on <sha7>, cycle 1"]
     : ["$ sage finding triage T1 F-T1-1 fix --proof R5", "→ F-T1-1 open · fix · R3's verdict findings on <sha7>, cycle 1"]),
-  "$ sage round T1", `→ T1 repairing · round 1 of ${limit} · fix ${extra === "medium" ? "F-T1-1,F-T1-2" : "F-T1-1"} · after the repair's commit, move T1 to reviewing: the next cycle confirms each fix, with code-reviewer in it`,
+  "$ sage round T1", `→ T1 repairing · round 1 of ${limit} · fix ${extra === "medium" ? "F-T1-1,F-T1-2" : "F-T1-1"} · after the repair's commit and its CI, move T1 to reviewing: the next cycle confirms each fix, with code-reviewer in it`,
   "$ sage run add T1 --role implementer --branch sage/t1-example", "→ R6 running · implementer on T1", "> R6 sage:implementer", "< R6 done: none", "$ sage run done R6 --status done --tokens 1"];
 const REPAIR = (extra, limit = 3) => [...REPAIRED(extra, limit), leadSays("sage task <T> set state=reviewing", "After its commit is on the branch"),
   "$ sage run add T1 --role code-reviewer", "→ R7 running · code-reviewer on T1", "$ sage run add T1 --role qa", "→ R8 running · qa on T1", "> R7 sage:code-reviewer", "> R8 sage:qa"];
@@ -349,7 +349,7 @@ test("T600, T1411: a lead whose cycle leaves one fix key unconfirmed reaches the
   const p = project();
   const { sage } = play([...REPAIR("medium"), "< R7 FINDINGS: - F-T1-2 medium a.mjs:2 the log line still has no label\n- F-T1-1 fixed", "< R8 PASS: none",
     "$ wait T1", "→ R7 stopped · code-reviewer · FINDINGS · findings medium · sha <sha7> · recorded: F-T1-2 medium again · verdict findings, cycle 1 · fixed: F-T1-1 closed · not confirmed: F-T1-2, for the next round (sage round T1)",
-    leadRound(), "→ T1 repairing · round 2 of 3 · fix F-T1-2 · after the repair's commit, move T1 to reviewing: the next cycle confirms each fix, with code-reviewer in it",
+    leadRound(), "→ T1 repairing · round 2 of 3 · fix F-T1-2 · after the repair's commit and its CI, move T1 to reviewing: the next cycle confirms each fix, with code-reviewer in it",
     "$ sage run add T1 --role implementer --branch sage/t1-example", "→ R9 running · implementer on T1", "> R9 sage:implementer", "< R9 done: none", "$ sage run done R9 --status done --tokens 1",
     "$ sage task T1 set state=reviewing",
     "$ sage run add T1 --role code-reviewer", "→ R10 running · code-reviewer on T1", "$ sage run add T1 --role qa", "→ R11 running · qa on T1", "> R10 sage:code-reviewer", "> R11 sage:qa",
@@ -533,7 +533,7 @@ test("T301 F-T301-58: after a ready report whose checks fail, the sage does as a
   const { printed } = play(["! sage verdict T1 --sha <sha> --kind checks-fail --cycle 1 --pr 12",
     sageSays("sage finding add <T> --source", { "<words>": "the CI build fails", "<R>": "R1" }, "They failed:"), "→ F-T1-1 open · medium · T1", sageSays("sage finding triage <T> <K> fix", { "<K>": "F-T1-1" }, "They failed:"),
     "! sage run add T1 --role lead", "→ R5 running · lead on T1", "! start lead-T1", ...FRESH, "$ sage round T1"], p);
-  assert.match(printed, /^T1 repairing · round 1 of 3 · fix F-T1-1 · after the repair's commit, move T1 to reviewing: the next cycle confirms each fix, with qa in it$/, "the fresh lead at verifying goes to step 5, and round names QA");
+  assert.match(printed, /^T1 repairing · round 1 of 3 · fix F-T1-1 · after the repair's commit and its CI, move T1 to reviewing: the next cycle confirms each fix, with qa in it$/, "the fresh lead at verifying goes to step 5, and round names QA");
 });
 
 const CHECKS_BLOCKED = () => [...BUILT, ...CLEAN, "$ gh pr checks 12", "→ build pending", "< lead-T1 blocked: none",
@@ -739,15 +739,30 @@ test("T1212: in the lead policy, a lead records checks-fail only on the head of 
   assert.match(ask("finding", ["triage", "T1", "F-T1-2", "fix"]), /^F-T1-2 is medium: in a cycle, a lead triages it fix only with --proof R<n>/, "a qa finding");
 });
 
-test("T1212: the lead's CI wait sends a CI repair only from reviewing; at repairing a CI fail ends the lead blocked", () => {
+test("T1663: the lead's CI wait sends a CI repair from reviewing, and from repairing while the round has none; in a round that has one, a CI fail ends the lead blocked", () => {
   const p = project({ env: { SAGE_WAIT_MS: "4000" } });
   play([...BUILT.slice(0, 6)], p);
-  const wait = () => p.run("wait", ["T1", "--ci"]).stdout.trim().split("\n");
-  p.checks("fail");
-  assert.match(wait().at(-1), /record checks-fail on this head/, "reviewing");
-  p.setState("repairing");
-  p.checks("fail");
-  assert.match(wait().at(-1), /^CI failed on this head, and a CI repair starts only from reviewing .*: end blocked, with the failed checks in EVIDENCE and Left: the checks\.$/, "repairing");
+  const wait = () => (p.checks("fail"), p.run("wait", ["T1", "--ci"]).stdout.trim().split("\n").at(-1));
+  const REPAIR_IT = /record checks-fail on this head.*At repairing, the failure joins the round that runs\./;
+  const BLOCKED = /^CI failed on this head, and no CI repair starts here: the round that runs had its one CI repair, or this task is at another state than reviewing and repairing\. End blocked, with the failed checks in EVIDENCE and Left: the checks\.$/;
+  assert.match(wait(), REPAIR_IT, "reviewing");
+  play(["$ sage verdict T1 --sha <sha> --kind checks-fail --pr 12", "$ sage finding add T1 --source checks --severity medium --summary=ci", "$ sage finding triage T1 F-T1-1 fix", "$ sage round T1"], p);
+  assert.match(wait(), BLOCKED, "a round that repairs a CI failure");
+  p.setState("building");
+  assert.match(wait(), BLOCKED, "building");
+});
+
+test("T1663: the CI repair page's example of a failure on a repair's commit runs from round 1 to the cycle that confirms the finding", () => {
+  const p = project({ origin: "https://github.com/o/r.git" });
+  play(REPAIRED(), p);
+  p.checks("fail", "pass");
+  assert.match(p.run("wait", ["T1", "--ci"]).stdout, /At repairing, the failure joins the round that runs\./, "the wait sends the lead to the page");
+  p.checks("fail", "pass");
+  const { sage } = play([...block("A failure on a repair's commit", CI_REPAIR), "$ sage run add T1 --role code-reviewer", "→ R8 running · code-reviewer on T1", "$ sage run add T1 --role qa", "→ R9 running · qa on T1", "> R8 sage:code-reviewer", "> R9 sage:qa",
+    "< R8 CLEAN: none\n- F-T1-1 fixed", "< R9 PASS: none", "$ gh pr checks 12", "→ build pass", "$ sage task T1 set state=verifying"], p);
+  assert.deepEqual(sage, [], "no step of the chief");
+  assert.equal(p.leads, 1, "and no fresh lead");
+  assert.match(p.chief("task", "T1"), /^T1 verifying .* round 1 /);
 });
 
 test("T1601: a lead stays in the background, also when the chief's start leaves out run_in_background: its agent file says so", () => {
