@@ -37,7 +37,7 @@ test("T1645: each old address opens its new place, also one inside a saved quest
     [`#task?key=${q(T3)}`, work(T3)], [`#task?key=${q(T3)}&tab=artifacts`, work(T3)], [`#run?key=${q(T3)}&run=R5`, work(`${T3}/R5`)],
     ["#project?key=shop", "#now?p=shop"], ["#overview?project=shop", "#now?p=shop"], ["#project=shop", "#now?p=shop"],
     ["#tasks?project=shop", "#work?view=list&p=shop"], [`#tasks?project=shop&task=${q(T3)}`, `#work?view=list&p=shop&open=${q(T3)}`], [`#tasks?milestone=${q(`${BOOK}/M2`)}`, `#work?view=list&open=${q(`m.${BOOK}/M2`)}`],
-    ["#tasks?project=shop&since=1", "#stats?project=shop"], ["#pull-requests?project=shop", "#work?view=list&p=shop"], [`#milestone?key=${q(`${BOOK}/M2`)}`, work(`m.${BOOK}/M2`)],
+    ["#tasks?project=shop&since=1", "#results?p=shop"], ["#pull-requests?project=shop", "#work?view=list&p=shop"], [`#milestone?key=${q(`${BOOK}/M2`)}`, work(`m.${BOOK}/M2`)],
     [`#question?key=${q(`${BOOK}/G4`)}`, `#needs?q=${q(`${BOOK}/G4`)}`], [`#question?key=${q(`${BOOK}/G4`)}&open=${q("T10/page.md#h-plan")}`, `#needs?q=${q(`${BOOK}/G4`)}&open=${q(`${BOOK}/T10/page.md#h-plan`)}`],
     [`#needs?q=${q(`${BOOK}/G4`)}&file=design`, `#needs?q=${q(`${BOOK}/G4`)}&open=design`], [`#needs?q=${q(`${BOOK}/G4`)}&file=${q("T10/report/R8")}`, `#needs?q=${q(`${BOOK}/G4`)}&open=${q(`${BOOK}/T10/report/R8`)}`],
   ]) {
@@ -53,7 +53,7 @@ test("T1645: one address names each thing that a panel opens, over the page wher
     [`m.${BOOK}/M2`, { milestone: `${BOOK}/M2` }], [`r.${BOOK}/1.0`, { release: `${BOOK}/1.0` }],
   ]) {
     assert.deepEqual(opened(open), expected);
-    for (const page of ["#now?p=shop", "#agents?project=shop", "#work?view=time", `#needs?q=${q(`${BOOK}/G4`)}`]) {
+    for (const page of ["#now?p=shop", "#agents?p=shop", "#work?view=time", `#needs?q=${q(`${BOOK}/G4`)}`]) {
       const place = withOpen(page, open);
       assert.equal(pageOf(place).open, open);
       assert.equal(withOpen(place, null), page, "the panel closes on the page that it opened over");

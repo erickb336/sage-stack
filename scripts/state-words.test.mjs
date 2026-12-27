@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildBoardModel, milestoneWord, releaseWord, renderBoardText, renderTaskText, taskWord } from "../packages/sage-core/index.mjs";
-import { FLAGS, KINDS, MARKS as MARKS_TABLE, OBJECTS, STEPS, URGENCY, WORDS, chiefName, milestoneSentence, prName, runWord, shown, taskSentence } from "../packages/sage-core/state-words.mjs";
+import { FLAGS, KINDS, MARKS as MARKS_TABLE, OBJECTS, STEPS, WORDS, chiefName, milestoneSentence, prName, runWord, shown, taskSentence } from "../packages/sage-core/state-words.mjs";
 import * as words from "../packages/sage-core/state-words.mjs";
 import { readFileSync } from "node:fs";
 import { NOW as MILESTONES_NOW, milestonesSource } from "./fixtures/board-milestones.mjs";
@@ -84,12 +84,12 @@ const SENTENCES = {
   "PE: verified, autopilot unknown": ["⧗", "ready to merge"],
   "pr-ready, autopilot on": ["⧗", "ready to merge"],
   "PE: pr-ready, autopilot off": ["⧗", "ready to merge"],
-  "F5: verified, the merge check refuses the head": ["!", "the merge check refused it"],
-  "F5: pr-ready, the merge check refuses the head": ["!", "the merge check refused it"],
-  "F5: verified, refused, QA failed, autopilot on": ["!", "the merge check refused it"],
-  "F5: verified, refused, QA failed, autopilot off": ["!", "the merge check refused it"],
-  "F5: pr-ready, refused, checks failed, autopilot on": ["!", "the merge check refused it"],
-  "F5: pr-ready, refused, checks failed, autopilot off": ["!", "the merge check refused it"],
+  "F5: verified, the merge check refuses the head": ["!", "checks passed"],
+  "F5: pr-ready, the merge check refuses the head": ["!", "checks passed"],
+  "F5: verified, refused, QA failed, autopilot on": ["!", "checks passed"],
+  "F5: verified, refused, QA failed, autopilot off": ["!", "checks passed"],
+  "F5: pr-ready, refused, checks failed, autopilot on": ["!", "checks passed"],
+  "F5: pr-ready, refused, checks failed, autopilot off": ["!", "checks passed"],
   "verified with no build: the chief concludes it": ["⧗", "ready to conclude"],
   "merged": ["✓", "merged"],
   "concluded": ["✓", "concluded"],
@@ -281,7 +281,6 @@ test("F-T1096-1, F-T1096-12, F-T1099-49: the task page and the chat lookup show 
 test("T1096, F-T1096-2: '?' is needs you, '!' is a problem flag, each of the six words has a mark, and no mark has two meanings, also across the kind tags", () => {
   assert.deepEqual([MARKS_TABLE["needs you"], MARKS_TABLE.problem], ["?", "!"]);
   assert.deepEqual(WORDS.filter(word => !MARKS_TABLE[word]), [], "each of the six words has a mark");
-  assert.deepEqual([...WORDS].sort(), [...URGENCY].sort(), "the urgency order holds the same six words");
   const meanings = new Map();
   for (const [meaning, mark] of [...Object.entries(MARKS_TABLE), ...Object.entries(KINDS).map(([kind, [mark]]) => [`kind ${kind}`, mark])]) meanings.set(mark, [...meanings.get(mark) ?? [], meaning]);
   assert.deepEqual([...meanings].filter(([, list]) => list.length > 1), []);

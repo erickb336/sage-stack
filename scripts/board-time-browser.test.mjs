@@ -408,7 +408,7 @@ test("F-T1646-1, F-T1646-4: names such as constructor and a state that the board
     { name: "Checkout fix", state: "building", agents: ["implementer"] },
   ];
   const f = await board(t, shop(tasks, { milestones: [{ id: "M1", name: "constructor", goal: "One tap pays.", pilot: "T1" }] }));
-  for (const hash of ["#now", "#work", "#work?view=list", TIME, WEEK, ORDER, "#agents", "#stats", `#work?open=${q(key("T1"))}`, `#work?open=${q(key("T2"))}`, `#run?key=${q(key("T1"))}&run=R1`]) {
+  for (const hash of ["#now", "#work", "#work?view=list", TIME, WEEK, ORDER, "#agents", "#results", `#work?open=${q(key("T1"))}`, `#work?open=${q(key("T2"))}`, `#run?key=${q(key("T1"))}&run=R1`]) {
     const page = await open(t, f, { hash });
     await page.locator("h1").first().waitFor();
     assert.equal(await page.getByText("cannot read").count(), hash.includes("T2") ? 1 : 0, hash);

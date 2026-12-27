@@ -132,7 +132,7 @@ test("T1224 (F-T1224-7): a run with no logbook change for a day but a fresh hook
   const model = buildBoardModel([claude([book("sample-abcdef", [run("R2", "qa", 1500)])], [slot("slot-2", ["project-sample", "role-sage_qa", "run-R2"], 60)])], { now: NOW });
   const card = model.tasks[0], plain = text => text.replace(/\\/g, "");
   assert.equal(flagOf(rows(model.agents)[0]), "none", "the Agents row is calm");
-  assert.deepEqual([card.loop.steps[1].status, card.loop.steps[1].detail], ["run", "The QA agent (run R2) is at work. It started on 17 Oct."]);
+  assert.deepEqual([card.loop.steps[1].status, card.loop.steps[1].detail], ["run", "The tester (run R2) is at work. It started on 17 Oct."]);
   assert.doesNotMatch(plain(renderTaskText(card)), /no news|ask the chief/, "the chat task card");
   assert.ok(plain(renderBoardText(model)).includes("▶ Sample task T1: in the build, 1 agent at work, since 17 Oct."), "the chat board's line");
 });
@@ -155,9 +155,9 @@ test("T1224 (F-T1224-2, F-T1224-4): the step line, the task panel, the chat task
   const plain = text => text.replace(/\\/g, "");
   const chat = plain(renderBoardText(model));
   const cases = [
-    ["T1", "R1", "stale", LOOK, "Look at it. For the implementer (run R1), no note for 20 min, and past 30 min, the usual top length of an implementer run here."],
+    ["T1", "R1", "stale", LOOK, "Look at it. For the builder (run R1), no note for 20 min, and past 30 min, the usual top length of an implementer run here."],
     ["T2", "R2", "stale", LOOK, "Look at it. For the designer (run R2), no agent slot holds this run: the hook frees a slot after 60 min with no activity. Ask the chief to check the run."],
-    ["T3", "R4", "lost", STOPPED, "The lead is at work on the build. Stopped without a report. For the QA agent (run R4), its process ended at 11:46 UTC with no report; the logbook still says running."],
+    ["T3", "R4", "lost", STOPPED, "The lead is at work on the build. Stopped without a report. For the tester (run R4), its process ended at 11:46 UTC with no report; the logbook still says running."],
   ];
   for (const [id, runId, status, flag, now] of cases) {
     const card = model.tasks.find(item => item.id === id), row = rows(model.agents).find(agent => agent.runId === runId), text = flag.replace(/^\w+ /, "");
@@ -188,7 +188,7 @@ test("T1224: a run of an old logbook has no Agents row, so its step and the chat
   const old = { ...book("sample-abcdef", [run("R1", "implementer", 4000)], { old: { provider: "claude", of: "shared/sample-abcdef" } }), key: "old-claude/sample-abcdef" };
   const shared = { id: "shared", label: "Shared", shared: true, config: {}, diagnostics: [], hooks: { present: false, slots: [], helpers: [], problem: null }, projects: [{ ...book("sample-abcdef", []), key: "shared/sample-abcdef", source: "shared", shared: true, tables: { tasks: [] } }, old] };
   const model = buildBoardModel([shared, claude([])], { now: NOW }), card = model.tasks.find(item => item.key === "old-claude/sample-abcdef/T1");
-  assert.deepEqual([model.agents.count, card.runs[0].flag?.text, card.loop.steps[1].status, card.loop.now.text], [0, "Look at it", "stale", "Look at it. For the implementer (run R1), no news since 15 Oct, so ask the chief to check it."]);
+  assert.deepEqual([model.agents.count, card.runs[0].flag?.text, card.loop.steps[1].status, card.loop.now.text], [0, "Look at it", "stale", "Look at it. For the builder (run R1), no news since 15 Oct, so ask the chief to check it."]);
   assert.match(renderTaskText(card).replace(/\\/g, ""), /\nR1 .* · in progress · Look at it · /);
 });
 

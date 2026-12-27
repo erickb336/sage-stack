@@ -371,19 +371,19 @@ test("T305: the step line and the Now and Next lines follow the fixed rule of ea
   const running = role => ({ runs: [{ id: "R7", task: "T1", role, status: "running", started: "2026-10-08T19:20:00Z" }] });
   const design = runs => oneTask(task("T1", "designing", { size: "large", route: "design,pe,build,code-review,qa" }), runs);
   const pe = design(running("pe")), idle = design();
-  assert.equal(pe.loop.now.text, "The PE is at work on the design.");
+  assert.equal(pe.loop.now.text, "The engineering checker is at work on the design.");
   assert.deepEqual(pe.loop.steps[0].parts, [["framed", "done"], ["design", "done"], ["PE check", "run"], ["briefed", "wait"]]);
   assert.deepEqual(idle.loop.steps[0].parts, [["framed", "done"], ["design", "idle"], ["PE check", "wait"], ["briefed", "wait"]]);
   assert.match(renderTaskText(pe), /✓ design: done · ▶ PE check: in progress/);
-  assert.ok(renderTaskText(pe).includes("Now: The PE is at work on the design\\."));
+  assert.ok(renderTaskText(pe).includes("Now: The engineering checker is at work on the design\\."));
   assert.match(renderTaskText(idle), /⧗ design: waiting · ○ PE check: not started/);
   assert.doesNotMatch(renderTaskText(idle), /▶|at work on/);
   const framed = oneTask(task("T1", "framed"));
   assert.deepEqual([line(framed), framed.loop.now, framed.loop.next], [["Plan: wait", "Build: wait", "Review 1 of 1: wait", "Merge: wait"], { needs: false, stale: false, text: "In the backlog. No agent works on it." }, "The build."]);
   const building = oneTask(task("T1", "building"), running("implementer"));
   assert.deepEqual(line(building), ["Plan: done", "Build: run", "Review 1 of 1: wait", "Merge: wait"]);
-  assert.equal(building.loop.steps[1].detail, "The implementer (run R7) is at work. It started 40 min ago.");
-  assert.deepEqual([building.loop.now.text, building.loop.next], ["The implementer is at work on the build.", "Review cycle 1 of 1, when the PR opens."]);
+  assert.equal(building.loop.steps[1].detail, "The builder (run R7) is at work. It started 40 min ago.");
+  assert.deepEqual([building.loop.now.text, building.loop.next], ["The builder is at work on the build.", "Review cycle 1 of 1, when the PR opens."]);
   const clean = { ledger: ["checks-pass", "review-clean", "qa-pass"].map(kind => ({ task: "T1", pr: "41", sha: head, kind, cycle: "1", at: now })) };
   const verified = oneTask(task("T1", "verified", { pr: "41" }), clean, [observation("mode", { autopilot: false })]);
   assert.deepEqual(line(verified), ["Plan: done", "Build: done", "Review 1 of 1: done", "Merge: need"]);
@@ -432,8 +432,8 @@ test("R1075-1, R1071-1: a step runs now only while a run of the task runs; a gat
     "F-T1016-5: with no open gate, Next does not say that you approve every design");
   const stale = oneTask(task("T1", "building"), { runs: [{ id: "R5", task: "T1", role: "implementer", status: "running", started: "2026-10-05T08:00:00Z" }] });
   assert.deepEqual(line(stale)[1], "Build: stale");
-  assert.deepEqual(stale.loop.now, { needs: false, stale: true, text: "Look at it. For the implementer (run R5), no news since 5 Oct, so ask the chief to check it." });
-  assert.equal(stale.loop.steps[1].detail, "For the implementer (run R5), no news since 5 Oct, so ask the chief to check it.");
+  assert.deepEqual(stale.loop.now, { needs: false, stale: true, text: "Look at it. For the builder (run R5), no news since 5 Oct, so ask the chief to check it." });
+  assert.equal(stale.loop.steps[1].detail, "For the builder (run R5), no news since 5 Oct, so ask the chief to check it.");
   assert.deepEqual([stale.agents.map(agent => agent.stale), buildBoardModel([source("one", [task("T1", "building")], { runs: stale.runs })], { now }).counts.recordedAgents], [[true], 0], "a stale run is not an agent at work");
 });
 
@@ -493,8 +493,8 @@ test("T305: a repair is its own step, round n of m, then Review again; the round
   const card = oneTask(task("T1", "repairing", { pr: "52", round: "1" }), { ledger, runs }, [], { max_rounds: 4 });
   assert.deepEqual(line(card), ["Plan: done", "Build: done", "Review 1 of 1: fail", "Repair, round 1 of 4: run", "Review again: wait", "Merge: wait"]);
   assert.equal(card.loop.steps[2].detail, "The code review found problems on aaaaaaa.");
-  assert.equal(card.loop.steps[3].detail, "The implementer (run R3) is at work. It started 2 h 10 min ago.", "R1075-4: whole sentences");
-  assert.deepEqual([card.loop.now.text, card.loop.next], ["The implementer is at work on repair round 1 of 4.", "The reviews start again at cycle 1 on the new commit."]);
+  assert.equal(card.loop.steps[3].detail, "The builder (run R3) is at work. It started 2 h 10 min ago.", "R1075-4: whole sentences");
+  assert.deepEqual([card.loop.now.text, card.loop.next], ["The builder is at work on repair round 1 of 4.", "The reviews start again at cycle 1 on the new commit."]);
 });
 
 test("T1417: a fix shows its route and its state: in the build, merged, and concluded with no pull request", () => {
@@ -503,7 +503,7 @@ test("T1417: a fix shows its route and its state: in the build, merged, and conc
   const building = fix("building", {}, { runs: [{ id: "R7", task: "T1", role: "implementer", status: "running", started: now }] });
   const merged = fix("merged", { pr: "41" }, ledger("41", "checks-pass", "review-clean")), concluded = fix("concluded", {}, ledger("", "evidence-clean"));
   assert.deepEqual([building, merged, concluded].map(card => [taskWord(card).word, card.loop.now.text, card.problems]), [
-    ["in progress", "The implementer is at work on the build.", []], ["done", "Merged.", []], ["done", "Closed with no merge.", []]]);
+    ["in progress", "The builder is at work on the build.", []], ["done", "Merged.", []], ["done", "Closed with no merge.", []]]);
   assert.deepEqual(line(building), ["Plan: done", "Build: run", "Review 1 of 1: wait", "Merge: wait"]);
   assert.deepEqual(building.loop.steps[2].parts.map(([name]) => name), ["checks", "code review"], "a fix has no QA");
   assert.deepEqual(line(merged), ["Plan: done", "Build: done", "Review 1 of 1: done", "Merge: done"]);
@@ -518,7 +518,7 @@ test("T305, R1071-2, R1076-3: an investigation shows Plan, Investigate, Evidence
   assert.deepEqual(verifying.loop.steps[2].parts, [["evidence review", "done"]], "a done step's parts are done, not 'not known yet'");
   assert.deepEqual([verifying.loop.now.text, verifying.loop.next], ["The chief checks the evidence review before the conclusion.", "The conclusion. The report comes to you."], "no doubled colon");
   const reviewing = oneTask(task("T1", "reviewing", { size: "investigate", route }), { runs: [{ id: "R19", task: "T1", role: "evidence-review", status: "running", started: now }] });
-  assert.deepEqual([line(reviewing)[2], reviewing.loop.steps[2].detail, reviewing.loop.next], ["Evidence review: run", "The evidence review checks the report. The evidence reviewer (run R19) is at work. It started 0 min ago.", "The conclusion. The report comes to you."]);
+  assert.deepEqual([line(reviewing)[2], reviewing.loop.steps[2].detail, reviewing.loop.next], ["Evidence review: run", "The evidence review checks the report. The report checker (run R19) is at work. It started 0 min ago.", "The conclusion. The report comes to you."]);
   assert.deepEqual(line(oneTask(task("T1", "building", { size: "investigate", route }))), ["Plan: done", "Investigate: idle", "Evidence review: wait", "Conclude: wait"]);
   assert.deepEqual(line(oneTask(task("T1", "concluded", { size: "investigate", route }), evidence)), ["Plan: done", "Investigate: done", "Evidence review: done", "Conclude: done"]);
 });
@@ -539,9 +539,9 @@ test("T1224: the task loop and the chat card take a running run's flag from the 
   const claude = oneTask(task("T1", "building"), quiet);
   assert.deepEqual([claude.loop.steps[1].status, claude.runs[0].flag.text], ["stale", "Look at it"]);
   assert.match(renderTaskText(claude), /\nR5 .*· implementer · in progress · Look at it · since 5 Oct/);
-  assert.match(renderTaskText(claude), /\n! Build: in progress · Look at it · For the implementer \\\(run R5\\\), no news since 5 Oct, so ask the chief to check it/, "the step says the flag's words");
+  assert.match(renderTaskText(claude), /\n! Build: in progress · Look at it · For the builder \\\(run R5\\\), no news since 5 Oct, so ask the chief to check it/, "the step says the flag's words");
   const codex = buildBoardModel([{ ...source("codex", [task("T1", "building")], quiet), provider: "codex" }], { now, landing: passes }).tasks[0];
-  assert.deepEqual([codex.loop.steps[1].status, codex.loop.steps[1].detail, codex.runs[0].flag.level, codex.runs[0].flag.text], ["run", "The implementer (run R5) is at work. It started on 5 Oct. Codex sends no activity notes yet; no news since 5 Oct.", "calm", "Codex: activity unknown"], "the step is in progress with no amber, and still says the fact");
+  assert.deepEqual([codex.loop.steps[1].status, codex.loop.steps[1].detail, codex.runs[0].flag.level, codex.runs[0].flag.text], ["run", "The builder (run R5) is at work. It started on 5 Oct. Codex sends no activity notes yet; no news since 5 Oct.", "calm", "Codex: activity unknown"], "the step is in progress with no amber, and still says the fact");
   assert.match(renderTaskText(codex), /\nR5 .*· implementer · in progress · Codex\\: activity unknown · since 5 Oct/, "the chat escapes the colon");
 });
 

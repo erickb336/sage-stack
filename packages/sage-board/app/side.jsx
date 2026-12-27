@@ -2,7 +2,7 @@ import { Fragment, useState } from "react";
 import { otherCounts, span, tokens } from "./agent.jsx";
 import { AgentPanel, History } from "./agent-panel.jsx";
 import { CopyButton } from "./actions.jsx";
-import { DESIGN, isWide, milestoneLink, opened, releaseLink, runLink, taskLink } from "./address.js";
+import { DESIGN, isWide, milestoneLink, opened, releaseLink, taskLink } from "./address.js";
 import { Ask, SentLine, Unsent, unsentOf } from "./answers.jsx";
 import { Archived } from "./archive.jsx";
 import { Dialog } from "./dialog.jsx";
@@ -34,7 +34,7 @@ function Answers({ all, facts, mine, archived }) {
 
 function RunLine({ run, now }) {
   const [note, tone] = agentNote(run) ?? [];
-  return <li><a className="hp" href={runLink(run.task.key, run.id)} data-run={run.id}>
+  return <li><a className="hp" href={taskLink(run.task.key, run.id)} data-run={run.id}>
     <span>{cap(agentWord(run.role))}</span><span className="lab">{run.status !== "queued" && (run.ended ? clock(run.ended, now) : <Timed>{now => span(Date.parse(now) - Date.parse(run.started))}</Timed>)}</span>
     {note && <span className={tone || "muted"}>{run.look && run.why ? cap(inWords(run.why)) : note}</span>}
   </a></li>;
@@ -122,7 +122,7 @@ function Everything({ detail, now, blind }) {
     {files.more && <p className="muted">The list stops here. The folder holds more files.</p>}
     {pages.length > 0 && <p><a className="lnk" href={`/pages/${detail.logbook}/${detail.id}/`} target="_blank" rel="noopener noreferrer">Open the folder in its own tab ↗</a></p>}
     {artifacts.length > 0 && <Group name="Kept by the chief">{artifacts.map(({ id, url, label, path, at }) => <li key={id}>{url ? <a href={url} target="_blank" rel="noopener noreferrer">{controlsShown(label)} ↗</a> : controlsShown(label)} <span className="muted">{clock(at, now)}</span>{path && <span className="paths">{controlsShown(path)}</span>}</li>)}</Group>}
-    {runs.length > 0 && <Group name="Agents">{runs.map(run => <li key={run.id}><a href={runLink(detail.key, run.id)}>{cap(agentWord(run.role))} {run.id}</a> <span className="muted">{clock(run.started, now)}{run.status === "failed" && ", failed"}</span></li>)}</Group>}
+    {runs.length > 0 && <Group name="Agents">{runs.map(run => <li key={run.id}><a href={taskLink(detail.key, run.id)}>{cap(agentWord(run.role))} {run.id}</a> <span className="muted">{clock(run.started, now)}{run.status === "failed" && ", failed"}</span></li>)}</Group>}
     {runs.some(run => run.role === "arena-judge") && <p><a className="lnk" href={readLink(detail.key, "arena")} target="_blank" rel="noopener noreferrer">The scores of the candidates ↗</a></p>}
     <h3 className="lab">History</h3>
     {log.length ? <History log={log} now={now} /> : <p className="muted">{blind ? CANNOT_TELL : "Nothing is recorded yet."}</p>}

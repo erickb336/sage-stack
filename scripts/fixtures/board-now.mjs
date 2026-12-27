@@ -4,8 +4,8 @@ import { TABLES } from "../../packages/sage-core/logbook-fields.mjs";
 import { USERS_FOLDER } from "../../packages/sage-core/pull-request.mjs";
 
 const HOUR = 3_600_000, DAY = 24;
-const EXTRA = { tasks: ["name", "chief"], runs: ["chief"], gates: ["kind", "answered"] };
-const LIVE = { live: 0.02, quiet: 2, none: null };
+const EXTRA = { tasks: ["name", "chief"], runs: ["chief", "spend_weighted"], gates: ["kind", "answered"] };
+const LIVE = { live: 0.02, quiet: 2, stopped: 3, none: null };
 const DONE = ["merged", "concluded", "abandoned"];
 export const PICK = "Yes, as a private list";
 const said = (label, text) => ({ t: "field", label, text }), page = (title, task, file) => ({ t: "page", title, task, file });
@@ -85,6 +85,14 @@ const fail = tasks => tasks.map(task => task.name === "Slow uploads" ? { ...task
 
 const book = (id, name, tasks, more) => ({ id, name, tasks, ...more });
 const three = change => [book("sample-shop-5a0b1c", "Sample shop", change(shop)), book("sample-notes-6b1c2d", "Sample notes", change(notes), { provider: "codex" }), book("sample-maps-7c2d3e", "Sample maps", change(maps))];
+const WEEK = 7 * DAY, DID = [[6, 9], [9, 14], [7, 11], [12, 19], [10, 15], [15, 22], [13, 21], [4, 12]];
+const weeksOf = (share, count) => DID.flatMap(([tasks, spent], week) => Array.from({ length: Math.ceil(tasks * share) }, (_, i) => {
+  const last = (7 - week) * WEEK + 2 + i * (week === 7 ? 9 : 14);
+  return { name: `Sample change ${week + 1}-${i + 1}`, state: "merged", last, got: "The page opens in 0.4 seconds. Before, it took 3.", runs: [["lead", last + 1.5, last, count(spent)], ["implementer", last + 1.3, last + 0.3, count(spent)]] };
+}));
+const claude = spent => ({ spend_weighted: String(spent * 40_000) }), codex = spent => ({ usage_provider: "codex", tokens: String(spent * 30_000) });
+const team = (n, roles = ["code-reviewer", "implementer", "qa"]) => [["lead", 5, null], ...Array.from({ length: n - 1 }, (_, i) => [roles[i % roles.length], 4.8 - i * 0.02, null])];
+const LONG = "Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft of the sample shop";
 export const NOW_STATES = {
   question: three(tasks => tasks),
   calm: three(answered),
@@ -94,16 +102,24 @@ export const NOW_STATES = {
   damaged: three(answered).map(item => item.name === "Sample notes" ? { ...item, damaged: true } : item),
   archived: [book("sample-shop-5a0b1c", "Sample shop", quiet(shop), { chief: "none", archived: true })],
   first: [],
+  weeks: [book("sample-shop-5a0b1c", "Sample shop", [...shop, ...weeksOf(1, claude)]), book("sample-notes-6b1c2d", "Sample notes", [...notes, ...weeksOf(0.7, codex)], { provider: "codex" }), book("sample-maps-7c2d3e", "Sample maps", [...maps, ...weeksOf(0.3, claude)])],
+  crowd: [book("sample-shop-5a0b1c", "Sample shop", [7, 32, 32, 32, 32, 32, 32, 40].map((n, i) => ({ name: `Sample part ${i + 1}`, state: i % 2 ? "building" : "reviewing", runs: team(n) })))],
+  flags: [book("sample-shop-5a0b1c", "Sample shop", [
+    { name: "Checkout fix", state: "building", runs: [["lead", 2, null], ["designer", 1.9, 1.4]], failed: 0.3 },
+    { name: "Slow uploads", state: "designing", size: "large", runs: [["designer", 0.4, null, { candidate: "A" }], ["designer", 0.4, null, { candidate: "B" }]] },
+    { name: "Shared lists", state: "awaiting-you", asks: LISTS, asked: 2.8, runs: [["lead", 3, null]] },
+    { name: LONG, state: "building", runs: [["lead", 26, null], ["qa", 0.02, null]] },
+  ], { autopilot: true }), book("sample-notes-6b1c2d", LONG, [{ name: "Price alerts", state: "reviewing", runs: [["lead", 12, null], ["security-reviewer", 11, null]] }, { name: "Old import", state: "building", last: 30 }], { chief: "stopped", provider: "codex" })],
   each: [book("sample-shop-5a0b1c", "Sample shop", each, { milestones: MILESTONES })],
   time: [book("sample-shop-5a0b1c", "Sample shop", timed, { milestones: [{ ...MILESTONES[0], pilot: "T2" }, { ...MILESTONES[1], pilot: "T1" }] })],
 };
 
 const write = (path, text) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text); };
-function writeBook(root, now, { id: folder, name, tasks, provider = "claude", chief = "live", damaged = false, archived = false, milestones = [] }) {
+function writeBook(root, now, { id: folder, name, tasks, provider = "claude", chief = "live", damaged = false, archived = false, autopilot = false, milestones = [] }) {
   const at = hours => new Date(Date.parse(now) - hours * HOUR).toISOString(), dir = join(root, folder), tables = Object.fromEntries(Object.keys(TABLES).map(table => [table, []]));
   mkdirSync(join(dir, "live"), { recursive: true });
   mkdirSync(join(dir, USERS_FOLDER));
-  const run = (task, role, status, started, ended = null) => tables.runs.push({ id: `R${tables.runs.length + 1}`, task, role, status, round: "0", chief: "C1", started: at(started), ended: ended === null ? "" : at(ended) });
+  const run = (task, role, status, started, ended = null, more = {}) => tables.runs.push({ id: `R${tables.runs.length + 1}`, task, role, status, round: "0", chief: "C1", started: at(started), ended: ended === null ? "" : at(ended), ...more });
   for (const [i, { pilot, ...milestone }] of milestones.entries()) {
     const gate = `G${91 + i}`;
     tables.milestones.push({ pilot, gate, at: at(48), ...milestone });
@@ -119,7 +135,7 @@ function writeBook(root, now, { id: folder, name, tasks, provider = "claude", ch
       for (const [file, text] of Object.entries(process.env.SAGE_WORKTREES && pages || {})) write(join(process.env.SAGE_WORKTREES, folder, "pages", id, file), text);
     }
     if (last !== undefined && !runs.length) run(id, "implementer", "done", last + 1, last);
-    for (const [role, from, to] of runs) run(id, role, to === null ? "running" : "done", from, to);
+    for (const [role, from, to, more] of runs) run(id, role, to === null ? "running" : "done", from, to, more);
     if (failed !== undefined) run(id, "implementer", "failed", failed + 1, failed);
     for (const role of agents) run(id, role, "running", 0.3);
     if (DONE.includes(state)) tables.decisions.push({ at: at(last), task: id, decision: `state ${state}`, why: "sample" });
@@ -136,7 +152,7 @@ function writeBook(root, now, { id: folder, name, tasks, provider = "claude", ch
   writeFileSync(join(dir, "config.json"), JSON.stringify({ name, ...archived && { archived } }));
   if (LIVE[chief] !== null) {
     writeFileSync(join(dir, "chiefs.tsv"), `id\tprovider\tnative\tat\nC1\t${provider}\tsession-${folder}\t${at(48)}\n`);
-    writeFileSync(join(dir, "live", "C1.json"), JSON.stringify({ at: at(LIVE[chief]), sageMode: true, autopilot: false }));
+    writeFileSync(join(dir, "live", "C1.json"), JSON.stringify({ at: at(LIVE[chief]), sageMode: true, autopilot, ...chief === "stopped" && { ended: { reason: "logout", at: at(LIVE[chief]) } } }));
   }
   if (damaged) writeFileSync(join(dir, "runs.tsv"), "not a header\n");
   return dir;

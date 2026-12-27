@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { DESIGN, milestoneLink, opened, pageOf, placeOfItem, taskLink } from "./address.js";
+import { milestoneLink, opened, pageOf, placeOfItem, taskLink } from "./address.js";
 import { useNeedsLink } from "./answers.jsx";
 import { Frame } from "./frame.jsx";
 import { AskInPanel } from "./gate.jsx";

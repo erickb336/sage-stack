@@ -1,9 +1,8 @@
-import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, readdirSync, writeSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMainThread, parentPort, workerData } from "node:worker_threads";
-import { AGENT_QUIET_MS, DAY, DONE_MS, applyParts, boardRead, readCache, readChange, readHookNotes, readBoardSources, readOutside, outsideRound, gitInOutsideReader, buildBoardModel, cardCache, boardOverview, jsonCell, boardStats, logbookBytes, modelDelta, modelParts, modelText, taskPanel, landingRule, pageTaskFolder, agentWord, cap, find, placeOf } from "../core/index.mjs";
+import { AGENT_QUIET_MS, DONE_MS, applyParts, boardRead, readCache, readChange, readHookNotes, readBoardSources, readOutside, outsideRound, gitInOutsideReader, buildBoardModel, cardCache, boardOverview, jsonCell, logbookBytes, modelDelta, modelParts, modelText, taskPanel, landingRule, pageTaskFolder, agentWord, cap, find, placeOf } from "../core/index.mjs";
 import { gateMaterial } from "./material.mjs";
 import { failureOf, listPages } from "./pages.mjs";
 import { briefAbout, changeText, designsOf, gateTitle, gotLine, logbookDir, notFoundPage, readJson, readerPage, recordedPages, runAbout, runFiles } from "./reader.mjs";
@@ -12,7 +11,6 @@ const MARKDOWN = await import("./markdown.mjs").then(module => module.renderMark
 export const GATE = /^G[1-9]\d*$/, LOGBOOK = /^([A-Za-z0-9_-]{1,80})\/([a-z0-9-]+-[0-9a-f]{6})$/;
 const UNAVAILABLE = [{ source: "board", board: true, message: "The board snapshot is unavailable." }];
 const JSON_TYPE = "application/json; charset=utf-8", PLAIN = "text/plain; charset=utf-8";
-const digest = text => createHash("sha256").update(text).digest("base64");
 const bytes = text => new TextEncoder().encode(text).buffer;
 const agentRows = model => {
   const all = [], walk = agent => { all.push(agent); for (const child of agent.children ?? []) walk(child); };
@@ -23,7 +21,7 @@ const hookShape = notes => JSON.stringify([notes.present, notes.problem, notes.s
 const json = (status, value) => ({ status, type: JSON_TYPE, body: JSON.stringify(value) });
 const text = (status, words) => ({ status, type: PLAIN, body: `${words}\n` });
 
-const DISK_REMEASURE_MS = 60_000, FILES_MS = 20_000;
+const DISK_REMEASURE_MS = 60_000, FILES_MS = 20_000, MB = 1_000_000;
 
 export const folderIdentity = info => `${info.dev}:${info.ino}:${info.birthtimeMs}`;
 
@@ -63,27 +61,28 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
   };
   const ended = () => closing !== null && Atomics.load(closing, 0) === 1;
   const walkNumber = () => Atomics.add(walks, 0, 1) + 1;
-  let read = null, built = null, model = null, shown = null, counted = null, readAt = null, checkable = false, behind = false;
+  let read = null, built = null, model = null, shown = null, readAt = null, checkable = false, behind = false;
   const cache = readCache(), cards = cardCache(), outside = { known: new Map(), read: new Map(), model: new Map() };
   let rows = null, hooks = {};
   let files = { at: 0 };
   const disk = new Map();
   function diskOf(sources) {
-    const at = Date.now(), sizes = new Map();
+    const at = Date.now();
+    let total = 0;
     for (const project of sources.flatMap(source => source.projects)) {
       if (!project.dir || ended()) continue;
       let kept = disk.get(project.dir);
       if (!kept || at - kept.at >= DISK_REMEASURE_MS) disk.set(project.dir, kept = { at, bytes: logbookBytes(project.dir, ended) });
-      sizes.set(project.key, kept.bytes);
+      total += kept.bytes;
     }
-    return sizes;
+    return Math.round(total / MB);
   }
   let sent = null;
   const proposed = new Map();
 
   function planWatchers() {
     stop(3);
-    read = built = model = shown = counted = null;
+    read = built = model = shown = null;
     let folders = [];
     try { folders = watchPlan(configured, ended); } catch {}
     post({ type: "plan", plan: walkNumber(), folders, read: true });
@@ -129,29 +128,23 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
   function report(kind, failed) {
     if (ended()) return;
     const next = built;
-    if (counted?.built !== next) {
-      const keys = [null, ...next.projects.map(project => project.key)], sizes = diskOf(read ?? []), numbers = keys.map(key => boardStats(next, key, sizes));
-      counted = { built: next, keys, texts: numbers.map(item => JSON.stringify(item)), digest: digest(JSON.stringify(numbers.map(item => ({ ...item, at: null })))) };
-    }
-    const stats = counted.keys.map((key, i) => [key, bytes(counted.texts[i])]);
     const shapes = Object.fromEntries((read ?? []).filter(source => source.hooks).map(source => [source.id, hookShape(source.hooks)]));
-    post({ type: "built", kind, failed, diagnostics: next.diagnostics, changing: next.changing ?? [], digest: counted.digest, stats, hooks: shapes, outside: [...outside.read, ...outside.model] }, stats.map(([, body]) => body));
+    post({ type: "built", kind, failed, diagnostics: next.diagnostics, changing: next.changing ?? [], hooks: shapes, outside: [...outside.read, ...outside.model] });
   }
 
-  function publish({ seq, diagnostics, changing, own, stats }) {
+  function publish({ seq, diagnostics, changing, own }) {
     hold(6);
-    const key = JSON.stringify([diagnostics, changing, own, stats]);
+    const key = JSON.stringify([diagnostics, changing, own]);
     if (shown?.built !== built || shown.key !== key) {
       const next = diagnostics.length ? { ...built, stale: true, oldRead: !own, diagnostics, changing }
         : changing.length && !own ? { ...built, stale: false, oldRead: "changing", changing: changing.map(item => ({ project: item.project, at: built.at })) }
         : { ...built, stale: false };
-      const overview = { ...boardOverview(next), stats }, folderOf = task => pageTaskFolder(task.project.slice(task.project.indexOf("/") + 1), task.id);
-      overview.got = next.tasks.filter(task => ["merged", "concluded"].includes(task.state) && task.completedAt > Date.parse(next.at) - DAY).map(task => ({ key: task.key, text: gotLine(logbookDir(configured, task), folderOf(task), task) }));
-      for (const book of overview.agents) for (const run of book.runs) if (run.status === "failed" || run.role === "arena-judge") {
+      const overview = { ...boardOverview(next), disk: diskOf(read ?? []) }, folderOf = task => pageTaskFolder(task.project.slice(task.project.indexOf("/") + 1), task.id);
+      overview.got = next.tasks.filter(task => ["merged", "concluded"].includes(task.state) && task.completedAt > Date.parse(next.at) - DONE_MS).map(task => ({ key: task.key, text: gotLine(logbookDir(configured, task), folderOf(task), task) }));
+      for (const book of overview.agents) for (const run of book.runs) if (run.status === "failed") {
         if (ended()) return;
         const task = next.tasks.find(item => item.key === run.task.key), row = task?.runs.find(item => item.id === run.id), dir = task && logbookDir(configured, task);
-        if (row && run.status === "failed") run.why = failureOf({ dir, task, run: row })?.text ?? null;
-        if (row && run.role === "arena-judge") run.report = runFiles(dir, folderOf(task), task, row).report;
+        if (row) run.why = failureOf({ dir, task, run: row })?.text ?? null;
       }
       const { at: _at, ...content } = overview, parts = modelParts(content), body = modelText(parts), tasks = {};
       for (const task of next.tasks) tasks[`${task.project.slice(task.project.indexOf("/") + 1)}/${task.id}`] ??= task.key;
@@ -271,7 +264,7 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
     if (refresh) post({ type: "changed" });
   }
 
-  const handlers = { outside: ({ values }) => { outside.known = new Map(values); }, build: planWatchers, read: readAndBuild, check, publish, sent: confirm, ask, seed, light, drop: () => { read = built = model = shown = counted = null; }, close: () => port.close() };
+  const handlers = { outside: ({ values }) => { outside.known = new Map(values); }, build: planWatchers, read: readAndBuild, check, publish, sent: confirm, ask, seed, light, drop: () => { read = built = model = shown = null; }, close: () => port.close() };
   port.on("message", message => ended() ? port.close() : handlers[message.type](message));
   return { model: () => built, cards };
 }

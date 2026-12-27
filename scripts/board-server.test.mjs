@@ -546,41 +546,6 @@ test("T1099 (F-T1088-2): a board that starts before the hook's folder exists see
   await keepWriting(() => { const now = new Date(); utimesSync(f.slot, now, now); }, stream.until(() => r1() && !r1().flag));
 });
 
-test("T1138: GET /app/stats gives the numbers of all projects or of one, names a logbook that it cannot read, and refuses other queries", async t => {
-  const f = await fixture(t, { before: project => writeFileSync(join(project, "runs.tsv"), `${HEADERS.runs.replaceAll(" ", "\t")}\nR1\tT1\timplementer\t0\t\t\tdone\t5000\t\t2020-01-01T00:00:00Z\t${new Date().toISOString()}\n`) });
-  const get = async path => { const reply = await read(f, path); return { ...reply, json: reply.status === 200 ? JSON.parse(reply.body) : null }; };
-  const all = await get("/app/stats");
-  assert.equal(all.status, 200); assert.match(all.headers["content-type"], /^application\/json/);
-  assert.deepEqual([all.json.project, all.json.total.open, all.json.total.tokens, all.json.total.measure.peak, all.json.total.runs, all.json.gaps], [null, 1, null, 5000, 1, []], "T1291: no run of the project has a measure, so its tokens are null (not measured), never 0");
-  const one = await get("/app/stats?project=project-abcdef");
-  assert.deepEqual([one.status, one.json.project, one.json.projects.map(row => row.key)], [200, "project-abcdef", ["project-abcdef"]]);
-  assert.ok(logbookBytes(f.project) > 0);
-  assert.deepEqual([all.json.total.disk, one.json.total.disk, one.json.projects[0].disk], Array(3).fill(logbookBytes(f.project)), "T1376: the disk use of the one logbook on this Mac, for all projects and for the project");
-  for (const [path, status] of [["/app/stats?project=other-abcdef", 404], ["/app/stats?project=", 404], ["/app/stats?project=a&project=b", 400], ["/app/stats?logbook=x", 400]]) assert.equal((await get(path)).status, status, path);
-  assert.equal((await read(f, "/app/stats", { rawHeaders: ["Host", "attacker.test"] })).status, 403);
-  assert.equal((await read(f, "/app/stats", { method: "POST" })).status, 405);
-  chmodSync(join(f.project, "runs.tsv"), 0);
-  appendFileSync(join(f.project, "tasks.tsv"), row("Sample new task", "T3"));
-  let gaps = [];
-  for (let i = 0; i < 100 && !gaps.length; i++) { await new Promise(done => setTimeout(done, 100)); gaps = (await get("/app/stats")).json.gaps; }
-  assert.deepEqual(gaps, [{ project: "project", what: "the agent time and tokens of project (Sample source logbook)" }], "the stats read the new logbook, not the board's last good copy; F-T1158-10: only the runs are left out; F-T1158-7: the project keeps its name");
-  assert.equal((await get("/app/stats")).json.total.open, 2, "the rest still counts, with the new task");
-});
-
-test("F-T1158-3: while the board shows its last good copy, a read that changes the numbers still sends an event, so Stats fetches them", async t => {
-  const f = await fixture(t), stream = events(t, f);
-  const good = await stream.next(model => !model.stale);
-  assert.match(good.stats, /^[A-Za-z0-9+/]{43}=$/, "a digest of the numbers");
-  chmodSync(join(f.project, "runs.tsv"), 0);
-  appendFileSync(join(f.project, "tasks.tsv"), row("Sample second task", "T3"));
-  const stale = await stream.next(model => model.stale);
-  assert.notEqual(stale.stats, good.stats);
-  appendFileSync(join(f.project, "tasks.tsv"), row("Sample third task", "T4"));
-  const later = await stream.next(model => model.stale && model.stats !== stale.stats);
-  assert.equal(later.at, stale.at, "the board still shows its last good copy");
-  assert.equal(JSON.parse((await read(f, "/app/stats")).body).total.open, 3, "Stats of the newest read count the new tasks");
-});
-
 test("F-T1498-16: a watcher that coalesces probe events can report readiness, then the board must go idle", async t => {
   const probe = tempDir("sage-board-probe-", t);
   t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });

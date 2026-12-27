@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ChiefChips, CopyButton, PairNote, Stopped, useStopped } from "./actions.jsx";
+import { CopyButton, PairNote, Stopped, useStopped } from "./actions.jsx";
 import { BAR, isWide, listLink, nowLink } from "./address.js";
 import { Agents } from "./agents.jsx";
 import { useAnswers } from "./answers.jsx";
@@ -12,9 +12,9 @@ import { Panel } from "./menu.jsx";
 import { Needs } from "./needs.jsx";
 import { Loading, Now, Start } from "./now.jsx";
 import { openPanel } from "./panel.js";
-import { ProjectFilter, projectNamed, projectView } from "./projects.jsx";
+import { ProjectFilter, projectNamed } from "./projects.jsx";
+import { Results } from "./results.jsx";
 import { Side } from "./side.jsx";
-import { Stats } from "./stats.jsx";
 import { controlsShown } from "./task.jsx";
 import { clock } from "./time.js";
 import { Filter, LinkLost, mediaHook, useHour, useModel } from "./use-model.js";
@@ -23,7 +23,7 @@ import { Work, WorkLoading } from "./work.jsx";
 import { boardFacts, missingOf, nowOf } from "../../sage-core/board-page.mjs";
 import { oldReadWords } from "../../sage-core/state-words.mjs";
 
-const THEME_KEY = "board-theme", FILTER_KEY = "board-chief";
+const THEME_KEY = "board-theme";
 const BLANK_UNTIL_MODEL_MS = 1000;
 
 function useTheme() {
@@ -50,12 +50,12 @@ function Live({ read, now }) {
   return <span className={`live ${tone}`} role="status"><i aria-hidden="true" /><span>{text}</span></span>;
 }
 
-function Banner({ read, page, project, now }) {
+function Banner({ read, project, now }) {
   const { model, link, notice } = read, time = at => clock(at, now);
   const text = notice ? notice
     : !model ? link !== "connecting" && <><b>The board cannot reach its server on this Mac.</b> It tries again every few seconds. If this lasts, check that the board service runs.</>
     : link === "lost" ? <><b>The board lost its link to this Mac's server.</b> You see the last read, from {time(dataAt(read))}. It tries again by itself. Answers wait until the link is back.</>
-    : model.oldRead && page.bar !== "results" && <><b>Not updated since {time(model.at)}.</b> {oldReadWords(model.oldRead)}</>;
+    : model.oldRead && <><b>Not updated since {time(model.at)}.</b> {oldReadWords(model.oldRead)}</>;
   const missing = model ? missingOf(model, project) : [];
   return text || missing.length > 0 ? <div className="banner fail" role="alert"><AlertIcon /><div>{text}{missing.map(({ head, text, copy }) => <div className="miss" key={head}><p><b>{controlsShown(head)}</b> {controlsShown(text)}</p>{copy && <CopyButton text={copy}>Copy a request for the chief</CopyButton>}</div>)}</div></div> : null;
 }
@@ -66,16 +66,10 @@ function useHeld(waiting) {
   return held && waiting;
 }
 
-function useChiefFilter() {
-  const [filter, setFilter] = useState(() => { try { return sessionStorage.getItem(FILTER_KEY); } catch { return null; } });
-  const set = value => { setFilter(value); try { value ? sessionStorage.setItem(FILTER_KEY, value) : sessionStorage.removeItem(FILTER_KEY); } catch {} };
-  return [filter, set];
-}
-
 function Bar({ page, scope, asked, problems }) {
   return (
-    <nav className="nav" aria-label="Pages">{BAR.map(([id, name, path]) => (
-      <a key={id} href={listLink(path, scope)} data-bar={id} aria-current={id === page.bar ? "page" : undefined}>
+    <nav className="nav" aria-label="Pages">{BAR.map(([id, name]) => (
+      <a key={id} href={listLink(id, scope)} data-bar={id} aria-current={id === page.path ? "page" : undefined}>
         <Icon name={id} />{name}
         {id === "needs" && asked + problems > 0 && <span className={asked ? "ct" : "ct bad"}>{asked || problems}<span className="sr">{asked ? " question" : " problem"}{(asked || problems) !== 1 && "s"}</span></span>}
       </a>
@@ -87,7 +81,7 @@ const useWide = mediaHook("(min-width: 1240px)");
 
 export function App() {
   const read = useModel("/app/events"), { link, notice } = read, hour = useHour(), all = useAnswers(read.model), [page, side] = usePage(!!all), wide = useWide();
-  const [theme, flip] = useTheme(), [chosen, setChief] = useChiefFilter(), stopped = useStopped(), held = useHeld(!all && !notice && link === "connecting");
+  const [theme, flip] = useTheme(), stopped = useStopped(), held = useHeld(!all && !notice && link === "connecting");
   const { path, project: asked, open } = page, project = all && projectNamed(all.projects, asked), scope = all ? project?.key : asked;
   const now = useMemo(() => new Date().toISOString(), [all, hour]), facts = useMemo(() => all && boardFacts(all, { now: Date.parse(now), clock: at => clock(at, now) }), [all, now]);
   const everywhere = useMemo(() => facts && nowOf(facts), [facts]), here = useMemo(() => project ? nowOf(facts, project.key) : everywhere, [everywhere, project?.key]);
@@ -98,15 +92,11 @@ export function App() {
   if (stopped) return <Stopped at={stopped} />;
   if (held) return null;
   const start = here?.start && !project && !page.q && !all.refused.length, beside = open && all && path === "work" && !start && wide && !isWide(open);
-  const onAgents = () => {
-    const model = projectView(all, project), chief = project && model.chiefs.find(item => item.key === chosen) || null;
-    return <>{project && <ChiefChips chiefs={model.chiefs} filter={chief?.key ?? null} setFilter={setChief} />}<Agents model={model} chief={chief} /></>;
-  };
   const body = !all ? link === "connecting" && !notice && (path === "work" ? <WorkLoading view={page.view} /> : <Loading />)
-    : start ? <Start archived={all.projects.length > 0} bar={page.bar} />
+    : start ? <Start archived={all.projects.length > 0} bar={path} />
     : path === "work" ? <Work facts={facts} page={page} project={project} />
-    : path === "agents" ? onAgents()
-    : path === "stats" ? <Stats all={all} project={project} />
+    : path === "agents" ? <Agents key={project?.key} all={all} facts={facts} project={project?.key} now={now} />
+    : path === "results" ? <Results key={project?.key} all={all} facts={facts} project={project?.key} now={now} />
     : path === "needs" ? <Needs key={project?.key} page={here} facts={facts} all={all} project={project?.key} q={page.q} open={open} elsewhere={questions - here.questions.length} theme={theme} side={side} now={now} />
     : <Now page={here} all={all} rows={facts.tasks} project={project?.key} now={now} />;
   return (
@@ -125,7 +115,7 @@ export function App() {
             <h1>{page.name}</h1>
             {everywhere?.projects.length > 0 && <ProjectFilter projects={everywhere.projects} chosen={project} page={page} />}
           </div>
-          <Banner read={read} page={page} project={project} now={now} />
+          <Banner read={read} project={project} now={now} />
           <PairNote />
           {all && asked && !project && <p className="banner" role="status">This board shows no project {asked.slice(0, 80)}, so it shows all projects.</p>}
           {all && <ArchiveLayer all={all} current={project} now={now} />}

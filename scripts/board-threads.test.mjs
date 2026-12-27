@@ -128,14 +128,13 @@ test("T1215: a task page asked while a read runs answers at once from the last f
   await readHeld(holds);
   const during = await get(f, `/app/task/${KEY}`);
   assert.deepEqual([during.status, JSON.parse(during.body).title], [200, "Sample first task"], "the read waits at its hold, so this answer did not wait for it");
-  assert.equal((await get(f, "/app/stats")).status, 200, "stats answer from the bytes of the last read");
   assert.ok(!events.models().some(model => has(model, "Sample title of the next read")), "no page shows the read that has not ended");
   release(holds);
   await events.model(model => has(model, "Sample title of the next read"));
   assert.equal(JSON.parse((await get(f, `/app/task/${KEY}`)).body).title, "Sample title of the next read");
 });
 
-test("T1215 (C5): before its first read ends the board listens, its shell answers, model pages, stats and pages say Reading the logbooks, and ready() waits for the read", async t => {
+test("T1215 (C5): before its first read ends the board listens, its shell answers, model pages and pages say Reading the logbooks, and ready() waits for the read", async t => {
   const holds = newHolds();
   Atomics.store(holds, 0, 1);
   const f = await board(t, { holds, ready: false }), events = stream(f); t.after(() => events.close());
@@ -144,7 +143,7 @@ test("T1215 (C5): before its first read ends the board listens, its shell answer
   f.server.ready().then(() => { ready = true; });
   assert.equal((await get(f, "/", { method: "HEAD" })).status, 200, "the chief's 1 s probe of the board answers at once");
   assert.equal((await get(f, "/app/")).status, 200);
-  for (const path of [`/app/task/${KEY}`, `/app/gate/${GATE}`, "/app/stats", `/read/${KEY}/brief/R1`, "/pages/project-abcdef/T1/"]) {
+  for (const path of [`/app/task/${KEY}`, `/app/gate/${GATE}`, `/read/${KEY}/brief/R1`, "/pages/project-abcdef/T1/"]) {
     const reply = await get(f, path);
     assert.deepEqual([reply.status, reply.body], [503, READING], path);
   }
@@ -175,14 +174,14 @@ function savingBoards(t) {
   };
 }
 
-test("T1299: after a restart the stream shows the last saved read at once, marked as saved with its time, while the first read runs; model pages and stats still say Reading the logbooks; the read's end replaces it", async t => {
+test("T1299: after a restart the stream shows the last saved read at once, marked as saved with its time, while the first read runs; model pages still say Reading the logbooks; the read's end replaces it", async t => {
   const boards = savingBoards(t);
   await boards.ran();
   const { f, events, holds } = await boards.held();
   const shown = await events.model();
   assert.deepEqual([shown.saved, shown.at], [true, READ_AT], "the saved read says that it is old, and keeps the time of its own read");
   assert.ok(has(shown, "Sample first task") && !has(shown, "Sample title after the restart"), "it is the read from before the restart");
-  for (const path of [`/app/task/${KEY}`, `/app/gate/${GATE}`, "/app/stats"]) {
+  for (const path of [`/app/task/${KEY}`, `/app/gate/${GATE}`]) {
     const reply = await get(f, path);
     assert.deepEqual([reply.status, reply.body], [503, READING], path);
   }
@@ -333,7 +332,7 @@ test("T1215: when the reading thread stops, the pages still answer from the last
 
 test("T1215 (C8): the threads in one thread and in worker threads give the same answers", async t => {
   const clock = () => "2026-11-14T12:00:00.000Z", dir = tempDir("sage-board-threads-same-", t), root = join(dir, "source");
-  const paths = [`/app/task/${KEY}`, `/app/gate/${GATE}`, "/app/stats", "/app/stats?project=project-abcdef", `/app/task/${Buffer.from(`${LOGBOOK}/T9`).toString("base64url")}`];
+  const paths = [`/app/task/${KEY}`, `/app/gate/${GATE}`, `/app/task/${Buffer.from(`${LOGBOOK}/T9`).toString("base64url")}`];
   const answers = async options => {
     const f = await board(t, { root, clock, ...options }), events = stream(f);
     try {
@@ -342,13 +341,13 @@ test("T1215 (C8): the threads in one thread and in worker threads give the same 
     } finally { events.close(); await f.server.close(); }
   };
   const workers = await answers({}), one = await answers({ duringRead: () => {} });
-  assert.deepEqual(workers.slice(1).map(([path, status]) => [path, status]), paths.map((path, i) => [path, i === 4 ? 404 : 200]), "each kind of answer is there");
+  assert.deepEqual(workers.slice(1).map(([path, status]) => [path, status]), paths.map((path, i) => [path, i === 2 ? 404 : 200]), "each kind of answer is there");
   assert.deepEqual(one, workers);
 });
 
 test("T1215 (C4): an answer from a thread is exactly its JSON, also a small one that Node would cut from its shared pool", async t => {
   const f = await board(t);
-  for (const path of ["/app/stats?project=project-abcdef", `/app/task/${KEY}`, `/app/gate/${GATE}`]) {
+  for (const path of [`/app/task/${KEY}`, `/app/gate/${GATE}`]) {
     const reply = await get(f, path);
     assert.equal(reply.status, 200, path);
     assert.equal(Number(reply.headers["content-length"]), reply.bytes, path);

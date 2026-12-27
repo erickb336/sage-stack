@@ -271,7 +271,7 @@ test("T1639 a new question takes no click and no key for 0.5 s", async t => {
 
 test("T1639 jump box: from each page one key finds a task by its number, its pull request or a part of its name, a milestone and an agent at work; Esc brings the focus back", async t => {
   const f = await board(t, "each"), page = await open(t, f, { hash: "#now" }), box = page.getByRole("combobox"), found = () => page.getByRole("option").evaluateAll(all => all.map(row => row.firstChild.textContent));
-  const PAGES = ["#now", "#needs", "#work", "#work?view=list", "#agents", "#stats", `#work?open=${q(key(SHOP, "T9"))}`, `#run?key=${q(key(SHOP, "T9"))}&run=R1`];
+  const PAGES = ["#now", "#needs", "#work", "#work?view=list", "#agents", "#results", `#work?open=${q(key(SHOP, "T9"))}`, `#run?key=${q(key(SHOP, "T9"))}&run=R1`];
   for (const hash of PAGES) {
     await page.goto(`${f.origin}/app/${hash}`);
     const from = page.locator(".nav [data-bar=work]");
@@ -333,7 +333,7 @@ test("T1639 jump box with 1,600 tasks: it draws 9 rows at most, bounds a long pa
 });
 
 test("T1639 keys: g with n, i, w, a or r opens each page; the switch in Keys turns the single characters off, also after a reload, and Cmd or Ctrl with K, Enter and Esc still work", async t => {
-  const page = await open(t, await board(t, "question"), { hash: "#stats" }), at = bar => page.locator(`.nav [data-bar=${bar}][aria-current=page]`).waitFor();
+  const page = await open(t, await board(t, "question"), { hash: "#results" }), at = bar => page.locator(`.nav [data-bar=${bar}][aria-current=page]`).waitFor();
   for (const [letter, bar] of [["n", "now"], ["i", "needs"], ["w", "work"], ["a", "agents"], ["r", "results"]]) { await page.keyboard.press("g"); await page.keyboard.press(letter); await at(bar); }
   await page.keyboard.press("?");
   const letters = page.getByRole("switch", { name: /^Single-letter keys/ });
@@ -345,7 +345,7 @@ test("T1639 keys: g with n, i, w, a or r opens each page; the switch in Keys tur
     if (reload) { await page.reload(); await at("results"); }
     for (const one of ["/", "?", "g", "n", "j", "1"]) await page.keyboard.press(one);
     await nextFrame(page);
-    assert.deepEqual([await page.locator("dialog").count(), await hashOf(page)], [0, "#stats"], "no single character acts");
+    assert.deepEqual([await page.locator("dialog").count(), await hashOf(page)], [0, "#results"], "no single character acts");
     await page.keyboard.press("ControlOrMeta+k");
     await page.getByRole("combobox").waitFor();
     await page.keyboard.press("Escape");

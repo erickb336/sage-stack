@@ -107,7 +107,7 @@ function Column({ step, tone, cards, shown, all, setAll, context, scope, project
         : <p className="muted kno">{unread ? CANNOT_TELL : step === "Done" ? "Nothing is done yet today." : "No task here."}</p>}
       {lines.length > 0 && <><p className="lab kthen">then, by milestone</p>{lines.map(({ milestone, project: of, count }) => <a key={milestone.key} className="kms" href={milestoneLink(milestone.key)}><b>{controlsShown(milestone.name)}{context.names.has(of) && <span className="muted">{controlsShown(context.names.get(of))}</span>}</b><span className="lab">{count}</span></a>)}</>}
       {(rest.length > 0 || all) && <button type="button" className="kmore" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show ${rest.length} more${still ? `, ${still} with no agent` : ""}`}</button>}
-      {step === "Done" && <a className="kmore" href={listLink("stats", project)}>Earlier results</a>}
+      {step === "Done" && <a className="kmore" href={listLink("results", project)}>Earlier results</a>}
     </section>
   );
 }

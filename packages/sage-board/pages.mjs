@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { lstatSync, readdirSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { KEPT_FILE_MAX, PAGE_POLICY, PAGE_TYPES, REPORT_FIELDS, SCRIPT_PAGE_NOTE, SWITCH_SCRIPT, runFailure, fieldsOf, pageFile, pageTaskFolder, pageType } from "../sage-core/index.mjs";
 import { readJson, readerUrl } from "./reader.mjs";

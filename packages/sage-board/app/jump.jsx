@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { milestoneLink, releaseLink, runLink, taskLink } from "./address.js";
+import { milestoneLink, releaseLink, taskLink } from "./address.js";
 import { Dialog } from "./dialog.jsx";
 import { Icon } from "./icons.jsx";
 import { MOD, closePanel, openPanel } from "./panel.js";
@@ -19,7 +19,7 @@ function placesOf({ cards }, { projects, milestones, releases, agents }) {
     ...cards.filter(({ task }) => !task.moved).map(({ task: { key, id, pr, name, project } }) => place("Tasks", key, name, project, taskLink(key), { id: id.toLowerCase(), exact: [id.toLowerCase(), id.slice(1), `pr${pr}`], pr, task: key })),
     ...milestones.map(({ key, id, name, project }) => place("Milestones", key, name, project, milestoneLink(key), { id: id.toLowerCase() })),
     ...releases.map(({ key, name, project }) => place("Releases", key, `${MARKS.release} ${name}`, project, releaseLink(key))),
-    ...agents.flatMap(book => book.runs.filter(run => run.status === "running").map(run => place("Agents", `${run.task.key} ${run.id}`, `${cap(agentWord(run.role))}, ${run.task.name}`, book.project, runLink(run.task.key, run.id), { id: run.id.toLowerCase() }))),
+    ...agents.flatMap(book => book.runs.filter(run => run.status === "running").map(run => place("Agents", `${run.task.key} ${run.id}`, `${cap(agentWord(run.role))}, ${run.task.name}`, book.project, taskLink(run.task.key, run.id), { id: run.id.toLowerCase() }))),
   ];
 }
 

@@ -21,10 +21,11 @@ const sheet = (columns, ...rows) => `${[columns.split(" "), ...rows].map(cells =
 function logbook(path, { now }) {
   mkdirSync(path, { recursive: true });
   for (const [name, columns] of Object.entries(TABLES)) writeFileSync(join(path, `${name}.tsv`), sheet(columns));
-  writeFileSync(join(path, "tasks.tsv"), sheet(TABLES.tasks, ["T1", "Sample watched task", "small", "", "build", "building", "", "", "0", ""]));
+  writeFileSync(join(path, "tasks.tsv"), sheet(TABLES.tasks, ["T1", "Sample watched task", "small", "", "build", "building", "", "", "0", ""], ["T2", "Sample question", "investigate", "", "investigate", "concluded", "", "", "0", ""]));
+  writeFileSync(join(path, "decisions.tsv"), sheet(TABLES.decisions, [now, "T2", "state concluded", ""]));
   writeFileSync(join(path, "runs.tsv"), sheet(TABLES.runs,
     ["R1", "T1", "implementer", "0", "", "", "failed", "", "", now, now],
-    ["R2", "T1", "arena-judge", "0", "", "", "done", "", "", now, now]));
+    ["R2", "T2", "investigate", "0", "", "", "done", "", "", now, now]));
   writeFileSync(join(path, "chiefs.tsv"), sheet("id provider native at", ["C1", "claude", "sample-native", now]));
   mkdirSync(join(path, "live")); writeFileSync(join(path, "live", "C1.json"), JSON.stringify({ at: now }));
   writeFileSync(join(path, "chief-names.json"), "{}");

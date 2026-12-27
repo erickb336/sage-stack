@@ -213,7 +213,7 @@ test("T1098 (R4165-2), T1135: with two logbooks of one name and the same task id
 
 test("T1099 (F-T1099-47): no card, row or agent shows a bare dash: an absent value is blank, an unknown one says unknown", async t => {
   const { page, base } = await open(t, { agents: true, prs: true, chiefCases: true }, "/app/#work");
-  for (const [hash, cells] of [["work", ".kc > *"], ["work?view=list", ".wr > *"], ["agents", ".acard-f, .tot, a.ag .num, .chief-box .cm"]]) {
+  for (const [hash, cells] of [["work", ".kc > *"], ["work?view=list", ".wr > *"], ["agents", ".acards a > *, .chiefs button > *"]]) {
     await page.goto(`${base}/app/#${hash}`);
     await page.locator(cells).first().waitFor();
     const texts = await page.locator(cells).allTextContents();
