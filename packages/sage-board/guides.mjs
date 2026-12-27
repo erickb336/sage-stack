@@ -34,10 +34,13 @@ function renderedRole({ root }, role) {
   const all = bindings("role");
   return renderRoleInstructions(role, { ...all.common, ...all[role] });
 }
+const ASKERS = ["implementer", "designer", "arena-judge", "lead"];
+const codexPart = ({ provider, root }, name) => provider === "codex" && name ? [readFileSync(join(root, OWN_OF_PROVIDER, "references", `${name}.md`), "utf8").trim()] : [];
 export function startText(plugin, role) {
   try {
     const own = plugin.provider === "claude" ? readFileSync(join(plugin.root, "agents", `${role}.md`), "utf8").replace(FRONT, "") : renderedRole(plugin, role);
-    return [own, ...ROLE_PRINCIPLES[role].map(name => guideText(plugin, plugin.list.find(guide => guide.name === PRINCIPLE + name)).text)].join("\n\n");
+    return [own, ...codexPart(plugin, role === "lead" && "lead-steps"), ...ROLE_PRINCIPLES[role].map(name => guideText(plugin, plugin.list.find(guide => guide.name === PRINCIPLE + name)).text),
+      ...codexPart(plugin, role !== CHIEF && (ASKERS.includes(role) ? "approvals" : "sandbox-refusal"))].join("\n\n");
   } catch { return null; }
 }
 const wordsIn = text => text && Math.round(text.split(/\s+/).length / WORDS_STEP) * WORDS_STEP;

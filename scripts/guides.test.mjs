@@ -8,7 +8,8 @@ import { firstSeen } from "../plugins/sage/board/access.mjs";
 import { guideText, pluginGuides, startText } from "../plugins/sage/board/guides.mjs";
 import { DAY } from "../plugins/sage/core/board-page.mjs";
 import { REASONS, guideFiles, guideUse } from "../plugins/sage/core/guides.mjs";
-import { ROLE_PRINCIPLES } from "../plugins/sage/core/roles.mjs";
+import { ROLES, ROLE_PRINCIPLES } from "../plugins/sage/core/roles.mjs";
+import { roleMessage } from "../plugins/sage-codex/skills/sage/role.mjs";
 import { guideNote, guideRequest, guideScope, guideTotal, noGuideUse, unusedIn } from "../plugins/sage/core/state-words.mjs";
 
 const NOW = Date.parse("2026-12-27T12:00:00Z"), day = at => at.slice(0, 10), ago = days => NOW - days * DAY;
@@ -139,6 +140,21 @@ for (const role of Object.keys(ROLE_PRINCIPLES)) test(`the start text of ${role}
   const plugin = pluginGuides(PLUGIN("sage"), () => ({})), file = readFileSync(join(plugin.root, "agents", `${role}.md`), "utf8"), own = file.slice(file.indexOf("\n---\n") + 5).trim(), text = startText(plugin, role).trim();
   assert.ok(own && text.startsWith(own), "the whole text of the agent's file comes first, without its front matter");
   for (const name of ROLE_PRINCIPLES[role]) assert.ok(text.indexOf(guideText(plugin, plugin.list.find(guide => guide.name === `principle-${name}`)).text.trim()) >= own.length, name);
+});
+
+for (const role of ROLES) test(`the start text of ${role} on a Codex board has each paragraph of its real start message, in order, up to the report parts`, () => {
+  const plugin = pluginGuides(PLUGIN("sage-codex"), () => ({})), text = startText(plugin, role), message = roleMessage(role), end = message.search(/^# The (sage|review) report/m);
+  assert.ok(end > 0, "the report parts come last");
+  assert.ok(!text.includes(plugin.root) && !text.includes(process.execPath), "no path of this computer");
+  const plain = words => words.replaceAll(process.execPath, "<node>").replaceAll(join(plugin.root, "skills/sage/role.mjs"), "<role.mjs>").replaceAll(join(plugin.root, "skills/sage/ci-wait.mjs"), "<ci-wait.mjs>")
+    .replaceAll(`${plugin.root}/`, "").replace(/\]\([^)]*\)/g, "]").replace(/^#+ /gm, "# ");
+  const shown = plain(text);
+  let at = 0;
+  for (const part of plain(message.slice(0, end)).split(/\n{2,}/).filter(part => part.trim() && !/^(# )?The principles of your role/.test(part))) {
+    const found = shown.indexOf(part.trim(), at);
+    assert.ok(found >= 0, `not in the board's text, or not in its place: ${part.slice(0, 120)}`);
+    at = found + part.trim().length;
+  }
 });
 
 test("a guide is new only from the second list on, and a guide whose file is gone keeps its row", t => {
