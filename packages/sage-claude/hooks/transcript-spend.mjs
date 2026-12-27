@@ -5,36 +5,84 @@ export const PRICE_WEIGHTS = { input: 1, cache_write_5m: 1.25, cache_write_1h: 2
 const n = (value) => (Number.isSafeInteger(value) && value > 0 ? value : 0);
 
 const SHOWS = new Set(["cat", "sed", "head", "tail", "less", "awk", "nl", "bat"]);
+const ASSIGNED = /([A-Za-z_]\w*)(\+?)=/y, USED = /\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})/y;
+const UNSURE = "\0", FOLDER = "", ADDED_MAX = 100_000;
 function fullPathsShown(command) {
   const paths = new Set(), heredoc = command.indexOf("<<"), size = heredoc < 0 ? command.length : heredoc;
-  let word = "", quote = "", program = "", written = false;
+  const values = new Map(), pending = new Map(), undo = [];
+  let word = "", name = "", quote = "", program = "", args = 0, written = false, ticked = false, left = ADDED_MAX;
+  const matchAt = (form, i) => { form.lastIndex = i; return form.exec(command); };
+  const set = (key, value) => { undo.push([key, values.get(key)]); values.set(key, value); };
+  const added = (value) => {
+    if (!value || value.length > left) return UNSURE;
+    left -= value.length;
+    return value;
+  };
   const endWord = () => {
-    if (!word) return;
-    if (written) written = false;
-    else if (!program) program = word;
-    else if (SHOWS.has(program) && word.startsWith("/") && word.endsWith(".md")) paths.add(word);
-    word = "";
+    const full = word.startsWith("/") && !word.includes(UNSURE);
+    if (name) pending.set(name, full ? word : "");
+    else if (!word) return;
+    else if (written) written = false;
+    else {
+      if (/^(?:cd|pushd|popd)$/.test(word)) set(FOLDER, "");
+      if (!program) {
+        program = word;
+        pending.clear();
+      } else {
+        const named = /^\w+(?=\+?=|$)/.exec(word)?.[0];
+        if (named && values.get(named)) set(named, "");
+        if (program === "cd") set(FOLDER, !args++ && full ? word : "");
+        else if (SHOWS.has(program) && word.endsWith(".md")) paths.add(full ? word : `${added(values.get(FOLDER))}/${word}`);
+      }
+    }
+    word = name = "";
+  };
+  const endPart = (known) => {
+    endWord();
+    for (const [key, value] of pending) set(key, known ? value : "");
+    pending.clear();
+    program = "";
+    args = 0;
+    written = false;
   };
   for (let i = 0; i < size; i++) {
-    const c = command[i];
-    if (c === "\\" && quote !== "'") word += command[++i] === "\n" ? "" : command[i] ?? "";
-    else if (quote ? c === quote : c === "'" || c === '"') quote = quote ? "" : c;
+    const c = command[i], assigned = !quote && !word && !name && !program && !written && matchAt(ASSIGNED, i);
+    if (assigned) {
+      name = assigned[1];
+      if (assigned[2]) word = UNSURE;
+      i += assigned[0].length - 1;
+    } else if (c === "\\" && quote !== "'") word += command[++i] === "\n" ? "" : command[i] ?? "";
+    else if (c === "$" && quote !== "'") {
+      const used = matchAt(USED, i), key = used?.[1] ?? used?.[2];
+      word += added(pending.get(key) ?? values.get(key));
+      if (used) i += used[0].length - 1;
+    } else if (quote ? c === quote : c === "'" || c === '"') quote = quote ? "" : c;
     else if (quote) word += c;
-    else if (c === "#" && !word) {
+    else if (c === "#" && !word && !name) {
       const end = command.indexOf("\n", i);
       if (end < 0) break;
       i = end - 1;
-    } else if (";|&()`\n".includes(c)) {
+    } else if (c === "(" || (c === "`" && !ticked)) {
       endWord();
-      program = "";
-      written = false;
-    } else if (" \t\r<>".includes(c)) {
+      const after = program && ")";
+      endPart(false);
+      undo.push(after);
+      ticked ||= c === "`";
+    } else if (c === ")" || c === "`") {
+      endPart(true);
+      let last;
+      while (Array.isArray(last = undo.pop())) values.set(...last);
+      program = last ?? "";
+      ticked &&= c !== "`";
+    } else if (";|&\n".includes(c)) endPart(true);
+    else if (" \t\r<>".includes(c)) {
+      if ("<>".includes(c) && /^\d+$/.test(word)) word = "";
       endWord();
       if (c === ">") written = true;
     } else word += c;
   }
   endWord();
-  return [...paths];
+  return [...paths].filter((path) => !path.includes(UNSURE));
 }
 
 export function readTranscript(path) {

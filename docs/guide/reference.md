@@ -102,7 +102,7 @@ sage keeps the facts that a measurement of its own work needs. The hooks and the
 | The kind and the place of a fault, and "came back" | The `fault` column of `tasks.tsv`, and a decision row with its date |
 | The trials of speed changes, and each task's arm | `trials.json`, and a decision row for each task |
 
-A shell command counts when it did not fail and `cat`, `sed`, `head`, `tail`, `less`, `awk`, `nl` or `bat` is the first word of a part that names the guide's full path; a search, a listing, a path in a variable, a path relative to a `cd` and all text after `<<` do not count.
+A shell command counts when it did not fail and `cat`, `sed`, `head`, `tail`, `less`, `awk`, `nl` or `bat` is the first word of a part that names the guide. The part gives the guide's full path, or it uses a full path that the same command set earlier: in a variable (`P=/full/folder; cat "$P/x.md"`) or with `cd /full/folder`. A search, a listing, a variable or folder that the command got in another way (such as `P=$(pwd)`, `export P=/full/folder`, a loop or `cd ..`) and all text after `<<` do not count.
 
 A guide with no name in `guides.jsonl` can still be in use. sage does not record a skill that is not a principle and that an agent starts with, such as `report`. A Codex agent has no line, because no test has shown yet what its record holds for an opened guide.
 
