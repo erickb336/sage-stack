@@ -204,11 +204,11 @@ test("the README shows one board picture: a still for reduced motion, then the c
   const readme = realReadme();
   const board = readme.slice(readme.indexOf("## The board"), readme.indexOf("## Learn more"));
   assert.deepEqual([...board.matchAll(/<source (?:media="([^"]*)" )?(?:type="([^"]*)" )?srcset="docs\/assets\/([^"]*)">/g)].map(m => m.slice(1)), [
-    ["(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)", undefined, "board-still-dark.png"],
+    ["(prefers-reduced-motion: reduce) and (prefers-color-scheme:dark)", undefined, "board-still-dark.png"],
     ["(prefers-reduced-motion: reduce)", undefined, "board-still-light.png"],
     ["(prefers-color-scheme: dark)", "image/avif", "board-story-dark.avif"],
     [undefined, "image/avif", "board-story-light.avif"],
-  ], "a browser takes the first source that matches");
+  ], "a browser takes the first source that matches. Keep the first source at `scheme:dark`, with no space: in its dark theme, GitHub makes each source with `prefers-color-scheme: dark` match always, so the still would hide the clip (F-T1664-4, F-T1664-7)");
   assert.deepEqual([...board.matchAll(/<img alt="(Sample data: )?[^"]*" src="docs\/assets\/([^"]*)"/g)].map(m => m.slice(1)), [["Sample data: ", "board-still-light.png"]]);
   const [, says] = board.match(/\[tour\]\(docs\/assets\/board-tour\.mp4\) \((\d+) seconds, sample data\)/);
   const film = readFileSync(join(ROOT, "docs/assets/board-tour.mp4")), header = film.indexOf("mvhd"), seconds = film.readUInt32BE(header + 20) / film.readUInt32BE(header + 16);

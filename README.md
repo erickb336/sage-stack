@@ -123,7 +123,7 @@ See what your agents do in all your projects, and answer their questions with on
 
 <p>
 <picture>
-  <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/assets/board-still-dark.png">
+  <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme:dark)" srcset="docs/assets/board-still-dark.png">
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/board-still-light.png">
   <source media="(prefers-color-scheme: dark)" type="image/avif" srcset="docs/assets/board-story-dark.avif">
   <source type="image/avif" srcset="docs/assets/board-story-light.avif">
