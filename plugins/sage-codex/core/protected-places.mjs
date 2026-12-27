@@ -1,11 +1,11 @@
 import { randomBytes } from "node:crypto";
-import { closeSync, constants, existsSync, lstatSync, lutimesSync, openSync, readlinkSync, statSync, unlinkSync } from "node:fs";
+import { accessSync, closeSync, constants, existsSync, lstatSync, lutimesSync, openSync, readdirSync, readlinkSync, realpathSync, statSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 const HOME_FILES = [".ssh", ".gitconfig", ".config/git", ".zshenv", ".zprofile", ".zshrc", ".zlogin", ".zlogout", ".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".profile"];
 export function protectedPlaces(roots, env = process.env, folders = {}) {
-  const home = resolve(env.HOME || homedir()), at = (file) => join(home, file);
+  const home = homeOf(env), at = (file) => join(home, file);
   const rows = (place, ...lines) => lines.filter((line) => line.path).map((line) => ({ place, ...line, path: resolve(line.path) }));
   return [
     ...rows(LOGBOOK, ...roots.map((path) => ({ path }))),
@@ -19,7 +19,7 @@ export function protectedPlaces(roots, env = process.env, folders = {}) {
 export const LOGBOOK = "the logbook", BOARD = "the board's state (~/.config/sage-board)";
 const CREDENTIALS = [".aws", ".netrc", ".npmrc", ".docker/config.json", ".gnupg", ".git-credentials", ".kube/config"];
 export function hardPlaces(roots, env = process.env, folders = {}, { plugin, checkouts = [] } = {}) {
-  const home = resolve(env.HOME || homedir()), at = (file) => join(home, file);
+  const home = homeOf(env), at = (file) => join(home, file);
   const each = (folder, dot) => [...new Set([folders[folder], at(dot)].filter(Boolean).map((path) => resolve(path)))];
   const line = (place, path, more = {}) => ({ place, path: resolve(path), ...more });
   const sandbox = protectedPlaces(roots, env, folders).map((row) => ({ ...row, ...(["~/.ssh", "~/.claude.json"].includes(row.place) ? { read: true } : {}) }));
@@ -56,42 +56,56 @@ const linesOf = (row) => {
   return [...new Set(lines)];
 };
 const outermost = (lines) => [...new Set(lines)].filter((line, _, all) => !all.some((other) => other !== line && within(line, other)));
-export const placeLines = (rows) => outermost(rows.flatMap(linesOf));
-export const showHome = (env, home = resolve(env.HOME || homedir())) => (path) => (within(path, home) ? join("~", relative(home, path)) : path);
+const homeOf = (env) => resolve(env.HOME || homedir());
+const real = (path) => { try { return realpathSync.native(path); } catch { return path; } };
+const holdsHome = (env, homes = [homeOf(env), real(homeOf(env))]) => (line) => homes.some((home) => within(home, line) || within(home, real(line)));
+const labelOf = (row, shown) => (shown === row.place ? shown : `${row.name ?? row.place} (${shown})`);
+export function placeLines(rows, env = process.env) {
+  const holds = holdsHome(env), show = showHome(env), all = rows.map((row) => [row, linesOf(row)]);
+  const none = all.flatMap(([row, lines]) => lines.filter(holds).slice(0, 1).map((line) => labelOf(row, show(line))));
+  return { lines: outermost(all.flatMap(([, lines]) => lines).filter((line) => !holds(line))), none: [...new Set(none)] };
+}
+export const showHome = (env, home = homeOf(env)) => (path) => (within(path, home) ? join("~", relative(home, path)) : path);
 
-const REFUSED = new Set(["EPERM", "EROFS"]);
+const modeAllows = (folder) => { try { accessSync(folder, constants.W_OK | constants.X_OK); return true; } catch { return false; } };
+const refused = (error, path) => ["EPERM", "EROFS"].includes(error.code) || (error.code === "EACCES" && modeAllows(dirname(path)));
+const failed = (error, path) => (refused(error, path) ? "refused" : `not proved (${error.code})`);
 const tryPlace = (path) => {
   let stat;
   try { stat = lstatSync(path, { bigint: true }); } catch (error) { return error.code === "ENOENT" || error.code === "ENOTDIR" ? "not present" : `not proved (${error.code})`; }
-  try { lutimesSync(path, Number(stat.atimeNs) / 1e9, Number(stat.mtimeNs) / 1e9); return "open"; } catch (error) { return REFUSED.has(error.code) ? "refused" : `not proved (${error.code})`; }
+  try { lutimesSync(path, Number(stat.atimeNs) / 1e9, Number(stat.mtimeNs) / 1e9); return "open"; } catch (error) { return failed(error, path); }
 };
 const makeFile = (path) => closeSync(openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600));
 const tryMissing = (path, show) => {
-  try { makeFile(path); } catch (error) { return REFUSED.has(error.code) ? "refused" : `not proved (${error.code})`; }
+  try { makeFile(path); } catch (error) { return failed(error, path); }
   try { unlinkSync(path); return "open"; } catch (error) { return `open, and the probe could not remove the file that it made: ${show(path)} (${error.code})`; }
 };
+const inside = (folder) => { try { return readdirSync(folder).map((name) => join(folder, name)); } catch { return []; } };
 export function sandboxProbe(rows, env = process.env, places = {}) {
-  const show = showHome(env), markers = Object.values(places).map((place) => place.marker), logbook = rows.findLast((row) => row.place === "the logbook" && existsSync(row.path))?.path;
+  const show = showHome(env), holds = holdsHome(env), markers = Object.values(places).map((place) => place.marker), logbook = rows.findLast((row) => row.place === LOGBOOK && existsSync(row.path))?.path;
   if (!logbook) return "Not proved: no logbook folder exists, so the probe has no place for its check file. Nothing changed. Run sage init in the project first, then run the probe again.";
   const check = join(logbook, `.sage-probe-${randomBytes(8).toString("hex")}`);
   try {
     makeFile(check);
   } catch (error) {
-    if (!REFUSED.has(error.code) || !markers.some((name) => env[name])) return `Not proved: the check file in ${show(logbook)} gave ${error.code}, not a refusal of the sandbox. Nothing changed. Fix that error, such as a folder that your user cannot write, then run the probe again.`;
-    const states = new Map();
+    if (!refused(error, check) || !markers.some((name) => env[name])) return `Not proved: the check file in ${show(logbook)} gave ${error.code}, not a refusal of the sandbox. Nothing changed. Fix that error, such as a folder that your user cannot write, then run the probe again.`;
+    const found = new Map();
     for (const row of rows) {
-      const lines = linesOf(row), found = lines.map(tryPlace);
-      if (found[0] !== "not present" && found.at(-1) === "not present") found.push(tryMissing(lines.at(-1), show));
-      states.set(row.place, [...(states.get(row.place) ?? []), ...found]);
+      const lines = linesOf(row), end = lines.at(-1), seen = found.get(row.place) ?? {};
+      for (const line of [...lines, ...(holds(end) ? [] : inside(end))]) {
+        const first = tryPlace(line), state = first === "not present" && line === end ? tryMissing(line, show) : first;
+        if (line === row.path && first !== "not present") seen.exists = true;
+        if (!["not present", "refused"].includes(state)) seen.open ??= [labelOf(row, show(line)), state];
+      }
+      found.set(row.place, seen);
     }
-    const all = [...states].map(([place, list]) => [place, list.find((state) => state !== "not present" && state !== "refused") ?? (list.includes("refused") ? "refused" : "not present")]);
-    const present = all.filter(([, state]) => state !== "not present"), open = present.filter(([, state]) => state !== "refused");
+    const all = [...found], open = all.flatMap(([, seen]) => (seen.open ? [seen.open] : [])), missing = all.filter(([, seen]) => !seen.exists).length;
     const head = open.length
-      ? `Sandbox live, but ${open.length} of the ${present.length} places that exist ${open.length === 1 ? "is" : "are"} not refused: ${open.map(([place]) => place).join(", ")}. Add the lines of sage sandbox entries to your list, then run the probe again.`
-      : `Sandbox live: the OS refused the check file in ${show(logbook)} and each of the ${present.length} places that exist; ${all.length - present.length} ${all.length - present.length === 1 ? "does" : "do"} not exist. The probe changed nothing.`;
-    return [head, ...all.map(([place, state]) => `${place}: ${state}`)].join("\n");
+      ? `Not proved: the OS refused the check file in ${show(logbook)}, but it did not refuse a change to ${open.length} of the ${all.length} places: ${open.map(([label]) => label).join(", ")}. Add the lines of sage sandbox entries to your list, take out each line that lets a command write under them, then run the probe again.`
+      : `Sandbox live: the OS refused the check file in ${show(logbook)} and a change to each of the ${all.length} places${missing ? `, also where a place does not exist yet (${missing})` : ""}. The probe changed nothing.`;
+    return [head, ...all.map(([place, seen]) => (seen.open ?? [place, seen.exists ? "refused" : "refused (does not exist yet)"]).join(": "))].join("\n");
   }
   let removed = "the probe removed it";
   try { unlinkSync(check); } catch (error) { removed = `the probe could not remove it (${error.code})`; }
-  return `Not sandboxed: a check file opened in the logbook (${show(logbook)}); ${removed} and tried no place. Two causes: the sandbox is off, or this session can write the logbook (it started in the home folder, or with --add-dir). The hook keeps all its rules. Turn the sandbox on, or start a new session in the project's folder, then run the probe again.`;
+  return `Not sandboxed: a check file opened in the logbook (${show(logbook)}); ${removed} and tried no place. Three causes: the sandbox is off, this session can write the logbook (it started in the home folder, or with --add-dir), or your settings let a command write the logbook's folder and no line closes it. The hook keeps all its rules. Turn the sandbox on, add the lines of sage sandbox entries, or start a new session in the project's folder, then run the probe again.`;
 }

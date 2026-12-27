@@ -17,6 +17,7 @@ const LOOSE = [
   [["network", "httpProxyPort"], "number"], [["network", "socksProxyPort"], "number"],
 ];
 const SAGE_ENTRY = /^node (\/[^\s*?[\]$`]+)\/(skills\/sage\/sage\.mjs|board\/cli\.mjs board) \*$/;
+export const namesPlugin = (dir) => SAGE_ENTRY.test(`node ${dir}/skills/sage/sage.mjs *`);
 const GIT_GUARD = [".git/hooks", ".git/config"];
 const CAP = 120;
 const UNSAFE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
@@ -86,7 +87,9 @@ function gitRoots(start, show) {
   }
 }
 
-function claude({ env, cwd, places, plugin }) {
+const gaps = (lines, open, show, list) => open.length > 0 && `${list}: ${open.length === lines.length ? `all ${open.length} lines` : open.map(show).join(", ")} (run sage sandbox entries)`;
+
+function claude({ env, cwd, places, plugin, lines }) {
   const home = homeOf(env), project = resolve(cwd), config = dirname(places.user), show = shower(env, project, places.named);
   const { main } = gitRoots(project, show);
   const files = [
@@ -131,10 +134,12 @@ function claude({ env, cwd, places, plugin }) {
   const network = allow.some(({ rule }) => rule === "WebFetch(domain:*)");
   const tmp = isAbsolute(env.TMPDIR ?? "") ? resolve(env.TMPDIR) : tmpdir(), roots = writes.map((root) => (root === TMPDIR ? tmp : root));
   const excluded = layers.flatMap((l) => (at(l, ["sandbox", "excludedCommands"], "list") ?? []).map((entry, i) => ({ entry, l, place: i + 1 })));
+  const open = plugin && roots.some((root) => within(plugin, root) || within(root, plugin));
   const sageEntry = (entry) => {
     const [, dir, tool] = SAGE_ENTRY.exec(entry) ?? [];
-    return plugin && dir === plugin && !roots.some((root) => within(dir, root) || within(root, dir)) ? tool : undefined;
+    return plugin && dir === plugin && !open ? tool : undefined;
   };
+  const again = open ? "no line counts while a command may write the plugin's folder" : plugin && !namesPlugin(plugin) ? "no line can name the plugin's folder: its path has a space or a special character" : "run sage sandbox entries again";
   const loose = excluded.filter(({ entry }) => entry !== "gh *" && !sageEntry(entry)).map(({ l, place }) => `${l.shown}: excludedCommands entry ${place}`);
   for (const l of layers) for (const [path, type] of LOOSE) {
     const v = at(l, ["sandbox", ...path], type);
@@ -142,6 +147,7 @@ function claude({ env, cwd, places, plugin }) {
   }
   const tools = excluded.map(({ entry }) => sageEntry(entry));
   const denied = layers.some((l) => (at(l, ["sandbox", "filesystem", "denyRead"], "list") ?? []).some((p) => p && !p.includes("$") && sandboxPath(p, home, base(l)) === join(home, ".config", "sage-board")));
+  const closed = layers.flatMap((l) => (at(l, ["sandbox", "filesystem", "denyWrite"], "list") ?? []).filter((p) => !/^$|[$*?]|^~[^/]/.test(p.replace(/\/\*\*$/, ""))).map((p) => sandboxPath(p, home, base(l))));
   const state = enabled !== true || filesystemOff === true ? "off" : failsClosed !== true || retry !== false || loose.length ? "may-run-unsandboxed" : "on";
   const sage = worktreeRoot(env);
   const missing = [
@@ -151,10 +157,11 @@ function claude({ env, cwd, places, plugin }) {
     last(["sandbox", "autoAllowBashIfSandboxed"]) !== true && "sandbox.autoAllowBashIfSandboxed: true",
     filesystemOff === true && "no sandbox.filesystem.disabled",
     !excluded.some(({ entry }) => entry === "gh *") && '"gh *" in sandbox.excludedCommands',
-    !tools.includes("skills/sage/sage.mjs") && "the state tool's line in sandbox.excludedCommands (run sage sandbox entries again)",
-    !tools.includes("board/cli.mjs board") && "the board's line in sandbox.excludedCommands (run sage sandbox entries again)",
+    !tools.includes("skills/sage/sage.mjs") && `the state tool's line in sandbox.excludedCommands (${again})`,
+    !tools.includes("board/cli.mjs board") && `the board's line in sandbox.excludedCommands (${again})`,
     !writes.some((root) => within(sage, root)) && `"${show(sage)}" in sandbox.filesystem.allowWrite`,
     !denied && '"~/.config/sage-board" in sandbox.filesystem.denyRead',
+    gaps(lines, lines.filter((line) => !closed.some((path) => within(line, path))), show, "sandbox.filesystem.denyWrite"),
     !network && '"WebFetch(domain:*)" in permissions.allow',
   ].filter(Boolean);
   return { state, writes: state === "off" ? [] : unique(writes), network, outside: excluded.filter(({ entry }, i) => entry === "gh *" || tools[i]).length, loose, missing };
@@ -198,7 +205,7 @@ function allowRules(dir, show) {
   return entries.filter((e) => e.isFile() && e.name.endsWith(".rules")).map((e) => join(dir, e.name)).filter((file) => rulesAllow(readText(file, show(file))));
 }
 
-function codex({ env, cwd, places }) {
+function codex({ env, cwd, places, lines }) {
   const home = homeOf(env), project = resolve(cwd), { user, userShown, system, managed } = places, show = shower(env, project, places.named);
   const top = gitRoots(project, show).top ?? project;
   const ruleDirs = [join(dirname(user), "rules"), join(dirname(system), "rules")], sockets = [];
@@ -233,12 +240,16 @@ function codex({ env, cwd, places }) {
     found.git && !found.gitGuard && `the profile makes .git writable without ".git/hooks" = "read" and ".git/config" = "read"`,
     asks && `${autoReview ? "an automatic reviewer" : "you"} can approve a command outside the sandbox (approval_policy ${policy === undefined ? "is on-request by default" : typeof policy === "string" ? `= "${printable(policy)}"` : "is granular"})`,
   ].filter(Boolean);
+  const rows = found.rows ?? [], nearest = (path, list = rows) => list.filter(([row]) => within(path, row)).sort((a, b) => b[0].length - a[0].length)[0]?.[1];
   const missing = custom ? [
     found.base !== ":workspace" && `extends = ":workspace" in [permissions.${name}]`,
     found.git && !found.gitGuard && `".git/hooks" = "read" and ".git/config" = "read" in [permissions.${name}.filesystem.":workspace_roots"]`,
     !found.network && `enabled = true in [permissions.${name}.network]`,
     found.state !== "off" && !found.writes.some((root) => within(sage, root)) && `"${show(sage)}" = "write" in [permissions.${name}.filesystem]`,
     found.state !== "off" && !found.denied.includes(join(home, ".config", "sage-board")) && `"~/.config/sage-board" = "deny" in [permissions.${name}.filesystem]`,
+    gaps(lines, lines.filter((line) => !["read", "deny"].includes(nearest(line))), show, `"read" rows in [permissions.${name}.filesystem]`),
+    ...rows.filter(([path, access]) => access === "write" && lines.some((line) => within(path, line))).map(([path]) => `no "${show(path)}" = "write" (it opens a protected place)`),
+    ...rows.filter(([path, access]) => access === "read" && lines.includes(path) && nearest(path, rows.filter(([row]) => row !== path)) === "deny").map(([path]) => `no "${show(path)}" = "read" (it opens reads under your "deny" row)`),
   ] : [`default_permissions = "sage", with the [permissions.sage] tables of the guide`, mode !== undefined && `no sandbox_mode line (Codex reads default_permissions only without it)`];
   if (autoReview) missing.push(`approvals_reviewer = "user"`);
   const state = found.state === "on" && loose.length ? "may-run-unsandboxed" : found.state;
@@ -306,14 +317,14 @@ function profile(chosen, all = {}, { home, project }) {
   if (net.enabled !== undefined && typeof net.enabled !== "boolean") strict("network.enabled is not true or false");
   const access = (want) => [...rules].filter(([, a]) => a === want).flatMap(([key]) => key.startsWith(":workspace_roots/") ? roots.map((root) => join(root, key.slice(17))) : [key]);
   const gitGuard = GIT_GUARD.every((path) => ["read", "deny"].includes(rules.get(`:workspace_roots/${path}`)));
-  return { state: "on", writes: access("write"), denied: access("deny"), network: net.enabled ?? false, sockets: socketsOpen(net, `permissions.${printable(chosen)}.network`), git: rules.get(":workspace_roots/.git") === "write", gitGuard, base: name };
+  return { state: "on", writes: access("write"), denied: access("deny"), rows: [...rules].filter(([path]) => path.startsWith("/")), network: net.enabled ?? false, sockets: socketsOpen(net, `permissions.${printable(chosen)}.network`), git: rules.get(":workspace_roots/.git") === "write", gitGuard, base: name };
 }
 
-export function sandboxState(provider, { env = process.env, cwd = process.cwd(), places, plugin }) {
+export function sandboxState(provider, { env = process.env, cwd = process.cwd(), places, plugin, lines = [] }) {
   const read = { claude, codex }[provider];
   if (!read || !places) throw new TypeError(`sandboxState needs a provider (claude or codex) and the places of its settings files, not ${provider}`);
   try {
-    return { provider, named: places.named ?? [], ...read({ env, cwd, places, plugin }) };
+    return { provider, named: places.named ?? [], ...read({ env, cwd, places, plugin, lines }) };
   } catch (error) {
     if (!(error instanceof Strict)) throw error;
     return { provider, named: places.named ?? [], state: "strict", reason: error.message, writes: [], loose: [], missing: [] };
