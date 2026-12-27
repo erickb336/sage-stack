@@ -94,12 +94,15 @@ sage keeps the facts that a measurement of its own work needs. The hooks and the
 | Fact | Where |
 | --- | --- |
 | Each hook refusal, with its rule id, role, task and run | `refusals.jsonl` in the logbook folder |
+| The guides (skills, principles and references) of each ended Claude agent: the principles that it started with, and each guide that it opened, with the time of the first opening. Only names and times. `read` is false when sage could not read the agent's record | `guides.jsonl` in the logbook folder; the last line of a run counts |
 | Each review run's own result (clean, low, medium, high or unreadable) and its head | The `result` and `result_sha` columns of `runs.tsv` |
 | Why a reviewed head was replaced | `heads.jsonl` in the logbook folder |
 | The weighted tokens of each run | The `spend_*` columns of `runs.tsv` |
 | The cause of a bug: the task or pull request that made it | The `cause` column of `tasks.tsv`, which the chief sets |
 | The kind and the place of a fault, and "came back" | The `fault` column of `tasks.tsv`, and a decision row with its date |
 | The trials of speed changes, and each task's arm | `trials.json`, and a decision row for each task |
+
+A Codex agent has no line in `guides.jsonl`, because no test has shown yet what its record holds for an opened guide.
 
 ## Speed trials
 

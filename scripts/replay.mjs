@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fieldsOf, readReport } from "../packages/sage-core/report-reader.mjs";
-import { transcriptSpend } from "../packages/sage-claude/hooks/transcript-spend.mjs";
+import { readTranscript } from "../packages/sage-claude/hooks/transcript-spend.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 export const MANIFEST = join(ROOT, "scripts/replay/manifest.json");
@@ -168,7 +168,7 @@ function runClaude({ claude, args, input, cwd, env, transcript, timeoutMinutes }
       for (const line of out.split("\n")) { try { lines.push(JSON.parse(line)); } catch { } }
       const result = lines.findLast((l) => l?.type === "result");
       const ended = Date.now();
-      done({ code, minutes: ((reportAt ?? ended) - started) / 60_000, wallMinutes: (ended - started) / 60_000, result, spend: transcriptSpend(transcript), error: code === 0 && result && !result.is_error ? undefined : (result?.result ?? err.trim().slice(-500)) || `exit ${code}` });
+      done({ code, minutes: ((reportAt ?? ended) - started) / 60_000, wallMinutes: (ended - started) / 60_000, result, spend: readTranscript(transcript)?.spend, error: code === 0 && result && !result.is_error ? undefined : (result?.result ?? err.trim().slice(-500)) || `exit ${code}` });
     });
     child.stdin.end(input);
   });

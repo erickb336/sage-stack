@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, closeSync, constants, existsSync, fchmodSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { hostname, platform, tmpdir } from "node:os";
-import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { boardView, sessionRoots, sessionSources } from "./board-view.mjs";
 import { projectName as shownName } from "./board-model.mjs";
 import { ADMIT_LEASE_MS, COUNT_KEYS, KEPT_FILE_MAX, KEPT_TEXT_MAX, LAPSED, bootTime, mayRun, queueOrder, slug, stableOn, testsOnMac } from "./logbook-fields.mjs";
@@ -17,7 +17,7 @@ import { SlowRead, timeLeft } from "./host-limits.mjs";
 import { cachedMachine, cachedRoot } from "./start-cache.mjs";
 import { BACKS, REPORT_FIELDS } from "./report.mjs";
 import { RESULT_WORDS, branchCommits, fieldsOf, fixResults, notRun, proofResults, readReport, unreadFix, validProof } from "./report-reader.mjs";
-import { ROLES } from "./roles.mjs";
+import { ROLES, ROLE_PRINCIPLES } from "./roles.mjs";
 import { CANDIDATES, TEAM, WRITERS, article } from "./role-policy.mjs";
 import { BREAKS, COMMIT_EMAIL, COMMIT_NAME, FINDING_CLASSES, HIDDEN, HOLD_GATE, HOLD_OPTIONS, LINE, MAX_AGENTS, PRIORITIES, PRIORITY_SCALE, ROUND_CEILING, START_SAGE_MODE, TABLES as PLAIN_TABLES, TASK_ADDED, TASK_KINDS, asksHold, boardAnswer, breakdownLine, countOf, findingMoveOf, gateDigest, heldByRound, nameProblem, optionsOf, proposalOf } from "./logbook-fields.mjs";
 import { BREAKDOWN, ENDED, GATE_ID, MET, MILESTONE_ID, TASK_ID, breakdownGate, renameRows, renamedIds, byIds, dead, droppedBy, gateLines, lostClause, milestoneState, milestoneWordOf, progressOf, progressText, releaseKey, releaseNameProblem, releasesOf, shownGraph, shownMilestoneState, shownWaits, unmetWaits, waitGraph, waitWords, waitsOf, waitsWithState } from "./milestone-rules.mjs";
@@ -868,6 +868,30 @@ function keepRefusal(project, fields = {}, env = process.env) {
   if (bad) refuse(`a kept refusal has fixed words only, and its ${bad} is not one. No refusal is kept.`);
   appendFileSync(join(dir, "refusals.jsonl"), `${JSON.stringify({ at: now(), ...row })}\n`, { mode: 0o600 });
   return join(dir, "refusals.jsonl");
+}
+const INSTALLED = join(sep, "cache", "sage", "sage");
+function keepGuides(project, { run, role, root, opened } = {}, env = process.env) {
+  const dir = storeDir(project, env);
+  if (!existsSync(join(dir, "tasks.tsv")) || lstatSync(join(dir, "moved.json"), { throwIfNoEntry: false }) || !/^R[1-9]\d*$/.test(String(run))) return undefined;
+  const plugin = realpathSync.native(root), versions = dirname(plugin);
+  const files = ["skills", join("core", "references")].flatMap((part) => readdirSync(join(plugin, part), { recursive: true }).map((file) => join(part, file)));
+  const guides = new Map(files.filter((file) => file.endsWith(".md")).map((file) => [file, basename(basename(file) === "SKILL.md" ? dirname(file) : file, ".md")]));
+  const guideAt = (path) => {
+    if (!isAbsolute(path) || !path.endsWith(".md")) return undefined;
+    let file;
+    try { file = realpathSync.native(path); } catch { return undefined; }
+    const version = versions.endsWith(INSTALLED) ? join(versions, relative(versions, file).split(sep)[0]) : plugin;
+    return guides.get(relative(version, file));
+  };
+  const skill = (name) => guides.get(join("skills", name, "SKILL.md")), first = new Map();
+  for (const { path, name, time } of opened ?? []) {
+    const guide = path === undefined ? skill(name) : guideAt(path);
+    if (guide && !first.has(guide) && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(time)) first.set(guide, `${String(time).slice(0, 19)}Z`);
+  }
+  const starts = (Object.hasOwn(ROLE_PRINCIPLES, role) ? ROLE_PRINCIPLES[role] : []).map((name) => skill(`principle-${name}`)).filter(Boolean);
+  const file = join(dir, "guides.jsonl");
+  appendFileSync(file, `${JSON.stringify({ run, at: now(), read: !!opened, starts, opened: [...first] })}\n`, { mode: 0o600 });
+  return file;
 }
 function keptUsage(dir, run) {
   try {
@@ -4890,5 +4914,5 @@ const { bindings, fillCommits, link, locate, movePlans, notePlugin, ownFolder, p
   listed: (root) => known(root, undefined, undefined, true),
   enroll });
 const { chiefs, chiefRow, rowOf } = createChiefs({ now, provider, readRegular, refuse, rowsOf, sheetText, swap });
-return { capacityWrite, capacityPlace, sandboxRows, SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, branchBar, actorOptions, git, projectRoot, readsOnly, stateForm, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, mergeAnswer, boardLandingCheck, carryOver, logbookView, sage, keepReport, recordReport, stopReport, keepRunText, keepSpend, keepUsage, keepRefusal, observePush, compareRetainedReport, ownGates, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
+return { capacityWrite, capacityPlace, sandboxRows, SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, branchBar, actorOptions, git, projectRoot, readsOnly, stateForm, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, mergeAnswer, boardLandingCheck, carryOver, logbookView, sage, keepReport, recordReport, stopReport, keepRunText, keepSpend, keepUsage, keepRefusal, keepGuides, observePush, compareRetainedReport, ownGates, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
 }
