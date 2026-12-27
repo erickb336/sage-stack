@@ -4395,7 +4395,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       if (last.length && last.every((k) => keys.split(",").includes(k))) {
         task.state = "replan";
         save();
-        return `${task.id} replan: round ${round - 1} did not fix ${task.keys}. Attack the premise, then brief again.`;
+        return `${task.id} replan: round ${round - 1} did not fix ${task.keys}. Attack the premise (read skills/principle-attack-the-premise/SKILL.md in the sage plugin's folder), then brief again.`;
       }
       Object.assign(task, { state: "repairing", round, keys });
       save();

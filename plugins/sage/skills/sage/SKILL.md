@@ -53,7 +53,7 @@ Read `skills/sage/references/commands.md` for the full row of a command before y
 
 ### The logbook
 
-Read `core/references/logbook-recovery.md` before any `logbook repair`, and when a command refuses for a table of the logbook or for a saved change that cannot finish.
+Read `core/references/logbook-recovery.md` before any `logbook repair`, and when a command says that the logbook is busy, or refuses for a lock, for a newer version of sage, for a table of the logbook or for a saved change that cannot finish.
 
 ### Milestones and releases
 
@@ -73,5 +73,3 @@ These rules have no command row of their own. Read a file when its trigger holds
 
 - Read `core/references/cycles-and-merges.md` when you need a cycle rule that your start text does not give: a verdict that clears or blocks a SHA, a clean merge of main, two tasks on one pull request, or an abandoned task's verdicts.
 - Read `core/references/round-hold.md` when `round` says held, and before you give an extra round in autopilot.
-- Read `core/references/sessions.md` when a command says that the logbook is busy, refuses for a lock, or refuses for a newer version of sage.
-- Read `core/references/hidden-characters.md` when the tool prints `\xNN` or `\u{N}`, or keeps a character out of a cell or the standing orders.

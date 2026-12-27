@@ -226,7 +226,8 @@ test("repair rounds are bounded, and a round that fixes nothing re-plans the tas
   s.ok("finding", "triage", "T1", "F-T1-2", "fix");
   assert.equal(s.ok("round", "T1"), "T1 repairing · round 1 of 3 · fix F-T1-2 · after the repair's commit, move T1 to reviewing: the next cycle confirms each fix, with qa in it", "the low finding stays out of the round");
   s.ok("task", "T1", "set", "state=reviewing");
-  assert.equal(s.ok("round", "T1"), "T1 replan: round 1 did not fix F-T1-2. Attack the premise, then brief again.");
+  assert.equal(s.ok("round", "T1"), "T1 replan: round 1 did not fix F-T1-2. Attack the premise (read skills/principle-attack-the-premise/SKILL.md in the sage plugin's folder), then brief again.");
+  for (const plugin of ["sage", "sage-codex"]) assert.ok(existsSync(new URL(`../plugins/${plugin}/skills/principle-attack-the-premise/SKILL.md`, import.meta.url)), `${plugin}: the path of the message is in the plugin`);
 
   const b = store();
   b.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "t", "--size", "small");
