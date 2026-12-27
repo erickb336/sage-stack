@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { basename, isAbsolute } from "node:path";
 import { READ_LIMIT, githubRepository, hookProvider, outsideCounts } from "./board-reader.mjs";
 import { HOLD_OPTIONS, LINE, PRIORITIES, TASK_KINDS, boardAnswer, findingMoveOf, gateDigest, openGate, maxAgents, mayRun, optionsOf, proposalOf, queueOrder } from "./logbook-fields.mjs";
-import { ENDED, MET, breakdownGate, dead, endedOutside, gateLines, lostWhy, milestoneName, milestoneWordOf, namedText, progressOf, progressText, releasesOf, shownGraph, shownMilestoneState, shownWaits, waitGraph, waitsOf } from "./milestone-rules.mjs";
+import { ENDED, MET, breakdownGate, dead, endedByMerge, gateLines, lostWhy, milestoneName, milestoneWordOf, namedText, progressOf, progressText, releasesOf, shownGraph, shownMilestoneState, shownWaits, waitGraph, waitsOf } from "./milestone-rules.mjs";
 import { MOVED_COPY, TABLE_FACTS, agentWord, chiefName, isKnown, taskWord } from "./state-words.mjs";
 import { AGENT_QUIET_MS, agentFlag, agentFlagAt, flagRank, needsLook, usualTop } from "./agent-flag.mjs";
 import { offerOf, replaceOf } from "./chiefs.mjs";
@@ -297,7 +297,7 @@ function card(source, project, group, task, now, graph, landing, waits, moved) {
   const writer = runs.filter(run => WRITERS.includes(run.role) && String(run.branch ?? "").toLowerCase() === String(task.branch ?? "").toLowerCase() && /^R[1-9]\d*$/.test(run.id)).sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1))).at(-1);
   const agents = runs.filter(run => run.status === "running").map(run => ({ id: run.id, role: run.role, provider: run.provider, evidence: run.evidence, recordedStatus: run.status, stale: run.clock.stale }));
   const label = id => chiefOf(id) ? chiefName(id, chiefOf(id).provider) : id;
-  const allGates = rows(project, "gates", task).map(gate => !gate.answer && endedOutside(gate, task, rows(project, "decisions", task)) ? { ...gate, ended: true } : gate), gates = allGates.filter(gate => openGate(gate, task) && !gate.ended);
+  const allGates = rows(project, "gates", task).map(gate => !gate.answer && endedByMerge(gate, task, rows(project, "decisions", task)) ? { ...gate, ended: true } : gate), gates = allGates.filter(gate => openGate(gate, task) && !gate.ended);
   const gateOwner = gate => (gate.kind === "replace" && gate.chief) || task.chief || gate.chief || null;
   const reasons = gates.map(gate => {
     const { breakdown, name, lost } = gateGraph(gate, graph);

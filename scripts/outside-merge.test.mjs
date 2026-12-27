@@ -90,12 +90,14 @@ test("T710: the line counts the clean cycles of the head that GitHub merged, not
   assert.deepEqual(w.history(late), [outside(late, "reviewing", "0 clean cycles", other)]);
 });
 
-test("T710: a head that passed each of sage's checks walks to merged as before, with GitHub's facts; a later head on GitHub is a merge outside sage", (t) => {
-  const w = world(t), other = "b".repeat(40), ids = [w.task("verifying", { branch: "sage/t1" }), w.task("verifying", { branch: "sage/t2" })];
+test("T710: a head that passed each of sage's checks is not a merge outside sage, also from reviewing, and its question ends; a later head on GitHub is one", (t) => {
+  const w = world(t), other = "b".repeat(40), ids = ["verifying", "verifying", "reviewing"].map((state, i) => w.task(state, { branch: `sage/t${i + 1}` })), gate = ask(w, ids[0]);
   for (const id of ids) for (const kind of ["checks-pass", "review-clean", "qa-pass"]) w.as("verdict", id, "--sha", HEAD, "--kind", kind, "--cycle", "1", "--pr", "7");
   w.pull(7);
-  assert.match(w.as("task", ids[0], "set", "state=merged"), / · walked verifying → verified → merged/);
+  assert.match(w.as("task", ids[0], "set", "state=merged"), new RegExp(` · no longer asked, and kept as not answered: ${gate} `));
   assert.deepEqual(w.history(ids[0]), [`PR 7 was merged on GitHub by sample-owner at ${WHEN}, as merge commit ${COMMIT} of head ${HEAD}. ${ids[0]} was verifying, and sage has 1 clean cycle for that head.`]);
+  w.as("task", ids[2], "set", "state=merged");
+  assert.match(w.history(ids[2])[0], /^PR 7 was merged on GitHub by .* was reviewing, and sage has 1 clean cycle for that head\.$/);
   w.pull(7, { head: other });
   w.as("task", ids[1], "set", "state=merged");
   assert.deepEqual(w.history(ids[1]), [outside(ids[1], "verifying", "0 clean cycles", other)]);
@@ -132,6 +134,18 @@ test("T710: each other answer refuses with the next step, and the logbook stays 
     editTable(w.dir, "tasks", (all) => all.map((row) => (row.id === id ? { ...row, pr: "" } : row)));
     assert.equal(w.refused("task", id, "set", "state=merged"), `${id} stays ${from}: it has no pull request, so GitHub cannot show its merge. Give the number in the same command: ${again} pr=<n>. Nothing changed.`);
   }
+});
+
+test("T710: a task whose writer worked in a checkout that is gone gets its record, with the cycles of the logbook", (t) => {
+  const w = world(t), id = w.task("reviewing", { branch: "sage/t1" });
+  for (const kind of ["review-clean", "qa-pass"]) w.as("verdict", id, "--sha", HEAD, "--kind", kind, "--cycle", "1", "--pr", "7");
+  const run = w.as("run", "add", id, "--role", "implementer", "--branch", "sage/t1").split(" ")[0];
+  w.as("run", "done", run, "--status", "done");
+  editTable(w.dir, "runs", (all) => all.map((row) => (row.id === run ? { ...row, checkout: join(w.project, "..", "old") } : row)));
+  editTable(w.dir, "tasks", (all) => all.map((row) => (row.id === id ? { ...row, state: "abandoned" } : row)));
+  w.pull(7);
+  w.as("task", id, "set", "state=merged");
+  assert.deepEqual([w.state(id), w.history(id).at(-1)], ["merged", outside(id, "abandoned", "1 clean cycle")]);
 });
 
 test("T710: a task with no pull request gets it in the same command, in either order", (t) => {

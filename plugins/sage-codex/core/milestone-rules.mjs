@@ -51,9 +51,9 @@ export function renameRows({ tasks, decisions, gates, milestones, programs }, at
   };
 }
 export const OUTSIDE_MERGE = "Merged outside sage: ";
-export const mergedOutside = (d, id) => d.task === id && d.decision === "state merged" && d.why.startsWith(OUTSIDE_MERGE);
-export const endedOutside = (gate, task, decisions) => task?.state === "merged" && gate.kind !== "replace" && gate.options !== BREAKDOWN
-  && decisions.some((d) => mergedOutside(d, task.id) && d.at >= gate.at);
+const MERGE_READ = /^(?:Merged outside sage: )?PR \d+ was merged on GitHub by /;
+export const endedByMerge = (gate, task, decisions) => task?.state === "merged" && gate.kind !== "replace" && gate.options !== BREAKDOWN
+  && decisions.some((d) => d.task === task.id && d.decision === "state merged" && MERGE_READ.test(d.why) && d.at >= gate.at);
 export const milestoneState = (gate, milestone, dropped) =>
   gate?.task !== milestone.pilot || gate.options !== BREAKDOWN
     ? dropped.has(milestone.id) ? "dropped" : "lost"

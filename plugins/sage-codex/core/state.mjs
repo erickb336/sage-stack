@@ -21,7 +21,7 @@ import { ROLES, ROLE_PRINCIPLES } from "./roles.mjs";
 import { guideFiles } from "./guides.mjs";
 import { CANDIDATES, TEAM, WRITERS, article } from "./role-policy.mjs";
 import { BREAKS, COMMIT_EMAIL, COMMIT_NAME, FINDING_CLASSES, HIDDEN, HOLD_GATE, HOLD_OPTIONS, LINE, MAX_AGENTS, PRIORITIES, PRIORITY_SCALE, ROUND_CEILING, START_SAGE_MODE, TABLES as PLAIN_TABLES, TASK_ADDED, TASK_KINDS, asksHold, boardAnswer, breakdownLine, countOf, findingMoveOf, gateDigest, heldByRound, nameProblem, optionsOf, proposalOf } from "./logbook-fields.mjs";
-import { BREAKDOWN, ENDED, GATE_ID, MET, MILESTONE_ID, OUTSIDE_MERGE, TASK_ID, breakdownGate, renameRows, renamedIds, byIds, dead, droppedBy, endedOutside, gateLines, lostClause, milestoneState, milestoneWordOf, progressOf, progressText, releaseKey, releaseNameProblem, releasesOf, shownGraph, shownMilestoneState, shownWaits, unmetWaits, waitGraph, waitWords, waitsOf, waitsWithState } from "./milestone-rules.mjs";
+import { BREAKDOWN, ENDED, GATE_ID, MET, MILESTONE_ID, OUTSIDE_MERGE, TASK_ID, breakdownGate, renameRows, renamedIds, byIds, dead, droppedBy, endedByMerge, gateLines, lostClause, milestoneState, milestoneWordOf, progressOf, progressText, releaseKey, releaseNameProblem, releasesOf, shownGraph, shownMilestoneState, shownWaits, unmetWaits, waitGraph, waitWords, waitsOf, waitsWithState } from "./milestone-rules.mjs";
 import { FILES_MAX, FILE_PATH_MAX_BYTES, OBSERVATIONS_MAX_BYTES, OBSERVATION_DATA_MAX_BYTES, validateObservation, validateObservations } from "./observations.mjs";
 import { pushedBranches } from "./push-policy.mjs";
 import { MOVES, PLAN_MAX, checkoutGone, checkoutLine, createSharedRoot, githubRemote, sharedRoot, unreadableFolder } from "./shared-root.mjs";
@@ -2407,7 +2407,7 @@ function planTaskChanges(before, id, changes, at, facts) {
   const states = changes.filter(kv => kv.startsWith("state="));
   if (states.length > 1) refuse(`${task.id} takes one state= in each command: name the state that it should reach, and the state tool walks the steps on the way. Nothing changed.`);
   const resume = task.state === "held" && task.hold === "round" && states.some(kv => kv !== "state=abandoned" && kv !== "state=held");
-  let same = false, skipped = false, walked = [], landed, reasoned = changes.some((kv) => kv === "state=abandoned" || ROUTE_CHANGE.test(kv));
+  let same = false, skipped = false, walked = [], reasoned = changes.some((kv) => kv === "state=abandoned" || ROUTE_CHANGE.test(kv));
   const step = (was, v) => {
     task.state = v;
     const late = was === "briefed" && v === "building" && lateDesign(task, [...decisions, ...decided], facts.gates);
@@ -2450,7 +2450,6 @@ function planTaskChanges(before, id, changes, at, facts) {
       const carry = carryOver(checkout, task, head, rows);
       const r = judge(dir, { ...task, state: stateNow }, facts.findings, [...decisions, ...decided], task.id, carry.rows, 1, { from: carry.from, docs: docsOf(dir, checkout, head), runs, gates: facts.gates, ledger: facts.ledger });
       if (!r.ok) refuse(`${task.id} is not verified on ${head.slice(0, 7)}: ${r.reason}${carry.why ? ` ${carry.why}` : ""}`);
-      landed = head;
     }
     if (["merged", "concluded", "abandoned"].includes(v)) decided.push({ at: at, task: task.id, decision: `state ${v}`, why: (v === "abandoned" && facts.why) || "task set" });
   };
@@ -2567,7 +2566,7 @@ function planTaskChanges(before, id, changes, at, facts) {
     if (bar) throw walkRefusal(new Refusal(bar), task, walked, i);
   }
   if (facts.reason && !reasoned) refuse(whyBar(task.id));
-  return { task, tasks, runs, decisions: [...decisions, ...decided], note, same, walked, landed };
+  return { task, tasks, runs, decisions: [...decisions, ...decided], note, same, walked };
 }
 
 function githubMerge(dir, project, before, id, changes, facts, env) {
@@ -2584,18 +2583,15 @@ function githubMerge(dir, project, before, id, changes, facts, env) {
   if (pull.base !== pull.main) no(`GitHub shows PR ${task.pr} as merged into ${visible(pull.base)}, not into the default branch ${visible(pull.main)}`, `When another pull request brings the change into ${visible(pull.main)}, give its number: ${again} pr=<n>.`);
   const live = plan.runs.filter((r) => r.task === id && LIVE.includes(r.status)).map((r) => `${r.id} (${r.role}${r.status === "queued" ? ", queued" : ""})`);
   if (live.length) no(`${live.join(" and ")} still ${live.length === 1 ? "works" : "work"} on it`, `Wait for the end of ${live.length === 1 ? "that run" : "those runs"}, then run it again: ${again}.`);
-  const n = logbookView(project, env).cleanCycles(id, pull.head);
+  let checkout = project;
+  try { checkout = branchCheckout(dir, project, was.branch, env); } catch (error) { if (!(error instanceof Refusal)) throw error; }
+  const n = logbookView(project, env).cleanCycles(id, pull.head, checkout), cfg = config(env, dir), carry = carryOver(checkout, was, pull.head, facts.ledger.filter((r) => r.task === id));
+  const checked = judge(dir, { ...task, state: "verifying" }, facts.findings, before.decisions, id, carry.rows, cyclesFor(was, cfg), { cfg, from: carry.from, docs: docsOf(dir, checkout, pull.head), runs: before.runs, gates: facts.gates, ledger: facts.ledger }).ok;
   const why = `PR ${task.pr} was merged on GitHub by ${pull.by ? cell(pull.by) : "an account that GitHub does not name"} at ${pull.merged}, as merge commit ${pull.commit} of head ${pull.head}. ${id} was ${from}, and ${n === null ? "its route needs no review of that head" : `sage has ${n} clean cycle${n === 1 ? "" : "s"} for that head`}.`;
-  let walk;
-  try { walk = planTaskChanges(before, id, changes, now(), facts); } catch (error) { if (!(error instanceof Refusal)) throw error; }
-  if (walk?.landed === pull.head && (n === null || n >= cyclesFor(was, config(env, dir)))) {
-    walk.decisions.findLast((d) => d.task === id && d.decision === "state merged").why = why;
-    return { ...walk, pull };
-  }
   Object.assign(task, { state: "merged", hold: "", keys: "" });
-  const row = { at: now(), task: id, decision: "state merged", why: `${OUTSIDE_MERGE}${why} Sage did not check this merge.` };
+  const row = { at: now(), task: id, decision: "state merged", why: checked ? why : `${OUTSIDE_MERGE}${why} Sage did not check this merge.` };
   if (before.decisions.findLast((d) => d.task === id && d.decision.startsWith("state "))?.why !== row.why) plan.decisions.push(row);
-  const asked = facts.gates.filter((g) => g.task === id && !g.answer && !pendingOf(g) && endedOutside(g, task, [row])).map((g) => g.id);
+  const asked = facts.gates.filter((g) => g.task === id && !g.answer && !pendingOf(g) && endedByMerge(g, task, [row])).map((g) => g.id);
   const open = blockingOf(facts.findings, id), medium = open.find((f) => f.severity === "medium");
   plan.note += ` · ${row.why}${asked.length ? ` · no longer asked, and kept as not answered: ${asked.join(", ")}` : ""}${open.length ? ` · still open: ${open.map((f) => `${f.key} (${f.severity})`).join(", ")}` : ""}`
     + `${medium ? `. Move a medium one into another task: sage finding move ${id} ${medium.key} --into <T>` : ""}${open.some((f) => f.severity === "high") ? `. A high one does not move: frame its fix as a new task` : ""}`;
@@ -3223,7 +3219,7 @@ function status(dir, save) {
   assertNoPendingWrite(dir);
   const tasks = read(dir, "tasks");
   const runs = read(dir, "runs");
-  const all = read(dir, "gates"), decisions = read(dir, "decisions"), gates = all.filter((g) => !g.answer && !pendingOf(g) && !endedOutside(g, tasks.find((t) => t.id === g.task), decisions)), board = all.filter(pendingOf);
+  const all = read(dir, "gates"), decisions = read(dir, "decisions"), gates = all.filter((g) => !g.answer && !pendingOf(g) && !endedByMerge(g, tasks.find((t) => t.id === g.task), decisions)), board = all.filter(pendingOf);
   const graph = shownGraph(waitGraph(tasks, read(dir, "milestones"), all, decisions), all);
   const count = {};
   for (const t of tasks) count[t.state] = (count[t.state] ?? 0) + 1;
@@ -3323,10 +3319,10 @@ function logbookView(project, env = process.env, { max = Infinity } = {}) {
     due: (run) => (dueRuns(dir).includes(run) ? dueLine(dir, run) : ""),
     recordedAtStop: (run) => rows("runs").some((r) => r.id === run && r.report === recordedRef(run)),
     fixes: (task, run) => rows("decisions").filter((d) => d.task === task && d.why.startsWith(`${run}'s `)).map((d) => /^(F-T\d+-\d+) (closed|not confirmed)$/.exec(d.decision)).filter(Boolean).reduce((last, [, key, outcome]) => [...last.filter((f) => f.key !== key), { key, closed: outcome === "closed" }], []),
-    cleanCycles: (id, sha) => {
+    cleanCycles: (id, sha, from) => {
       const task = one(rows("tasks").filter((t) => t.id === id));
       if (!task) return 0;
-      const checkout = branchCheckout(dir, project, task.branch, env), docs = docsOf(dir, checkout, sha);
+      const checkout = from ?? branchCheckout(dir, project, task.branch, env), docs = docsOf(dir, checkout, sha);
       const carry = carryOver(checkout, task, sha, rows("ledger").filter((r) => r.task === id));
       if (carry.from && !judge(dir, task, rows("findings"), rows("decisions"), id, carry.rows, 1, { docs, runs: rows("runs"), gates: rows("gates"), ledger: rows("ledger") }).ok) return 0;
       return kindsOf(task, docs, rows("decisions")).length ? cleanCycles(task, carry.rows, docs, rows("decisions")) : null;
@@ -3816,7 +3812,7 @@ function undoAnswer(dir, gates, g) {
   refuse(`${g.id} has the answer "${visible(g.answer)}" ${placeOf(answered)}. An answer acts at once unless it comes from the board, so only a board answer that no chief picked up yet has an undo. Nothing changed.`);
 }
 function openOf(dir, me, env) {
-  const all = read(dir, "gates"), tasks = read(dir, "tasks"), decisions = read(dir, "decisions"), gates = all.filter((g) => !g.answer && (pendingOf(g) || !endedOutside(g, tasks.find((t) => t.id === g.task), decisions))), picker = gates.length ? pickerOf(dir, all, env) : undefined;
+  const all = read(dir, "gates"), tasks = read(dir, "tasks"), decisions = read(dir, "decisions"), gates = all.filter((g) => !g.answer && (pendingOf(g) || !endedByMerge(g, tasks.find((t) => t.id === g.task), decisions))), picker = gates.length ? pickerOf(dir, all, env) : undefined;
   return gates.filter((g) => [me, ""].includes(picker(g)));
 }
 function ownGates(project, { native, chief } = {}, env = process.env) {
