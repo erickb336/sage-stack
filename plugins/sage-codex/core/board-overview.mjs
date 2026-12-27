@@ -6,7 +6,7 @@ import { STOP_STATES } from "./routes.mjs";
 import { agentWord, cap, isKnown, milestoneSentence, runWord, taskSentence, waitText } from "./state-words.mjs";
 import { measureTotals, runMeasure } from "./usage.mjs";
 import { DAY, time } from "./board-page.mjs";
-import { spentOf } from "./board-stats.mjs";
+import { spentOf, wentOf } from "./board-stats.mjs";
 import { timesOf } from "./board-time.mjs";
 
 const ENDED = ["merged", "concluded", "abandoned"];
@@ -161,8 +161,8 @@ export function boardOverview(model) {
   const releases = (model.releases ?? []).flatMap(book => book.releases.map(({ name, goal, milestones, singles }) => ({ key: `${book.key}/${name}`, name, goal: goal || null, project: book.group, milestones, singles })));
 
   const chiefs = (model.projects ?? []).flatMap(project => (project.chiefs ?? []).map(chief => ({ ...chief, project: project.key, logbook: chief.key.slice(0, chief.key.lastIndexOf("/")) })));
-  const agents = agentsOf(model, recent, everyAgent(model.agents), chiefs), { until, ...spent } = spentOf(tasks, at);
-  const changes = [until, ...agents.flatMap(book => book.runs.filter(run => run.status === "failed").map(run => time(run.ended) + DAY + 1)),
+  const agents = agentsOf(model, recent, everyAgent(model.agents), chiefs), { until, ...spent } = spentOf(tasks, at), { went, leaves } = wentOf(tasks, at);
+  const changes = [until, leaves, ...agents.flatMap(book => book.runs.filter(run => run.status === "failed").map(run => time(run.ended) + DAY + 1)),
     ...chiefs.flatMap(chief => [time(chief.quietAt), time(chief.passOnAt)]).filter(when => when !== null)];
 
   const rows = tasks.map(task => taskRow(task, chiefs, taskNames)), { times, finishes } = timesOf(tasks, rows, at), needsOf = groupBy(needs, need => need.project), openOf = groupBy(tasks.filter(isOpen), task => task.group);
@@ -182,6 +182,7 @@ export function boardOverview(model) {
     times,
     finishes,
     ...spent,
+    went,
     milestones,
     releases,
     agents,
@@ -220,7 +221,7 @@ export function taskPanel(model, key) {
     decisions: [...(task.gateRows ?? [])].reverse().map(gate => ({ id: gate.id, question: firstLine(gate.question), answer: gate.answer || null, pending: boardAnswer(gate)?.answer ?? null, recommendation: gate.recommendation || null, waits: waiting.has(gate.id), at: iso(gate.at) })),
     artifacts: task.artifacts.map(record => ({ id: record.id, type: record.data.type, label: record.data.label, run: record.data.run ?? null, at: iso(record.observedAt),
       url: /^https:\/\//.test(record.data.url ?? "") ? record.data.url : null, path: record.data.path ?? null, verified: !!record.content?.verified })),
-    runs: task.runs.map(run => ({ id: run.id, role: run.role, chief: run.chief || null, model: run.model || null, status: run.status, started: iso(run.started), ended: iso(run.ended), ...runMeasure(run), place: run.place ?? null, state: agents.get(run.id)?.state ?? null, flag: needsLook(run.flag) ? run.flag : null })),
+    runs: task.runs.map(run => ({ id: run.id, role: run.role, round: Number(run.round) || 0, candidate: run.candidate || null, chief: run.chief || null, model: run.model || null, status: run.status, started: iso(run.started), ended: iso(run.ended), ...runMeasure(run), place: run.place ?? null, state: agents.get(run.id)?.state ?? null, flag: needsLook(run.flag) ? run.flag : null })),
     ...aboutOf(model, task),
   };
 }

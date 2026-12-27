@@ -81,13 +81,13 @@ test("T1644 panel: it shows the state, the steps, the purpose with the checked c
   const page = await open(t, await board(t, "each"), { hash: `${WORK}?${opened("T9")}` });
   await shows(page, "Checkout fix");
   await panel(page).locator(".folds").waitFor();
-  assert.deepEqual(await panel(page).locator("section h3").allTextContents(), ["At work now", "What it is for", "Before and after it"]);
+  assert.deepEqual(await panel(page).locator("section h3").allTextContents(), ["At work now", "What it is for", "Agents over time", "Before and after it"]);
   assert.deepEqual(await panel(page).locator(".crit li").allTextContents(), ["The first tap pays once, not checked yet", "A second tap does nothing, not checked yet"]);
   assert.match(await panel(page).innerText(), /The Pay button works on the first tap\.[\s\S]*Order history waits for it/);
   await panel(page).getByText("Cost", { exact: true }).click();
   assert.match(await panel(page).locator("dl.kv").innerText(), /Agent time\s+\d+ min of 2 h/);
   await panel(page).getByText("All files and history", { exact: true }).click();
-  assert.match(await panel(page).locator(".all").innerText(), /Agents[\s\S]*History/);
+  assert.match(await panel(page).locator(".all").innerText(), /History/);
   await item(page, "T13").click();
   await shows(page, "Map colours");
   await page.evaluate(() => { navigator.clipboard.writeText = async text => { window.copied = text; }; });

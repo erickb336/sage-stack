@@ -241,6 +241,7 @@ It shows, in this order:
 - for a done task, what changed for you;
 - its design and its newest files;
 - what it is for, with the criteria and which ones are checked;
+- its [agents over time](#the-agents-of-a-task-over-time), in one small picture;
 - what comes before and after it, and an open branch that changes the same file;
 - your earlier answers, the cost, and "All files and history", one click away.
 
@@ -248,6 +249,20 @@ The line at the top names the milestone and the release of the task. A click ope
 
 - **A milestone** shows its goal, how much is done, its problem or the question that waits for your approval, and its tasks. You can answer the question there. The heading of a milestone in the list opens it too.
 - **A release** shows its goal and its milestones, with how much of each is done.
+
+### The agents of a task over time
+
+<img alt="The agents of a task on one time line, open in the panel, with SAMPLE DATA: a lead and its helpers, each with its bar and how long it worked." src="../assets/board-lanes.png" width="100%">
+
+In the panel of a task, a click on "See each agent" opens **Agents over time**. It shows who worked on the task, and when.
+
+- **Each agent has one line** with its role, how long it worked, and a bar at its time. The helpers stand under the lead that was at work when they started. An agent that started with no lead at work stands alone.
+- **The words of the line** say when an agent is at work, failed, is blocked, ended with a question, waits for a free place, or has no end time in the records.
+- **"Repair 1"** stands above the agents of the first repair round, and so on for each round.
+- **A task with more than 12 agents** has one line for each lead, with the newest open. A click on a lead opens and closes its agents. The page shows 20 of them, and "Show more" shows the rest.
+- **A click on an agent** opens it. Back returns to its line.
+
+With the keyboard, Tab goes to the lines, the up and down arrow keys move between them, and Enter opens one.
 
 ### A file or a design
 
@@ -308,6 +323,18 @@ A click on an agent opens it in the panel: how long it has worked or how it ende
 - **What you got:** each task that was done in the last 7 days, the newest first, with what changed for you. A line shows where you looked last in this browser. The older tasks are in the list of Work.
 - **Tasks done each week:** the last 8 weeks. A click on a bar shows the agent time and the tokens of that week. With fewer than two weeks of work, the page says so and draws no chart.
 - **What each project got and cost:** the tasks done, the agent time and the tokens in 8 weeks. The tokens of Codex are their own count, because the two providers do not count in the same way.
+
+- **How the work went:** three findings from the tasks that ended in the last 30 days:
+
+| The finding | What it counts |
+| --- | --- |
+| Tasks that needed 2 or more leads | The ended tasks with 2 or more leads, of all that had a lead. The newest three are links. |
+| Tokens that went to checks | Of each 100 tokens, how many went to reviews and tests. Claude and Codex each have their own share. |
+| Lead time with no helper at work | Of each 100 minutes that a lead worked, how many had no helper at work. It counts the leads that had a helper. |
+
+Each finding names what it was counted from. It gives no cause, because the records do not hold one.
+
+A finding shows from 10 ended tasks, and when at least half of the agents have the record that it needs. Until then, the page says what is missing.
 
 A number that the board could not read in full shows as "3+", "45 h or more" or "?". The tokens show "or more" also when an agent of that week or project has no count, and "not counted" when none has one.
 

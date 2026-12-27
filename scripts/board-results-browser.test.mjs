@@ -127,3 +127,50 @@ test("T1645: each text of Results and Agents meets AA contrast, in the dark and 
     }
   }
 });
+
+const went = page => page.locator(".went"), findings = async page => lines(went(page).locator("li"));
+
+test("T1640 Results: how the work went gives three findings, each with its number and what it counts; the two providers have their own shares", async t => {
+  const { f, page } = await results(t, "went");
+  assert.equal(await page.getByRole("region", { name: "How the work went" }).count(), 1);
+  assert.deepEqual(await findings(page), [
+    "Tasks that needed 2 or more leads | 4 of 26 | The records do not say why a task got a new lead. | Counted from the 26 ended tasks that had a lead. | The newest 3 are: | Sample part 1 | Sample part 1 | Sample part 5",
+    "Tokens that went to checks | 30 of 100 in Claude | 32 of 100 in Codex | Checks are reviews and tests. Builds used 46 in Claude and 48 in Codex. | Each provider counts tokens in its own way, so the board never adds the two. | Counted from 52 of 52 agents in Claude and 30 of 30 agents in Codex.",
+    "Lead time with no helper at work | 30 min of 100 | The records do not say what the lead did in this time. | Counted from the 26 leads that had a helper.",
+  ]);
+  await page.goto(`${f.origin}/app/#results?p=${SHOP}`);
+  await went(page).getByText("30 of 100", { exact: true }).waitFor();
+  assert.equal((await findings(page))[1], "Tokens that went to checks | 30 of 100 | Checks are reviews and tests. Builds used 46. | Counted from 39 of 39 agents.", "one provider needs no name");
+  await went(page).getByRole("link", { name: "Sample part 5" }).press("Enter");
+  await page.locator(".side h2", { hasText: "Sample part 5" }).waitFor();
+  await page.goBack();
+  await page.waitForFunction(() => document.activeElement.textContent === "Sample part 5");
+});
+
+test("T1640 Results: with too few tasks, too few leads or too few token counts the page says what is missing, and no number", async t => {
+  const { f, page } = await results(t, "went");
+  await page.goto(`${f.origin}/app/#results?p=${MAPS}`);
+  await went(page).getByText("Not enough tasks yet.").waitFor();
+  assert.deepEqual([await went(page).locator("li").count(), await went(page).locator("p").last().textContent()], [0, "4 tasks ended here in 30 days. A finding shows from 10 tasks."]);
+  editTable(join(f.logbooks, NOTES), "runs", rows => rows.map((run, i) => ({ ...run, role: run.role === "lead" ? "implementer" : run.role, tokens: i < 14 ? run.tokens : "" })));
+  await page.goto(`${f.origin}/app/#results?p=${NOTES}`);
+  await went(page).getByText("0 of the 10 ended tasks had a lead. This shows from 10.").waitFor();
+  assert.deepEqual(await findings(page), [
+    "Tasks that needed 2 or more leads | Not enough records yet. | 0 of the 10 ended tasks had a lead. This shows from 10.",
+    "Tokens that went to checks | Not enough records yet. | No share for Codex: 14 of 30 agents have a token count.",
+    "Lead time with no helper at work | Not enough records yet. | 0 leads had a helper. This shows from 10.",
+  ]);
+});
+
+for (const theme of ["light", "dark"]) test(`T1640 Results: how the work went has contrast and stays inside a phone in the ${theme} theme`, async t => {
+  const { page } = await results(t, "went", { width: 390, theme });
+  await went(page).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
+  assert.deepEqual((await page.evaluate(measureContrast)).filter(({ ratio, need }) => ratio < need), []);
+});
+
+test("T1640 Results: a project that the board cannot read is not in the findings, and the page says so", async t => {
+  const { page } = await results(t, "went", {}, { damage: `${NOTES}/runs.tsv` });
+  await went(page).getByText("Not counted: Sample notes. The board cannot read all of it.").waitFor();
+  assert.match((await findings(page))[0], /4 of 16/);
+});

@@ -4,7 +4,7 @@ export const nowLink = project => hashOf("now", { p: project });
 export const needsLink = ({ project, q, open } = {}) => hashOf("needs", { p: project, q, open });
 export const workLink = ({ view, project, open } = {}) => hashOf("work", { view, p: project, open });
 const MILESTONE = "m.", RELEASE = "r.", IN_TASK = /^(.+?\/T[1-9]\d*)(?:\/(.+))?$/;
-export const DESIGN = "design";
+export const DESIGN = "design", AGENTS = "agents";
 export const taskLink = (key, thing) => workLink({ open: thing ? `${key}/${thing}` : key });
 export const milestoneLink = key => workLink({ open: MILESTONE + key });
 export const releaseLink = key => workLink({ open: RELEASE + key });

@@ -39,6 +39,7 @@ const BETA = table({
 const model = (...sources) => buildBoardModel(sources, { now: NOW });
 const sample = () => model(source("claude", [book("claude", "alpha-aaaaaa", "alpha", ALPHA)]), source("codex", [book("codex", "beta-bbbbbb", "beta", BETA)]));
 const spentIn = board => { const { weeks, spent } = boardOverview(board); return { weeks, spent: Object.fromEntries(spent.map(({ key, ...row }) => [key, row])) }; };
+const wentIn = (tables, now = NOW) => boardOverview(buildBoardModel([source("claude", [book("claude", "alpha-aaaaaa", "alpha", table(tables))])], { now }));
 const last = n => [0, 0, 0, 0, 0, 0, 0, n];
 
 test("T1645: the stream gives each project's agent time and tokens in each of the last 8 weeks, by the end of each run", () => {
@@ -100,4 +101,24 @@ test("T1376: logbookBytes counts every file of a logbook folder, with its kept b
 test("F-T1646-1: a provider with the name of an object's own property has its own count", () => {
   const { providers } = measureTotals([{ usage_provider: "constructor", tokens: "5" }, { usage_provider: "constructor" }]);
   assert.deepEqual(Object.entries(providers), [["constructor", { tokens: 5, counted: 1, uncounted: 1 }]]);
+});
+
+test("T1640: how the work went counts the tasks that ended in 30 days, the leads of each, the tokens of each provider apart, and the lead time with no helper", () => {
+  const at = (day, hour) => new Date(Date.UTC(2026, 10, day, hour)).toISOString(), codex = tokens => ({ usage_provider: "codex", tokens });
+  const tables = {
+    tasks: [task("T1", "merged", { pr: "1" }), task("T2", "concluded"), task("T3", "abandoned"), task("T4", "building"), task("T5", "merged", { pr: "5" })],
+    runs: [
+      run("R1", "T1", at(10, 1), at(10, 5), "100", { role: "lead" }), run("R2", "T1", at(10, 2), at(10, 3), "600"), run("R3", "T1", at(10, 2), at(10, 4), "300", { role: "code-reviewer" }), run("R4", "T1", at(10, 6), at(10, 7), "", { role: "lead" }),
+      run("R5", "T2", at(11, 1), at(11, 2), "", { role: "qa", ...codex("50") }), run("R6", "T2", at(11, 2), at(11, 3), "", codex("150")), run("R7", "T2", at(11, 3), "", "", { role: "qa", status: "queued" }),
+      run("R8", "T3", at(11, 5), at(11, 4), "", { role: "lead" }),
+      run("R9", "T4", at(12, 1), at(12, 2), "9999", { role: "qa" }), run("R10", "T5", at(1, 1), at(1, 2), "9999", { role: "qa" }),
+    ],
+    decisions: [merged("T1", at(10, 8)), { at: at(11, 4), task: "T2", decision: "state concluded", why: "sample" }, { at: at(11, 6), task: "T3", decision: "state abandoned", why: "sample" }, merged("T5", new Date(Date.parse(NOW) - 30 * 86_400_000).toISOString())],
+  };
+  const { went, next } = wentIn(tables);
+  assert.deepEqual(went, [{ key: "alpha-aaaaaa", tasks: 3, led: 2, again: 1, newest: ["claude/alpha-aaaaaa/T1"], agents: 7, timed: 6, helped: 1, ms: 4 * 3_600_000, alone: 2 * 3_600_000,
+    tokens: [["claude", { agents: 5, counted: 3, all: 1000, checks: 300, builds: 600 }], ["codex", { agents: 2, counted: 2, all: 200, checks: 50, builds: 150 }]] }], "T4 still runs, T5 ended 30 days ago, R7 did not start, R8 has a broken time");
+  assert.equal(next, Date.parse("2026-11-16T00:00:00.000Z"));
+  const edge = new Date(Date.parse(at(10, 8)) + 30 * 86_400_000), before = new Date(edge.getTime() - 1).toISOString();
+  assert.deepEqual([wentIn(tables, before).next, wentIn(tables, before).went[0].tasks, wentIn(tables, edge.toISOString()).went[0].tasks], [edge.getTime(), 3, 2], "the board reads again when the oldest task leaves the 30 days");
 });

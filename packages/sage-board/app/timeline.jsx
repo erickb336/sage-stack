@@ -69,11 +69,12 @@ export function TaskTime({ card }) {
   </div>;
 }
 
+export const Legend = ({ marks }) => <p className="leg" aria-hidden="true">{MARKS.filter(([mark]) => marks.has(mark)).map(([mark, name]) => <span key={mark}><i className={mark} />{name}</span>)}</p>;
 export function Timeline({ cards, axis, open }) {
   const shown = cards.map(card => ({ ...rowProps(card), key: card.task.key ?? card.task.name })), marks = new Set(shown.flatMap(card => marksOf(card, axis)).map(({ mark }) => mark));
   return <Clocked axis={axis}>
     <div className="axis lab" aria-hidden="true">{axis.labels.map(([left, text]) => <span key={left} style={{ left: `${left}%` }}>{text}</span>)}{!axis.week && <b>now</b>}</div>
     {shown.map(({ key, ...row }) => <Row key={key} {...row} axis={axis} open={open === key} />)}
-    <p className="leg" aria-hidden="true">{MARKS.filter(([mark]) => marks.has(mark)).map(([mark, name]) => <span key={mark}><i className={mark} />{name}</span>)}</p>
+    <Legend marks={marks} />
   </Clocked>;
 }

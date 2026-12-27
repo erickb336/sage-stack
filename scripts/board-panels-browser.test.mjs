@@ -209,9 +209,8 @@ test("F-T1645-16, F-T1645-39, F-T1645-17: the back button names the release and 
   await shows(page, "Lead");
   assert.equal(await up.textContent(), "‹ ◎ 1.0");
   await page.goto(`${f.origin}/app/#work?open=${q(key("T15"))}`);
-  await panel(page).getByText("All files and history").click();
-  const agent = panel(page).locator(`a[href$="${q("/R16")}"], .all a[href*="${q(`${key("T15")}/R`)}"]`).first();
-  await agent.click();
+  await panel(page).locator(".strip").click();
+  await panel(page).locator("a.lane").first().click();
   await shows(page, "Builder");
   assert.match(await panel(page).locator(".side-facts").textContent(), /Claude · C1$/);
   assert.match(await panel(page).locator("h2 + p").textContent(), /^Done at .+\. It writes the change and its tests\.$/);

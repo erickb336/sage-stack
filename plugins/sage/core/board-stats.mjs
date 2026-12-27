@@ -1,4 +1,6 @@
-import { time } from "./board-page.mjs";
+import { DAY, time } from "./board-page.mjs";
+import { lengthOf, union, without } from "./board-time.mjs";
+import { WENT_DAYS, markOf } from "./state-words.mjs";
 import { runMeasure } from "./usage.mjs";
 
 const WEEKS = 8, MINUTE = 60_000;
@@ -24,4 +26,32 @@ export function spentOf(tasks, at) {
     spent: [...projects].map(([key, { ms, own, ...spent }]) => ({ key, minutes: ms.map(n => Math.round(n / MINUTE)), own: [...own], ...spent })),
     until: all.at(-1),
   };
+}
+
+const NEWEST = 3, WEIGHTED_BY = "claude";
+const whole = run => { const from = time(run.started), to = time(run.ended); return from !== null && to !== null && to >= from && [from, to]; };
+
+export function wentOf(tasks, at) {
+  const projects = new Map(), ended = tasks.filter(task => !task.moved && ["merged", "concluded", "abandoned"].includes(task.state) && task.completedAt > at - WENT_DAYS * DAY && task.completedAt <= at).sort((a, b) => b.completedAt - a.completedAt);
+  for (const task of ended) {
+    const went = projects.get(task.group) ?? projects.set(task.group, { key: task.group, tasks: 0, led: 0, again: 0, newest: [], agents: 0, timed: 0, helped: 0, ms: 0, alone: 0, tokens: new Map() }).get(task.group);
+    const runs = task.runs.filter(run => run.status !== "queued"), leads = runs.filter(run => run.role === "lead"), helpers = runs.filter(run => run.role !== "lead").map(whole).filter(Boolean);
+    went.tasks++; went.agents += runs.length; went.timed += runs.filter(whole).length;
+    if (leads.length) went.led++;
+    if (leads.length > 1 && went.again++ < NEWEST) went.newest.push(task.key);
+    for (const [from, to] of leads.map(whole).filter(Boolean)) {
+      const beside = union(helpers.filter(([start, end]) => start < to && end > from));
+      if (!beside.length) continue;
+      went.helped++; went.ms += to - from; went.alone += lengthOf(without([[from, to]], beside), from, to);
+    }
+    for (const run of runs) {
+      const { weighted, own, provider } = runMeasure(run), name = provider ?? (weighted !== null ? WEIGHTED_BY : (run.provider ?? task.providerStandIn).toLowerCase()), count = weighted ?? own, step = markOf(run);
+      const spent = went.tokens.get(name) ?? went.tokens.set(name, { agents: 0, counted: 0, all: 0, checks: 0, builds: 0 }).get(name);
+      spent.agents++;
+      if (count === null) continue;
+      spent.counted++; spent.all += count;
+      if (step === "Review") spent.checks += count; else if (step === "Build") spent.builds += count;
+    }
+  }
+  return { went: [...projects.values()].map(({ tokens, ...went }) => ({ ...went, tokens: [...tokens] })), leaves: ended.length ? ended.at(-1).completedAt + WENT_DAYS * DAY : Infinity };
 }

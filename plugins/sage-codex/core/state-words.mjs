@@ -170,7 +170,9 @@ export const runWord = (status, flag = null) => {
   const word = shown(OBJECTS.agent.states[status]);
   return flag && word.word !== UNKNOWN ? { ...word, flag: flag.text, mark: flag.level === "calm" ? word.mark : MARKS.problem, text: `${word.text} · ${flag.text}` } : word;
 };
-export const agentNote = ({ status, flag }) => status === "queued" ? ["waits for a free place", ""] : status === "failed" ? [`${MARKS.problem} failed`, "rd"] : flag?.level === "red" ? [`${MARKS.problem} stopped with no report`, "rd"] : flag ? [flag.level === "amber" ? "longer than usual" : "activity not known", ""] : null;
+export const isStopped = run => run.status === "running" && run.flag?.level === "red";
+const ENDED_NOTE = { __proto__: null, failed: [`${MARKS.problem} failed`, "rd"], blocked: ["blocked", ""], question: ["ended with a question", ""] };
+export const agentNote = ({ status, flag }) => status === "queued" ? ["waits for a free place", ""] : ENDED_NOTE[status] ?? (flag?.level === "red" ? [`${MARKS.problem} stopped with no report`, "rd"] : flag ? [flag.level === "amber" ? "longer than usual" : "activity not known", ""] : null);
 export const prName = number => `PR ${number}`;
 export const chiefName = (id, provider) => [provider && `${String(provider).charAt(0).toUpperCase()}${String(provider).slice(1)}`, id].filter(Boolean).join(" · ");
 
@@ -203,6 +205,7 @@ export const stepOf = task => STEP[task.state] === "Done" || task.state === "aba
 export const NO_AGENT = "no agent works on it now";
 export const isKnown = state => state === "framed" || !!STEP[state];
 export const STEP_OF_ROLE = { __proto__: null, designer: "Plan", pe: "Plan", "arena-judge": "Plan", implementer: "Build", investigate: "Build", "code-reviewer": "Review", "security-reviewer": "Review", "ux-reviewer": "Review", qa: "Review", "evidence-review": "Review" };
+export const markOf = run => run.candidate ? "Plan" : run.role === "lead" ? "Lead" : STEP_OF_ROLE[run.role];
 const inUnit = (minutes, high, round) => minutes < 60 || high <= 60 ? [minutes, "min"] : minutes < 2880 ? [round(minutes / 6) / 10, "h"] : [round(minutes / 144) / 10, "days"];
 export const rangeOf = ({ low, high }) => [inUnit(low, high, Math.floor), inUnit(high, high, Math.ceil)];
 export function rangeWords(finish) {
@@ -210,6 +213,7 @@ export function rangeWords(finish) {
   return `${low}${unit === last ? "" : ` ${unit}`} to ${high} ${last}`;
 }
 export const finishWords = finish => finish?.high ? `${rangeWords(finish)} left` : finish?.longer ? "longer than usual" : finish?.unknown ? "likely finish not known" : "no estimate yet";
+export const WENT_DAYS = 30;
 export const FINISH_FROM = "From finished tasks of the same size in the same project.";
 const DOES = { __proto__: null, repairing: task => task.agents ? "fixing a problem" : "a problem to fix", held: () => "on hold by the chief", verified: checked, "pr-ready": checked };
 export const doesMore = task => DOES[task.state]?.(task) ?? null;

@@ -2,11 +2,12 @@ import { Fragment, useState } from "react";
 import { otherCounts, span, tokens } from "./agent.jsx";
 import { AgentPanel, History } from "./agent-panel.jsx";
 import { CopyButton } from "./actions.jsx";
-import { DESIGN, isWide, milestoneLink, opened, releaseLink, taskLink } from "./address.js";
+import { AGENTS, DESIGN, isWide, milestoneLink, opened, releaseLink, taskLink } from "./address.js";
 import { Ask, SentLine, Unsent, unsentOf } from "./answers.jsx";
 import { Archived } from "./archive.jsx";
 import { Dialog } from "./dialog.jsx";
 import { Frame, Problems, Section, Skeleton, Text } from "./frame.jsx";
+import { AgentsOverTime, AgentsStrip } from "./lanes.jsx";
 import { DesignPanel, FileLine, FilePanel } from "./material.jsx";
 import { chiefName, controlsShown, inWords, readLink } from "./task.jsx";
 import { clock, partly, plural } from "./time.js";
@@ -122,7 +123,6 @@ function Everything({ detail, now, blind }) {
     {files.more && <p className="muted">The list stops here. The folder holds more files.</p>}
     {pages.length > 0 && <p><a className="lnk" href={`/pages/${detail.logbook}/${detail.id}/`} target="_blank" rel="noopener noreferrer">Open the folder in its own tab ↗</a></p>}
     {artifacts.length > 0 && <Group name="Kept by the chief">{artifacts.map(({ id, url, label, path, at }) => <li key={id}>{url ? <a href={url} target="_blank" rel="noopener noreferrer">{controlsShown(label)} ↗</a> : controlsShown(label)} <span className="muted">{clock(at, now)}</span>{path && <span className="paths">{controlsShown(path)}</span>}</li>)}</Group>}
-    {runs.length > 0 && <Group name="Agents">{runs.map(run => <li key={run.id}><a href={taskLink(detail.key, run.id)}>{cap(agentWord(run.role))} {run.id}</a> <span className="muted">{clock(run.started, now)}{run.status === "failed" && ", failed"}</span></li>)}</Group>}
     {runs.some(run => run.role === "arena-judge") && <p><a className="lnk" href={readLink(detail.key, "arena")} target="_blank" rel="noopener noreferrer">The scores of the candidates ↗</a></p>}
     <h3 className="lab">History</h3>
     {log.length ? <History log={log} now={now} /> : <p className="muted">{blind ? CANNOT_TELL : "Nothing is recorded yet."}</p>}
@@ -139,6 +139,7 @@ function Late({ card, facts, all, hidden, now }) {
     <Change detail={detail} />
     <Files detail={detail} />
     <Purpose detail={detail} blind={hidden("runs")} />
+    <AgentsStrip detail={detail} now={now} />
     <Around card={card} facts={facts} detail={detail} />
     <div className="folds"><Decided decisions={detail.decisions} now={now} /><Cost cost={detail.cost} brief={detail.brief} blind={hidden("runs")} />{card.task.merge && card.task.refused && <details><summary>What the merge check said</summary><div className="all"><Text text={card.task.merge} /></div></details>}<Everything detail={detail} now={now} blind={hidden("runs", "decisions", "findings", "ledger", "gates")} /></div>
     <Facts task={detail} />
@@ -199,7 +200,7 @@ function nameOf(open, facts, all) {
   const { task, thing, run, milestone, release } = opened(open);
   if (run) return cap(agentWord((all.agents.flatMap(book => book.runs).find(item => item.id === run && item.task.key === task) ?? heldAnswer(pathOf("run", task, run))?.run)?.role ?? `agent ${run}`));
   if (release) return `${MARKS.release} ${all.releases.find(item => item.key === release)?.name ?? "The release"}`;
-  if (thing) return thing === DESIGN ? "The design" : "The file";
+  if (thing) return thing === AGENTS ? "Agents over time" : thing === DESIGN ? "The design" : "The file";
   return facts.byKey.get(task)?.task.name ?? all.milestones.find(item => item.key === milestone)?.name ?? "The task";
 }
 
@@ -211,6 +212,7 @@ export function Side({ open, beside = false, facts, all, side, now, theme, quest
     {group ? <MilestonePanel key={open} open={open} group={group} release={release && group} facts={facts} all={all} side={side} />
       : !card ? <Frame open={open} side={side} name={`This ${milestone ? "milestone" : release ? "release" : "task"} is not on the board`} crumb=""><p className="muted">It may have moved. Find it by its name on the page Work.</p></Frame>
       : run ? <AgentPanel key={open} {...shared} id={run} />
+      : thing === AGENTS ? <AgentsOverTime key={open} {...shared} />
       : thing === DESIGN ? <DesignPanel key={open} {...shared} archived={all.projects.find(item => item.key === card.task.project)?.archived}>{question}</DesignPanel>
       : thing ? <FilePanel key={open} {...shared} at={all.at} theme={theme}>{question}</FilePanel>
       : <TaskPanel card={card} facts={facts} all={all} side={side} now={now} />}
