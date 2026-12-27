@@ -11,7 +11,7 @@ export function guideFiles(root) {
 
 export const PRINCIPLE = "principle-";
 const WINDOW = 30 * DAY, NEW_FOR = 14 * DAY, NEWEST_TASKS = 5;
-const CHIEF = "chief-of-staff", CHIEF_OPENS = "Only the chief opens it.", CODEX_OPENS = "Only Codex agents open it.";
+const CHIEF = "chief-of-staff", CHIEF_OPENS = "Only the chief opens it.";
 const AT_START = new Set(["report", "review-report", "dictionary", "writing-standard", "sage"]);
 export const REASONS = {
   __proto__: null,
@@ -39,8 +39,8 @@ function lastLines(record) {
 }
 
 const anAgent = role => `${/^[aeiou]/.test(agentWord(role)) ? "an" : "a"} ${agentWord(role)}`;
-function reasonOf({ name, codexOnly }, roles, { ran, enough }) {
-  if (codexOnly) return ["uncounted", CODEX_OPENS];
+function reasonOf({ name, notCounted }, roles, { ran, enough }) {
+  if (notCounted) return ["uncounted", notCounted];
   if (AT_START.has(name)) return ["uncounted", null];
   if (roles.length === 1 && roles[0] === CHIEF) return ["uncounted", "Only the chief gets it."];
   if (REASONS[name] === CHIEF_OPENS) return ["uncounted", CHIEF_OPENS];
@@ -53,7 +53,7 @@ export function guideUse({ guides, books, now, weeks, complete = true, starts = 
   const ended = books.flatMap(({ runs, record }) => { const lines = lastLines(record); return runs.filter(run => run.ended <= now).map(run => ({ ...run, line: lines.get(run.id) })); }).sort((a, b) => b.ended - a.ended);
   const first = ended.findLast(run => run.line)?.ended ?? null, from = Math.max(now - WINDOW, first ?? 0), agents = ended.filter(run => run.ended >= from), counted = agents.filter(run => run.line?.read === true), ran = new Set(counted.map(run => run.role));
   const shown = first === null ? [] : weeks.filter((_, i) => !(weeks[i + 1] <= first)), enough = complete && counted.length >= GUIDES_ENOUGH;
-  const newUse = () => ({ started: 0, opened: 0, used: 0, weeks: shown.map(() => 0), tasks: new Map() }), uses = new Map(guides.filter(guide => !guide.codexOnly).map(({ name }) => [name, newUse()]));
+  const newUse = () => ({ started: 0, opened: 0, used: 0, weeks: shown.map(() => 0), tasks: new Map() }), uses = new Map(guides.filter(guide => !guide.notCounted).map(({ name }) => [name, newUse()]));
   for (const run of ended) {
     if (run.line?.read !== true) continue;
     const started = new Set(run.line.starts), opened = new Set(run.line.opened.map(item => item?.[0])), week = shown.findLastIndex(start => start <= run.ended), recent = run.ended >= from;

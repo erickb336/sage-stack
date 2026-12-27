@@ -11,11 +11,11 @@ export const pluginRoot = () => ["..", "../../plugins/sage"].map(path => fileURL
 
 const kindOf = (file, name) => name.startsWith(PRINCIPLE) ? "Principles" : basename(file) === "SKILL.md" ? "Skills" : file.startsWith(PLAYBOOKS) ? "Playbooks" : "Other guides";
 export function pluginGuides(root, seenOf) {
-  const found = root && PROVIDERS.find(([, folder]) => existsSync(join(root, folder, "plugin.json")));
-  if (!found) return null;
-  const [provider, folder] = found, files = guideFiles(root), seen = seenOf(provider, [...files.values()]);
-  return { root, provider, repository: JSON.parse(readFileSync(join(root, folder, "plugin.json"), "utf8")).repository ?? null,
-    list: [...files].map(([file, name]) => ({ name, file, kind: kindOf(file, name), since: time(seen[name]), codexOnly: provider === "codex" && file.startsWith(OWN_OF_PROVIDER) })).sort((a, b) => a.name.localeCompare(b.name, "en")) };
+  try {
+    const [provider, folder] = PROVIDERS.find(([, folder]) => existsSync(join(root, folder, "plugin.json"))), files = guideFiles(root), seen = seenOf(provider, [...files.values()]);
+    return { root, provider, repository: JSON.parse(readFileSync(join(root, folder, "plugin.json"), "utf8")).repository ?? null,
+      list: [...files].map(([file, name]) => ({ name, file, kind: kindOf(file, name), since: time(seen[name]), notCounted: provider === "codex" && file.startsWith(OWN_OF_PROVIDER) ? "Only Codex agents open it." : null })).sort((a, b) => a.name.localeCompare(b.name, "en")) };
+  } catch { return null; }
 }
 
 const FRONT = /^---\n([\s\S]*?)\n---\n/, GENERATED = /^\s*<!--[\s\S]*?-->\s*/, named = name => `${name.charAt(0).toUpperCase()}${name.slice(1).replaceAll("-", " ")}`;

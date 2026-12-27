@@ -54,7 +54,7 @@ const ROWS = [
   ["an older guide with 30 agents after it", { guide: { name: "fragile-patterns", since: ago(15) } }, "unknown", "sage does not know why."],
   ["29 counted agents", { guide: "fragile-patterns", agents: 29 }, "early", "It is too early to say that it has no use."],
   ["a logbook that the board cannot read in part", { guide: "fragile-patterns", complete: false }, "early", "It is too early to say that it has no use."],
-  ["a guide that only Codex agents open", { guide: { name: "roles", codexOnly: true } }, "uncounted", "Only Codex agents open it."],
+  ["a guide that only Codex agents open", { guide: { name: "roles", notCounted: "Only Codex agents open it." } }, "uncounted", "Only Codex agents open it."],
 ];
 for (const [name, { guide, agents = 60, ...more }, state, words] of ROWS) test(`the rule for ${name}`, () => {
   const all = runs(agents, 30), found = use([guide], all, all.map(run => line(run.id)), more), [item] = found.guides, [head, text] = guideNote(item, day);
@@ -97,8 +97,8 @@ test("both plugins give a list with a title and a text for each guide, and each 
     for (const guide of plugin.list) { const { title, about, text } = guideText(plugin, guide); assert.ok(title && about && text.trim(), guide.name); assert.doesNotMatch(title, /^principle-/); assert.ok(!text.startsWith("---"), guide.name); }
     for (const role of Object.keys(ROLE_PRINCIPLES)) assert.ok(startText(plugin, role).length > 1000, `${provider} ${role}`);
   }
-  assert.deepEqual(pluginGuides(PLUGIN("sage-codex"), () => ({})).list.filter(guide => guide.codexOnly).map(guide => guide.name).includes("roles"), true);
-  assert.equal(pluginGuides(null), null);
+  assert.deepEqual(pluginGuides(PLUGIN("sage-codex"), () => ({})).list.filter(guide => guide.notCounted).map(guide => guide.name).includes("roles"), true);
+  assert.deepEqual([pluginGuides(null), pluginGuides(fileURLToPath(new URL("../packages", import.meta.url)))], [null, null], "a copy with no plugin folder has no list");
 });
 
 test("a guide is new only from the second list on, and a guide whose file is gone keeps its row", t => {

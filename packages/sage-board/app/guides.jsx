@@ -12,7 +12,7 @@ import { GUIDE_KINDS, NOT_COUNTED, NO_USE, agentWord, cap, guideNote, guideReque
 const ROWS = 6, ROLES = 3, FILTER_MAX = 80, KINDS = Object.keys(GUIDE_KINDS), CHIEF = "chief-of-staff";
 const LOOKS = { used: "used", uncounted: "uncounted", new: "new" }, lookOf = guide => LOOKS[guide.state] ?? "none", ORDER = ["used", "uncounted", "none", "new"];
 export const starterWord = role => role === CHIEF ? "chief" : agentWord(role);
-const useGuides = (project, all) => useAnswer(project ? pathOf("guides", project) : "guides", all.agents);
+const useGuides = (project, all) => useAnswer(project ? pathOf("guides", project) : "guides", all.saved || all.agents);
 const byUse = (a, b) => b.used - a.used;
 const getsIt = ({ roles, atStart }) => atStart ? "Agents start with it" : roles.slice(0, ROLES).map(role => cap(starterWord(role))).join(", ") + (roles.length > ROLES ? ` and ${roles.length - ROLES} more` : "");
 const Bars = ({ values, className = "" }) => { const most = Math.max(...values, 1); return <span className={`gspark ${className}`} aria-hidden="true">{values.map((value, i) => <i key={i} style={{ height: value ? `${Math.max(12, value / most * 100)}%` : 0 }} />)}</span>; };
@@ -30,7 +30,7 @@ const Row = memo(function Row({ guide, most }) {
 function Group({ name, guides, most, every, open, className = "" }) {
   const shown = every ? guides : guides.slice(0, ROWS), hidden = guides.length - shown.length;
   return guides.length > 0 && (
-    <section className={`nc guides-of ${className}`} aria-label={name}>
+    <section className={`nc guides-of ${className}`} aria-label={name} data-home={`[data-guide="${guides[ROWS]?.name}"] a`}>
       <h2>{name} <span className="lab">{guides.length}</span></h2>
       <ul>{shown.map(guide => <Row key={guide.name} guide={guide} most={most} />)}</ul>
       {hidden > 0 && <button type="button" className="kmore" onClick={open}>Show {hidden} more</button>}
@@ -76,7 +76,7 @@ export function Guides({ all, project }) {
       {!nothing && <p className="lab">{guideScope(use, dayOf)}</p>}
     </div>
     <p className="sr" role="status">{on && plural(found.length, "guide")}</p>
-    {!found.length ? <section className="nc none-found"><h2>No guide matches.</h2><button type="button" className="lnk" onClick={() => setFilter("")}>Clear the filter</button></section>
+    {!found.length ? <section className="nc none-found" data-home=".find input"><h2>No guide matches.</h2><button type="button" className="lnk" onClick={() => setFilter("")}>Clear the filter</button></section>
       : <div className="gpage">
         {!on && (nothing ? <section className="nc"><p className="stand">{nothing[0]}</p><p className="muted">{nothing[1]}</p></section> : <Total use={use} guides={use.guides} />)}
         {nothing ? KINDS.map(kind => group(kind, found.filter(guide => guide.kind === kind))) : <>

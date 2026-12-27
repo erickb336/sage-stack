@@ -21,7 +21,7 @@ const record = (logbooks, shop = {}) => { writeGuideRecord(join(logbooks, SHOP),
 const ownSage = logbooks => { const checkout = join(logbooks, "..", "sample-checkout"); bindCheckout(logbooks, checkout, SHOP, new Date(noon()).toISOString()); appendFileSync(join(checkout, ".git/config"), `[remote "origin"]\n\turl = ${REPOSITORY}\n`); };
 async function guides(t, { state = "question", hash = GUIDES, edit = record, guidesRoot, damage, ...view } = {}) {
   const f = await board(t, state, { edit, guidesRoot, damage }), page = await open(t, f, { hash, ...view });
-  await page.locator(".gpage, .acards, .main > .nc, .panel").first().waitFor();
+  await page.locator(".gpage, .acards, .main > .nc:not([role=status]), .panel").first().waitFor();
   return { f, page };
 }
 const group = (page, name) => page.locator(`section[aria-label="${name}"]`), side = page => page.getByRole("dialog"), heading = page => side(page).locator("#side-h"), row = (page, name) => page.locator(`[data-guide="${name}"] a`);
@@ -55,12 +55,14 @@ test("T1647 with a full record the unused guides come first with their reason, a
   assert.match(await words(group(page, "Not in use: for rare work")), /Agent-ready tools Only a task that adds a tool needs it\./);
   const answer = await (await fetch(`${f.origin}/app/guides`)).json(), used = answer.guides.find(guide => guide.name === "working-rules");
   assert.equal(await row(page, "working-rules").locator(".gnum").innerText(), `${used.used}\nagents`);
-  await group(page, "Principles").getByRole("button", { name: /^Show \d+ more$/ }).click();
+  await group(page, "Principles").getByRole("button", { name: /^Show \d+ more$/ }).press("Enter");
+  assert.equal(await page.evaluate(() => [...document.activeElement.closest("ul").children].indexOf(document.activeElement.closest("li"))), 6, "the focus goes to the first new row");
   assert.equal(await group(page, "Principles").locator("[data-guide]").count(), Number(await group(page, "Principles").locator("h2 .lab").innerText()));
   await page.getByRole("searchbox", { name: "Filter the guides" }).fill("tester");
   assert.deepEqual((await page.locator("[data-guide] b").allInnerTexts()).sort(), ["Explain the number", "Prove it works", "Test behaviour, not implementation"]);
   await page.getByRole("searchbox").fill("zzz");
-  await page.getByRole("button", { name: "Clear the filter" }).click();
+  await page.getByRole("button", { name: "Clear the filter" }).press("Enter");
+  assert.equal(await page.evaluate(() => document.activeElement.type), "search");
   assert.equal(await page.locator(".gtotal").count(), 1);
 });
 
@@ -168,6 +170,17 @@ test("T1647 a guide that came with an update is new, not unused, and a long name
   await row(page, name).click();
   await heading(page).filter({ hasText: title }).waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll(".nc, .panel")].every(box => box.scrollWidth <= box.clientWidth)));
+});
+
+test("T1647 after a restart, the view waits on the saved read and fills by itself when the first read ends", async t => {
+  const f = await board(t, "question", { edit: record }), page = await open(t, f), context = page.context();
+  const [saved, script] = await page.evaluate(() => [JSON.stringify({ ...window.boardModel, saved: true }), document.querySelector("script[src]").src.split("/").pop()].map(String));
+  let streams = 0, reads = 0;
+  await context.route("**/app/events", route => streams++ ? route.fallback() : route.fulfill({ contentType: "text/event-stream", body: `retry: 50\nevent: app\ndata: ${JSON.stringify({ script })}\n\nevent: model\nid: old.1\ndata: ${saved}\n\n` }));
+  await context.route("**/app/guides", route => reads++ ? route.fallback() : route.fulfill({ status: 503, body: "Reading the logbooks." }));
+  await page.goto(`${f.origin}/app/?again=1${GUIDES}`);
+  await page.locator(".gtotal").waitFor();
+  assert.ok(streams > 1 && reads > 1);
 });
 
 test("T1647 a board that has no plugin folder says that it has no list", async t => {
