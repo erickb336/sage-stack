@@ -41,7 +41,7 @@ function scratch(t) {
 }
 
 const notLive = (logbook, open, all, names) => `Not proved: the OS refused the check file in ${logbook}, but it did not refuse a change to ${open} of the ${all} places: ${names}. Add the lines of sage sandbox entries to your list, take out each line that lets a command write under them, then run the probe again.`;
-function fakeSandbox(s, { code = "EPERM", open = [], keep = false } = {}) {
+function fakeSandbox(s, { code = "EPERM", open = [], hidden = [], keep = false } = {}) {
   const file = join(s.dir, "fake-sandbox.mjs");
   writeFileSync(file, `import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
@@ -49,6 +49,8 @@ const open = new Set(${JSON.stringify(open.map((path) => join(s.home, path)))}),
 const refuse = () => { throw Object.assign(new Error("refused"), { code: ${JSON.stringify(code)} }); };
 fs.openSync = (path, flags, ...rest) => (flags & fs.constants.O_CREAT && !open.has(path) ? refuse() : real.openSync(path, flags, ...rest));
 fs.lutimesSync = (path, ...rest) => (open.has(path) ? real.lutimesSync(path, ...rest) : refuse());
+const hidden = new Set(${JSON.stringify(hidden.map((path) => join(s.home, path)))});
+fs.readdirSync = (path, ...rest) => (hidden.has(path) ? refuse() : real.readdirSync(path, ...rest));
 ${keep ? "fs.unlinkSync = refuse;" : ""}
 syncBuiltinESMExports();
 `);
@@ -171,6 +173,23 @@ test("F-T1543-2, F-T1543-15, F-T1543-18: in both providers, a missing place that
     assert.equal(first([".claude/settings.json"]), notLive(s.logbook, 1, 17, "the Claude config folder (~/.claude/settings.json)"), provider);
     assert.deepEqual(readdirSync(s.home).sort(), [".claude", "codex-home"], "the probe leaves no file");
   }
+});
+
+test("F-T1543-25: a folder that the sandbox does not let the probe list is named in the result, because the probe tries no file inside it", (t) => {
+  const s = scratch(t), run = (more) => s.run("claude", { SANDBOX_RUNTIME: "1" }, fakeSandbox(s, more)).stdout.split("\n")[0];
+  mkdirSync(join(s.home, ".ssh"));
+  writeFileSync(join(s.home, ".ssh", "known_hosts"), "");
+  const live = `Sandbox live: the OS refused the check file in ${s.logbook} and a change to each of the 17 places, also where a place does not exist yet (15). The probe changed nothing.`;
+  assert.equal(run({}), live, "a folder that it can list");
+  assert.equal(run({ open: [".ssh/known_hosts"] }), notLive(s.logbook, 1, 17, "~/.ssh (~/.ssh/known_hosts)"));
+  assert.equal(run({ open: [".ssh/known_hosts"], hidden: [".ssh"] }), `${live} Not tried: the files inside ~/.ssh, because the sandbox does not let the probe list them. Run sage sandbox to check that your list closes them.`);
+});
+
+test("F-T1543-27: for a place that links to the home folder, the probe tries the link and the home folder, not each file of the home folder", (t) => {
+  const s = scratch(t);
+  symlinkSync(".", join(s.home, ".zshrc"));
+  writeFileSync(join(s.home, "notes"), "");
+  assert.match(s.run("claude", { SANDBOX_RUNTIME: "1" }, fakeSandbox(s, { open: ["notes"] })).stdout, /^Sandbox live: /);
 });
 
 test("F-T1543-12: a refusal of Linux counts: EROFS, and EACCES where the file mode allows the write; an EACCES of the file mode stays not proved", (t) => {

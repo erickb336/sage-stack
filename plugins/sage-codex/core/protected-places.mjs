@@ -80,7 +80,7 @@ const tryMissing = (path, show) => {
   try { makeFile(path); } catch (error) { return failed(error, path); }
   try { unlinkSync(path); return "open"; } catch (error) { return `open, and the probe could not remove the file that it made: ${show(path)} (${error.code})`; }
 };
-const inside = (folder) => { try { return readdirSync(folder).map((name) => join(folder, name)); } catch { return []; } };
+const inside = (folder) => { try { return readdirSync(folder).map((name) => join(folder, name)); } catch (error) { return ["ENOENT", "ENOTDIR"].includes(error.code) ? [] : undefined; } };
 export function sandboxProbe(rows, env = process.env, places = {}) {
   const show = showHome(env), holds = holdsHome(env), markers = Object.values(places).map((place) => place.marker), logbook = rows.findLast((row) => row.place === LOGBOOK && existsSync(row.path))?.path;
   if (!logbook) return "Not proved: no logbook folder exists, so the probe has no place for its check file. Nothing changed. Run sage init in the project first, then run the probe again.";
@@ -91,19 +91,21 @@ export function sandboxProbe(rows, env = process.env, places = {}) {
     if (!refused(error, check) || !markers.some((name) => env[name])) return `Not proved: the check file in ${show(logbook)} gave ${error.code}, not a refusal of the sandbox. Nothing changed. Fix that error, such as a folder that your user cannot write, then run the probe again.`;
     const found = new Map();
     for (const row of rows) {
-      const lines = linesOf(row), end = lines.at(-1), seen = found.get(row.place) ?? {};
-      for (const line of [...lines, ...(holds(end) ? [] : inside(end))]) {
+      const lines = linesOf(row), end = lines.at(-1), seen = found.get(row.place) ?? {}, children = holds(end) ? [] : inside(end);
+      if (!children) seen.hidden ??= show(end);
+      for (const line of [...lines, ...(children ?? [])]) {
         const first = tryPlace(line), state = first === "not present" && line === end ? tryMissing(line, show) : first;
         if (line === row.path && first !== "not present") seen.exists = true;
         if (!["not present", "refused"].includes(state)) seen.open ??= [labelOf(row, show(line)), state];
       }
       found.set(row.place, seen);
     }
-    const all = [...found], open = all.flatMap(([, seen]) => (seen.open ? [seen.open] : [])), missing = all.filter(([, seen]) => !seen.exists).length;
+    const all = [...found], open = all.flatMap(([, seen]) => (seen.open ? [seen.open] : [])), missing = all.filter(([, seen]) => !seen.exists).length, hidden = all.flatMap(([, seen]) => seen.hidden ?? []);
     const head = open.length
       ? `Not proved: the OS refused the check file in ${show(logbook)}, but it did not refuse a change to ${open.length} of the ${all.length} places: ${open.map(([label]) => label).join(", ")}. Add the lines of sage sandbox entries to your list, take out each line that lets a command write under them, then run the probe again.`
       : `Sandbox live: the OS refused the check file in ${show(logbook)} and a change to each of the ${all.length} places${missing ? `, also where a place does not exist yet (${missing})` : ""}. The probe changed nothing.`;
-    return [head, ...all.map(([place, seen]) => (seen.open ?? [place, seen.exists ? "refused" : "refused (does not exist yet)"]).join(": "))].join("\n");
+    const untried = hidden.length ? ` Not tried: the files inside ${hidden.join(", ")}, because the sandbox does not let the probe list them. Run sage sandbox to check that your list closes them.` : "";
+    return [head + untried, ...all.map(([place, seen]) => (seen.open ?? [place, seen.exists ? "refused" : "refused (does not exist yet)"]).join(": "))].join("\n");
   }
   let removed = "the probe removed it";
   try { unlinkSync(check); } catch (error) { removed = `the probe could not remove it (${error.code})`; }
