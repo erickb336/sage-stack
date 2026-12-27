@@ -81,7 +81,7 @@ test("T1647 a logbook that the board cannot read in part gives no strong word", 
 });
 
 test("T1647 with the keyboard: a row opens its panel, the text shows, Escape and Back give the focus back, and a reload keeps the panel", async t => {
-  const { page } = await guides(t);
+  const { page } = await guides(t, { edit: logbooks => record(logbooks, { days: 60 }) });
   await row(page, "principle-prove-it-works").focus();
   await page.keyboard.press("Enter");
   await heading(page).filter({ hasText: "Prove it works" }).waitFor();
@@ -89,7 +89,7 @@ test("T1647 with the keyboard: a row opens its panel, the text shows, Escape and
   assert.equal(await hashOf(page), `${GUIDES}&open=g.principle-prove-it-works`);
   const text = await words(side(page));
   assert.match(text, /^Principle Prove it works/);
-  assert.match(text, /Use in 30 days \d+ agents started with it 0 agents opened it .* A count does not show that it helped\. Each week, 7 weeks/);
+  assert.match(text, /Use in 30 days \d+ agents started with it 0 agents opened it .* A count does not show that it helped\. Each week, 8 weeks/);
   assert.match(text, /This is the text for Claude\. This board does not show the text for Codex\./);
   await page.frameLocator(".panel iframe").getByText("Before").first().waitFor();
   await page.keyboard.press("Escape");
@@ -170,15 +170,18 @@ test("T1647 the text of a guide comes only by a name of the list: no other name 
 });
 
 test("T1647 a guide that came with an update is new, not unused, and a long name stays inside its row and its panel", async t => {
-  const guidesRoot = join(tempDir("sage-guides-new-", t), "plugin"), name = `sample-${"long-".repeat(12)}guide`, title = `A guide with ${"averylongname".repeat(8)}`;
+  const guidesRoot = join(tempDir("sage-guides-new-", t), "plugin"), name = `sample-${"long-".repeat(12)}guide`, title = `A guide with ${"averylongname".repeat(8)}`, came = new Date(noon() - 3 * 86_400_000);
   cpSync(PLUGIN, guidesRoot, { recursive: true });
   const { page } = await guides(t, { guidesRoot, width: 390, edit: logbooks => {
     record(logbooks);
-    firstSeen(join(logbooks, "..", "state"), "claude", [...guideFiles(guidesRoot).values()], "2026-01-01T00:00:00.000Z");
+    const seen = at => firstSeen(join(logbooks, "..", "state"), "claude", [...guideFiles(guidesRoot).values()], at);
+    seen("2026-01-01T00:00:00.000Z");
     mkdirSync(join(guidesRoot, "skills", name));
     writeFileSync(join(guidesRoot, "skills", name, "SKILL.md"), `---\nname: ${name}\ndescription: "Apply when you test."\n---\n\n# ${title}\n\nText.\n`);
+    seen(came.toISOString());
   } });
-  assert.match(await words(group(page, "New, no use yet")), /^New, no use yet 1 A guide with \w+ New since \w+ \d+\. 0 of \d+ agents that ended after it are counted\. It is too early to say that it has no use\.$/);
+  const day = came.toLocaleDateString("en-US", { day: "numeric", month: "short" });
+  assert.match(await words(group(page, "New, no use yet")), new RegExp(`^New, no use yet 1 A guide with \\w+ New since ${day}\\. 5 of \\d+ agents that ended after it are counted\\. It is too early to say that it has no use\\.$`));
   await row(page, name).click();
   await heading(page).filter({ hasText: title }).waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll(".nc, .panel")].every(box => box.scrollWidth <= box.clientWidth)));
