@@ -21,7 +21,7 @@ export function Problems({ problems, clock, label }) {
   </div>);
 }
 
-function backToPlace(box) {
+export function backToPlace(box) {
   const { scroll = 0, focus, nth } = history.state?.panel ?? {}, link = focus && [...document.querySelectorAll("a[href]")].filter(link => link.getAttribute("href") === focus)[nth];
   if (!box.contains(link ?? null)) return false;
   link.closest("details")?.setAttribute("open", "");

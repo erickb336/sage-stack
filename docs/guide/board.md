@@ -257,9 +257,10 @@ The line at the top names the milestone and the release of the task. A click ope
 In the panel of a task, a click on "See each agent" opens **Agents over time**. It shows who worked on the task, and when.
 
 - **Each agent has one line** with its role, how long it worked, and a bar at its time. The helpers stand under the lead that was at work when they started. An agent that started with no lead at work stands alone.
-- **The words of the line** say when an agent is at work, failed, is blocked, ended with a question, waits for a free place, or has no end time in the records. With no end time, only its start has a mark.
+- **The words of the line** say when an agent is at work, failed, is blocked, ended with a question, waits for a free place, or has no end time in the records. For a Codex agent at work, they say "activity not known", because Codex sends no activity notes. With no end time, only its start has a mark.
 - **"Repair 1"** stands above the agents of the first repair round, and so on for each round.
 - **A task with more than 12 agents** has one line for each lead, with the newest open. A click on a lead opens and closes its agents. The page shows 20 of them, and "Show more" shows the rest.
+- **A new lead that starts while you read** gets its own closed line. What you have open stays open.
 - **A click on an agent** opens it. Back returns to its line.
 
 With the keyboard, Tab goes to the lines, the up and down arrow keys move between them, and Enter opens one.
@@ -332,9 +333,13 @@ A click on an agent opens it in the panel: how long it has worked or how it ende
 | Tokens that went to checks | Of each 100 tokens, how many went to reviews and tests. Claude and Codex each have their own share. |
 | Lead time with no helper at work | Of each 100 minutes that a lead worked, how many had no helper at work. It counts the leads that had a helper. |
 
-Each finding names what it was counted from. It gives no cause, because the records do not hold one.
+Each finding names what it was counted from. It gives no cause.
 
-A finding shows from 10 ended tasks, and when at least half of the agents have the record that it needs. Until then, the page says what is missing.
+A finding shows from 10 ended tasks, and when at least half of the agents have the record that it needs. It also needs enough of what it counts. Until then, the page says what is missing.
+
+- **2 or more leads:** 10 tasks that had a lead.
+- **Tokens:** 10 agents with a token count, for Claude and for Codex apart.
+- **Lead time:** 10 leads that had a helper.
 
 A number that the board could not read in full shows as "3+", "45 h or more" or "?". The tokens show "or more" also when an agent of that week or project has no count, and "not counted" when none has one.
 

@@ -51,7 +51,7 @@ test("T1054, T1224: the board reads again when a failed run leaves the last 24 h
   assert.equal(later.agents[0].runs.find(run => run.id === "R2").flag.text, "Look at it");
   const panel = (label, at) => taskPanel(buildBoardModel([source(undefined, label)], { now: at }), `${label}/sample-app-abc123/T3`).runs.find(run => run.id === "R2");
   assert.equal(panel("claude", "2026-11-14T13:00:00.000Z").flag.text, "Look at it", "the task page shows the same flag");
-  assert.equal(panel("codex", "2026-11-14T13:00:00.000Z").flag, null, "the task page's short line leaves out a calm flag");
+  assert.equal(panel("codex", "2026-11-14T13:00:00.000Z").flag.text, "Codex: activity unknown", "the task page and the list of agents at work use one rule");
 });
 
 const LOGBOOK = "f".repeat(64), minutesAgo = minutes => new Date(Date.parse(NOW) - minutes * 60_000).toISOString();

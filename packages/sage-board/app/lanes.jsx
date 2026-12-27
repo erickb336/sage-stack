@@ -1,7 +1,7 @@
-import { Fragment, memo, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AGENTS, opened, taskLink } from "./address.js";
 import { age, span } from "./agent.jsx";
-import { Frame, Section, Skeleton } from "./frame.jsx";
+import { Frame, Section, Skeleton, backToPlace } from "./frame.jsx";
 import { controlsShown } from "./task.jsx";
 import { clock, plural } from "./time.js";
 import { Legend } from "./timeline.jsx";
@@ -67,9 +67,15 @@ function Lead({ name, lead, runs, from, open, stop, toggle }) {
   </button>;
 }
 
-function useKept(of) {
-  const [kept, setKept] = useState(() => history.state?.lanes?.of === of ? history.state.lanes : {});
-  return [kept, next => { const lanes = { of, ...next }; setKept(lanes); history.replaceState({ ...history.state, lanes }, ""); }];
+const has = (runs, id) => runs.some(run => run.id === id);
+function useLayout(of, groups, few) {
+  const [layout, setLayout] = useState(() => {
+    if (history.state?.lanes?.of === of) return history.state.lanes;
+    const ids = groups.map(({ runs }) => runs[0].id);
+    return few ? { of, flat: ids, open: null } : { of, flat: [], open: ids.at(-1) };
+  });
+  useEffect(() => history.replaceState({ ...history.state, lanes: layout }, ""), [layout]);
+  return [layout, next => setLayout({ of, flat: layout.flat, ...next })];
 }
 function move(event) {
   const by = { ArrowUp: -1, ArrowDown: 1 }[event.key], lanes = [...event.currentTarget.querySelectorAll("[data-lane]")], at = lanes.indexOf(event.target);
@@ -80,21 +86,25 @@ function move(event) {
 }
 
 function AllLanes({ taskKey, runs, of }) {
-  const groups = byLead(runs), leads = groups.flatMap(({ lead }) => lead ?? []), many = runs.length > EACH, all = scaleOf(runs), box = useRef(null), first = useRef(null);
-  const [kept, keep] = useKept(of), [focused, setFocused] = useState(null), openId = "open" in kept ? kept.open : groups.at(-1).runs[0].id, most = LANES + (kept.more ?? 0);
-  const shown = groups.map(({ lead, runs }) => { const id = runs[0].id, open = !many || id === openId; return { id, lead, runs, open, lanes: open ? runs.slice(0, many ? most : EACH) : [], name: lead ? `Lead${leads.length > 1 ? ` ${leads.indexOf(lead) + 1}` : ""}` : "Without a lead" }; });
-  const keys = shown.flatMap(({ id, lanes }) => [...many ? [`lead ${id}`] : [], ...lanes.map(run => run.id)]), stop = keys.includes(focused) ? focused : keys[0], under = leads.length ? groups.reduce((sum, { lead, runs }) => sum + (lead ? runs.length : 0), 0) : 0;
-  useLayoutEffect(() => { if (first.current) box.current.querySelector(`[data-lane="${first.current}"]`)?.focus(); first.current = null; }, [most]);
+  const groups = byLead(runs), leads = groups.flatMap(({ lead }) => lead ?? []), all = scaleOf(runs), box = useRef(null), held = useRef(null);
+  const [layout, keep] = useLayout(of, groups, runs.length <= EACH), [focused, setFocused] = useState(null), most = LANES + (layout.more ?? 0);
+  const shown = groups.map(({ lead, runs }) => { const flat = layout.flat.some(id => has(runs, id)), open = flat || has(runs, layout.open); return { id: runs[0].id, lead, runs, flat, open, lanes: flat ? runs : open ? runs.slice(0, most) : [], name: lead ? `Lead${leads.length > 1 ? ` ${leads.indexOf(lead) + 1}` : ""}` : "Without a lead" }; });
+  const keys = shown.flatMap(({ id, flat, lanes }) => [...flat ? [] : [`lead ${id}`], ...lanes.map(run => run.id)]), stop = keys.includes(focused) ? focused : keys[0], under = leads.length ? groups.reduce((sum, { lead, runs }) => sum + (lead ? runs.length : 0), 0) : 0;
+  useLayoutEffect(() => {
+    const id = held.current, lane = name => box.current.querySelector(`[data-lane="${name}"]`);
+    if (id && document.activeElement?.dataset.lane !== id) (lane(id) ?? lane(`lead ${shown.find(({ runs }) => has(runs, id))?.id}`))?.focus({ preventScroll: true });
+  });
+  useEffect(() => { if (document.activeElement.id === "side-h") backToPlace(box.current.closest("dialog")); }, []);
   const scaled = (own, labels, children) => own ? <Scale {...own} labels={labels}>{children}</Scale> : children;
   return <>
     <p>{plural(runs.length, "agent")}{under > 0 && `${under < runs.length ? `, ${under} of them` : ""} under ${plural(leads.length, "lead")}`}.</p>
-    <div className="lanes" role="group" aria-label="Agents over time. The up and down arrow keys move between the lanes." ref={box} onKeyDown={move} onFocus={event => event.target.dataset.lane && setFocused(event.target.dataset.lane)}>
-      {scaled(all, true, shown.map(({ id, lead, runs, open, lanes, name }) => {
-        const own = many ? scaleOf(runs) : all, list = <Lanes taskKey={taskKey} runs={lanes} name={many ? "Lead" : name} from={own?.from} stop={stop} />;
+    <div className="lanes" role="group" aria-label="Agents over time. The up and down arrow keys move between the lanes." ref={box} onKeyDown={move} onFocus={event => { held.current = event.target.dataset.lane; setFocused(held.current); }} onBlur={() => { if (document.hasFocus()) held.current = null; }}>
+      {scaled(all, true, shown.map(({ id, lead, runs, flat, open, lanes, name }) => {
+        const own = flat ? all : scaleOf(runs), list = <Lanes taskKey={taskKey} runs={lanes} name={flat ? name : "Lead"} from={own?.from} stop={stop} />;
         return <Fragment key={id}>
-          {many && <Lead name={name} lead={lead} runs={runs} from={all?.from} open={open} stop={stop === `lead ${id}`} toggle={() => keep({ open: open ? null : id })} />}
-          {!many ? list : open && <div className="open">{scaled(own, true, list)}
-            {runs.length > lanes.length && <button type="button" className="kmore" data-lane="more" tabIndex={-1} onClick={() => { first.current = runs[lanes.length].id; keep({ open: id, more: most - LANES + SOME }); }}>Show {plural(Math.min(SOME, runs.length - lanes.length), "more agent")}</button>}
+          {!flat && <Lead name={name} lead={lead} runs={runs} from={all?.from} open={open} stop={stop === `lead ${id}`} toggle={() => keep({ open: open ? null : id })} />}
+          {flat ? list : open && <div className="open">{scaled(own, true, list)}
+            {runs.length > lanes.length && <button type="button" className="kmore" data-lane="more" tabIndex={-1} onClick={() => { held.current = runs[lanes.length].id; keep({ open: id, more: most - LANES + SOME }); }}>Show {plural(Math.min(SOME, runs.length - lanes.length), "more agent")}</button>}
           </div>}
         </Fragment>;
       }))}

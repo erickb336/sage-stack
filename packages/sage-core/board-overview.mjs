@@ -1,5 +1,5 @@
 import { LAPSED, LINE, boardAnswer } from "./logbook-fields.mjs";
-import { milestoneName } from "./milestone-rules.mjs";
+import { ENDED, milestoneName } from "./milestone-rules.mjs";
 import { isOpen, rowState } from "./board-model.mjs";
 import { isSilent, needsLook } from "./agent-flag.mjs";
 import { STOP_STATES } from "./routes.mjs";
@@ -9,7 +9,6 @@ import { DAY, time } from "./board-page.mjs";
 import { spentOf, wentOf } from "./board-stats.mjs";
 import { timesOf } from "./board-time.mjs";
 
-const ENDED = ["merged", "concluded", "abandoned"];
 export const isMoving = task => { const row = rowState(task); return row === "work" || row === "waits" && task.state !== "framed" && isKnown(task.state); };
 const iso = value => { const at = time(value); return at === null ? null : new Date(at).toISOString(); };
 const title = text => text ? `${String(text).charAt(0).toUpperCase()}${String(text).slice(1)}` : text;
@@ -221,7 +220,7 @@ export function taskPanel(model, key) {
     decisions: [...(task.gateRows ?? [])].reverse().map(gate => ({ id: gate.id, question: firstLine(gate.question), answer: gate.answer || null, pending: boardAnswer(gate)?.answer ?? null, recommendation: gate.recommendation || null, waits: waiting.has(gate.id), at: iso(gate.at) })),
     artifacts: task.artifacts.map(record => ({ id: record.id, type: record.data.type, label: record.data.label, run: record.data.run ?? null, at: iso(record.observedAt),
       url: /^https:\/\//.test(record.data.url ?? "") ? record.data.url : null, path: record.data.path ?? null, verified: !!record.content?.verified })),
-    runs: task.runs.map(run => ({ id: run.id, role: run.role, round: Number(run.round) || 0, candidate: run.candidate || null, chief: run.chief || null, model: run.model || null, status: run.status, started: iso(run.started), ended: iso(run.ended), ...runMeasure(run), place: run.place ?? null, state: agents.get(run.id)?.state ?? null, flag: needsLook(run.flag) ? run.flag : null })),
+    runs: task.runs.map(run => ({ id: run.id, role: run.role, round: Number(run.round) || 0, candidate: run.candidate || null, chief: run.chief || null, model: run.model || null, status: run.status, started: iso(run.started), ended: iso(run.ended), ...runMeasure(run), place: run.place ?? null, state: agents.get(run.id)?.state ?? null, flag: run.flag ?? null })),
     ...aboutOf(model, task),
   };
 }

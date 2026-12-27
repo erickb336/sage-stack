@@ -5,9 +5,9 @@ import { useLeaving, useSeen } from "./seen.js";
 import { controlsShown } from "./task.jsx";
 import { atLeast, clock, dayOf, partly, plural } from "./time.js";
 import { DONE_MS, unseen } from "../../sage-core/board-page.mjs";
-import { CANNOT_TELL, UNKNOWN, WENT_DAYS, andOf, cap } from "../../sage-core/state-words.mjs";
+import { CANNOT_TELL, UNKNOWN, WENT_DAYS, WENT_NEWEST, andOf, cap } from "../../sage-core/state-words.mjs";
 
-const ROWS = 8, SOME = 40, HOUR = 60, ENOUGH = 10, NEWEST = 3;
+const ROWS = 8, SOME = 40, HOUR = 60, ENOUGH = 10, NO_AGENTS = "No agent worked on these tasks.";
 
 const GotRow = memo(function GotRow({ task, place, text, at }) {
   return (
@@ -105,34 +105,32 @@ const each = n => n.toLocaleString("en-US"), agentsIn = n => `${each(n)} ${n ===
 
 function TokensToChecks({ went }) {
   const names = [...new Set(went.flatMap(({ tokens }) => tokens.map(([name]) => name)))].sort();
-  const providers = names.map(name => { const own = went.flatMap(({ tokens }) => tokens.filter(([of]) => of === name).map(([, spent]) => spent)), of = part => sum(own.map(spent => spent[part])), all = of("all"), share = part => Math.round(of(part) / all * 100); return { name: name === UNKNOWN ? "other agents" : cap(controlsShown(name)), agents: of("agents"), counted: of("counted"), checks: share("checks"), builds: share("builds") }; });
-  const shown = providers.filter(({ agents, counted }) => counted >= ENOUGH && enough(counted, agents)), rest = providers.filter(item => !shown.includes(item)), inEach = name => providers.length > 1 ? ` in ${name}` : "";
+  const providers = names.map(name => { const own = went.flatMap(({ tokens }) => tokens.filter(([of]) => of === name).map(([, spent]) => spent)), of = part => sum(own.map(spent => spent[part])), all = of("all"), share = part => Math.round(of(part) / all * 100); return { name: name === UNKNOWN ? "other agents" : cap(controlsShown(name)), agents: of("agents"), counted: of("counted"), all, checks: share("checks"), builds: share("builds") }; });
+  const known = ({ agents, counted }) => counted >= ENOUGH && enough(counted, agents), shown = providers.filter(item => known(item) && item.all > 0), rest = providers.filter(item => !shown.includes(item)), inEach = name => providers.length > 1 ? ` in ${name}` : "";
   return <Finding name="Tokens that went to checks" value={shown.map(({ name, checks }) => [checks, `of 100${inEach(name)}`])}>
     {shown.length > 0 && <p>Checks are reviews and tests. Builds used {andOf(shown.map(({ name, builds }) => `${builds}${inEach(name)}`))}.</p>}
-    {shown.length > 1 && <p className="muted">Each provider counts tokens in its own way, so the board never adds the two.</p>}
-    <p className="muted">{shown.length > 0 && `Counted from ${andOf(shown.map(({ name, agents, counted }) => `${each(counted)} of ${agentsIn(agents)}${inEach(name)}`))}.`}{rest.map(({ name, agents, counted }) => ` No share for ${name}: ${each(counted)} of ${agentsIn(agents)} have a token count.`)}</p>
+    <p className="muted">{shown.length > 0 && `Counted from ${andOf(shown.map(({ name, agents, counted }) => `${each(counted)} of ${agentsIn(agents)}${inEach(name)}`))}.`}{rest.map(item => ` No share for ${item.name}: ${known(item) ? "its agents used 0 tokens" : `${each(item.counted)} of ${agentsIn(item.agents)} have a token count`}.${item.counted < ENOUGH ? ` This shows from ${ENOUGH}.` : ""}`)}{!providers.length && NO_AGENTS}</p>
   </Finding>;
 }
 
 function HowItWent({ all, facts, scope }) {
   const readable = scope.filter(item => !unseen([item], "runs", "decisions")), left = scope.filter(item => !readable.includes(item)), went = all.went.filter(({ key }) => readable.some(item => item.key === key));
   const of = part => sum(went.map(item => item[part])), tasks = of("tasks"), led = of("led"), helped = of("helped"), agents = of("agents"), timed = of("timed");
-  const newest = went.flatMap(item => item.newest).map(key => facts.byKey.get(key)).filter(Boolean).sort((a, b) => b.at - a.at).slice(0, NEWEST);
+  const newest = went.flatMap(item => item.newest).map(key => facts.byKey.get(key)).filter(Boolean).sort((a, b) => b.at - a.at).slice(0, WENT_NEWEST);
   return (
     <section className="nc went" aria-labelledby="went-h">
       <div className="nh"><h2 id="went-h">How the work went</h2><span className="pill">{WENT_DAYS} days</span></div>
       {!readable.length && scope.length > 0 ? <p className="stand">{CANNOT_TELL}</p> : tasks < ENOUGH ? <><p className="stand">Not enough tasks yet.</p><p className="muted">{plural(tasks, "task")} ended here in {WENT_DAYS} days. A finding shows from {ENOUGH} tasks.</p></> : <ul>
         <Finding name="Tasks that needed 2 or more leads" value={led >= ENOUGH ? [[of("again"), `of ${led}`]] : []}>
-          {led >= ENOUGH && <p>The records do not say why a task got a new lead.</p>}
           <p className="muted">{led >= ENOUGH ? `Counted from the ${led} ended tasks that had a lead.` : `${led} of the ${tasks} ended tasks had a lead. This shows from ${ENOUGH}.`}</p>
           {led >= ENOUGH && newest.length < of("again") && <p>The newest {newest.length} are:</p>}
           {led >= ENOUGH && newest.length > 0 && <div className="btns">{newest.map(({ task }) => <a key={task.key} className="pill" href={taskLink(task.key)}>{controlsShown(task.name)}</a>)}</div>}
         </Finding>
         <TokensToChecks went={went} />
         <Finding name="Lead time with no helper at work" value={helped >= ENOUGH && enough(timed, agents) ? [[Math.round(of("alone") / of("ms") * 100), "min of 100"]] : []}>
-          {!enough(timed, agents) ? <p className="muted">{each(timed)} of {agentsIn(agents)} have a start and an end time.</p>
+          {!agents ? <p className="muted">{NO_AGENTS}</p> : !enough(timed, agents) ? <p className="muted">{each(timed)} of {agentsIn(agents)} have a start and an end time.</p>
             : helped < ENOUGH ? <p className="muted">{plural(helped, "lead")} had a helper. This shows from {ENOUGH}.</p>
-            : <><p>The records do not say what the lead did in this time.</p><p className="muted">Counted from the {helped} leads that had a helper.</p></>}
+            : <p className="muted">Counted from the {helped} leads that had a helper.</p>}
         </Finding>
       </ul>}
       {left.length > 0 && readable.length > 0 && <p className="muted">Not counted: {andOf(left.map(({ name }) => controlsShown(name)))}. The board cannot read all of {left.length > 1 ? "them" : "it"}.</p>}

@@ -111,6 +111,93 @@ test("T1640: a task with 239 agents shows 20 lanes of the open lead, and Show mo
   assert.equal(await focused(page), await lanes(page).nth(20).getAttribute("data-lane"));
 });
 
+const place = page => page.evaluate(() => { const lane = document.activeElement; return [lane.dataset.lane, Math.round(lane.getBoundingClientRect().top), lane.closest("dialog").scrollTop]; });
+const runs = (f, change) => { const at = f.now.toISOString(); f.now.setMinutes(f.now.getMinutes() + 1); editTable(join(f.logbooks, SHOP), "runs", list => change(list, at)); };
+const starts = (f, task, id, more) => runs(f, (list, started) => [...list, { ...list[0], id, task, role: "lead", status: "running", started, ended: "", ...more }]);
+
+test("F-T1640-8: a new lead that starts while the agents are open gets a closed line; the open lead, the focus and the scroll place stay, also after Back", async t => {
+  const { f, page } = await timeline(t, MOST), states = () => leads(page).evaluateAll(all => all.map(lead => lead.getAttribute("aria-expanded")).join(" "));
+  await lanes(page).nth(15).focus();
+  const before = await place(page);
+  assert.ok(before[2] > 0, "the panel has a scroll place to lose");
+  starts(f, MOST, "R9001");
+  await panel(page).getByText("240 agents under 8 leads.").waitFor();
+  assert.deepEqual([await states(), await lanes(page).count(), await place(page)], ["false false false false false false true false", 20, before]);
+  await page.keyboard.press("Enter");
+  await page.locator("dialog .up", { hasText: "Agents over time" }).waitFor();
+  await page.goBack();
+  await focusIs(page, before[0]);
+  assert.equal(await states(), "false false false false false false true false");
+});
+
+for (const nth of [2, 7, 9]) test(`F-T1640-8: when 12 agents become 13, the focus on lane ${nth + 1}, the scroll place and each open lane stay`, async t => {
+  const { f, page } = await timeline(t, EACH);
+  for (const id of ["R9001", "R9002"]) starts(f, EACH, id, { role: "qa" });
+  await panel(page).getByText("12 agents").waitFor();
+  await page.reload();
+  await panel(page).getByText("12 agents").waitFor();
+  await lanes(page).nth(nth).focus();
+  const before = await place(page);
+  starts(f, EACH, "R9003", { role: "qa" });
+  await panel(page).getByText("13 agents").waitFor();
+  assert.deepEqual([(await place(page))[0], (await place(page))[2], await leads(page).count(), await lanes(page).count()], [before[0], before[2], 0, 13]);
+  starts(f, EACH, "R9004");
+  await panel(page).getByText("14 agents, 13 of them under 3 leads.").waitFor();
+  assert.deepEqual([(await place(page))[0], (await place(page))[2], await lanes(page).count(), (await said(page)).at(-1)], [before[0], before[2], 13, "Lead 3 | at work · 0 helpers · 0 min"]);
+});
+
+test("F-T1640-8: the focus stays on an agent that gets its place, also when its lane moves; under a new lead it goes to the closed line", async t => {
+  const { f, page } = await timeline(t, EACH), id = await lanes(page).last().getAttribute("data-lane"), begins = () => runs(f, (list, started) => list.map(run => run.id === id ? { ...run, status: "running", started } : run));
+  await lanes(page).last().focus();
+  starts(f, EACH, "R9001", { role: "qa" });
+  await panel(page).getByText("11 agents").waitFor();
+  begins();
+  await lanes(page).last().getByText("Code reviewer").waitFor();
+  assert.equal(await focused(page), id);
+  starts(f, EACH, "R9002");
+  await leads(page).first().waitFor();
+  assert.equal(await focused(page), id);
+  begins();
+  await leads(page).getByText("1 helper").waitFor();
+  assert.equal(await focused(page), "lead R9002");
+});
+
+test("F-T1640-8: the first agents of a task show their lanes in an open panel", async t => {
+  const { f, page } = await timeline(t, NONE);
+  await panel(page).getByText("No agent has worked on this task yet.").waitFor();
+  starts(f, NONE, "R9001");
+  await panel(page).getByText("1 agent under 1 lead.").waitFor();
+  starts(f, NONE, "R9002", { role: "qa" });
+  await panel(page).getByText("2 agents under 1 lead.").waitFor();
+  assert.deepEqual(await said(page), ["Lead | at work · 0 min", "Tester | at work · 0 min"]);
+});
+
+test("F-T1640-4: a helper that starts with its lead has its bar at the same place, under the time axis", async t => {
+  const { f, page } = await timeline(t, ONE);
+  runs(f, list => list.flatMap(run => run.task === ONE ? [{ ...run, role: "lead" }, { ...run, id: "R9001", role: "qa" }] : [run]));
+  await panel(page).getByText("2 agents under 1 lead.").waitFor();
+  const left = await panel(page).locator(".lt i, .axis").evaluateAll(all => all.map(bar => Math.round(bar.getBoundingClientRect().left)));
+  assert.deepEqual(left, Array(3).fill(left[0]));
+});
+
+test("F-T1640-5: At work now and the lane of the same Codex agent say the same: its activity is not known", async t => {
+  const f = await board(t, "question"), page = await open(t, f, { hash: `#work?open=${encodeURIComponent("shared/sample-notes-6b1c2d/T2")}` });
+  await panel(page).getByText("activity not known").waitFor();
+  await panel(page).locator(".strip").click();
+  await lanes(page).first().waitFor();
+  assert.deepEqual(await said(page), ["Builder | at work · activity not known · 18 min"]);
+});
+
+test("F-T1640-9: after a reload inside an agent, Back returns to its lane", async t => {
+  const { page } = await timeline(t, MANY), lane = await lanes(page).nth(4).getAttribute("data-lane");
+  await lanes(page).nth(4).press("Enter");
+  await page.locator("dialog .up", { hasText: "Agents over time" }).waitFor();
+  await page.reload();
+  await page.locator("dialog .up", { hasText: "Agents over time" }).waitFor();
+  await page.goBack();
+  await focusIs(page, lane);
+});
+
 test("T1640: a task with no agent has no picture of its agents, and the address of the page says so", async t => {
   const f = await board(t, "lanes"), page = await open(t, f, { hash: at(NONE, "") });
   await panel(page).getByText("What it is for").waitFor();

@@ -213,7 +213,7 @@ export function rangeWords(finish) {
   return `${low}${unit === last ? "" : ` ${unit}`} to ${high} ${last}`;
 }
 export const finishWords = finish => finish?.high ? `${rangeWords(finish)} left` : finish?.longer ? "longer than usual" : finish?.unknown ? "likely finish not known" : "no estimate yet";
-export const WENT_DAYS = 30;
+export const WENT_DAYS = 30, WENT_NEWEST = 3;
 export const FINISH_FROM = "From finished tasks of the same size in the same project.";
 const DOES = { __proto__: null, repairing: task => task.agents ? "fixing a problem" : "a problem to fix", held: () => "on hold by the chief", verified: checked, "pr-ready": checked };
 export const doesMore = task => DOES[task.state]?.(task) ?? null;

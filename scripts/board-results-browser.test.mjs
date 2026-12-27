@@ -134,9 +134,9 @@ test("T1640 Results: how the work went gives three findings, each with its numbe
   const { f, page } = await results(t, "went");
   assert.equal(await page.getByRole("region", { name: "How the work went" }).count(), 1);
   assert.deepEqual(await findings(page), [
-    "Tasks that needed 2 or more leads | 4 of 26 | The records do not say why a task got a new lead. | Counted from the 26 ended tasks that had a lead. | The newest 3 are: | Sample part 1 | Sample part 1 | Sample part 5",
-    "Tokens that went to checks | 30 of 100 in Claude | 32 of 100 in Codex | Checks are reviews and tests. Builds used 46 in Claude and 48 in Codex. | Each provider counts tokens in its own way, so the board never adds the two. | Counted from 52 of 52 agents in Claude and 30 of 30 agents in Codex.",
-    "Lead time with no helper at work | 30 min of 100 | The records do not say what the lead did in this time. | Counted from the 26 leads that had a helper.",
+    "Tasks that needed 2 or more leads | 4 of 26 | Counted from the 26 ended tasks that had a lead. | The newest 3 are: | Sample part 1 | Sample part 1 | Sample part 5",
+    "Tokens that went to checks | 30 of 100 in Claude | 32 of 100 in Codex | Checks are reviews and tests. Builds used 46 in Claude and 48 in Codex. | Counted from 52 of 52 agents in Claude and 30 of 30 agents in Codex.",
+    "Lead time with no helper at work | 30 min of 100 | Counted from the 26 leads that had a helper.",
   ]);
   await page.goto(`${f.origin}/app/#results?p=${SHOP}`);
   await went(page).getByText("30 of 100", { exact: true }).waitFor();
@@ -160,6 +160,21 @@ test("T1640 Results: with too few tasks, too few leads or too few token counts t
     "Tokens that went to checks | Not enough records yet. | No share for Codex: 14 of 30 agents have a token count.",
     "Lead time with no helper at work | Not enough records yet. | 0 leads had a helper. This shows from 10.",
   ]);
+});
+
+test("F-T1640-2, F-T1640-3: a gap in the tokens that went to checks names its real reason: too few agents, no token used, or no agent", async t => {
+  const { f, page } = await results(t, "went"), runs = change => editTable(join(f.logbooks, NOTES), "runs", change), checks = async () => (await findings(page))[1];
+  runs(rows => rows.slice(0, 8));
+  await page.goto(`${f.origin}/app/#results?p=${NOTES}`);
+  await went(page).getByText("8 of 8 agents").waitFor();
+  assert.equal(await checks(), "Tokens that went to checks | Not enough records yet. | No share for Codex: 8 of 8 agents have a token count. This shows from 10.");
+  runs(() => []);
+  await went(page).getByText("No agent worked on these tasks.").first().waitFor();
+  assert.deepEqual((await findings(page)).slice(1), ["Tokens that went to checks | Not enough records yet. | No agent worked on these tasks.", "Lead time with no helper at work | Not enough records yet. | No agent worked on these tasks."]);
+  editTable(join(f.logbooks, SHOP), "runs", rows => rows.map(run => ({ ...run, spend_weighted: "0" })));
+  await page.goto(`${f.origin}/app/#results?p=${SHOP}`);
+  await went(page).getByText("used 0 tokens").waitFor();
+  assert.equal(await checks(), "Tokens that went to checks | Not enough records yet. | No share for Claude: its agents used 0 tokens.");
 });
 
 for (const theme of ["light", "dark"]) test(`T1640 Results: how the work went has contrast and stays inside a phone in the ${theme} theme`, async t => {

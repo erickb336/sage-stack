@@ -1,6 +1,7 @@
 import { DAY, time } from "./board-page.mjs";
 import { lengthOf, union, without } from "./board-time.mjs";
-import { WENT_DAYS, markOf } from "./state-words.mjs";
+import { ENDED } from "./milestone-rules.mjs";
+import { WENT_DAYS, WENT_NEWEST, markOf } from "./state-words.mjs";
 import { runMeasure } from "./usage.mjs";
 
 const WEEKS = 8, MINUTE = 60_000;
@@ -28,11 +29,11 @@ export function spentOf(tasks, at) {
   };
 }
 
-const NEWEST = 3, WEIGHTED_BY = "claude";
+const WEIGHTED_BY = "claude";
 const whole = run => { const from = time(run.started), to = time(run.ended); return from !== null && to !== null && to >= from && [from, to]; };
 
 export function wentOf(tasks, at) {
-  const projects = new Map(), ended = tasks.filter(task => !task.moved && ["merged", "concluded", "abandoned"].includes(task.state) && task.completedAt > at - WENT_DAYS * DAY && task.completedAt <= at).sort((a, b) => b.completedAt - a.completedAt);
+  const projects = new Map(), ended = tasks.filter(task => !task.moved && ENDED.includes(task.state) && task.completedAt > at - WENT_DAYS * DAY && task.completedAt <= at).sort((a, b) => b.completedAt - a.completedAt);
   for (const task of ended) {
     const went = projects.get(task.group) ?? projects.set(task.group, { key: task.group, tasks: 0, led: 0, again: 0, newest: [], agents: 0, timed: 0, helped: 0, ms: 0, alone: 0, tokens: new Map() }).get(task.group);
     const runs = task.runs.filter(run => run.status !== "queued"), leads = [], helpers = [];
@@ -40,10 +41,10 @@ export function wentOf(tasks, at) {
     const ledIn = leads.filter(Boolean), helpedIn = helpers.filter(Boolean);
     went.tasks++; went.agents += runs.length; went.timed += ledIn.length + helpedIn.length;
     if (leads.length) went.led++;
-    if (leads.length > 1 && went.again++ < NEWEST) went.newest.push(task.key);
+    if (leads.length > 1 && went.again++ < WENT_NEWEST) went.newest.push(task.key);
     for (const [from, to] of ledIn) {
       const beside = union(helpedIn.filter(([start, end]) => start < to && end > from));
-      if (!beside.length) continue;
+      if (to === from || !beside.length) continue;
       went.helped++; went.ms += to - from; went.alone += lengthOf(without([[from, to]], beside), from, to);
     }
     for (const run of runs) {
