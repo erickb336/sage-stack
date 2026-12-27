@@ -584,6 +584,7 @@ for (const [name, other] of [["Claude and Codex", codex], ["two Claude sessions"
   c1("log", "T1", SAYS, ...NOTE);
   for (const id of ["T2", "T4", "T5"]) assert.match(c2("log", id, SAYS, ...NOTE), / Until then, no other session takes it without the owner's words\.$/);
   assert.doesNotMatch(c2("log", "T3", SAYS, ...SAID), /takes it/);
+  c2("log", "T1", "a later note of its own", ...SAID);
   minutes(40);
   const held = (...ids) => { for (const id of ids) { assert.ok(line(id)?.endsWith(` · ${why()}`), c2("pickup")); refused(w, () => c2("pickup", id), (e) => e.message.includes(` is not free: ${why()}. When the owner says in your chat to take it now: sage pickup ${id} --why "<the owner's words>".`)); } };
   assert.deepEqual(free(), ["T3"], "a note of another session keeps no task");
@@ -616,7 +617,7 @@ test("T1589: the owner's answer on the board to a stopped session's question doe
   assert.match(codex.pickupAnswers(w.project, "s-b", w.env)[0], /whose session stopped: it is not free: the owner said "wait with T1" on \S+ UTC, so it waits for the owner's word\. When the owner says in your chat to take it: sage pickup T1 --why/);
 });
 
-test("T1589: the rows and questions of an older sage's takeover are plain text: the trail and the board show them, and no fresh cycle comes from them", (t) => {
+test("T1589: the rows and questions of an older sage's takeover are plain text: the trail shows them, the board says that an answer moves nothing, and no fresh cycle comes from them", (t) => {
   const s = two(t), { w, c1 } = s, ASK = "Hand T1 from C2 (codex) to C1 (claude)? Runs that end as failed: none. Approve: C1 owns T1. Decline: C2 stays the owning chief. Ref: T1 · C2 (codex) → C1 (claude) · runs none · fresh";
   s.add(c1, "a");
   merging(w, { C1: claude }, { C1: c1 }).cycle("C1");
@@ -629,8 +630,8 @@ test("T1589: the rows and questions of an older sage's takeover are plain text: 
   assert.ok(claude.sage(["log", "T1", "--project", w.project], w.env).includes(`${ASK} → approve`));
   assert.match(c1("pickup"), /^No task is free now\./);
   const now = Date.now(), model = buildBoardModel(readBoardSources([{ id: "shared", path: w.env.SAGE_SHARED_HOME, label: "shared" }], { now }), { now: new Date(now).toISOString() }), [need] = boardOverview(model).needs;
-  assert.deepEqual([need.question, need.recommendation, need.options, need.owner], [ASK, "approve", ["approve", "decline"], "C1"], "an open one asks its own words");
-  assert.match(renderBoardText(model), /Recommended: approve\./);
+  assert.deepEqual([need.question, need.recommendation, need.options, need.owner], ["An older sage asked to move this task to another chief. An answer only closes the question and moves nothing. To move the task, tell any chat to take it.", null, ["approve", "decline"], "C1"], "an open one promises no move");
+  assert.match(renderBoardText(model), /An answer only closes the question and moves nothing\./);
 });
 
 test("T1172 F-T1172-4, -13, -20: the hook, the board and the list agree on which session is stopped", (t) => {

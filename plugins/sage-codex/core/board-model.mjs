@@ -299,7 +299,7 @@ function card(source, project, group, task, now, graph, landing, waits, moved) {
   const gateOwner = gate => (gate.kind === "replace" && gate.chief) || task.chief || gate.chief || null;
   const reasons = gates.map(gate => {
     const { breakdown, name, lost } = gateGraph(gate, graph);
-    return { kind: "gate", ...(gate.kind === DESIGN_GATE && { design: true }), key: `${project.key}/${gate.id}`, text: [...gateLines(gate, graph.milestones), ...lost].join(LINE), recommendation: gate.recommendation || null, gateId: gate.id, options: optionsOf(gate), digest: gateDigest(gate), owner: shared ? gateOwner(gate) : null, logbook: project.key,
+    return { kind: "gate", ...(gate.kind === DESIGN_GATE && { design: true }), key: `${project.key}/${gate.id}`, text: gate.kind === "replace" ? OLD_TAKEOVER : [...gateLines(gate, graph.milestones), ...lost].join(LINE), recommendation: gate.kind !== "replace" && gate.recommendation || null, gateId: gate.id, options: optionsOf(gate), digest: gateDigest(gate), owner: shared ? gateOwner(gate) : null, logbook: project.key,
       breakdown: breakdown ? { key: `${project.key}/${breakdown}`, id: breakdown, name } : null };
   });
   const milestoneOf = gate => { const { breakdown } = gateGraph(gate, graph); return breakdown && `${project.key}/${breakdown}`; };
@@ -399,9 +399,10 @@ function holderOf(project, task, label) {
   return { shared: true, owner, who: String(owner?.provider ?? "").toLowerCase(), holder: owner ? owner.label : "Unclaimed" };
 }
 
+const OLD_TAKEOVER = "An older sage asked to move this task to another chief. An answer only closes the question and moves nothing. To move the task, tell any chat to take it.";
 function unknownChief(task, runs, label) {
   const run = task.chief && !ENDED.includes(task.state) ? runs.find(run => run.status === "running" && run.chief === task.chief && run.clock.stale) : null;
-  return run ? { kind: "chief-unknown", text: `The owning chief, ${label(task.chief)}, may have stopped: ${run.id} shows no change for over 24 h.`, recommendation: `if its session stopped and you did not ask to wait, a free session may take the task: sage pickup. Or say so in any chat: Take ${task.id} now.` } : null;
+  return run ? { kind: "chief-unknown", text: `The owning chief, ${label(task.chief)}, may have stopped: ${run.id} shows no change for over 24 h.`, recommendation: "if its session stopped and you did not ask to wait, a free session may take the task: sage pickup. To move it now, tell any chat to take it." } : null;
 }
 
 const title = value => String(value ?? "").charAt(0).toUpperCase() + String(value ?? "").slice(1);

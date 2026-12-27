@@ -77,7 +77,7 @@ const lostText = milestone => `${!milestone.gate ? "it names no breakdown questi
 const joined = lines => lines.reduce((text, line) => text ? `${text}${text.endsWith(":") ? " " : " · "}${line}` : line, "");
 function askText(model, task, reason) {
   const gate = reason.kind === "gate" && task.gates.find(row => row.id === reason.gateId);
-  if (!gate) return { text: ownText(task, reason.text), lost: [] };
+  if (!gate || gate.kind === "replace") return { text: ownText(task, reason.text), lost: [] };
   const lost = (model.milestones ?? []).filter(milestone => milestone.state === "lost" && milestone.gate === gate.id && milestone.project === task.project);
   const question = reason.breakdown ? joined(String(gate.question ?? "").split(LINE).map(plain).filter(Boolean)) : plain(gate.question);
   return { text: joined([question, ...lost.map(milestone => `${cut(milestone.name || "Its milestone")}: ${lostText(milestone)}`)]), lost };
@@ -150,7 +150,7 @@ export function renderBoardText(model, { port = BOARD_PORT } = {}) {
       ...order.filter(item => item.reason.breakdown).flatMap(item => needLines(model, item.task, item.reason, ref)),
       ...(model.milestoneNeeds ?? []).filter(mine).map(need => problemLine(model, need, ref)),
       ...order.filter(item => !item.reason.breakdown).flatMap(item => needLines(model, item.task, item.reason, ref)),
-      ...stopped.map(chief => (ref([chief.key, chief.id]), `- ${chief.named ? `The chief ${plain(chief.name)}` : `A ${chiefName(null, chief.provider) || "sage"} chief`} stopped at ${localTime(stoppedAt(chief)).time} with ${plural(chief.tasks, "open task")}. ${chief.tasks === 1 ? "It stays open until a free session takes it. To move it" : "They stay open until a free session takes each one. To move one"} now, tell any chat to take it.`)),
+      ...stopped.map(chief => (ref([chief.key, chief.id]), `- ${chief.named ? `The chief ${plain(chief.name)}` : `A ${chiefName(null, chief.provider) || "sage"} chief`} stopped at ${localTime(stoppedAt(chief)).time} with ${plural(chief.tasks, "open task")}. ${chief.tasks === 1 ? "A free session may take it, unless it waits for your word. To move it" : "A free session may take each one that does not wait for your word. To move one"} now, tell any chat to take it.`)),
     ];
     const shown = model.shown.filter(mine);
     const moving = shown.filter(isMoving).sort((a, b) => b.agents.some(agent => !agent.stale) - a.agents.some(agent => !agent.stale));

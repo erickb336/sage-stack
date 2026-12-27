@@ -113,7 +113,7 @@ test("a shared project shows once, named from its bindings.tsv row, with its old
   assert.ok(!model.needsOwner.some(item => item.id === "T324"));
   assert.deepEqual(["T321", "T319", "T322"].map(id => card(model, id).runs.map(run => [run.id, run.provider])),
     [[["R407", "Claude"], ["R420", "Claude"]], [["R412", "Codex"]], [["R430", null]]]);
-  assert.match(renderBoardText(model), /Recommended: approve\./);
+  assert.match(renderBoardText(model), /An answer only closes the question and moves nothing\./);
   assert.match(renderTaskText(card(model, "T319")), /R412 Codex · designer · in progress/);
   const damaged = world(t, { bindings: "root\tfolder\n/x\ty\n" }), broken = readBoardSources(damaged.sources, { now: NOW }).find(source => source.id === "shared").projects.find(project => project.key === `shared/${FOLDER}`);
   assert.deepEqual(broken.diagnostics, ["bindings: damaged table"]);
@@ -129,17 +129,18 @@ test("F-T1182-3: a left-over offer of an older sage shows no offer cell and no a
   assert.doesNotMatch(JSON.stringify(boardOverview(model)), /accepts|can accept|Offered to/, "the board in the browser");
 });
 
-test("Needs you: an open takeover gate of an older sage asks its question in its own words, and a stale run of the owning chief says that the chief may have stopped (G103 default)", t => {
+test("Needs you: an open takeover gate of an older sage says that its answer moves nothing, and how to move the task, and a stale run of the owning chief says that the chief may have stopped (G103 default)", t => {
   const model = modelOf(world(t).sources);
   const replace = card(model, "T320").reasons, unknown = card(model, "T319").reasons;
-  assert.deepEqual(replace.map(reason => reason.text), [oldTakeover({ from: "C1", to: "C2", tasks: ["T320"], runs: ["R410 (lead)", "R411 (implementer)"] })]);
-  assert.deepEqual(unknown.map(reason => [reason.kind, reason.text, reason.recommendation]), [["chief-unknown", "The owning chief, Codex · C2, may have stopped: R412 shows no change for over 24 h.", "if its session stopped and you did not ask to wait, a free session may take the task: sage pickup. Or say so in any chat: Take T319 now."]]);
+  assert.deepEqual(replace.map(reason => reason.text), ["An older sage asked to move this task to another chief. An answer only closes the question and moves nothing. To move the task, tell any chat to take it."]);
+  assert.deepEqual(replace.map(reason => [reason.recommendation, reason.options]), [[null, ["approve", "decline"]]]);
+  assert.deepEqual(unknown.map(reason => [reason.kind, reason.text, reason.recommendation]), [["chief-unknown", "The owning chief, Codex · C2, may have stopped: R412 shows no change for over 24 h.", "if its session stopped and you did not ask to wait, a free session may take the task: sage pickup. To move it now, tell any chat to take it."]]);
   assert.deepEqual(card(model, "T326").reasons, []);
   const lantern = model.projects.find(project => project.name === "lantern");
   assert.deepEqual(model.needsOwner.filter(item => item.group === lantern.key).map(item => item.id).sort(), ["T319", "T320"]);
   assert.equal(lantern.needsOwner, 2);
   const text = renderBoardText(model);
-  assert.match(text, /\. Hand the task "x" to another chief\? Approve: that chief owns the work\. /);
+  assert.match(text, /\. An older sage asked to move this task to another chief\. An answer only closes the question and moves nothing\. To move the task, tell any chat to take it\.\n  Options: 1 approve · 2 decline\.\n(?!  Recommended)/);
   assert.match(text, /[.…] The owning chief, Codex · C2, may have stopped: its run shows no change for over 24 h\.\n/);
   assert.match(text.split("\n").at(-1), /^Ref: .*\bshared\/lantern-4be1a2\/G7\b/);
 });
