@@ -304,36 +304,34 @@ test("T1666: a held task records a true merge in one command, with no number bef
   }
 });
 
-for (const how of ["a merge commit", "a squash", "a fast-forward"]) for (const fetched of [true, false]) test(`T1666: a checked head keeps its true line after ${how} that the checkout ${fetched ? "has" : "does not have"}`, (t) => {
-  for (const kind of ["docs-only", "carried"]) {
-    const w = world(t), id = w.task("verifying", { branch: "sage/t1" });
-    w.commit("base.mjs");
-    w.git("update-ref", "refs/remotes/origin/main", "HEAD");
-    w.git("switch", "-q", "-c", "sage/t1");
-    let head = w.commit(kind === "docs-only" ? "README.md" : "app.mjs");
-    const reviewed = head;
-    if (kind === "carried") {
-      w.git("switch", "-q", "main");
-      w.commit("other.mjs");
-      w.git("update-ref", "refs/remotes/origin/main", "HEAD");
-      w.git("switch", "-q", "sage/t1");
-      w.git("merge", "-q", "--no-ff", "-m", "main", "main");
-      head = w.git("rev-parse", "HEAD");
-      for (const clean of ["review-clean", "qa-pass"]) w.as("verdict", id, "--sha", reviewed, "--kind", clean, "--cycle", "1", "--pr", "7");
-    }
-    w.as("verdict", id, "--sha", head, "--kind", "checks-pass", "--cycle", "1", "--pr", "7");
-    w.pull(7, { state: "open", merged: null, head });
-    assert.match(w.as("merge-check", "--sha", head), /^T1 may merge/, kind);
+for (const kind of ["docs-only", "carried"]) for (const how of ["a merge commit", "a squash", "a fast-forward"]) for (const fetched of [true, false]) test(`T1666: a ${kind} head that passed keeps its true line after ${how} that the checkout ${fetched ? "has" : "does not have"}`, (t) => {
+  const w = world(t), id = w.task("verifying", { branch: "sage/t1" });
+  w.commit("base.mjs");
+  w.git("update-ref", "refs/remotes/origin/main", "HEAD");
+  w.git("switch", "-q", "-c", "sage/t1");
+  let head = w.commit(kind === "docs-only" ? "README.md" : "app.mjs");
+  const reviewed = head;
+  if (kind === "carried") {
     w.git("switch", "-q", "main");
-    if (how === "a squash") { w.git("merge", "-q", "--squash", "sage/t1"); w.git("commit", "-q", "-m", "squash"); }
-    else w.git("merge", "-q", ...(how === "a fast-forward" ? ["--ff-only"] : ["--no-ff", "-m", "merge"]), "sage/t1");
-    const commit = fetched ? w.git("rev-parse", "HEAD") : COMMIT;
-    if (fetched) { w.commit("later.mjs"); w.git("update-ref", "refs/remotes/origin/main", "HEAD"); }
-    w.pull(7, { head, commit });
-    w.as("task", id, "set", "state=merged");
-    if (how === "a fast-forward" && fetched) assert.match(w.history(id)[0], /^Merged outside sage: .* 0 clean cycles for that head\. Sage did not check this merge\.$/, "no commit shows the main before a fast-forward");
-    else assert.deepEqual(w.history(id), [`PR 7 was merged on GitHub by sample-owner at ${WHEN}, as merge commit ${commit} of head ${head}. ${id} was verifying, and ${kind === "docs-only" ? "its route needs no review of that head" : "sage has 1 clean cycle for that head"}.`], kind);
+    w.commit("other.mjs");
+    w.git("update-ref", "refs/remotes/origin/main", "HEAD");
+    w.git("switch", "-q", "sage/t1");
+    w.git("merge", "-q", "--no-ff", "-m", "main", "main");
+    head = w.git("rev-parse", "HEAD");
+    for (const clean of ["review-clean", "qa-pass"]) w.as("verdict", id, "--sha", reviewed, "--kind", clean, "--cycle", "1", "--pr", "7");
   }
+  w.as("verdict", id, "--sha", head, "--kind", "checks-pass", "--cycle", "1", "--pr", "7");
+  w.pull(7, { state: "open", merged: null, head });
+  assert.match(w.as("merge-check", "--sha", head), /^T1 may merge/, kind);
+  w.git("switch", "-q", "main");
+  if (how === "a squash") { w.git("merge", "-q", "--squash", "sage/t1"); w.git("commit", "-q", "-m", "squash"); }
+  else w.git("merge", "-q", ...(how === "a fast-forward" ? ["--ff-only"] : ["--no-ff", "-m", "merge"]), "sage/t1");
+  const commit = fetched ? w.git("rev-parse", "HEAD") : COMMIT;
+  if (fetched) { w.commit("later.mjs"); w.git("update-ref", "refs/remotes/origin/main", "HEAD"); }
+  w.pull(7, { head, commit });
+  w.as("task", id, "set", "state=merged");
+  if (how === "a fast-forward" && fetched) assert.match(w.history(id)[0], /^Merged outside sage: .* 0 clean cycles for that head\. Sage did not check this merge\.$/, "no commit shows the main before a fast-forward");
+  else assert.deepEqual(w.history(id), [`PR 7 was merged on GitHub by sample-owner at ${WHEN}, as merge commit ${commit} of head ${head}. ${id} was verifying, and ${kind === "docs-only" ? "its route needs no review of that head" : "sage has 1 clean cycle for that head"}.`], kind);
 });
 
 test("T1666: a new number on a merged task goes through the same checks, and ends no question; the same number changes nothing", (t) => {
