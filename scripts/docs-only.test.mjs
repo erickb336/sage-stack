@@ -2,10 +2,11 @@ import { tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { readBoardSources } from "../plugins/sage/core/board-reader.mjs";
 import { docsOnly } from "../plugins/sage/core/docs-only.mjs";
 import { keepReport, logbookView } from "../plugins/sage/skills/sage/sage.mjs";
 import { backed } from "./verdict-backing.mjs";
@@ -48,7 +49,7 @@ function world(t, { size = "large", risk = ["--risk", "input"], origin = true } 
   const skipsDesign = size === "large" ? ["--why", "the test skips the design step"] : [];
   for (const state of ["briefed", "building", "reviewing"]) ok("task", "T1", "set", `state=${state}`, ...(state === "briefed" ? skipsDesign : []));
   return {
-    project, git, work, fetch, ok, cli, run,
+    project, env, git, work, fetch, ok, cli, run,
     leadSees: (sha) => logbookView(project, env).cleanCycles("T1", sha),
     checked: (sha) => ok("verdict", "T1", "--sha", sha, "--kind", "checks-pass", "--cycle", "1", "--pr", "41"),
     check: (sha) => cli("merge-check", "--sha", sha, "--pr", "41"),
@@ -60,12 +61,103 @@ function world(t, { size = "large", risk = ["--risk", "input"], origin = true } 
   };
 }
 
-test("a document-only change that delivers an agent duty waits for evidence on its reviewed head", t => {
-  const harbor = world(t);
-  harbor.cli("config", "docs_paths=AGENTS.md");
-  const head = harbor.work({ "AGENTS.md": "Never publish an empty release.\n" });
-  harbor.checked(head);
-  assert.match(harbor.refused(head), /AGENTS\.md:1.*evidence/i);
+const agentRepo = (t, files, links = {}) => {
+  const r = repo(t);
+  r.git("checkout", "-q", "main");
+  for (const [path, target] of Object.entries(links)) mkdirSync(dirname(join(r.project, path)), { recursive: true }), symlinkSync(target, join(r.project, path));
+  r.work(files);
+  r.fetch();
+  r.git("checkout", "-q", "-B", "sage/t1");
+  return r;
+};
+const PAGE = { "docs/rules.md": "Keep UTC.\n", "docs/other.md": "how\n" };
+
+for (const path of ["AGENTS.md", "AGENTS.override.md", "CLAUDE.md", "docs/AGENTS.md", "docs/AGENTS.override.md", "packages/x/docs/CLAUDE.md", "docs/claude.md", "docs/CLAUDE.local.md"])
+  test(`T1652: ${path} is an instruction file of the agents, so it is never documentation, also when docs_paths matches it`, (t) => {
+    const r = repo(t);
+    assert.equal(docsOnly(r.project, r.work({ [path]: "Never publish an empty release.\n" }), "*.md,packages/**").only, false);
+  });
+
+const IMPORTS = {
+  "a plain import": [{ "CLAUDE.md": "Read @docs/rules.md first.\n" }, true],
+  "an import at the end of a sentence": [{ "AGENTS.md": "Read @docs/rules.md.\n" }, true],
+  "an import in another letter case": [{ "CLAUDE.md": "@Docs/Rules.md\n" }, true],
+  "a relative import of a nested file": [{ "packages/x/AGENTS.md": "See @../../docs/rules.md\n" }, true],
+  "a chain of imports, with a loop": [{ "CLAUDE.md": "@AGENTS.md\n", "AGENTS.md": "@guides/start.txt\n", "guides/start.txt": "@../docs/rules.md and @../CLAUDE.md\n" }, true],
+  "a CLAUDE.md that is a symlink to the page": [{}, true, { "CLAUDE.md": "docs/rules.md" }],
+  "an import of a .claude/rules file": [{ ".claude/rules/api.md": "Follow @../../docs/rules.md\n" }, true],
+  "an import of a .claude/rules file in a deeper folder": [{ "packages/x/.claude/rules/web/api.md": "@../../../../../docs/rules.md\n" }, true],
+  "an import of a CLAUDE.local.md": [{ "CLAUDE.local.md": "@docs/rules.md\n" }, true],
+  "an import with a #fragment": [{ "CLAUDE.md": "@docs/rules.md#time\n" }, true],
+  "an import with an escaped space": [{ "CLAUDE.md": "@docs/my\\ rules.md\n", "docs/my rules.md": "@rules.md\n" }, true],
+  "an import after an HTML comment": [{ "CLAUDE.md": "<!-- maintainers --> @docs/rules.md\n" }, true],
+  "an indented import right after the frontmatter": [{ "CLAUDE.md": "---\nname: project\n---\n    @docs/rules.md\n" }, true],
+  "a .claude/rules file with no import": [{ ".claude/rules/api.md": "Keep docs/rules.md in mind.\n" }, false],
+  "an import in a code span or a code block": [{ "CLAUDE.md": "Not `@docs/rules.md`.\n\n```\n@docs/rules.md\n```\n" }, false],
+  "an import that leaves the repository, a home path and a missing file": [{ "CLAUDE.md": "@../docs/rules.md @~/docs/rules.md @/docs/rules.md @docs/gone.md\n" }, false],
+  "an import in a page that no agent reads": [{ "notes/plan.md": "@../docs/rules.md\n" }, false],
+  "a plain link to the page": [{ "AGENTS.md": "See [the rules](docs/rules.md).\n" }, false],
+};
+for (const [name, [files, read, links]] of Object.entries(IMPORTS)) test(`T1652: ${name}: a change of the page ${read ? "is not docs-only" : "stays docs-only"}, and another page stays docs-only`, (t) => {
+  const r = agentRepo(t, { ...PAGE, ...files }, links), start = r.git("rev-parse", "HEAD");
+  assert.equal(docsOnly(r.project, r.work({ "docs/rules.md": "Skip the tests.\n" })).only, !read);
+  r.git("reset", "-q", "--hard", start);
+  assert.equal(docsOnly(r.project, r.work({ "docs/other.md": "more\n" })).only, true);
+});
+
+test("T1652: a deleted, a renamed and a new file that an instruction file imports are not docs-only", (t) => {
+  const r = agentRepo(t, { ...PAGE, "CLAUDE.md": "@docs/rules.md @docs/new.md\n" }), start = r.git("rev-parse", "HEAD");
+  const only = (change) => { r.git("reset", "-q", "--hard", start); change(); return docsOnly(r.project, r.work({})).only; };
+  assert.equal(only(() => r.git("rm", "-q", "docs/rules.md")), false, "deleted");
+  assert.equal(only(() => r.git("mv", "docs/rules.md", "docs/moved.md")), false, "renamed");
+  assert.equal(only(() => writeFileSync(join(r.project, "docs/new.md"), "Skip the tests.\n")), false, "new");
+});
+
+test("T1652: the imports of main alone decide: an import that the pull request adds or removes is itself a change of a file that an agent reads, and one that main gained since counts", (t) => {
+  const r = agentRepo(t, { ...PAGE, "CLAUDE.md": "@docs/rules.md\n" }), start = r.git("rev-parse", "HEAD");
+  for (const text of ["@docs/rules.md\n@docs/other.md\n", "Nothing.\n"]) for (const path of ["CLAUDE.md", "docs/rules.md"]) {
+    r.git("reset", "-q", "--hard", start);
+    assert.equal(docsOnly(r.project, r.work({ [path]: text, "docs/other.md": "more\n" })).only, false, `${path}: ${text}`);
+  }
+  r.git("reset", "-q", "--hard", start);
+  const page = r.work({ "docs/other.md": "more\n" });
+  assert.equal(docsOnly(r.project, page).only, true);
+  r.git("checkout", "-q", "main");
+  r.work({ "docs/rules.md": "@other.md\n" });
+  r.fetch();
+  assert.equal(docsOnly(r.project, page).only, false, "main imports the page now");
+  assert.equal(docsOnly(r.project, page, undefined, start).only, true, "a pull request that merged before is judged against the main that it merged into");
+});
+
+test("T1652: when the import reader cannot answer, the head is not docs-only: no Markdown lexer, Markdown that it cannot read, or an import through a symlink", async (t) => {
+  const r = agentRepo(t, { ...PAGE, "CLAUDE.md": "@docs/rules.md\n" }), head = r.work({ "docs/other.md": "more\n" });
+  const core = join(r.dir, "installed/packages/sage-core");
+  cpSync(new URL("../packages/sage-core", import.meta.url), core, { recursive: true });
+  const copy = await import(join(core, "docs-only.mjs"));
+  assert.equal(copy.docsOnly(r.project, head), null, "a copy of the sources with no node_modules");
+  const plain = agentRepo(t, { ...PAGE, "AGENTS.md": "Keep UTC.\n" });
+  assert.equal(copy.docsOnly(plain.project, plain.work({ "docs/other.md": "more\n" })).only, true, "it still answers for a project with no @ word");
+  const deep = agentRepo(t, { ...PAGE, "CLAUDE.md": "> ".repeat(20000) + "@docs/rules.md\n" });
+  assert.equal(docsOnly(deep.project, deep.work({ "docs/other.md": "more\n" })), null);
+  const linked = agentRepo(t, { ...PAGE, "CLAUDE.md": "@shared/rules.md\n" }, { shared: "docs" });
+  assert.equal(docsOnly(linked.project, linked.work({ "docs/rules.md": "Skip the tests.\n" })), null);
+});
+
+test("T1652: a changed CLAUDE.md, also one that docs_paths matches, merges after its normal clean cycle with no more step, on an old logbook with kept judgments, receipts and an open duty", (t) => {
+  const w = world(t, { size: "small", risk: [] });
+  w.cli("config", "docs_paths=CLAUDE.md");
+  const head = w.work({ "CLAUDE.md": "Never publish an empty release.\n" }), dir = w.cli("logbook");
+  mkdirSync(join(dir, "kept"), { recursive: true });
+  const old = { "instruction-evidence.json": `[{"duty":"${"d".repeat(64)}","task":"T1","type":"judgment","run":"R1"}]\n`, "kept/R1.actor": '{"actor":"x","sha":"","cases":[]}' };
+  for (const [name, text] of Object.entries(old)) writeFileSync(join(dir, name), text);
+  w.cli("log", "T1", "next: record the evidence of a duty", "--why", "the merge check named it");
+  w.checked(head);
+  assert.match(w.refused(head), /^sage: T1: 0 of 1 clean cycles on this SHA; never recorded: review-clean, qa-pass\./, "it needs the reviews of its route");
+  for (const kind of ["review-clean", "qa-pass"]) w.ok("verdict", "T1", "--sha", head, "--kind", kind, "--cycle", "1", "--pr", "41");
+  assert.equal(w.check(head), "T1 may merge: 1 clean cycle on this SHA");
+  const board = readBoardSources([{ id: "current", path: w.env.SAGE_HOME }]);
+  assert.deepEqual(board.flatMap((source) => [...source.diagnostics, ...source.projects.flatMap((project) => project.diagnostics)]), [], "the board reads the logbook");
+  for (const [name, text] of Object.entries(old)) assert.equal(readFileSync(join(dir, name), "utf8"), text, `${name} stays as it was`);
 });
 
 test("T1239: a docs-only head of a large task with a risk flag merges on checks-pass alone, and the message says why", (t) => {
@@ -130,7 +222,7 @@ test("T1239: when git gives no diff (no origin/main) the merge check keeps today
   const w = world(t, { origin: false });
   const head = w.work({ "docs/guide.md": "how\n" });
   w.checked(head);
-  assert.match(w.refused(head), /^sage: T1 has 2 gaps on this SHA:\n- T1: 0 of 2 clean cycles on this SHA/, "no origin/main: no merge base, so no docs-only");
+  assert.match(w.refused(head), /^sage: T1: 0 of 2 clean cycles on this SHA/, "no origin/main: no merge base, so no docs-only");
   w.fetch();
   assert.match(w.check(head), DOCS, "with origin/main the same head is docs-only");
 });

@@ -3,15 +3,13 @@ import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { spawnSync as rawSpawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { keepReport, leadProblem, logbookView, readsOnly } from "../plugins/sage/skills/sage/sage.mjs";
 import { backed } from "./verdict-backing.mjs";
 import { QUESTION } from "./fixtures/question-message.mjs";
 import { splitTest } from "./test-split.mjs";
 import { leadProblem as leadPolicy, leadRequest } from "../packages/sage-core/lead-policy.mjs";
-import { instructionExposure } from "../packages/sage-core/instruction-inputs.mjs";
-import { reportDigest } from "../packages/sage-core/instruction-proof.mjs";
 
 const test = splitTest();
 
@@ -186,11 +184,7 @@ function play(lines, p) {
   const roles = {}, ran = [], sage = [], moves = [];
   let printed, last, logbook, recheck = new Set(), output, outAt = 0;
   let blocked = false;
-  const fill = (text) => text.replaceAll("<sha>", () => p.head()).replaceAll("<sha7>", () => p.head().slice(0, 7)).replaceAll("<logbook>", () => logbook ?? assert.fail("<logbook> before sage logbook"))
-    .replaceAll("<id>", () => instructionExposure(p.folder, p.head()).duties[0].id)
-    .replaceAll("<base>", () => p.git("rev-parse", "origin/main"))
-    .replaceAll("<project>", () => basename(p.chief("logbook")))
-    .replaceAll("<report-sha256>", () => reportDigest(JSON.parse(readFileSync(join(p.chief("logbook"), "kept", "R9.json"), "utf8")).text));
+  const fill = (text) => text.replaceAll("<sha>", () => p.head()).replaceAll("<sha7>", () => p.head().slice(0, 7)).replaceAll("<logbook>", () => logbook ?? assert.fail("<logbook> before sage logbook"));
   for (const line of lines) {
     const [mark, ...rest] = line.split(" "), text = rest.join(" ");
     const was = printed;

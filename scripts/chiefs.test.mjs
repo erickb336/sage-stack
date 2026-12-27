@@ -1064,7 +1064,7 @@ test("T928: one lead policy in core: a lead's write to another task, a command o
   for (const [words, name, input, reason] of [
     [["round", "T2"], "round", { task: "T2" }, "T2 is not of T1, and a lead records only its own task. Report to your chief what T2 needs."],
     [["gate", "add", "--message", QUESTION, "T1", "--question", "q", "--options", "a|b", "--recommend", "a"], "gate_add", { message: QUESTION, task: "T1", question: "q", options: "a|b", recommend: "a" },
-      '"gate add" is not on a lead\'s list. A lead records only its own task, with run add, run done, finding add, finding close, finding triage, verdict, evidence, lint, round, pages, and task set of state, branch, pr. Put what else the logbook needs in your report.'],
+      '"gate add" is not on a lead\'s list. A lead records only its own task, with run add, run done, finding add, finding close, finding triage, verdict, lint, round, pages, and task set of state, branch, pr. Put what else the logbook needs in your report.'],
     [["task", "T1", "set", "state=verified"], "task_set", { task: "T1", fields: { state: "verified" } }, "T1 is briefed: a lead moves it only to building."],
   ]) {
     for (const [provider, tool] of [["Claude", claude], ["Codex", codex]]) {

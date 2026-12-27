@@ -62,7 +62,7 @@ function Banner({ read, project, now }) {
 
 function useHeld(waiting) {
   const [held, setHeld] = useState(true);
-  useEffect(() => { const timer = setTimeout(() => setHeld(false), BLANK_UNTIL_MODEL_MS); return () => clearTimeout(timer); }, []);
+  useEffect(() => { if (!waiting) return; const timer = setTimeout(() => setHeld(false), BLANK_UNTIL_MODEL_MS); return () => clearTimeout(timer); }, [waiting]);
   return held && waiting;
 }
 

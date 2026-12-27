@@ -1,10 +1,8 @@
 import { docsOnly } from "./docs-only.mjs";
-import { instructionExposure } from "./instruction-inputs.mjs";
 import { lintBase } from "./lint.mjs";
 import { defaultBranch, mergedTree, NO_DEFAULT_BRANCH, readLocalGit } from "./local-git.mjs";
 
 export const CHECKOUT_FACTS = {
-  instructions: instructionExposure,
   lint(checkout) {
     try {
       const at = lintBase(checkout);
@@ -13,13 +11,7 @@ export const CHECKOUT_FACTS = {
       return { error: e?.code ?? (typeof e?.status === "number" ? `git exit ${e.status}` : e?.message ?? String(e)) };
     }
   },
-  docs: (checkout, sha, docsPaths) => docsOnly(checkout, sha, docsPaths ?? undefined),
-  mainMoves(checkout, from, to) {
-    try {
-      readLocalGit(checkout, ["merge-base", "--is-ancestor", from, to]);
-      return readLocalGit(checkout, ["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-z", from, to, "--"]).toString().split("\0").filter(Boolean);
-    } catch { return null; }
-  },
+  docs: (checkout, sha, docsPaths, mergedInto) => docsOnly(checkout, sha, docsPaths ?? undefined, mergedInto ?? undefined),
   carry(checkout, from, head, found) {
     try {
       return cleanMergesOfMain(checkout, from, head, new Set(found));

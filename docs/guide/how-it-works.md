@@ -118,7 +118,6 @@ A builder is a lead that builds its task itself, with no implementer. A fresh co
 - **What the lead's brief says:** that this is the builder trial. Without these words, the lead starts an implementer, also on a marked task. The brief also gives the text for the code reviewer and for QA, which the builder copies word for word.
 - **To take the mark off:** the same line with `arm base`.
 - **What the mark allows:** the lead changes files only in a linked worktree on its task's branch, and in its run's scratch folder.
-- **When an instruction text changed** (for example `AGENTS.md` or a skill): the chief records its evidence with `sage evidence`, after the builder's run is done (`sage run done`). The builder's report names each changed duty and the review run for it.
 - **Where it works:** in Claude Code, on a [shared logbook](shared-logbooks.md).
 
 ### The look check
@@ -264,9 +263,11 @@ A task that sage frames itself, such as the follow-up task of a finding, has no 
 
 A tiny task's route is only the build: it has no review and no QA, so it has no cycle. It is clean when its checks pass on its commit.
 
-A **docs-only** pull request can omit the usual review cycles after its checks pass. A new duty that an agent receives still needs evidence, and a check that the chief added later must still be clean. A later commit that changes another file brings the cycles back.
+A **docs-only** pull request can omit the usual review cycles after its checks pass. A check that the chief added later must still be clean. A later commit that changes another file brings the cycles back.
 
-Documentation is a Markdown or picture file under a `docs` folder, or a README, CHANGELOG, LICENSE or CONTRIBUTING file, never executable and outside dot folders such as `.github`. Code, config and `.txt` files under `docs`, and skill, agent and principle files, are not documentation: skills, agents and principles steer agents. See [Docs-only pull requests](autopilot.md#what-a-merge-needs).
+Documentation is a Markdown or picture file under a `docs` folder, or a README, CHANGELOG, LICENSE or CONTRIBUTING file, never executable and outside dot folders such as `.github`. Code, config and `.txt` files under `docs`, and skill, agent and principle files, are not documentation: skills, agents and principles steer agents.
+
+An instruction file of the agents (`AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`, `CLAUDE.local.md` or a `.claude/rules` file) and a file that one of them imports with `@` steer agents too. A pull request that changes one is not docs-only, also in a `docs` folder, so it needs the reviews of its task's route. See [Docs-only pull requests](autopilot.md#what-a-merge-needs).
 
 A risk flag adds the security review, and then a tiny task needs 2 clean cycles too. An arena adds the code review, and then a tiny task needs 1 clean cycle of that review, with no QA.
 

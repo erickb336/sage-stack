@@ -119,18 +119,22 @@ In *Naruto*, a sage stays still to gather natural energy, and sees more than in 
 
 ## The board
 
-The board shows the work of every chief, in the chat and in a browser on your Mac. Send `show board` in a chief's chat: you get a short digest, and a link that opens the board and pairs the browser. A paired browser can answer questions; until you pair, the board only reads.
+On your Mac, the board shows what your agents do in all your projects. Send `show board` in a chief's chat and click the link, which also pairs your browser; an unpaired one only reads. Watch the [tour](docs/assets/board-tour.mp4) (50 seconds, sample data) or read the [guide](docs/guide/board.md).
 
-<img alt="The board, with SAMPLE DATA: your work now, a question with its answer buttons, and what you got today." src="docs/assets/board-light.png#gh-light-mode-only" width="100%">
-<img alt="The board, with SAMPLE DATA: your work now, a question with its answer buttons, and what you got today." src="docs/assets/board-dark.png#gh-dark-mode-only" width="100%">
+### What needs you?
+The question that holds up the work, with the next step and cost of each answer. One click answers it.
 
-**Questions**\
-Each question shows its answers, the cost of each and the chief's pick.
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/board-needs.png"><img alt="A question with SAMPLE DATA, and the cost of each answer." src="docs/assets/board-needs-light.png" width="560"></picture>
 
-<img alt="The page Needs you, with SAMPLE DATA: two answers, the cost of each and the chief's pick." src="docs/assets/board-question-light.png#gh-light-mode-only" width="100%">
-<img alt="The page Needs you, with SAMPLE DATA: two answers, the cost of each and the chief's pick." src="docs/assets/board-question.png#gh-dark-mode-only" width="100%">
+### What moves, and when is it done?
+Grey plans, blue builds, pink reviews, and amber waits for you. Stripes after "now" are the likely finish: a range from past tasks, not a promise.
 
-Also on the board: where each task is and why it waits, as a board and as a list; each chief, its leads and their helpers at work; and the pages that the agents made. Watch the [full tour of the board](docs/assets/board-tour.mp4) (MP4, 48 seconds, sample data), or read the [board guide](docs/guide/board.md).
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/board-moves.png"><img alt="Time lines with SAMPLE DATA: two tasks wait for you, three have a likely finish." src="docs/assets/board-moves-light.png" width="560"></picture>
+
+### Where is a task, and why does it wait?
+Its card says what it waits for: your answer, another task or an agent.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/board-where.png"><img alt="Three columns with SAMPLE DATA: tasks, and why they wait." src="docs/assets/board-where-light.png" width="560"></picture>
 
 ## Learn more
 

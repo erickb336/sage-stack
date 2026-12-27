@@ -315,7 +315,7 @@ test("T1429: sage stable prints the target; stable move moves a bare remote's st
   assert.match(side.stderr, /is not in main's history, so it cannot move forward on main/);
 });
 
-test("T1429 (F-T1429-78): two reviewed pull requests that change the same lines both pass stable, by a squash or by a merge commit, and a new instruction with no instruction evidence still holds it: each head is judged against the main that it merged into", (t) => {
+test("T1429 (F-T1429-78): two reviewed pull requests that change the same lines both pass stable, by a squash or by a merge commit, and so does a docs-only page that a later pull request imports (T1652): each head is judged against the main that it merged into", (t) => {
   for (const how of ["squash", "merge commit"]) {
     const w = world(t);
     w.land("a shared file", { "shared.txt": "zero\n" });
@@ -342,11 +342,13 @@ test("T1429 (F-T1429-78): two reviewed pull requests that change the same lines 
     w.clean(t2, h2, 2);
     const c2 = into(2, h2);
     assert.match(w.ok("stable"), new RegExp(`^target ${c2}: 2 commits forward`, "m"), `${how}: PR 1's head conflicts with today's main after a squash, but not with the main that it merged into`);
-    const t3 = w.task(), h3 = w.branch(3, { "AGENTS.md": "Always check the units.\n" });
-    w.clean(t3, h3, 3);
-    const c3 = into(3, h3), view = w.ok("stable");
-    assert.match(view, new RegExp(`^target ${c2}: 2 commits forward`, "m"), `${how}: today's main holds PR 3's new instruction already, so only the main before the merge shows it`);
-    assert.match(w.waits(view)[0], new RegExp(`^waits: ${c3.slice(0, 7)} PR 3: .*AGENTS\\.md.* needs instruction evidence`));
+    const t3 = w.task(), h3 = w.branch(3, { "README.md": "Always check the units.\n" });
+    w.clean(t3, h3, 3, ["checks-pass"]);
+    into(3, h3);
+    const t4 = w.task(), h4 = w.branch(4, { "AGENTS.md": "@README.md\n" });
+    w.clean(t4, h4, 4);
+    const c4 = into(4, h4);
+    assert.match(w.ok("stable"), new RegExp(`^target ${c4}: 4 commits forward`, "m"), `${how}: PR 3 was docs-only on the main before its merge`);
   }
 });
 

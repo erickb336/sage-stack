@@ -372,7 +372,7 @@ test("T1646: a new minute moves one value of each time line and draws no row, no
   for (const hash of ["#now", TIME, WEEK, ORDER, "#work", `${TIME}&open=${q(key("T2"))}`]) {
     const page = await open(t, f, { hash });
     await item(page, "T2").first().waitFor();
-    if (hash.includes("open")) await panel(page).locator(".ptime").waitFor();
+    if (hash.includes("open")) await panel(page).locator(".side-facts").waitFor();
     await f.server.idle(); await nextFrame(page);
     const start = await page.evaluate(() => {
       window.changed = [];
@@ -387,6 +387,15 @@ test("T1646: a new minute moves one value of each time line and draws no row, no
     assert.ok(changed.length <= 5, `${hash}: ${changed.length} changes`);
     if (before.length) assert.ok((await left())[0] > before[0], `${hash}: the line of now moves`);
   }
+});
+
+test("T1645: a page that shows its tasks draws nothing more when nothing changes", async t => {
+  const f = await board(t, "time"), page = await open(t, f, { hash: "#work" });
+  await item(page, "T2").first().waitFor();
+  await f.server.idle(); await nextFrame(page);
+  const commits = () => page.evaluate(() => window.boardCommits.length), drawn = await commits();
+  await page.waitForTimeout(1500);
+  assert.equal(await commits(), drawn);
 });
 
 test("T1646: at a new hour the time line moves on, also past midnight", async t => {

@@ -14,7 +14,7 @@ const REGISTERED = { [HOOK]: command("claude.json", "Stop") };
 
 function installRealHook(install) {
   copyFileSync(join(HOOKS, HOOK), join(install, "hooks", HOOK));
-  for (const part of ["agents", "core", "instruction-inputs"]) {
+  for (const part of ["agents", "core"]) {
     cpSync(join(HOOKS, "..", part), join(install, part), { recursive: true });
   }
 }

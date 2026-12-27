@@ -47,9 +47,7 @@ export const gitPaths = (project, args) => readLocalGit(project, args).toString(
 
 export const NO_DEFAULT_BRANCH = "the checkout records no default branch of origin (no origin/main and no origin/HEAD). Run git remote set-head origin --auto in the project's checkout, then check again";
 
-export const NO_BASE_BRANCH = base => `the checkout has no origin/${base}, the base branch of the pull request on GitHub. Run git fetch origin in the project's checkout, then check again`;
-
-export function defaultBranch(project, base) {
+export function defaultBranch(project) {
   const read = args => {
     try { return readLocalGit(project, args).toString().trim(); }
     catch (e) { if (typeof e?.status !== "number") throw e; return ""; }
@@ -58,11 +56,10 @@ export function defaultBranch(project, base) {
     const sha = ref.startsWith("refs/remotes/origin/") && read(["rev-parse", "--verify", "--quiet", "--end-of-options", ref + "^{commit}"]);
     return sha ? { name: ref.slice("refs/remotes/".length), sha } : null;
   };
-  if (base) return at("refs/remotes/origin/" + base);
   return at("refs/remotes/origin/main") ?? at(read(["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]));
 }
 
-export function mergedTree(project, ours, theirs, use, attributes = ours) {
+export function mergedTree(project, ours, theirs, use, attributes) {
   const write = mkdtempSync(join(tmpdir(), "sage-merge-tree-"));
   try {
     const objects = { write, read: readLocalGit(project, ["rev-parse", "--path-format=absolute", "--git-path", "objects"]).toString().trim() };
@@ -74,6 +71,6 @@ export function mergedTree(project, ours, theirs, use, attributes = ours) {
       if (e?.status === 129) return use({ oldGit: true });
       throw e;
     }
-    return use({ tree, git });
+    return use({ tree });
   } finally { rmSync(write, { recursive: true, force: true }); }
 }
