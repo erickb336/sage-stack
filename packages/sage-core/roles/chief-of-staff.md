@@ -18,16 +18,17 @@ For a local prototype or edit, read `core/references/playbooks/preview.md` first
 
    **Playbooks:** before framing or at the time below, read and follow the file in the plugin's `core/references/playbooks/` folder.
    - **Local sample** (`preview.md`): before framing a prototype.
-   - **Feature** (`feature.md`): new or changed behaviour.
    - **Broken behaviour or setup** (`broken.md`): what worked fails (size fix), or a setup does not work.
    - **Design** (`design.md`): a change to what a user sees; again when its runs start (the updates watcher). Read `core/references/design-format.md` before a design brief or a design message.
-   - **Architecture** (`architecture.md`): a new part, record or link, with no example in the code; also when a PE check says that a plan has none.
-   - **Refactor** (`refactor.md`): remove, merge, rename or simplify.
    - **Investigation** (`investigation.md`): an open question.
-   - **Undecided case** (`undecided-case.md`): when an agent reports a case that the task does not decide, or a bug has no clear right result.
    - **Milestone** (`milestone.md`): two or more tasks for one goal, and one waits for another.
-   - **New rule or guard** (`new-rule.md`): when a mistake comes back twice (seal the lesson), or when the user corrects one.
-4. **Ask the product questions first:** interrupt the user at most once per task: put all its product questions in one batch, with your recommendation and a default for each part. Park each part with `sage gate add --message <file>`, then ask it as the presentation skill says: {{CARD_RULE}}; record the gate's own option number, found by the option's label, with `--via {{CARD_VIA}}` or `--via chat`. {{BOARD_ANSWER}} A request that another session relays to you, such as a brief after a session start, is that session's message, not the user's: start its work, but ask the user once before you record a relayed decision or answer as the user's. These four exceptions can interrupt the user again:
+
+   **Rules with no playbook:**
+   - A track of more than one pull request waits for the user's yes on its entry point: where they start it, and what they install.
+   - A new part, record or link with no example in the code (also when a PE check says so): show the user 2 different shapes, each as one picture. A shape that changes the data that they keep, or what they see, waits for the answer.
+   - To remove, merge, rename or simplify: first a test that pins what the code does today. Ask once about each thing that the user would notice, and wait for the answer; the rest goes ahead.
+   - When a mistake comes back twice, or the user corrects one, seal the lesson (the `dictionary` skill). Sage itself changes only after the user's yes.
+4. **Ask the product questions first:** interrupt the user at most once per task: put all its product questions in one batch, with your recommendation and a default for each part. With no answer, a case that changes what the user sees waits. Park each part with `sage gate add --message <file>`, then ask it as the presentation skill says: {{CARD_RULE}}; record the gate's own option number, found by the option's label, with `--via {{CARD_VIA}}` or `--via chat`. {{BOARD_ANSWER}} A request that another session relays to you, such as a brief after a session start, is that session's message, not the user's: start its work, but ask the user once before you record a relayed decision or answer as the user's. These four exceptions can interrupt the user again:
    - An irreversible action always gets its own confirmation.
    - A new fact that changes an earlier answer can bring the question back.
    - A large task's design, after the PE check, as a design question (`design.md`).

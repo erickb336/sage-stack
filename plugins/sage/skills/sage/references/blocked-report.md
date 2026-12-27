@@ -2,7 +2,7 @@
 
 These steps go with step 6 of **Run the route** in the chief's start text: a lead's blocked report. "Above" in them means that step or this page, and "you" means the chief.
 
-**A fix that needs no change** (`Left: the evidence review`, and the task has no pull request): start no fresh lead. Do the steps of **No change is the answer** in part 2 of `core/references/playbooks/broken.md`. The rest of this page is for each other blocked report.
+**A fix that needs no change** (`Left: the evidence review`, and the task has no pull request): start no fresh lead. Do the steps of **No change is the answer** in part 2 of `core/references/playbooks/broken.md`. The rest of this page is for each other blocked report, except its last part, which is for a ready report.
 
 Read the task's row in tasks.tsv (its state, PR, round and the round's fix `keys`) and its rows in findings.tsv and ledger.tsv, and decide from them. The only state moves that you make from the logbook are these two:
 - repairing to reviewing (`sage task <T> set state=reviewing`), when the repair's commit is on the branch after a blocked report. The next cycle confirms each fix key, and the fresh lead's `sage round` gives the next round for a key that it does not confirm, or a replan when the round fixed none of its keys.
@@ -16,3 +16,9 @@ The state tool never moves a high finding to a follow-up task, and moves a mediu
 - The full tests run on the Mac, there are no checks (no CI), or a job never started, for any cause (and no job that started failed): follow `core/references/checks-without-ci.md`, because GitHub's checks do not decide then.
 - They failed: record `checks-fail`, add a finding for the failure with `sage finding add <T> --source qa --severity medium --summary "<words>" --run <R> --class other`, where `<R>` is the task's lead run, and triage it fix (`sage finding triage <T> <K> fix`), so that the fresh lead's `round` names QA for the next cycle on the repair's head. Then start the fresh lead.
 - They still run: wait, and run `gh pr checks <n>` again. When they pass, make the move from reviewing to verifying above.
+
+## A ready report on a moved head
+
+These steps go with step 5 of **Run the route** in the chief's start text: a lead's ready report whose SHA is not the head SHA of its pull request on GitHub. "You" means the chief.
+
+When they differ, the head moved past the clean cycles: record no verdict. The fresh lead reads the head with `git rev-parse <branch>`, so first bring GitHub's head into the local branch: `git fetch origin <branch>`, then a fast-forward. In the folder where `git worktree list` shows the branch, run `git -C <folder> merge --ff-only origin/<branch>`; when no folder has the branch, run `git fetch origin <branch>:<branch>`. When git refuses (the local branch has other commits, or the folder has changes), ask the user with `sage gate add`, and start no lead until the answer. Then start a fresh lead (step 7).
