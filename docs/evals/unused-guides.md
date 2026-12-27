@@ -2,7 +2,7 @@
 
 sage is a team of AI agents that build, review and test code changes. It ships many texts for them: principles, skills, playbooks and guides. This page is about one count of who reads them.
 
-Main point: **22 of the 117 texts were hardly ever opened, so sage now ships 95.** No agent starts with less than before, and each rule that waits for the owner's yes stays. The study also found an open question about first versions, in part 2.
+Main point: **22 of the 117 texts were hardly ever opened, so sage now ships 95.** No start text got shorter, and each rule that waits for the owner's yes stays. One chief reads less: the Codex chief no longer reads an index of principles (2,450 bytes, measured) when it enters sage mode. The study also found an open question about first versions, in part 2.
 
 | | |
 | --- | --- |
@@ -30,7 +30,7 @@ All counts are measured. "Opened" counts each agent or chief once for each text.
 
 | Texts | Who opened them in 30 days | What happened |
 | --- | --- | --- |
-| **13 principles** that no agent starts with | Claude: nobody. Codex: at most 1 agent and 4 chiefs for each one. | 9 are gone. 4 became 3 sentences in the builder's text, because past problems fit them. |
+| **13 principles** that no agent starts with | Claude: nobody. Codex: at most 1 agent and 4 chiefs for each one. Until 18 December, many Claude agents still got some of them in their start text: "migrate callers" in 2,108 starts, for example (measured). | 9 are gone. 4 became 3 sentences in the builder's text, because past problems fit them. |
 | **5 playbooks:** feature, architecture, refactor, undecided case, new rule | Claude: 1 chief opened one of them (feature), and 2 agents did. Codex: 3 to 5 chiefs opened each one, and 3 agents opened one. | Each became a line or a sentence in the chief's own text. |
 | **Guide to hidden characters** | 1 Claude agent | Gone. The code removes these characters by itself. |
 | **Codex's index of principles** | 5 Codex agents and 5 Codex chiefs | Gone. Most of its links led to principles that go away. |
@@ -41,10 +41,10 @@ The size of all the texts, measured before and after the change:
 | | Before | After |
 | --- | --- | --- |
 | Texts | 117 | 95 |
-| Bytes | 634,586 | 602,538 (5% less) |
+| Bytes | 634,586 | 602,529 (5% less) |
 | The builder's start text | | 300 bytes more |
-| The Claude chief's start text | | 48 bytes more |
-| The Codex chief's start text | | 219 bytes more |
+| The Claude chief's start text | | 65 bytes more |
+| The Codex chief's start text | | 236 bytes more |
 | The start texts of the other 10 roles | | no change |
 
 So the gain is a simpler sage, not a lower cost.

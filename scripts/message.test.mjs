@@ -818,7 +818,7 @@ test("T1658: both chiefs' texts keep the rules that wait for the owner's yes", (
       /A track of more than one pull request waits for the user's yes on its entry point/,
       /2 different shapes as pictures\. One that changes the data that they keep, or what they see, waits for the answer\./,
       /Ask once about each thing that the user would notice, and wait;/,
-      /seal the lesson .*Sage itself changes only after the user's yes\./,
+      /fix it; propose to seal the lesson .*No new check, rule or sage change before their yes\./,
     ]) assert.match(chief, rule, plugin);
   }
 });
