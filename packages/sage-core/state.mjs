@@ -2572,14 +2572,17 @@ function planTaskChanges(before, id, changes, at, facts) {
 
 function githubMerge(dir, project, before, id, changes, facts, env) {
   const rest = changes.filter((kv) => kv !== "state=merged"), was = before.tasks.find((t) => t.id === id), from = was.state, late = from === "merged";
-  if (late ? !rest.some((kv) => kv.startsWith("pr=") && !["pr=", `pr=${was.pr}`].includes(kv)) : rest.length === changes.length || NEXT[from].includes("merged")) return undefined;
+  const renumbered = rest.some((kv) => kv.startsWith("pr=") && !["pr=", `pr=${was.pr}`].includes(kv));
+  const plain = !renumbered && (late || (NEXT[from].includes("merged") && !unmetWaits(was, waitGraph(before.tasks, facts.milestones, facts.gates, before.decisions)).length));
+  if (plain || (!late && rest.length === changes.length)) return undefined;
   if (rest.some((kv) => kv.startsWith("state=")) || !builds(was) || !prRepository(project)) return undefined;
   const plan = planTaskChanges(before, id, rest, now(), { ...facts, merge: true }), { task } = plan, again = `sage task ${id} set state=merged`;
+  const same = `sage task ${id} set ${changes.map((kv) => kv.replace(/=(.*)$/s, (_, value) => `=${value && shell(value)}`)).join(" ")}${facts.reason ? ` --why ${shell(facts.reason)}` : ""}`;
   const no = (why, next) => refuse(`${id} stays ${from}: ${why}. ${next} Nothing changed.`);
   if (!task.pr) no(`it has no pull request, so GitHub cannot show its merge`, `Give the number in the same command: ${again} pr=<n>.`);
   let pull;
   try { pull = pullMerge(githubReads(project, env), task.pr); }
-  catch (error) { no(`sage cannot read PR ${task.pr} from GitHub (${visible(error.message)})`, `Check the number (${again} pr=<n> sets another one), gh (gh auth status) and the network, then run it again.`); }
+  catch (error) { no(`sage cannot read PR ${task.pr} from GitHub (${visible(error.message)})`, `Check the number (${again} pr=<n> sets another one), gh (gh auth status) and the network, then run it again: ${same}.`); }
   if (!pull.merged && pull.state === "open") no(`GitHub shows PR ${task.pr} as open`, "Record the merge after GitHub shows it.");
   if (!pull.merged) no(`GitHub shows PR ${task.pr} as closed without a merge`, `If another pull request brought the change in, give its number: ${again} pr=<n>.`);
   if (pull.base !== pull.main) no(`GitHub shows PR ${task.pr} as merged into ${visible(pull.base)}, not into the default branch ${visible(pull.main)}`, `When another pull request brings the change into ${visible(pull.main)}, give its number: ${again} pr=<n>.`);
@@ -2588,13 +2591,13 @@ function githubMerge(dir, project, before, id, changes, facts, env) {
   if (!own && !facts.reason) no(`PR ${task.pr} comes from the branch ${ref}, which is not a branch of ${id}${others.length ? `, and it is the pull request of ${others.join(" and ")}` : ""}`, `Check the number. If it is right, say why: ${again} pr=${task.pr} --why "<how this pull request brought the change of ${id} in>".`);
   if (own && facts.reason && !plan.reasoned) refuse(whyBar(id));
   const live = plan.runs.filter((r) => r.task === id && LIVE.includes(r.status)).map((r) => `${r.id} (${r.role}${r.status === "queued" ? ", queued" : ""})`);
-  if (live.length) no(`${live.join(" and ")} still ${live.length === 1 ? "works" : "work"} on it`, `Wait for the end of ${live.length === 1 ? "that run" : "those runs"}, then run it again: ${again}.`);
+  if (live.length) no(`${live.join(" and ")} still ${live.length === 1 ? "works" : "work"} on it`, `Wait for the end of ${live.length === 1 ? "that run" : "those runs"}, then run it again: ${same}.`);
   let checkout = project;
   try { checkout = branchCheckout(dir, project, was.branch, env); } catch (error) { if (!(error instanceof Refusal)) throw error; }
   let main;
   try { if (pull.commit !== pull.head) main = git(["-C", checkout, "rev-parse", "--verify", "--quiet", "--end-of-options", `${pull.commit}^1`], env).trim(); } catch {}
   const n = logbookView(project, env).cleanCycles(id, pull.head, checkout, main), cfg = config(env, dir), carry = carryOver(checkout, was, pull.head, facts.ledger.filter((r) => r.task === id), main);
-  const checked = judge(dir, { ...task, state: "verifying" }, facts.findings, before.decisions, id, carry.rows, cyclesFor(was, cfg), { cfg, from: carry.from, docs: docsOf(dir, checkout, pull.head, main), runs: before.runs, gates: facts.gates, ledger: facts.ledger }).ok;
+  const checked = judge(dir, { ...task, state: "verifying" }, facts.findings, before.decisions, id, carry.rows, cyclesFor(was, cfg), { cfg, from: carry.from, lint: lintNeed(checkout, main), docs: docsOf(dir, checkout, pull.head, main), runs: before.runs, gates: facts.gates, ledger: facts.ledger }).ok;
   const why = `PR ${task.pr} was merged on GitHub by ${pull.by ? cell(pull.by) : "an account that GitHub does not name"} at ${pull.merged}, as merge commit ${pull.commit} of head ${pull.head}. ${id} was ${from}, and ${n === null ? "its route needs no review of that head" : `sage has ${n} clean cycle${n === 1 ? "" : "s"} for that head`}.`;
   const text = `${checked ? why : `${OUTSIDE_MERGE}${why} Sage did not check this merge.`}${own ? "" : ` The branch ${ref} is not a branch of ${id}. Why PR ${task.pr} counts for ${id}: ${facts.reason}`}`;
   const row = late ? plan.decisions.findLast((d) => d.task === id && d.decision.startsWith("PR ")) : { at: now(), task: id, decision: "state merged" };
@@ -2977,7 +2980,7 @@ function adoptTask(dir, g, opt, project, env) {
   return `\n${framed(dir, task)} · its brief: ${page}${own ? "" : `\nThe owner's yes covers the install of ast-grep ${AST_GREP_VERSION} in sage's tools folder, from the lockfile that sage pins. Run it before the build: ${installCommand(tools)}`}`;
 }
 
-const lintNeed = (checkout) => (checkout === undefined ? null : checkoutFact("lint", [checkout], null));
+const lintNeed = (checkout, mergedInto) => (checkout === undefined ? null : checkoutFact("lint", [checkout, mergedInto], null));
 
 const LIST_WRITE = "sage init";
 function mergeCheck(sha, env = process.env, options = {}) {

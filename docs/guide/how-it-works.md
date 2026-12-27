@@ -221,7 +221,7 @@ Abandoned is not a row of the table: the chief stops a task with `state=abandone
 
 **One command walks several steps.** The chief names the state that a task should reach, for example `sage task T12 set state=reviewing`. The state tool walks the shortest path in the table of moves, and each step on the way runs its own check:
 
-- building, merged and concluded: the tasks that it waits for are merged or concluded;
+- building, merged and concluded: the tasks that it waits for are merged or concluded (the record of a merge that GitHub shows passes without that);
 - framed to briefed, on a route with a design step: the chief's reason (see below);
 - awaiting you to briefed: your approval of the design;
 - verifying and concluded: no finding is open;

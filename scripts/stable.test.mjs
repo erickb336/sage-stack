@@ -116,8 +116,10 @@ test("T1429 (F-T1429-71): a verified task that takes state=merged pr=<n> in one 
   w.ok("task", t1, "set", "pr=1");
   w.clean(t1, h1, 1);
   w.setRow(t1, { state: "verified" });
-  const hand = w.squash(7, w.branch(7));
-  const set = w.run("task", t1, "set", "state=merged", "pr=7");
+  const h7 = w.branch(7), hand = w.squash(7, h7), record = ["task", t1, "set", "state=merged", "pr=7"];
+  w.gh({ landed: { 7: { ref: "work-7", state: "closed", merged: "2026-12-01T00:00:00Z", by: "sample-owner", commit: hand, head: h7, main: "main" } } });
+  assert.match(w.run(...record).stderr, /PR 7 comes from the branch work-7, which is not a branch of T1\. Check the number\. If it is right, say why: /);
+  const set = w.run(...record, "--why", "it brought the change in");
   assert.equal(set.status, 0, `the bookkeeping command itself passes: ${set.stderr}`);
   const view = w.ok("stable");
   assert.match(view, new RegExp(`^target: stable stays at ${w.start.slice(0, 7)}$`, "m"), "stable does not pass PR 7");

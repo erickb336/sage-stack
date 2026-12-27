@@ -3,9 +3,9 @@ import { lintBase } from "./lint.mjs";
 import { defaultBranch, mergedTree, NO_DEFAULT_BRANCH, readLocalGit } from "./local-git.mjs";
 
 export const CHECKOUT_FACTS = {
-  lint(checkout) {
+  lint(checkout, mergedInto) {
     try {
-      const at = lintBase(checkout);
+      const at = lintBase(checkout, mergedInto ?? undefined);
       return at.config || (!at.main && at.local) ? at : null;
     } catch (e) {
       return { error: e?.code ?? (typeof e?.status === "number" ? `git exit ${e.status}` : e?.message ?? String(e)) };
