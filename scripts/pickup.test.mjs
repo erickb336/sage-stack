@@ -406,10 +406,12 @@ for (const [name, from, fresh] of [["a Codex session", codex, true], ["another C
   });
 }
 
-const WAIT = "the owner said: do not merge T1 before Friday", CLEAN = "T1 may merge: 1 clean cycle on this SHA", SAID = ["--why", "said in the chat"], NOTE = [...SAID, "--owner", "yes"];
+const WAIT = "the owner said: do not merge T1 before Friday", CLEAN = "T1 may merge: 1 clean cycle on this SHA", SAID = ["--why", "said in the chat"], NOTE = [...SAID, "--owner", "yes"], DONE = [...SAID, "--owner", "done"];
 const wrote = (id, words, minutes) => `${id} wrote "${words}" (said in the chat) at ${ran(minutes)}`;
 const open = (...notes) => `answer each open note on T1. ${notes.join("; ")}. Read it, do what it asks, then write your answer: sage log T1 "<answer>" --why "<reason>".`, bar = (...notes) => `T1: chief's step: ${open(...notes)}`;
-const waits = (id, provider) => `logged. The merge of T1 now waits until the session that has it answers this note (chief ${id} (${provider})).`, kept = (line) => `${line} Until then, no other session takes it without the owner's words.`, answered = (notes) => `logged. It counts as your answer to this: ${notes}. Do what it asks before T1 merges.`;
+const END = (id = "T1") => `sage log ${id} "<why the wait ends>" --why "<reason>" --owner done.`, wait = (...notes) => `end the owner's "wait" on T1. ${notes.join("; ")}. Do this only when its condition is met or the owner agrees: ${END()}`;
+const stays = (id = "T1") => `The owner's "wait" on ${id} stays. When its condition is met or the owner agrees, the session that has ${id} ends it: ${END(id)}`, ended = (notes) => `logged. The owner's "wait" on T1 ends: ${notes}.`;
+const waits = (id, provider) => `logged. The merge of T1 now waits until the session that has it answers this note (chief ${id} (${provider})).`, kept = (id, provider) => `logged. The merge of T1 now waits, and no other session takes it without the owner's words, until the session that has it (chief ${id} (${provider})) ends the wait: ${END()}`, answered = (notes) => `logged. It counts as your answer to this: ${notes}. Do what it asks before T1 merges.`;
 function merging(w, tools, cli) {
   const cycle = (id, kinds = ["checks-pass", "review-clean", "qa-pass"], ...more) => { for (const kind of kinds) cli[id](...backed(["verdict", "T1", "--sha", SHA, "--kind", kind, "--pr", "41", ...more], { cli: cli[id], keep: (fields) => tools[id].keepReport(w.project, fields, w.env) })); };
   const check = (id) => { try { return tools[id].sage(["merge-check", "--sha", SHA, "--pr", "41", "--project", w.project, "--chief", id], w.env); } catch (e) { return e.message; } };
@@ -448,27 +450,31 @@ for (const [name, hears, has, other] of [["a Claude session hears the owner, a C
 }
 
 for (const [name, has, takes, other] of [["a Claude session, then a Codex session", "C1", "C2", codex], ["a Codex session, then a Claude session", "C2", "C1", codex], ["two Claude sessions", "C1", "C2", claude]]) {
-  test(`F-T1581-78: ${name}: the owner tells the session that has the task to wait; that session stops, and the next one sees the words at the take and does not merge before it answers them`, (t) => {
+  test(`F-T1581-78: ${name}: the owner tells the session that has the task to wait; that session stops, and the next one takes it only with the owner's words, sees the wait at the take and does not merge before it ends the wait`, (t) => {
     at(t, 0);
     const s = two(t, other), { w } = s, cli = { C1: s.c1, C2: s.c2 }, { cycle, check } = merging(w, { C1: claude, C2: other }, cli);
     s.add(cli[has], "a");
     cycle(has);
     cli[has]("log", "T1", WAIT, ...NOTE);
-    cli[has]("log", "T1", "an ordinary line", "--why", "w");
+    assert.equal(cli[has]("log", "T1", "an ordinary line", "--why", "w"), `logged. ${stays()}`);
     w.record(has, stopped);
     at(t, 1);
-    const taken = cli[takes]("pickup", "T1").split("\n");
-    assert.ok(taken.includes(`Before T1 merges, ${open(wrote(has, WAIT, 0))}`), `the take shows the words, and not the ordinary line: ${taken.join("\n")}`);
+    refused(w, () => cli[takes]("pickup", "T1"), / is not free: the owner said "the owner said: do not merge T1 before Friday" on /);
+    const taken = cli[takes]("pickup", "T1", "--why", "take T1").split("\n");
+    assert.ok(taken.includes(`Before T1 merges, ${wait(wrote(has, WAIT, 0))}`), `the take shows the words, and not the ordinary line: ${taken.join("\n")}`);
     at(t, 2);
     if (other === codex) cycle(takes, ["review-clean", "qa-pass"], "--cycle", "2");
-    assert.equal(check(takes), bar(wrote(has, WAIT, 0)));
-    assert.equal(cli[takes]("log", "T1", "the owner said: go on", ...SAID), answered(wrote(has, WAIT, 0)));
+    const held = `T1: chief's step: ${wait(wrote(has, WAIT, 0))}`;
+    assert.equal(check(takes), held);
+    assert.equal(cli[takes]("log", "T1", "next: run QA on Friday", ...SAID), `logged. ${stays()}`);
+    assert.equal(check(takes), held, "an ordinary line ends no wait");
+    assert.equal(cli[takes]("log", "T1", "the owner said: go on", ...DONE), ended(wrote(has, WAIT, 0)));
     assert.equal(check(takes), other === codex ? "T1 may merge: 2 clean cycles on this SHA" : CLEAN);
   });
 }
 
 for (const [name, id, other] of [["Claude", "C1", claude], ["Codex", "C2", codex]]) for (const state of ["reviewing", "verified"]) {
-  test(`F-T1581-78: ${name}: a task in ${state}: the owner's words hold the merge of the session that wrote them, until its answer`, (t) => {
+  test(`F-T1581-78: ${name}: a task in ${state}: the owner's words hold the merge of the session that wrote them, until it ends the wait`, (t) => {
     at(t, 0);
     const s = two(t, other), { w } = s, cli = { C1: s.c1, C2: s.c2 }, { cycle, check } = merging(w, { C1: claude, C2: other }, cli), say = cli[id];
     s.add(say, "a");
@@ -476,15 +482,27 @@ for (const [name, id, other] of [["Claude", "C1", claude], ["Codex", "C2", codex
     w.set("tasks", "T1", { state });
     say("log", "T1", "an ordinary line", "--why", "w");
     assert.equal(check(id), CLEAN);
-    refused(w, () => say("log", "T1", WAIT, ...SAID, "--owner", "no"), /^Error: --owner takes only yes, on a task of a shared logbook: .* Nothing changed\.$/);
-    refused(w, () => say("log", "-", WAIT, ...NOTE), /^Error: --owner takes only yes, on a task of a shared logbook: /);
+    refused(w, () => say("log", "T1", WAIT, ...SAID, "--owner", "no"), /^Error: --owner takes only yes or done, on a task of a shared logbook: .* Nothing changed\.$/);
+    for (const mark of [NOTE, DONE]) refused(w, () => say("log", "-", WAIT, ...mark), /^Error: --owner takes only yes or done, on a task of a shared logbook: /);
+    refused(w, () => say("log", "T1", "go on", ...DONE), /^Error: T1 has no open "wait" of the owner, so there is nothing to end\. Nothing changed\.$/);
     refused(w, () => say("log", "T1", "--owner", "yes"), /^Error: missing the decision$/);
-    assert.equal(say("log", "T1", WAIT, ...NOTE), kept(waits(id, name.toLowerCase())));
+    assert.equal(say("log", "T1", WAIT, ...NOTE), kept(id, name.toLowerCase()));
     say("log", "T1", "and ask me on Friday", ...NOTE);
     const both = `${wrote(id, WAIT, 0)}; ${wrote(id, "and ask me on Friday", 0)}`;
-    assert.equal(check(id), bar(both), "a second note of the owner is no answer to the first one");
-    assert.equal(say("log", "T1", "the owner said: go on", ...SAID), answered(both));
+    assert.equal(check(id), `T1: chief's step: ${wait(both)}`, "a second note of the owner does not end the first one");
+    const writer = id === "C1" ? "C2" : "C1", noted = wrote(writer, "look at the log", 0);
+    assert.equal(cli[writer]("log", "T1", "look at the log", ...SAID), `${waits(id, name.toLowerCase())} ${stays()}`);
+    assert.equal(check(id), `${bar(noted)} Also ${wait(both)}`);
+    assert.equal(say("log", "T1", "Understood. I will wait with it.", ...SAID), `${answered(noted)} ${stays()}`, "a line answers the note of another session, and ends no wait");
+    assert.equal(check(id), `T1: chief's step: ${wait(both)}`);
+    cli[writer]("log", "T1", "look again", ...SAID);
+    assert.equal(say("log", "T1", "the owner said: go on", ...DONE), `${ended(both)} ${answered(wrote(writer, "look again", 0)).slice("logged. ".length)}`);
     assert.equal(check(id), CLEAN);
+    refused(w, () => say("log", "T1", "go on", ...DONE), / has no open "wait" of the owner/);
+    say("log", "T1", "wait again", ...NOTE);
+    assert.equal(check(id), `T1: chief's step: ${wait(wrote(id, "wait again", 0))}`, "a later word starts a new wait, and an ended one stays ended");
+    w.set("tasks", "T1", { state: "merged" });
+    refused(w, () => say("log", "T1", "go on", ...DONE), / has no open "wait" of the owner/);
   });
 }
 
@@ -574,7 +592,7 @@ test("T1581: the old commands are gone, and each names sage pickup; an old takeo
   assert.equal(row(w, "tasks", "T1").chief, "C2");
 });
 
-for (const [name, other] of [["Claude and Codex", codex], ["two Claude sessions", claude]]) test(`T1589: ${name}: the list never offers a task that the owner said to wait with, whoever wrote the words, until the session that has it answers`, (t) => {
+for (const [name, other] of [["Claude and Codex", codex], ["two Claude sessions", claude]]) test(`T1589: ${name}: the list never offers a task that the owner said to wait with, whoever wrote the words, until the session that has it ends the wait`, (t) => {
   at(t, 0);
   const s = two(t, other), { w, c1, c2 } = s, day = `on ${ran(0).slice(0, 10)} UTC`, SAYS = "wait with this one", why = (words = SAYS) => `the owner said "${words}" ${day}, so it waits for the owner's word`;
   const free = () => [...c2("pickup").matchAll(/^\d+\. (T\d+)/gm)].map((m) => m[1]), line = (id) => c2("pickup").split("\nNot free yet:\n")[1]?.split("\n").find((l) => l.startsWith(`- ${id} "`)), minutes = (n) => { at(t, n); s.alive("C1", "C2"); };
@@ -582,9 +600,10 @@ for (const [name, other] of [["Claude and Codex", codex], ["two Claude sessions"
   for (const id of ["T1", "T2", "T3", "T4"]) w.set("tasks", id, { state: "building" });
   w.set("tasks", "T4", { chief: "" });
   c1("log", "T1", SAYS, ...NOTE);
-  for (const id of ["T2", "T4", "T5"]) assert.match(c2("log", id, SAYS, ...NOTE), / Until then, no other session takes it without the owner's words\.$/);
+  for (const id of ["T2", "T4", "T5"]) assert.match(c2("log", id, SAYS, ...NOTE), /, and no other session takes it without the owner's words, until the session that has it \(.*\) ends the wait: /);
   assert.doesNotMatch(c2("log", "T3", SAYS, ...SAID), /takes it/);
   c2("log", "T1", "a later note of its own", ...SAID);
+  for (const words of ["Understood. I will wait with it.", "next: run QA when the owner says"]) for (const id of ["T1", "T2"]) assert.equal(c1("log", id, words, ...SAID).split("The owner's")[1], stays(id).slice("The owner's".length));
   minutes(40);
   const held = (...ids) => { for (const id of ids) { assert.ok(line(id)?.endsWith(` · ${why()}`), c2("pickup")); refused(w, () => c2("pickup", id), (e) => e.message.includes(` is not free: ${why()}. When the owner says in your chat to take it now: sage pickup ${id} --why "<the owner's words>".`)); } };
   assert.deepEqual(free(), ["T3"], "a note of another session keeps no task");
@@ -595,16 +614,31 @@ for (const [name, other] of [["Claude and Codex", codex], ["two Claude sessions"
   held("T1", "T2", "T4", "T5");
   assert.match(c2("pickup", "T4", "--why", "go on with T4"), /^T4 taken by C2 [^\n]*; the owner said: go on with T4\.\n/);
   s.alive("C1");
-  for (const id of ["T1", "T2"]) c1("log", id, "the owner said: go on", ...SAID);
-  c2("log", "T4", "it goes on", ...SAID);
+  const theirs = (id, whose) => refused(w, () => c2("log", id, "go on", ...DONE), (e) => e.message.endsWith(`${whose} Nothing changed. Only the session that has ${id} ends the owner's "wait". When the owner says in your chat to take it: sage pickup ${id} --why "<the owner's words>". Then end the wait: ${END(id)}`));
+  theirs("T1", "T1 belongs to chief C1 (claude), not to C2.");
+  for (const id of ["T1", "T2"]) c1("log", id, "the owner said: go on", ...DONE);
+  c2("log", "T4", "it goes on", ...DONE);
   refused(w, () => c2("pickup", "T1"), new RegExp(`is not free: its last change was at ${clock(40)} UTC, so it is free at ${clock(70)} UTC`));
   minutes(75);
-  assert.deepEqual(free().sort(), ["T1", "T2", "T3", "T4"], "an answered note keeps nothing");
+  assert.deepEqual(free().sort(), ["T1", "T2", "T3", "T4"], "an ended wait keeps nothing");
   assert.match(c2("pickup", "T1"), /^T1 taken by C2 /);
   const long = "x".repeat(299) + "\u{1F438}tail";
   c1("log", "T2", "and then wait", ...NOTE);
   c1("log", "T2", long, ...NOTE);
   assert.ok(line("T2").includes(`the owner said "and then wait" ${day} and "${"x".repeat(299)}\u{1F438}…" ${day}, so it waits`), `${line("T2")}: each open note, at most 300 characters of it`);
+});
+
+test("T1589: an owner's note of an older sage has no mark, so any later line of its session still answers it", (t) => {
+  at(t, 0);
+  const s = two(t), { w, c1, c2 } = s, { cycle, check } = merging(w, { C1: claude }, { C1: c1 }), file = join(w.dir, "decisions.tsv");
+  s.add(c1, "a");
+  cycle("C1");
+  c1("log", "T1", WAIT, ...NOTE);
+  writeFileSync(file, readFileSync(file, "utf8").replace(/\t[^\t\n]*owner[^\t\n]*yes[^\t\n]*(?=\n|\t)/, "\t"));
+  assert.equal(check("C1"), bar(wrote("C1", WAIT, 0)));
+  refused(w, () => c1("log", "T1", "go on", ...DONE), / has no open "wait" of the owner/);
+  assert.equal(c1("log", "T1", "the owner said: go on", ...SAID), answered(wrote("C1", WAIT, 0)));
+  assert.equal(check("C1"), CLEAN);
 });
 
 test("T1589: the owner's answer on the board to a stopped session's question does not send the next session to a task that waits for the owner's word", (t) => {
@@ -667,7 +701,7 @@ function hookOf(w) {
   return { merge, say: (prompt, session) => send({ hook_event_name: "UserPromptSubmit", prompt }, session) };
 }
 
-test("F-T1581-78: the merge hook of Claude refuses with the owner's words until the session that took the task answers them", (t) => {
+test("F-T1581-78: the merge hook of Claude refuses with the owner's words until the session that took the task ends the wait", (t) => {
   const s = two(t, claude), { w, c1, c2 } = s, { merge, say } = hookOf(w);
   for (const prompt of ["sage mode", "autopilot on"]) say(prompt, "s-b");
   s.add(c1, "a");
@@ -675,9 +709,10 @@ test("F-T1581-78: the merge hook of Claude refuses with the owner's words until 
   c1("log", "T1", WAIT, ...NOTE);
   c1("log", "T1", "an ordinary line", "--why", "w");
   w.record("C1", stopped);
-  c2("pickup", "T1");
-  assert.match(merge("s-b"), /T1: chief's step: answer each open note on T1\. C1 wrote "the owner said: do not merge T1 before Friday" \(said in the chat\) at \S+\. Read it/);
-  c2("log", "T1", "the owner said: go on", ...SAID);
+  c2("pickup", "T1", "--why", "take T1");
+  c2("log", "T1", "Understood. I will wait with it.", ...SAID);
+  assert.match(merge("s-b"), /T1: chief's step: end the owner's "wait" on T1\. C1 wrote "the owner said: do not merge T1 before Friday" \(said in the chat\) at \S+\. Do this only when /);
+  c2("log", "T1", "the owner said: go on", ...DONE);
   assert.equal(merge("s-b"), undefined);
 });
 

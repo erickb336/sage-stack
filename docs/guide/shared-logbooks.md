@@ -20,7 +20,7 @@ The chief runs a link (`sage link --to <folder>` or `sage link --separate`) only
 | --- | --- |
 | An agent works on it, or waits for a place | 30 minutes after the last agent ends |
 | A question waits for you | 30 minutes after your answer |
-| You told a session to wait with it | 30 minutes after its session answers your words |
+| You told a session to wait with it | 30 minutes after its session ends the wait |
 | You answered "keep held" to its hold question | You say what comes next |
 | Its session put it on hold | That session or you move it on |
 | You gave it to Claude or to Codex | You take that back: "Any session may take T12" |
@@ -31,8 +31,8 @@ The chief runs a link (`sage link --to <folder>` or `sage link --separate`) only
 - **Your answer on the board** to a question of a stopped session goes to the next session that works in the project.
 - **Your words stay with the task:** the session that takes it sees your request, your answers and what you said at each earlier take, the newest last. They still hold, and a later word counts before an earlier one.
 - **When you tell a session to wait with a task,** it writes your words on the task with `sage log`. No other session then takes it without your word. When no agent works on it and no question is open, the list shows it under "Not free yet", with your words and the day.
-- **The merge waits too,** until the session that has the task answers your words. This is also so for a session that takes the task later: the take shows it your words. Any later line that the session writes on the task counts as its answer.
-- **A note that a session writes for itself** on a task of another session holds only the merge, until the session that has the task answers it. The task stays free for the next session.
+- **The merge waits too,** until the session that has the task ends the wait with a line that says so: `sage log T12 "<why the wait ends>" --why "<reason>" --owner done`. It does that when your condition is met or you agree, and no other line ends the wait. A session that takes the task later sees your words at the take, and the same rule holds for it.
+- **A note that a session writes for itself** on a task of another session holds only the merge, until the session that has the task writes a later line on it. The task stays free for the next session.
 - **Your word is enough:** say "Take T12 now" in any chat. That chief takes T12 also when it is not free, and the agents that work on it, or wait for a place, end. The branch and the pull request stay.
 - **For one side only:** say "T12 is for Codex", and only a Codex session takes it.
 - A task that moves between Claude and Codex runs one fresh cycle of reviews and QA before it merges.

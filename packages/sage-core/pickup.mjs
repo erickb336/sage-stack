@@ -20,10 +20,10 @@ export function stoppedState({ id, rows, record, nowMs, probe }) {
 export const SIDES = ["claude", "codex"];
 const lastMove = (id, { runs, ledger, decisions, gates }) => [...runs, ...ledger, ...gates, ...decisions].filter((r) => r.task === id && !CHIEF.test(r.by ?? ""))
   .flatMap((r) => [r.started, r.ended, r.at, boardAnswer(r)?.at]).reduce((last, at) => Math.max(last, Date.parse(at) || 0), 0);
-export const OWNER_NOTE = JSON.stringify({ owner: "yes" });
-const toldTo = (id, decisions) => {
-  const answered = decisions.findLastIndex((d) => d.task === id && d.by?.startsWith("own "));
-  return decisions.filter((d, i) => i > answered && d.handover === OWNER_NOTE && d.task === id);
+export const OWNER_NOTE = JSON.stringify({ owner: "yes" }), OWNER_DONE = JSON.stringify({ owner: "done" });
+export const toldTo = (id, decisions) => {
+  const rows = decisions.filter((d) => d.task === id);
+  return rows.slice(rows.findLastIndex((d) => d.handover === OWNER_DONE) + 1).filter((d) => d.handover === OWNER_NOTE);
 };
 const WORDS_SHOWN = 300, quoted = (words, chars = [...words]) => `"${chars.slice(0, WORDS_SHOWN).join("")}${chars.length > WORDS_SHOWN ? "…" : ""}"`;
 const saidTo = (g) => g?.answer || boardAnswer(g)?.answer;
