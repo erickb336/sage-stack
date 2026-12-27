@@ -112,7 +112,7 @@ export function DesignPanel({ open, up, card, facts, all, archived, side, childr
         <OwnTab href={readLink(key, (one ?? designs[0]).arena ? "arena" : "design")} />
       </>}
     {children ?? <>
-      {asked && <AskInPanel item={asked} at={all.at} archived={archived} />}
+      {asked && <AskInPanel key={asked.need.key} item={asked} at={all.at} archived={archived} />}
       {all.answered.filter(item => item.task?.key === key).map(item => <SentLine key={item.key} item={item} all={all} />)}
     </>}
   </Frame>;
