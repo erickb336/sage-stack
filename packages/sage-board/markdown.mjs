@@ -40,7 +40,7 @@ export function renderMarkdown(text, { href, picture }) {
       if (child.type === "link_open") {
         const raw = child.attrGet("href"), url = raw.startsWith("#") ? inPage(raw) : href(raw);
         opened.push(!!url);
-        if (url) child.attrs = [["href", url]]; else off(child, "<span class=\"off\" title=\"This link leaves the task's pages folder, so the reader does not follow it.\">");
+        if (url) child.attrs = [["href", url]]; else off(child, "<span class=\"off\" title=\"The reader does not follow this link: it leaves the folder of this page.\">");
       } else if (child.type === "link_close") { if (!opened.pop()) off(child, "</span>"); }
       else if (child.type === "image") {
         const alt = plain(child.children ?? []);

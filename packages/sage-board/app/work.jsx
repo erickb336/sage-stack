@@ -14,12 +14,12 @@ const COLUMNS = [["Up next", "next", "Next"], ["Plan", "plan", "Plan"], ["Build"
 export const TONE_OF_STEP = Object.fromEntries(COLUMNS.map(([step, tone]) => [step, tone]));
 const PROBLEM = 1, NO_NAMES = new Map(), NO_MILESTONE = "No milestone", NO_PRIORITY = "No priority", DONE_TODAY = "Done today";
 
-function useKept(name, first) {
+export function useKept(name, first) {
   const key = `board-work-${name}`, [value, setValue] = useState(() => { try { return JSON.parse(sessionStorage.getItem(key)) ?? first; } catch { return first; } });
   return [value, next => { setValue(next); try { sessionStorage.setItem(key, JSON.stringify(next)); } catch {} }];
 }
 
-const plain = text => ` ${text.toLowerCase().replace(/[\s·,.:;?!()“”"]+/g, " ").trim()}`;
+export const plain = text => ` ${text.toLowerCase().replace(/[\s·,.:;?!()“”"]+/g, " ").trim()}`;
 const joined = texts => texts.filter(Boolean).map(plain).join(" |");
 function indexOf(cards, context) {
   const states = new Set(), texts = cards.map(card => {

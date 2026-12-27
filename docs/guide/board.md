@@ -59,7 +59,7 @@ The board opens on **Now**, and shows its last saved read at once, with its age,
 | **Now** | What needs me, what finishes next, and what did I get today? |
 | **Needs you** | Which questions and problems wait for me, what does each answer lead to, and what does it cost? |
 | **Work** | Where is each task, and why does it wait? It has four views: Board, List, Time and Order. |
-| **Agents** | Who works now, and on what? |
+| **Agents** | Who works now, and on what? What guides them? |
 | **Results** | What did I get, and what did it cost? |
 
 **The project filter** at the top right shows all projects or one, and it stays when you change the page. With more than four projects, it shows three and a list with a search.
@@ -309,6 +309,38 @@ The page shows who works now, and on what. Each task with an agent at work has o
 
 - A click on a chief shows only its tasks. A second click shows all.
 - **More and rename** opens the facts of the chief, and a field for its name in a [paired browser](#act-from-the-board).
+
+### Guides
+
+<img alt="The view Guides of the page Agents, with SAMPLE DATA: how many guides are not in use, the unused ones with their reason, then each used guide with the number of agents and small bars for each week." src="../assets/board-guides-light.png#gh-light-mode-only" width="100%">
+<img alt="The view Guides of the page Agents, with SAMPLE DATA: how many guides are not in use, the unused ones with their reason, then each used guide with the number of agents and small bars for each week." src="../assets/board-guides.png#gh-dark-mode-only" width="100%">
+
+The view **Guides** shows what sage gives to its agents to read: the principles, the skills, the playbooks and the other guides. The guides that nobody uses come first. The numbers are for the last 30 days, or from the day the record starts, and the line at the top says which.
+
+- **"Started with it"** means that the text was in the agent's start. **"Opened it"** means that the agent read it later. Neither one shows that the text helped.
+- **The numbers can be too low.** The view counts the Claude agents that have a record, and it says how many agents have none.
+- **Not counted yet:** Codex agents, and what the chief opens. The [reference](reference.md) says what the record holds.
+
+| The words | What they mean |
+| --- | --- |
+| No agent ran here yet, or No record yet | There is nothing to count. You can read each text. |
+| No use yet | No agent used it, and it is too early to say more: fewer than 30 agents are counted, or the board cannot read a part of the record. |
+| New, no use yet | It came with an update less than 14 days ago, or fewer than 30 agents ended after it. |
+| Not in use: no role gets it | A principle that is in no agent's start. |
+| Not in use: for rare work | sage knows the work that needs it, for example a task on a cloud. |
+| Not in use, and sage does not know why | Look at these first. |
+| Not counted yet | Only the chief or a Codex agent opens it, or agents start with it and the record does not count that. A principle is here too when an agent that gets it worked, and no such agent has a record. |
+
+**What each agent starts with** is at the end of the page. A click on a role shows its whole start text.
+
+<img alt="A principle open in the panel beside the view Guides, with SAMPLE DATA: when to apply it, how many agents started with it and opened it, a bar for each week, and the roles that get it at the start." src="../assets/board-guide.png" width="100%">
+
+A click on a guide opens it in the panel: its use, who gets it at the start, the tasks that used it, and its text as an agent gets it. The text is that of the plugin that the board runs from, for Claude or for Codex.
+
+**Update it** and **Remove it** show when one of your projects is sage itself. Each one writes a request that you can change, copy and send in a chief's chat. The board changes nothing.
+
+- The request says how many agents have no record.
+- For a guide in use, **Update it** has a line for what you want to change.
 
 ### An agent
 

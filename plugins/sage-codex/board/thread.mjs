@@ -4,9 +4,10 @@ import { fileURLToPath } from "node:url";
 import { isMainThread, parentPort, workerData } from "node:worker_threads";
 import { AGENT_QUIET_MS, DONE_MS, applyParts, boardRead, readCache, readChange, readHookNotes, readBoardSources, readOutside, outsideRound, gitInOutsideReader, buildBoardModel, cardCache, boardOverview, jsonCell, logbookBytes, modelDelta, modelParts, modelText, taskPanel, landingRule, pageTaskFolder } from "../core/index.mjs";
 import { filesAndAgents, findRow } from "./find.mjs";
+import { guidesAnswer } from "./guides.mjs";
 import { gateMaterial } from "./material.mjs";
 import { changedAt, failureOf, listPages } from "./pages.mjs";
-import { briefAbout, changeText, designsOf, gateTitle, gotLine, logbookDir, notFoundPage, readJson, readerPage, recordedPages, runAbout, runFiles } from "./reader.mjs";
+import { briefAbout, changeText, designsOf, gateTitle, gotLine, guidePage, logbookDir, notFoundPage, readJson, readerPage, recordedPages, runAbout, runFiles } from "./reader.mjs";
 
 const MARKDOWN = await import("./markdown.mjs").then(module => module.renderMarkdown, () => null);
 export const GATE = /^G[1-9]\d*$/, LOGBOOK = /^([A-Za-z0-9_-]{1,80})\/([a-z0-9-]+-[0-9a-f]{6})$/;
@@ -51,7 +52,7 @@ function watchPlan(configured, ended) {
   return [...plans.values()];
 }
 
-export function serve(port, { configured, providerRoots = [], reader = false, duringRead = null, holds = null, walks, closing = null, booted }) {
+export function serve(port, { configured, providerRoots = [], reader = false, duringRead = null, holds = null, walks, closing = null, booted, plugin = null }) {
   const landing = landingRule(configured), render = reader ? MARKDOWN : null;
   const post = (message, transfer = []) => port.postMessage(message, transfer);
   const stop = slot => !isMainThread && holds && Atomics.exchange(holds, slot, 0) && process.exit(1);
@@ -217,14 +218,19 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
       material: gateMaterial({ model, task, gate, message: kept?.message?.kind === "question" ? kept.message : null }) });
   }
 
+  function guidesOf(key) {
+    if (!model || key && !model.projects.some(project => project.key === key)) return text(404, "This project is not on the board.");
+    return json(200, guidesAnswer({ plugin, model, dirOf: task => logbookDir(configured, task), key, now: Date.parse(readAt) }));
+  }
+
   function readerAnswer(url, origin) {
     let page;
-    try { page = readerPage({ model, configured, url, origin, render }); } catch { return text(503, "The board cannot read this document now. Reload the page to try again."); }
+    try { page = guidePage({ plugin, url, origin, render }) ?? readerPage({ model, configured, url, origin, render }); } catch { return text(503, "The board cannot read this document now. Reload the page to try again."); }
     page ??= notFoundPage(url);
     return { status: page.status, type: "text/html; charset=utf-8", body: page.top + page.rest, policy: page.policy };
   }
 
-  const answers = { task: ({ key }) => taskAnswer(key), run: ({ key, run }) => runAnswer(key, run), gate: ({ key }) => gateAnswer(key), find: async ({ words }) => json(200, await jump.find(words)), read: ({ url, origin }) => readerAnswer(url, origin) };
+  const answers = { task: ({ key }) => taskAnswer(key), run: ({ key, run }) => runAnswer(key, run), gate: ({ key }) => gateAnswer(key), guides: ({ key }) => guidesOf(key), find: async ({ words }) => json(200, await jump.find(words)), read: ({ url, origin }) => readerAnswer(url, origin) };
   async function ask({ id, kind, ...question }) {
     stop(2);
     let answer;

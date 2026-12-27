@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { join, posix } from "node:path";
 import { BRIEF_FIELDS, KEPT_FILE_MAX, LONG_WIDTH, agentWord, answerNames, boardAnswer, cap, chiefName, headingId, markKept, prName, runWord, PAGE_MAX, REPORT_FIELDS, WIDTH, briefSections, fieldsOf, frameLines, keptUsersText, optionsOf, pageFile, pageTaskFolder, pageType, plainFile, plainWords, readReport, taskPanel } from "../sage-core/index.mjs";
+import { STARTERS, guideText, startText } from "./guides.mjs";
 
 const marksShown = text => String(text ?? "").replace(/\p{Cf}/gu, (c, at, all) => markKept(c, all.slice(Math.max(0, at - 40), at), all.slice(at + c.length, at + c.length + 2)) ? c : `[U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}]`);
 const TEXT_MAX = 1 << 20, MD_MAX = 2 << 20, VERSIONS_MAX = 30, SHOTS_MAX = 8, PICTURES_MAX = 500;
@@ -542,4 +543,14 @@ ${blocks.map(render).join("")}<h2 class="sec">Links</h2><ul>${readMore.join("")}
   const kind = { brief: "Brief", report: "Report", page: "Markdown page", design: "Design", arena: "Arena", question: "Question" }[view.kind];
   const rest = `<div class="ready">${staleNote}<p class="kind">${kind}</p><h1>${esc(page.title)}</h1>${page.raw ? page.head : page.head ? facts(page.head) : ""}${page.side ? `<div class="cols"><div>${page.body}</div>${page.side}</div>` : page.body}</div>${END}`;
   return view.in ? { status, policy, top: linksOut(top), rest: linksOut(rest) } : { status, policy, top, rest };
+}
+
+export function guidePage({ plugin, url, origin, render }) {
+  const [, kind, name, light] = /^\/read\/(guide|start)\/([a-z0-9-]{1,80})\?in=board(&theme=light)?$/.exec(url) ?? [], view = { theme: light ? "light" : "dark", in: "board" };
+  const guide = kind === "guide" && plugin?.list.find(item => item.name === name), role = kind === "start" && plugin && STARTERS.includes(name);
+  if (!guide && !role) return null;
+  const { title, text } = guide ? guideText(plugin, guide) : { title: "Start text", text: startText(plugin, name) };
+  const body = text === null ? note("<b>The text is gone.</b> The file is not in sage's folder now. An update of sage may have removed it.", "need")
+    : `<div class="md">${marksShown(render(text, { href: raw => /^https:\/\/[^\s\x00-\x1f"<>\\]+$/i.test(raw) ? raw : null, picture: () => null }).html)}</div>`;
+  return { status: text === null ? 404 : 200, policy: readerPolicy(origin, null, null, true), top: linksOut(frame(view, { title })), rest: linksOut(`<div class="ready">${body}</div>${END}`) };
 }

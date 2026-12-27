@@ -7,7 +7,8 @@ import { basename, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MessageChannel, Worker } from "node:worker_threads";
 import { boardRead, outsidePlace, sharedRoot, BOARD_PORT, WORDS_MAX } from "../core/index.mjs";
-import { COOKIE, boardAccess, saveRead, savedRead } from "./access.mjs";
+import { COOKIE, boardAccess, firstSeen, saveRead, savedRead } from "./access.mjs";
+import { pluginGuides, pluginRoot } from "./guides.mjs";
 import { pagesRequest, servePages } from "./pages.mjs";
 import { GATE, LOGBOOK, OUTSIDE_READER, folderIdentity, serve } from "./thread.mjs";
 import { ARCHIVED, ARCHIVE_JOBS, writeInWorker, writesEnded } from "./writes.mjs";
@@ -113,7 +114,7 @@ function jsonBody(request) {
   });
 }
 
-export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null, booted, settleReads = SETTLE_READS, lightEvery = LIGHT_EVERY, timeEvery = TIME_EVERY, duringRead = null, holds = null, providerRoots = [], app = loadBoardApp(), reader = MARKDOWN !== null, stateDir = null, pairCommand = null, write = writeInWorker, onStop = null, onWatch = null, maxModel = MAX_MODEL, blockedFor = BLOCKED_FOR, outsideFor = OUTSIDE_FOR, outsideStart = OUTSIDE_START, outsideAgain = OUTSIDE_AGAIN } = {}) {
+export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null, booted, settleReads = SETTLE_READS, lightEvery = LIGHT_EVERY, timeEvery = TIME_EVERY, duringRead = null, holds = null, providerRoots = [], app = loadBoardApp(), guidesRoot = pluginRoot(), reader = MARKDOWN !== null, stateDir = null, pairCommand = null, write = writeInWorker, onStop = null, onWatch = null, maxModel = MAX_MODEL, blockedFor = BLOCKED_FOR, outsideFor = OUTSIDE_FOR, outsideStart = OUTSIDE_START, outsideAgain = OUTSIDE_AGAIN } = {}) {
   if (!Number.isSafeInteger(port) || port !== 0 && (port < 1024 || port > 65535)) throw new TypeError("board port must be an integer from 1024 through 65535, or 0 for a free port that the system picks");
   if (clock !== null && typeof clock !== "function") throw new TypeError("the board clock must be a function that gives an ISO time");
   if (!Number.isSafeInteger(maxModel) || maxModel < 1) throw new TypeError("the board's model limit must be a positive number of bytes");
@@ -137,7 +138,7 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
   const dirty = { hooks: new Set(), folders: false };
   let modelEvent = null, modelSize = 0, modelAt = null, facts = null, shownSeq = 0, notice = null, noticeTimer;
   let epoch = newEpoch(), modelSeq = 0, ring = [], ringBytes = 0, lastPublish = null;
-  const boards = [null, null], threadOptions = { configured, providerRoots, reader, holds, booted, walks: new Int32Array(new SharedArrayBuffer(4)), closing: new Int32Array(new SharedArrayBuffer(4)) };
+  const boards = [null, null], threadOptions = { configured, providerRoots, reader, plugin: pluginGuides(guidesRoot, (provider, names) => stateDir ? firstSeen(stateDir, provider, names, new Date().toISOString()) : {}), holds, booted, walks: new Int32Array(new SharedArrayBuffer(4)), closing: new Int32Array(new SharedArrayBuffer(4)) };
   let light = null, answering = null, answeringGood = false, building = null, again = false, changingShown = false;
   let planShown = 0, publishes = 0, asks = 0, hooks = {}, lastSeed = null, stops = [];
   let readyAccept, readyReject, savedAt = 0;
@@ -625,6 +626,10 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     if (name.startsWith("gate/")) {
       const key = taskKey(name.slice("gate/".length));
       return key ? answer(request, response, fail, { kind: "gate", key }) : fail(404, "This question is not on the board.");
+    }
+    if (name === "guides" || name.startsWith("guides/")) {
+      const key = name === "guides" ? null : taskKey(name.slice("guides/".length));
+      return key === null && name !== "guides" ? fail(404, "This project is not on the board.") : answer(request, response, fail, { kind: "guides", key });
     }
     const body = name === "" ? Buffer.from(app.shell(access ? "on" : "off", access && pairCommand)) : app.files.get(name)?.body;
     if (!body) return fail(404, "This board page does not exist.");

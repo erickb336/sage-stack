@@ -28,6 +28,8 @@ const PAGES = {
   lanes: [`/app/#work?open=${KEY("T3/agents")}`, "dark", WIDE],
   design: [`/app/#work?open=${KEY("T10/design")}`, "dark", WIDE],
   agents: ["/app/#agents", "dark", "whole"],
+  guides: ["/app/#agents?view=guides", "dark", "whole"],
+  guide: ["/app/#agents?view=guides&open=g.principle-prove-it-works", "dark", WIDE],
   agent: [`/app/#agents?open=${KEY("T3/R30")}`, "dark", WIDE],
   results: ["/app/#results", "dark", "whole"],
   question: [`/app/#needs?q=${KEY("G4")}`, "dark"],
@@ -41,7 +43,7 @@ const PAGES = {
     ["where", "/app/#work", { width: 961, height: 900, part: ".kan", high: 490 }],
   ].map(([name, path, size]) => [`${name}${theme === "light" ? "-light" : ""}`, [path, theme, size]]))),
 };
-for (const name of ["question", "work", "work-time", "agents", "results"]) PAGES[`${name}-light`] = [PAGES[name][0], "light", ...PAGES[name].slice(2)];
+for (const name of ["question", "work", "work-time", "agents", "guides", "results"]) PAGES[`${name}-light`] = [PAGES[name][0], "light", ...PAGES[name].slice(2)];
 export const SHOTS = {
   ...Object.fromEntries(Object.keys(PAGES).map(name => [name, `docs/assets/board-${name}.png`])),
   ...Object.fromEntries(Object.keys(STAGES).map(stage => [stage, `docs/assets/learn-${stage}.png`])),

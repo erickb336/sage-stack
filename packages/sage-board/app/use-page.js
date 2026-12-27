@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { DESIGN, listLink, movedTo, opened, pageOf, withOpen, workLink } from "./address.js";
+import { DESIGN, linkTo, listLink, movedTo, opened, pageOf, withOpen } from "./address.js";
 import { rowOf, selectRow } from "./keys.jsx";
 import { openedFrom } from "./panel.js";
 
@@ -15,10 +15,10 @@ function placeBeforeReload() { try { const [hash, place] = JSON.parse(sessionSto
 const baseOf = hash => { const { path, project, view } = pageOf(hash); return listLink(path, project, view); };
 const linksTo = href => [...document.querySelectorAll("a[href]")].filter(link => link.getAttribute("href") === href);
 const plainClick = event => !event.button && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
-const opensOver = (link, here) => { const to = pageOf(link.getAttribute("href")); return !!to.open && (link.matches('[href^="#work?open="]:not(.pillopt)') || to.path === "needs" && (here.path === "needs" || to.open !== DESIGN)); };
+const opensOver = (link, here) => { const to = pageOf(link.getAttribute("href")); return !!to.open && (link.matches(':is([href^="#work?open="], [href^="#agents?view=guides&open="]):not(.pillopt)') || to.path === "needs" && (here.path === "needs" || to.open !== DESIGN)); };
 const trail = () => history.state?.trail ?? [];
 export const openedBefore = () => trail().at(-1);
-const samePlace = (one, other) => opened(one).task === opened(other).task;
+const placeOf = open => { const { task, guide } = opened(open); return task ?? guide ?? open; }, samePlace = (one, other) => placeOf(one) === placeOf(other);
 
 const rowLeadingTo = from => rowOf([...document.querySelectorAll(".main [data-nav][href]")].filter(row => [from, from.split("&")[0]].includes(row.getAttribute("href"))).sort((a, b) => b.getAttribute("href").length - a.getAttribute("href").length)[0]);
 
@@ -77,7 +77,7 @@ export function usePage(ready) {
       const link = linksTo(kept?.focus)[kept?.nth];
       if (kept?.jumped) return [beforeJump.current, link, document.getElementById("main")].find(place => place?.getClientRects().length).focus({ preventScroll: true });
       const came = kept?.focus && pageOf(kept.focus).open, back = came && samePlace(came, from.open) && link;
-      (back || [from.open, opened(from.open).task].filter(Boolean).flatMap(open => linksTo(workLink({ open }))).find(link => link.getClientRects().length))?.focus({ preventScroll: true });
+      (back || [from.open, opened(from.open).task].filter(Boolean).flatMap(open => linksTo(linkTo(open))).find(link => link.getClientRects().length))?.focus({ preventScroll: true });
     } else if (typeof kept?.focus === "string") {
       scrollTo(0, place);
       if (page.open) return;

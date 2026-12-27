@@ -47,6 +47,15 @@ export function saveRead(dir, key, event) {
   try { writeFile(dir, SAVED, Buffer.concat([Buffer.from(`{"key":"${sha(JSON.stringify(key))}","model":`), Buffer.from(event), Buffer.from("}\n")])); } catch {}
 }
 
+const SEEN = "guides-seen.json";
+export function firstSeen(dir, provider, names, at) {
+  try {
+    const kept = readJson(dir, SEEN), was = kept?.[provider], seen = Object.fromEntries(names.map(name => [name, was ? Object.hasOwn(was, name) ? was[name] : at : null]));
+    if (!was || names.some(name => !Object.hasOwn(was, name))) writeJson(dir, SEEN, { ...kept, [provider]: { ...was, ...seen } });
+    return seen;
+  } catch { return {}; }
+}
+
 export function startPairing(dir, now = Date.now()) {
   const letters = Array.from({ length: 8 }, () => LETTERS[randomInt(LETTERS.length)]).join("");
   writeJson(dir, "pair-code.json", { hash: sha(letters), expires: now + CODE_MS, tries: 0 });

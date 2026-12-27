@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { USERS_FOLDER } from "../../packages/sage-core/pull-request.mjs";
 import { writeTasksLogbook } from "./board-app.mjs";
+import { guideLine } from "./guide-record.mjs";
 import { editTable } from "./logbook-edit.mjs";
 import { installMergeHead } from "./merge-head.mjs";
 
@@ -46,6 +47,7 @@ export function writeShowcaseLogbook(dir, now, worktrees = join(dir, "worktrees"
   const book = writePrLogbook(dir, now, { worktrees, agents: true, about: true, documents: true, failedRuns: false });
   rmSync(join(worktrees, "sample-app-abc123", "pages", "T3", "hostile.md"));
   addTimes(book, now);
+  editTable(book, "runs", rows => { writeFileSync(join(book, "guides.jsonl"), rows.filter(run => run.ended).map(guideLine).join("")); return rows; });
   mkdirSync(join(book, USERS_FOLDER));
   for (const [task, text] of Object.entries(GOT)) writeFileSync(join(book, USERS_FOLDER, `${task}.md`), `${text}\n`);
   mkdirSync(join(book, "briefs"), { recursive: true });
