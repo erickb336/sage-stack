@@ -599,13 +599,13 @@ a.came { animation: came 1.6s ease-out; }
 .wbars button span { margin-top: -26px; }
 .wbars i { display: block; width: min(44px, 80%); min-height: 1px; border-radius: 3px 3px 0 0; background: var(--done); opacity: .45; }
 .wbars :is(button:hover, [aria-pressed="true"], .on) i { opacity: 1; }
-.wbars.small { gap: 4px; height: 44px; margin-top: 8px; }
+.wbars.small { gap: 4px; height: 44px; margin-top: auto; }
 .wbars.small i { width: 100%; }
 .wdays { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; margin-top: 8px; color: var(--muted); font: 12px var(--mono); white-space: nowrap; }
 .wdays span { display: grid; justify-content: center; }
 .wtwo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 24px; margin-top: 24px; }
-.wtwo > div { display: grid; align-content: space-between; }
-.wtwo .stand { font-size: 24px; font-weight: 350; line-height: 1.4; overflow-wrap: anywhere; }
+.wtwo > div { display: flex; flex-direction: column; }
+.wtwo .stand { margin-bottom: 8px; font-size: 24px; font-weight: 350; line-height: 1.4; overflow-wrap: anywhere; }
 .costs { width: 100%; margin-top: 8px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .costs :is(th, td) { padding: 12px 0 12px 12px; border-top: 1px solid var(--line); text-align: right; vertical-align: baseline; }
 .costs thead th { border: 0; color: var(--muted); font: 12px var(--mono); }
