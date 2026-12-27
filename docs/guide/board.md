@@ -59,14 +59,14 @@ The board opens on **Now**, and shows its last saved read at once, with its age,
 | **Now** | What needs me, what finishes next, and what did I get today? |
 | **Needs you** | Which questions and problems wait for me, what does each answer lead to, and what does it cost? |
 | **Work** | Where is each task, and why does it wait? It has four views: Board, List, Time and Order. |
-| **Agents** | Which agents run now, for which chief, and on what? |
-| **Results** | What was merged, and how much agent time and how many tokens did it take? |
+| **Agents** | Who works now, and on what? |
+| **Results** | What did I get, and what did it cost? |
 
 **The project filter** at the top right shows all projects or one, and it stays when you change the page. With more than four projects, it shows three and a list with a search.
 
 **The jump box** opens with ⌘K (Ctrl+K on other systems) or `/`, and with the button "Jump to anything" at the top right. See [Jump to anything](#jump-to-anything).
 
-**The menu** (`···`) has light or dark, the projects with [Archive](#archive-a-project), the keys, [this browser](#act-from-the-board), and "Stop the board".
+**The menu** (`···`) has light or dark, the projects with [Archive](#archive-a-project), the keys, [this browser](#act-from-the-board), "About this board", and "Stop the board". "About this board" says when the board read the logbooks, how many of the [places for agents](#agents) are in use, and how much space the logbooks take.
 
 The word at the top right says how fresh the page is: "live", "from 14:05, updates now", or "not updated since 14:05" when a new read failed or the board lost its server. The answers wait until the link is back.
 
@@ -139,9 +139,9 @@ The page shows one question in full, and the list of all that waits for you. The
 
 <img alt="The jump box over the page Work, with SAMPLE DATA: the word shared in the field, then the task and the two agents at work that match it." src="../assets/board-jump.png" width="100%">
 
-Type a part of a name or a number. The box finds each task, each milestone and each agent at work, in all projects.
+Type a part of a name or a number. The box finds each task, each milestone, each release and each agent, in all projects. The files of the tasks and the agents that ended come last, because the board reads them on each search.
 
-- **A number** such as `T32`, `32` or `PR 28` puts that task first, and `M2` finds that milestone.
+- **A number** such as `T32`, `32` or `PR 28` puts that task first. `M2` finds that milestone, `R12` that agent, and `1.0` that release.
 - **The arrow keys** choose a row, and Enter opens it.
 - **More than 9 matches:** a line says how many there are. Type more to find the others.
 - **Esc** closes the box and brings you back.
@@ -165,7 +165,7 @@ Press `?` for this list:
 - **No key works while you type** in a field.
 - **To turn off the keys of one character,** use the switch "Single-letter keys" in the same list, for example when you use voice control. ⌘K, Enter, Esc and the arrow keys still work. This browser keeps your choice.
 
-The board works down to 390 px wide, with the bar at the bottom. It is for this Mac only: it has no remote access. A link from an older board still opens the right page.
+The board works down to 390 px wide, with the bar at the bottom. It is for this Mac only: it has no remote access. A link from an older board still opens the right page: `#stats`, for example, opens Results.
 
 <img alt="The page Now at the width of a phone, 390 pixels, with SAMPLE DATA: the question with its answers in one column, then your work now, and the bar with five pages at the bottom." src="../assets/board-phone.png" width="40%">
 
@@ -221,26 +221,45 @@ In Up next, the priority comes first, then the tasks that others wait for. A lon
 
 The address keeps the view, so a reload, Back and a bookmark open it again.
 
-### A task or a milestone
+### A task, a milestone or a release
 
-A click on a task opens it beside the page, so you keep your place. Esc, Back or a click on the cross closes it. The arrows at its top go to the next task on the page.
+A click on a task opens it beside the page, so you keep your place. This is the panel.
 
-<img alt="The task T3 open beside the board, with SAMPLE DATA: its state, its steps, the agents at work now, what it is for with the criteria, and what comes before and after it." src="../assets/board-task.png" width="100%">
+Esc, Back or a click on the cross closes it, and the focus goes back to the row that you opened. The arrows at its top go to the next task on the page.
+
+<img alt="The task Sample shared limits open beside the board, with SAMPLE DATA: its state, its steps with the parts of its review, its time line, the agents at work now, and its files." src="../assets/board-task.png" width="100%">
 
 It shows, in this order:
 
-- the state in one sentence, and the step;
+- the state in one sentence, and the steps. The review names its parts: the checks, each reviewer and QA;
 - its [time line](#the-time-line-of-a-task), the time of each step and the [likely finish](#the-likely-finish);
 - the question that waits for you, which you can [answer there](#act-from-the-board), or the problem with a request to copy for the chief;
 - the agents at work now. When none works, it gives a request to copy: "No agent works on task T13 "Map colours" in Sample shop. Go on with it, or tell me what stops it.";
 - for a done task, what changed for you;
+- its design and its newest files;
 - what it is for, with the criteria and which ones are checked;
 - what comes before and after it, and an open branch that changes the same file;
-- your earlier answers and the cost, one click away.
+- your earlier answers, the cost, and "All files and history", one click away.
 
-**Files and history** opens what the agents made (designs, briefs, reports) and the log of the task.
+The line at the top names the milestone and the release of the task. A click opens each one in the same place:
 
-The name of the milestone opens the milestone in the same place: its goal, how much is done, its problem or the question that waits for your approval, and its tasks. You can answer the question there. The heading of a milestone in the list opens it too.
+- **A milestone** shows its goal, how much is done, its problem or the question that waits for your approval, and its tasks. You can answer the question there. The heading of a milestone in the list opens it too.
+- **A release** shows its goal and its milestones, with how much of each is done.
+
+### A file or a design
+
+<img alt="The report of a code reviewer open in the panel over the page Work, with SAMPLE DATA: its result, then its findings, and the link Open in its own tab." src="../assets/board-file.png" width="100%">
+
+A file opens in the panel too: from a task, an agent, a question or the jump box. The button at the top left goes back to where you were, for example "‹ Sample shared limits". When a question waits for the file, its answers stand under it.
+
+- **A brief, a report or a Markdown page** opens as text, with its parts.
+- **A page in HTML, a picture or a text file** opens as it is.
+- **A PDF or a prototype** opens in its own tab.
+- **"Open in its own tab"** opens any file in full.
+
+<img alt="The design of a task in the panel, with SAMPLE DATA: the versions 1 and 2 side by side, the tabs for one version, and the link to the prototype." src="../assets/board-design.png" width="100%">
+
+**A design** shows its last two versions side by side. The tabs show one version in full, with its notes. A design with candidates has a tab for each.
 
 ### On a phone
 
@@ -248,24 +267,46 @@ The name of the milestone opens the milestone in the same place: its goal, how m
 
 At 390 px, Work shows one column at a time, with five tabs. It opens on the first column with something for you, else on the column nearest to done.
 
-## Agents and Results
+## Agents
 
-- **Agents:** the agents against the one limit for this Mac, then every agent that runs now, by chief and lead, the queued runs, and a timeline. A chief's row says when it took over work, for example "picked up 1 task at 15:59".
-- **Results:** numbers and charts of the last 8 weeks: PRs merged, open tasks, agent time, tokens, repair rounds and disk use.
+<img alt="The page Agents with SAMPLE DATA: the two chiefs with their state, then one card for each task with an agent at work: its step, its likely finish, and its agents." src="../assets/board-agents-light.png#gh-light-mode-only" width="100%">
+<img alt="The page Agents with SAMPLE DATA: the two chiefs with their state, then one card for each task with an agent at work: its step, its likely finish, and its agents." src="../assets/board-agents.png#gh-dark-mode-only" width="100%">
 
-When you filter on one project, Agents shows a chip for each of its chiefs, with its autopilot state. A click shows only that chief's work.
+The page shows who works now, and on what. Each task with an agent at work has one card. The cards with a problem come first, then those that need you, then the nearest likely finish.
 
-<img alt="The Agents page of the board, with SAMPLE DATA: a box for each chief, each running lead as a card with its helpers, and the queued runs." src="../assets/board-agents.png" width="100%">
+**An agent's row** names its role and how long it has worked. A second line says more only when there is something to know:
 
-An agent's row shows its state and, when it needs a look, a flag:
-
-| Shown | When |
+| The words | What they mean |
 | --- | --- |
-| ▶ in progress | The logbook says that the run runs. |
-| ⧗ waiting | A lead has at least one helper that still runs. |
-| ! in progress · Stopped without a report | The agent's process ended, or its chief's session stopped, and no report came. The chief must end the run. |
-| ! in progress · Look at it | A Claude agent was quiet for 15 min past the usual length of its step, or the run has no news for a day. |
-| ▶ in progress · Codex: activity unknown | A Codex run: Codex sends no activity notes yet, so the board cannot tell a quiet agent from a working one. |
+| waits for a free place | All places for agents on this Mac are in use. The agent starts by itself when a place is free. |
+| longer than usual | The agent was quiet for 15 minutes past the usual length of its step. |
+| ! stopped with no report | The agent ended, or the session of its chief stopped, and no report came. The chief must end the run. |
+| ! failed | The agent stopped with a problem. |
+| activity not known | A Codex agent: Codex sends no activity notes yet, so the board cannot tell a quiet agent from one that works. |
+
+**The places for agents** are one limit for all projects on this Mac. When all are in use and a task waits for one, a line at the top says how many tasks wait.
+
+**The chiefs** stand beside the cards. Each one shows whether it is live, quiet or stopped, its open tasks, and whether it merges by itself or after your yes. It also says when it took over work, for example "Picked up 1 task at 15:59".
+
+- A click on a chief shows only its tasks. A second click shows all.
+- **More and rename** opens the facts of the chief, and a field for its name in a [paired browser](#act-from-the-board).
+
+### An agent
+
+<img alt="The lead of a task open in the panel over the page Agents, with SAMPLE DATA: how long it has worked, what it was asked to do, and its files." src="../assets/board-agent.png" width="100%">
+
+A click on an agent opens it in the panel: how long it has worked or how it ended, what it was asked to do, its result, and its files. When it has a problem, the panel says what you can do. The board never stops an agent: ask the chief for that.
+
+## Results
+
+<img alt="The page Results with SAMPLE DATA: what you got today, yesterday, this week and last week, the tasks done each week with the agent time and the tokens, and the cost of the project." src="../assets/board-results-light.png#gh-light-mode-only" width="100%">
+<img alt="The page Results with SAMPLE DATA: what you got today, yesterday, this week and last week, the tasks done each week with the agent time and the tokens, and the cost of the project." src="../assets/board-results.png#gh-dark-mode-only" width="100%">
+
+- **What you got:** each task that was done today, yesterday, this week and last week, with what changed for you. A line shows where you looked last in this browser. The older tasks are in the list of Work.
+- **Tasks done each week:** the last 8 weeks. A click on a bar shows the agent time and the tokens of that week. With fewer than two weeks of work, the page says so and draws no chart.
+- **What each project got and cost:** the tasks done, the agent time and the tokens in 8 weeks. The tokens of Codex are their own count, because the two providers do not count in the same way.
+
+A number that the board could not read in full shows as "3+", "45 h or more" or "?".
 
 ## Act from the board
 
@@ -291,11 +332,7 @@ The first answer wins. When you answered in a chat or on a card first, the board
 
 The board never merges: a merge that waits for you says "merge it in the chief's chat".
 
-Needs you and the reader show what the agents made: briefs, reports, Markdown pages and designs. They run no script of their own, and a design prototype runs in a sandbox that cannot act for the board.
-
-<img alt="The reader with a question of the sample data, with SAMPLE DATA: Where, Approve and Choice, each under its short label, then the answers." src="../assets/board-reader.png" width="100%">
-
-<img alt="The design of task T10 in the reader, with SAMPLE DATA: the versions v1 and v2, the Today and Compare two switch, and version v2 with its notes, its prototype link and two screens." src="../assets/board-design.png" width="100%">
+The panels show what the agents made: briefs, reports, Markdown pages and designs. They run no script of their own, and a design prototype runs in a sandbox that cannot act for the board.
 
 <img alt="The page Needs you at the width of a phone, 390 pixels, with SAMPLE DATA: the answers stack in one column, above the bar with five pages." src="../assets/board-narrow.png" width="40%">
 
@@ -315,7 +352,7 @@ A task that the move took to the shared logbook shows its old number, for exampl
 
 ## The pages of a task
 
-Agents save each task's pages (research, designs, the pages of the chief's messages) in the task's pages folder. The board shows them, read-only, at `http://127.0.0.1:<port>/pages/<logbook>/<task>/`. **Files and history** of a task lists them, and a Markdown page opens in the reader.
+Agents save each task's pages (research, designs, the pages of the chief's messages) in the task's pages folder. The board shows them, read-only, at `http://127.0.0.1:<port>/pages/<logbook>/<task>/`. The open task lists them, and each one opens in the [panel](#a-file-or-a-design).
 
 Each page opens in a sandbox: it cannot read the board or your files. A page may link to sites outside this Mac: when you click such a link, your browser opens that site, and the site gets everything in the link's address. The [board service guide](../../packages/sage-board/README.md) gives the full safety rules.
 

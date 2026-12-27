@@ -15,7 +15,6 @@ import { boardCommandPort } from "./fixtures/board-port.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const KEY = id => encodeURIComponent(`shared/sample-app-abc123/${id}`);
-const b64 = text => Buffer.from(text).toString("base64url");
 const WIDE = { width: 1440, height: 900 }, PHONE = { width: 390, height: 844 }, CROP = 560;
 const PAGES = {
   dark: ["/app/", "dark", "whole"],
@@ -26,10 +25,12 @@ const PAGES = {
   "work-order": ["/app/#work?view=order", "dark", "whole"],
   "work-phone": ["/app/#work", "dark", PHONE],
   task: [`/app/#work?open=${KEY("T3")}`, "dark", WIDE],
-  design: [`/read/${b64("shared/sample-app-abc123/T10")}/design`, "dark"],
-  agents: ["/app/#agents", "dark"],
+  design: [`/app/#work?open=${KEY("T10/design")}`, "dark", WIDE],
+  agents: ["/app/#agents", "dark", "whole"],
+  agent: [`/app/#agents?open=${KEY("T3/R30")}`, "dark", WIDE],
+  results: ["/app/#results", "dark", "whole"],
   question: [`/app/#needs?q=${KEY("G4")}`, "dark"],
-  reader: [`/read/${b64("shared/sample-app-abc123/T10")}/question/G4`, "dark"],
+  file: [`/app/#work?open=${KEY("T3/report/R5")}`, "dark", WIDE],
   jump: ["/app/#work", "dark", WIDE, "shared"],
   narrow: [`/app/#needs?q=${KEY("G4")}`, "dark", PHONE],
   phone: ["/app/", "dark", PHONE],
@@ -39,7 +40,7 @@ const PAGES = {
     ["where", "/app/#work", { width: 961, height: 900, part: ".kan", high: 490 }],
   ].map(([name, path, size]) => [`${name}${theme === "light" ? "-light" : ""}`, [path, theme, size]]))),
 };
-for (const name of ["question", "work", "work-time", "design", "agents"]) PAGES[`${name}-light`] = [PAGES[name][0].replace(/^\/read\/.*/, "$&?theme=light"), "light", ...PAGES[name].slice(2)];
+for (const name of ["question", "work", "work-time", "agents", "results"]) PAGES[`${name}-light`] = [PAGES[name][0], "light", ...PAGES[name].slice(2)];
 export const SHOTS = {
   ...Object.fromEntries(Object.keys(PAGES).map(name => [name, `docs/assets/board-${name}.png`])),
   ...Object.fromEntries(Object.keys(STAGES).map(stage => [stage, `docs/assets/learn-${stage}.png`])),

@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { USERS_FOLDER } from "../../packages/sage-core/pull-request.mjs";
 import { writeTasksLogbook } from "./board-app.mjs";
@@ -42,8 +42,9 @@ function addTimes(book, now) {
   editTable(book, "runs", rows => [...rows, ...past.flatMap(({ id, end, build, review }, i) => [["designer", build + review + 0.3, build + review], ["implementer", build + review, review], ["code-reviewer", review, 0]].map(([role, from, to], n) => ({ id: `R${100 + i * 3 + n}`, task: id, role, round: "0", status: "done", chief: "C1", started: at(end + from), ended: at(end + to) })))]);
   editTable(book, "decisions", rows => [...rows, ...past.map(({ id, end }) => ({ at: at(end), task: id, decision: "state merged", why: "sample" }))]);
 }
-export function writeShowcaseLogbook(dir, now, worktrees) {
+export function writeShowcaseLogbook(dir, now, worktrees = join(dir, "worktrees")) {
   const book = writePrLogbook(dir, now, { worktrees, agents: true, about: true, documents: true, failedRuns: false });
+  rmSync(join(worktrees, "sample-app-abc123", "pages", "T3", "hostile.md"));
   addTimes(book, now);
   mkdirSync(join(book, USERS_FOLDER));
   for (const [task, text] of Object.entries(GOT)) writeFileSync(join(book, USERS_FOLDER, `${task}.md`), `${text}\n`);
