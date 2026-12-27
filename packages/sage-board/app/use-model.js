@@ -29,7 +29,7 @@ export const pathOf = (kind, key, rest) => [kind, encodeKey(key), rest].filter(B
 const KEPT = 60, kept = new Map();
 export const ask = (path, signal) => fetch(`/app/${path}`, { signal }).then(answerOf);
 function readAnswer(path, signal) {
-  return ask(path, signal).then(data => { kept.delete(path); kept.set(path, data); if (kept.size > KEPT) kept.delete(kept.keys().next().value); return data; });
+  return ask(path, signal).then(read => { const data = reuseUnchanged(kept.get(path), read); kept.delete(path); kept.set(path, data); if (kept.size > KEPT) kept.delete(kept.keys().next().value); return data; });
 }
 export const heldAnswer = path => kept.get(path);
 export const readAhead = path => { if (!kept.has(path)) readAnswer(path).catch(() => {}); };

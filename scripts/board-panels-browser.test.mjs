@@ -209,9 +209,8 @@ test("F-T1645-16, F-T1645-39, F-T1645-17: the back button names the release and 
   await shows(page, "Lead");
   assert.equal(await up.textContent(), "‹ ◎ 1.0");
   await page.goto(`${f.origin}/app/#work?open=${q(key("T15"))}`);
-  await panel(page).getByText("All files and history").click();
-  const agent = panel(page).locator(`a[href$="${q("/R16")}"], .all a[href*="${q(`${key("T15")}/R`)}"]`).first();
-  await agent.click();
+  await panel(page).locator(".strip").click();
+  await panel(page).locator("a.lane").first().click();
   await shows(page, "Builder");
   assert.match(await panel(page).locator(".side-facts").textContent(), /Claude · C1$/);
   assert.match(await panel(page).locator("h2 + p").textContent(), /^Done at .+\. It writes the change and its tests\.$/);
@@ -265,6 +264,19 @@ test("F-T1645-35: after an answer under a design in the panel of a task, the des
   await sent.filter({ hasText: "Sent: Approve for Shared lists" }).waitFor();
   await sent.getByRole("button", { name: "Undo" }).click();
   await panel(page).getByRole("button", { name: /^Choose: Approve$/ }).waitFor();
+});
+
+test("F-T1640-1: words typed for one design question do not go to the next design question of the task", async t => {
+  const asks = { kind: "design", question: "Approve the design of Shared lists?", options: "Approve|Approve with your words|New version", recommendation: "Approve" };
+  const f = await board(t, "each", { edit: logbooks => editTable(join(logbooks, SHOP), "gates", rows => rows.map(gate => gate.id === "G5" ? { ...gate, ...asks } : gate)) });
+  design("v1", "A list of sample rows.");
+  const page = await openPaired(t, f, SHOP, `#work?open=${q(`${key("T5")}/design`)}`), own = panel(page).getByRole("button", { name: /^Choose: Approve with your words$/ }), field = panel(page).locator("textarea");
+  await own.click();
+  await field.fill("Make the sample rows larger.");
+  editTable(join(f.logbooks, SHOP), "gates", rows => rows.flatMap(gate => gate.id === "G5" ? [{ ...gate, answer: "New version" }, { ...gate, id: "G77", question: "Approve version 2 of Shared lists?" }] : gate));
+  await field.waitFor({ state: "detached" });
+  await own.click();
+  assert.equal(await field.inputValue(), "");
 });
 
 test("T1645: two versions of a design stand side by side and under each other on a phone, one version alone has no choice, and nothing is wider than the screen", async t => {

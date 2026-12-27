@@ -600,7 +600,7 @@ test("T1250 keys: ? lists the keys and Esc closes the list; o opens the row; g t
   await page.getByRole("dialog", { name: "Projects" }).locator("[data-project]", { hasText: "sample-app" }).waitFor();
 });
 
-test("T1250 keep place: Back from a file inside a task returns to the task and then to the same scroll place on Now, with the focus where it was", async t => {
+test("T1250 keep place: Back from the agents of a task returns to the task and then to the same scroll place on Now, with the focus where it was", async t => {
   const origin = await fixture(t), { page } = await newPage(t, 1440);
   await page.setViewportSize({ width: 1440, height: 420 });
   await page.goto(`${origin}/app/#now`);
@@ -611,8 +611,7 @@ test("T1250 keep place: Back from a file inside a task returns to the task and t
   assert.ok(y > 0, `the page scrolls: ${y}`);
   await row.click();
   const name = await page.locator(".side h2").textContent();
-  await page.locator(".side summary", { hasText: "All files and history" }).click();
-  const agent = page.locator(".side details .all a[href*='%2FR']").first(), inside = await agent.getAttribute("href");
+  const agent = page.locator(".side .strip"), inside = await agent.getAttribute("href");
   await agent.click();
   await page.locator(".up", { hasText: name }).waitFor();
   await page.goBack();

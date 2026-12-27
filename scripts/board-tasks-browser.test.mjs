@@ -60,7 +60,7 @@ test("T1061, T1064, T1644: from Now a task is one click away and what its agents
   await panel(page).getByRole("link", { name: "changes the same file" }).waitFor();
   assert.deepEqual([await paths(page), await panel(page).getByText("Only a note: the second one to merge may need one more step.").count()], [["src/shared.js"], 1], "one note, also with more than one task on the same file");
   const all = await everything(page), link = name => all.getByRole("link", { name, exact: true });
-  assert.deepEqual(await all.locator("h3").allTextContents(), ["Files", "Kept by the chief", "Agents", "History"]);
+  assert.deepEqual(await all.locator("h3").allTextContents(), ["Files", "Kept by the chief", "History"]);
   assert.match(await all.innerText(), /Limits design note/);
   assert.equal(await panel(page).getByRole("link", { name: "Open the folder in its own tab" }).getAttribute("href"), "/pages/sample-app-abc123/T3/");
   for (const [name, own] of [["limits-design.html", /^\/pages\/sample-app-abc123\/T3\/limits-design\.html$/], ["notes.md", /^\/read\/[\w-]+\/page\/notes\.md$/]]) {
@@ -70,7 +70,8 @@ test("T1061, T1064, T1644: from Now a task is one click away and what its agents
     await page.goBack();
     await link(name).waitFor();
   }
-  await link("Code reviewer R5").click();
+  await panel(page).locator(".strip").click();
+  await panel(page).locator("a.lane", { hasText: "Code reviewer" }).first().click();
   await panel(page).getByText("CLEAN. The limits change is correct.").waitFor();
   await page.keyboard.press("Escape");
   await panel(page).waitFor({ state: "detached" });

@@ -39,7 +39,7 @@ function addTimes(book, now) {
   const at = hours => new Date(Date.parse(now) - hours * 3_600_000).toISOString();
   const past = PAST.map((name, i) => ({ id: `T${60 + i}`, name: `Sample ${name}`, end: 26 + i * 11, build: 0.4 + i * 0.25, review: 0.2 + i * 0.12 }));
   editTable(book, "tasks", rows => [...rows, ...[...past.map(task => ({ ...task, state: "merged" })), { id: "T42", name: "Sample dark theme", state: "framed" }].map(({ id, name, state }) => ({ ...rows[0], id, title: name, state, priority: "P2", milestone: "" }))]);
-  editTable(book, "runs", rows => [...rows, ...past.flatMap(({ id, end, build, review }, i) => [["designer", build + review + 0.3, build + review], ["implementer", build + review, review], ["code-reviewer", review, 0]].map(([role, from, to], n) => ({ id: `R${100 + i * 3 + n}`, task: id, role, round: "0", status: "done", chief: "C1", started: at(end + from), ended: at(end + to) })))]);
+  editTable(book, "runs", rows => [...rows, ...past.flatMap(({ id, end, build, review }, i) => [["designer", build + review + 0.3, build + review, 420_000], ["implementer", build + review, review, 1_500_000], ["code-reviewer", review, 0, 900_000], ["lead", build + review + 0.4, 0, 700_000], ...i % 5 ? [] : [["lead", build + review + 1.2, build + review + 0.6, 300_000]]].map(([role, from, to, spend], n) => ({ id: `R${100 + i * 5 + n}`, task: id, role, round: "0", status: "done", chief: "C1", spend_weighted: String(spend), started: at(end + from), ended: at(end + to) })))]);
   editTable(book, "decisions", rows => [...rows, ...past.map(({ id, end }) => ({ at: at(end), task: id, decision: "state merged", why: "sample" }))]);
 }
 export function writeShowcaseLogbook(dir, now, worktrees = join(dir, "worktrees")) {

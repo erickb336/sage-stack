@@ -25,6 +25,7 @@ const PAGES = {
   "work-order": ["/app/#work?view=order", "dark", "whole"],
   "work-phone": ["/app/#work", "dark", PHONE],
   task: [`/app/#work?open=${KEY("T3")}`, "dark", WIDE],
+  lanes: [`/app/#work?open=${KEY("T3/agents")}`, "dark", WIDE],
   design: [`/app/#work?open=${KEY("T10/design")}`, "dark", WIDE],
   agents: ["/app/#agents", "dark", "whole"],
   agent: [`/app/#agents?open=${KEY("T3/R30")}`, "dark", WIDE],

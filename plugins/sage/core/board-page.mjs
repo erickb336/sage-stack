@@ -193,6 +193,15 @@ export function applyDelta(model, delta) {
   return next;
 }
 
+export function byLead(runs) {
+  const from = run => time(run.started) ?? Infinity, groups = [];
+  for (const run of [...runs].sort((a, b) => from(a) - from(b) || (b.role === "lead") - (a.role === "lead") || number(a.id) - number(b.id))) {
+    const lead = run.role === "lead" ? run : groups.findLast(({ lead }) => lead && from(run) < Infinity && from(run) <= (time(lead.ended) ?? Infinity))?.lead ?? null, group = lead ? groups.find(group => group.lead === lead) : groups.at(-1);
+    if (group && group.lead === lead) group.runs.push(run); else groups.push({ lead, runs: [run] });
+  }
+  return groups;
+}
+
 const SHOWN = 9, WORDS = 8;
 const wordsOf = text => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 

@@ -28,6 +28,14 @@ for (const folder of readdirSync(logbooks).filter(name => name.startsWith("sampl
   }
   writeFileSync(join(pages, "notes.md"), `# Sample notes\n\n${"## A part\n\nThe list opens with no wait.\n\n".repeat(40)}`);
 }
+const BIG = { leads: 7, helpers: 34, agents: 239 }, HOUR = 3_600_000, [crowded] = readdirSync(logbooks).filter(name => name.startsWith("sample-")).sort(), crowdedTask = `shared/${crowded}/T159`;
+editTable(join(logbooks, crowded), "runs", rows => {
+  const at = hours => new Date(Date.now() - hours * HOUR).toISOString();
+  return [...rows.filter(run => run.task !== "T159"), ...Array.from({ length: BIG.agents }, (_, i) => {
+    const lead = Math.min(Math.floor(i / BIG.helpers), BIG.leads - 1), from = (BIG.leads - lead) * 6, nth = i - lead * BIG.helpers, start = from - nth / 8;
+    return { id: `R${90_000 + i}`, task: "T159", role: nth ? ["implementer", "code-reviewer", "qa"][nth % 3] : "lead", round: "0", status: "done", started: at(start), ended: at(nth ? start - 0.1 : from - 5.5), chief: "C1" };
+  })];
+});
 const start = async () => { const server = quietBoard({ sources: [{ id: "shared", path: logbooks, label: "Shared" }], port: await boardCommandPort(), app: loadBoardApp(join(board, "app")), stateDir: join(dir, "state"), pairCommand: "node /sample/board/cli.mjs board --pair" }, { create: createBoardServer }); return { server, origin: `http://127.0.0.1:${(await server.start()).port}` }; };
 const browser = await chromium.launch();
 const open = async (origin, width = 1440, slow = 1) => {
@@ -68,6 +76,8 @@ const filledAt = selector => {
   const item = document.querySelector(selector), page = item?.contentDocument;
   return (item?.tagName === "IFRAME" ? page?.body?.textContent.trim() && page.readyState === "complete" : item?.tagName === "IMG" ? item.complete && item.naturalWidth : item) && performance.now();
 };
+const linkTo = (page, id, open) => page.evaluate(([id, open]) => document.body.append(Object.assign(document.createElement("a"), { id, href: `#work?open=${encodeURIComponent(open)}`, textContent: id })), [id, open]);
+const OF_TASK = [["the panel of a task with 239 agents", "#sample-task", null, ".side-facts"], ["its agents over time", ".strip", null, ".lanes"], ["another lead", ".lead[aria-expanded=false]"], ["Show more agents", ".lanes .kmore"], ["back to its panel", "dialog .up", null, ".side-facts"], ["Esc on its panel", ...ESC]];
 const JUMP = ".jump input", ON_JUMP = [["the box opens", ".jump-b"], ["the first letter", JUMP, "s"], ["the second letter", JUMP, "se"], ["the third letter", JUMP, "sea"], ["120 letters", JUMP, "search ".repeat(17).trim()], ["the field cleared", JUMP, ""], ["an arrow key", JUMP, "ArrowDown"], ["Esc", JUMP, "Escape"]];
 const QUESTIONS = 9, ON_NEEDS = [["another question from the list", ".qi:not([aria-current])"], ["an answer, then the next question", "#ask button[data-key]:enabled"]];
 try {
@@ -118,6 +128,22 @@ try {
         await act(page, ".nav a[data-bar=agents]");
       }
       for (const [name, list] of agents) result[`${where}, Agents: ${name}`] = ms(list);
+    }
+    {
+      await act(page, ".nav a[data-bar=work]");
+      await linkTo(page, "sample-task", crowdedTask);
+      const big = new Map();
+      const add = (name, time) => big.set(name, [...big.get(name) ?? [], time]);
+      for (let i = 0; i < TIMES; i++) {
+        for (const [name, selector, type, full] of OF_TASK) {
+          await page.waitForTimeout(120);
+          if (type !== "Escape" && !await page.locator(selector).count()) continue;
+          const from = await page.evaluate(() => performance.now());
+          add(name, await act(page, selector, type));
+          if (full) add(`${name}, with all its content`, await (await page.waitForFunction(filledAt, full)).jsonValue() - from);
+        }
+      }
+      for (const [name, list] of big) result[`${where}, Work: ${name}`] = ms(list);
     }
     if (await page.locator(".jump-b").count()) {
       const jump = new Map(ON_JUMP.map(([name]) => [name, []])), needs = new Map(ON_NEEDS.map(([name]) => [name, []]));
