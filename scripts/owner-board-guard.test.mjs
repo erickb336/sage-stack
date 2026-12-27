@@ -1,3 +1,4 @@
+import "./test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -49,12 +50,12 @@ test("T1218: under the guard, no connection and no listener reaches a guarded po
 
 test("T1218: a test process that reaches a guarded port fails at its exit with one line for each try, also when the code under test swallows the error", async (t) => {
   const { accepted, run } = await guarded(t);
-  const tried = run({});
+  const tried = run({ [LOG]: "" });
   assert.equal(tried.status, 1, "the process fails");
   assert.match(tried.stderr, /^A test reached the owner's board port 43123 \(T1218\)\. Nothing connected: the guard refused each try\. Give each test a free board port:\n- process \d+ listens on port \d+: /);
   assert.equal(tried.stderr.match(/^- process /gm).length, 4);
   assert.deepEqual(accepted, []);
-  const quiet = spawnSync(process.execPath, ["--input-type=module", "-e", "await fetch('http://127.0.0.1:9/').catch(() => {})"], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: tmpdir(), NODE_OPTIONS: GUARD } });
+  const quiet = spawnSync(process.execPath, ["--input-type=module", "-e", "await fetch('http://127.0.0.1:9/').catch(() => {})"], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: tmpdir(), NODE_OPTIONS: GUARD, [LOG]: "" } });
   assert.deepEqual([quiet.status, quiet.stderr], [0, ""], "a process that reaches no guarded port passes and prints nothing");
   assert.equal(existsSync(join(tmpdir(), `sage-test-owner-port-${quiet.pid}.log`)), false, "and leaves no log");
 });
@@ -90,4 +91,12 @@ test("T1439: the shared test setup refuses a child env whose HOME is the home th
   assert.equal(run.status, 1, run.stdout);
   assert.deepEqual(run.stdout.trim().split("\n").map((line) => /^a test reached the real home folder: spawnSync\(\) with an env whose HOME is the real home at file:.*\[eval1\]:\d+:\d+\. Give that env a scratch HOME\.$/.test(line)), [true, true], run.stdout);
   assert.match(run.stderr, /^A test reached the real home folder \(T944, T969\)\. Give each env a scratch HOME:\nat file:.*\[eval1\]/);
+});
+
+test("T1445: a test process that loads the shared test setup and reaches a guarded port also fails at its exit with one line for the try", async (t) => {
+  const { dir, port, accepted } = await guarded(t);
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", `import ${JSON.stringify(SETUP)};\nawait fetch("http://127.0.0.1:${port}/").catch(() => {});`], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: dir, SAGE_TEST_GUARDED_PORTS: String(port), [LOG]: "" } });
+  assert.equal(run.status, 1, run.stderr);
+  assert.equal(run.stderr.match(new RegExp(`^- process \\d+ connects to port ${port}: `, "gm"))?.length, 1, run.stderr);
+  assert.deepEqual(accepted, []);
 });
