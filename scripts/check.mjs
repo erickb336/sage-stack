@@ -29,6 +29,7 @@ const { packageBoundaryProblems } = await import("./package-boundaries.mjs");
 const { docFiles, linkProblems, paragraphProblems, readmeProblems } = await import("./readme-checks.mjs");
 const { SHOTS, SHOTS_RECORD, sampleHash } = await import("./board-shots.mjs");
 const { unrunTestFiles } = await import("./test-commands.mjs");
+const { setupProblems } = await import("./setup-first.mjs");
 const { referenceFiles, startTextProblems } = await import("./start-text.mjs");
 const { pointerProblems } = await import("./rule-pointers.mjs");
 const { KINDS: MESSAGE_KINDS } = await import("../packages/sage-core/message.mjs");
@@ -249,6 +250,7 @@ for (const f of [...new Set([...testFiles, ...imported])].filter((f) => existsSy
 }
 
 for (const f of unrunTestFiles(ROOT)) problems.push(`${f}: no test command runs it; npm test and npm run test:browser run each scripts/*.test.mjs, so move it into scripts/`);
+problems.push(...setupProblems(ROOT));
 
 for (const dir of pluginDirs) {
   for (const file of filesUnder(join(ROOT, dir))) {

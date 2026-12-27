@@ -1,8 +1,9 @@
 const LEAKS = /^(?:SAGE_|GIT_|GH_(?!CONFIG_DIR$)|GITHUB_|CLAUDE_|AGENT_KIT_|FAKE_GH_|CODEX_HOME$|XDG_CONFIG_HOME$)/;
 for (const name of Object.keys(process.env)) if (LEAKS.test(name)) delete process.env[name];
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
+import { createRequire, syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 process.env.TMPDIR = realpathSync(tmpdir());
 const startHome = process.env.HOME;
 if (startHome && !process.env.PLAYWRIGHT_BROWSERS_PATH && process.platform !== "win32") process.env.PLAYWRIGHT_BROWSERS_PATH = join(process.platform === "darwin" ? join(startHome, "Library", "Caches") : process.env.XDG_CACHE_HOME || join(startHome, ".cache"), "ms-playwright");
@@ -17,15 +18,20 @@ process.env.GIT_CONFIG_NOSYSTEM = "1";
 process.env.GIT_ALLOW_PROTOCOL = "file";
 
 process.env.SAGE_TEST_MACHINE_ID = "test-machine";
-const { LOG, withGuard } = await import("./fixtures/owner-board-guard.mjs");
+const { LOG, withGuard } = createRequire(import.meta.url)("./fixtures/owner-board-guard.mjs");
 process.env.NODE_OPTIONS = withGuard(process.env.NODE_OPTIONS);
 
 import os from "node:os";
 import childProcess from "node:child_process";
-import { syncBuiltinESMExports } from "node:module";
-const homedir = os.homedir, reached = [];
+const homedir = os.homedir, stat = statSync, reached = [];
 const account = (() => { try { return os.userInfo().homedir; } catch { return undefined; } })();
-const realHomes = new Set([startHome, account].filter(Boolean).map((home) => resolve(home)));
+const folderId = (path) => {
+  try { const { dev, ino } = stat(path, { bigint: true }); return `${dev}:${ino}`; } catch {
+    const full = resolve(path), parent = dirname(full);
+    return parent === full ? full : join(folderId(parent), basename(full));
+  }
+};
+const isRealHome = (path) => [startHome, account].some((home) => home && folderId(home) === folderId(path));
 const callerOf = (stack) => (stack.split("\n")[2] ?? "").trim();
 const refuse = (what, caller) => {
   reached.push(caller);
@@ -33,7 +39,7 @@ const refuse = (what, caller) => {
 };
 os.homedir = () => {
   const home = homedir(), caller = callerOf(new Error().stack);
-  return realHomes.has(home) && !caller.includes("/node_modules/") ? refuse("os.homedir()", caller) : home;
+  return isRealHome(home) && !caller.includes("/node_modules/") ? refuse("os.homedir()", caller) : home;
 };
 for (const name of ["spawn", "spawnSync", "execFile", "execFileSync", "exec", "execSync", "fork"]) {
   const call = childProcess[name];
@@ -41,7 +47,7 @@ for (const name of ["spawn", "spawnSync", "execFile", "execFileSync", "exec", "e
     const options = args.find((arg) => arg && typeof arg === "object" && !Array.isArray(arg)), caller = callerOf(new Error().stack);
     if (options?.env && !caller.includes("/node_modules/")) {
       if (!options.env.HOME) refuse(`${name}() with an env that has no HOME`, caller);
-      if (realHomes.has(resolve(options.env.HOME))) refuse(`${name}() with an env whose HOME is the real home`, caller);
+      if (isRealHome(options.env.HOME)) refuse(`${name}() with an env whose HOME is the real home`, caller);
     }
     if (options?.env) { options.env.NODE_OPTIONS = withGuard(options.env.NODE_OPTIONS ?? ""); options.env[LOG] ??= process.env[LOG]; }
     if (options?.env && !["NODE_TEST_CONTEXT", "SAGE_TEST_PIDS", "SAGE_TEST_MACHINE_ID"].some((mark) => Object.hasOwn(options.env, mark))) options.env.SAGE_TEST_PIDS = "{}";

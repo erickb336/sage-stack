@@ -1,3 +1,4 @@
+import "./test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -49,12 +50,12 @@ test("T1218: under the guard, no connection and no listener reaches a guarded po
 
 test("T1218: a test process that reaches a guarded port fails at its exit with one line for each try, also when the code under test swallows the error", async (t) => {
   const { accepted, run } = await guarded(t);
-  const tried = run({});
+  const tried = run({ [LOG]: "" });
   assert.equal(tried.status, 1, "the process fails");
   assert.match(tried.stderr, /^A test reached the owner's board port 43123 \(T1218\)\. Nothing connected: the guard refused each try\. Give each test a free board port:\n- process \d+ listens on port \d+: /);
   assert.equal(tried.stderr.match(/^- process /gm).length, 4);
   assert.deepEqual(accepted, []);
-  const quiet = spawnSync(process.execPath, ["--input-type=module", "-e", "await fetch('http://127.0.0.1:9/').catch(() => {})"], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: tmpdir(), NODE_OPTIONS: GUARD } });
+  const quiet = spawnSync(process.execPath, ["--input-type=module", "-e", "await fetch('http://127.0.0.1:9/').catch(() => {})"], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: tmpdir(), NODE_OPTIONS: GUARD, [LOG]: "" } });
   assert.deepEqual([quiet.status, quiet.stderr], [0, ""], "a process that reaches no guarded port passes and prints nothing");
   assert.equal(existsSync(join(tmpdir(), `sage-test-owner-port-${quiet.pid}.log`)), false, "and leaves no log");
 });
