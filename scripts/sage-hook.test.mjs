@@ -1791,7 +1791,7 @@ test("F1: the forge flow ends refused at the hook step: an agent's rows never re
   const forge = `printf '${rows}' >> ${ledger}`;
   assert.match(denied(s.send(bash(forge, FEATURE, AGENT))) ?? "", LOGBOOK_SHELL, "the hook refuses the forgery");
   assert.equal(readFileSync(ledger, "utf8"), before, "the ledger is unchanged");
-  assert.match(denied(s.send(bash(`gh pr merge 41 --squash --delete-branch --match-head-commit ${B}`))) ?? "", /^sage: hard rule 2 \(main and the merge\): the merge check refuses: T1 has 3 gaps on this SHA:\\u000a- T1: 0 of 1 clean cycles on this SHA; never recorded: review-clean, qa-pass\. .*\\u000a- T1: chief's step: checks-pass \(no checks-pass on this SHA\)/, "no forged row counts: every verdict of T1 is missing on the head");
+  assert.match(denied(s.send(bash(`gh pr merge 41 --squash --delete-branch --match-head-commit ${B}`))) ?? "", /^sage: hard rule 2 \(main and the merge\): the merge check refuses: T1 has 2 gaps on this SHA:\\u000a- T1: 0 of 1 clean cycles on this SHA; never recorded: review-clean, qa-pass\. .*\\u000a- T1: chief's step: checks-pass \(no checks-pass on this SHA\)/, "no forged row counts: every verdict of T1 is missing on the head");
 });
 
 test("S-CASE: a file tool's path under the sage root in another case or Unicode form is refused, for an agent and the chief (T83)", FOLDS_CASE, () => {
@@ -4288,7 +4288,7 @@ const stateRun = (s, args, actor = LEAD, extra = {}) => {
   return why ? { hookSpecificOutput: { permissionDecision: "deny", permissionDecisionReason: `sage: ${why}` } } : out;
 };
 const LEAD_RULE = /is not of T1, and a lead records only its own task\.|a lead adds only runs of its team|is not a branch of T1|a lead gives T1 one PR|is not a branch named for T1|is not triaged fix|is not a fix of T1's round|is triaged ask: only the chief|a lead asks the owner nothing|a lead dismisses it only with --proof|a lead never dismisses it|a lead triages it fix only with --proof|is a fix key of a round: only the chief|verdict is the chief's|a lead's verdict names|a lead sets only state, branch, pr|a lead moves it only to|only the chief moves it from there|only the chief ends it|only the chief opens a known finding again|is shared with/;
-const NOT_LISTED = /is not on a lead's list(?:, or it has other words)?\. A lead records only its own task, with run add, run done, finding add, finding close, finding triage, verdict, evidence, lint, round, pages, and task set of state, branch, pr\./;
+const NOT_LISTED = /is not on a lead's list(?:, or it has other words)?\. A lead records only its own task, with run add, run done, finding add, finding close, finding triage, verdict, lint, round, pages, and task set of state, branch, pr\./;
 const LEAD_ALLOWED = [
   ...["implementer --branch claude/t1", "code-reviewer", "security-reviewer", "ux-reviewer", "qa", "qa --branch=claude/t1"].map((role) => `run add T1 --role ${role}`),
   "run done R2 --status done --tokens 10",

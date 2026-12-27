@@ -136,13 +136,6 @@ export function evalPagePull(pr, cwd, env = process.env) {
   return { state: view.merged ? "merged" : view.state, text: view.text, pages: changedFiles(gh, pr, view.changed).filter((path) => path.startsWith(EVALS_FOLDER)) };
 }
 
-export function pullRequestBase(pr, gh) {
-  try {
-    const base = pullView(gh, pr)?.base;
-    return typeof base === "string" && base ? base : undefined;
-  } catch { return undefined; }
-}
-
 export function mainOverlap(pr, sha, cwd, env = process.env, gh = ghRead(cwd, env), git = localRead(cwd)) {
   let base, since, closed, after, hits;
   try {

@@ -41,7 +41,6 @@ Any agent may run the read forms: `help`, `status`, `logbook`, `standing [--all]
 | `sage finding triage <T> <key> <decision>` | the task's owning chief, or its lead |
 | `sage finding move <T> <key>` | the task's owning chief |
 | `sage verdict <T>` | the task's owning chief, or its lead |
-| `sage evidence <T>` | the task's owning chief, or its lead |
 | `sage lint <T>` | the task's owning chief, or its lead |
 | `sage round <T>` | the task's owning chief, or its lead |
 | `sage task <T> set <key=value>` | the task's owning chief, or its lead |

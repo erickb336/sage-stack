@@ -44,7 +44,7 @@ const LOGBOOK = "sage: role agents report; only the chief records the logbook. P
 const CODEX_FOLDER = /^sage: hard rule 1 \(your settings and credentials\): "[^"]*" (?:is in|writes into) (?:the project's \.codex folder|~\/\.codex|the Codex config folder), which only the owner changes/;
 const LOGBOOK_ROW = /^sage: hard rule 1 \(your settings and credentials\): "[^"]*" (?:writes into|is in) the logbook, which only the state tool changes\. The chief records it with the state tool; an agent puts it in its report$/;
 const HARD = (n) => new RegExp(`^sage: hard rule ${n} \\(${["your settings and credentials", "main and the merge", "no destroyed work", "your yes"][n - 1]}\\): `);
-const OFF_LIST = (name) => `sage: "${name.replaceAll("_", " ")}" is not on a lead's list. A lead records only its own task, with run add, run done, finding add, finding close, finding triage, verdict, evidence, lint, round, pages, and task set of state, branch, pr. Put what else the logbook needs in your report`;
+const OFF_LIST = (name) => `sage: "${name.replaceAll("_", " ")}" is not on a lead's list. A lead records only its own task, with run add, run done, finding add, finding close, finding triage, verdict, lint, round, pages, and task set of state, branch, pr. Put what else the logbook needs in your report`;
 const CODEX_RUN = "sage: codex resume, fork and queue put your prompt in another thread as the owner's typed message, also a mode phrase, so no agent and no chief runs them. Start a new session with codex exec, or ask the owner";
 const mcp = (name, args = {}, extra = {}) => ({ ...base, hook_event_name: "PreToolUse", tool_name: `mcp__sage__${name}`, tool_use_id: "call_1", tool_input: { project: CWD, ...args }, ...extra });
 

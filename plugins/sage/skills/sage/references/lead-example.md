@@ -74,15 +74,12 @@ $ sage run add T1 --role qa
 > R8 sage:qa
 < R7 CLEAN: none
     - F-T1-1 fixed
-    Instruction {"project":"<project>","task":"T1","pr":"12","base":"<base>","main":"<base>","head":"<sha>","duty":"<id>","type":"judgment","claim":"Use the name the customer recognizes.","decision":"Use account credit on this form.","consequence":"The customer can match the amount to the credit on their bill.","reason":"The customer's billing terms determine which name fits."}
 ! stop R8
 $ wait T1
 → R7 stopped · code-reviewer · CLEAN · sha <sha7> · recorded: no finding · verdict review-clean, cycle 1 · fixed: F-T1-1 closed
 → The state tool recorded each of these runs from its report: its end, its findings and its verdict. Do not record them again.
 → R8 stopped · qa · no report · sha none
 → End each of these runs (run done), with its findings and its verdict, then go on.
-$ sage evidence T1 --pr 12 --sha <sha> --duty <id> --type judgment --run R7
-→ Instruction judgment recorded for CLAUDE.md:1 on <sha>
 $ sage run done R8 --status failed --why=gone
 $ sage run add T1 --role qa
 → R9 running · qa on T1

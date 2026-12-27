@@ -1,8 +1,6 @@
 #!/usr/bin/env node
 import { SPEND_FIELDS, USAGE_FIELDS, measureTotals, spendText, tokenCount, usageText, usageRegistry, usageSnapshot, validUsageSnapshot, usageSummary } from "./usage.mjs";
 import { gitPaths, readLocalGit } from "./local-git.mjs";
-import { instructionExposure, instructionTestCommands } from "./instruction-inputs.mjs";
-import { dutiesWithoutEvidence, dutyPaths, dutyPlace, instructionBinding, missingInstruction, passedCases, reportDigest, validateInstructionRecord } from "./instruction-proof.mjs";
 import { PENDING, recordedWrites, assertNoPendingWrite, hasPendingWrite, pendingRequest, pendingNames, settlePendingWrite, verifyPendingWrite, RecordedWriteError } from "./recorded-write.mjs";
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
@@ -14,7 +12,7 @@ import { projectName as shownName } from "./board-model.mjs";
 import { ADMIT_LEASE_MS, COUNT_KEYS, KEPT_FILE_MAX, KEPT_TEXT_MAX, LAPSED, bootTime, mayRun, queueOrder, slug, stableOn, testsOnMac } from "./logbook-fields.mjs";
 import { READ_LIMIT, checkoutFact, logbookIdentity } from "./board-reader.mjs";
 import { approvalWait } from "./github-review.mjs";
-import { EVALS_FOLDER, PR, USERS_FOLDER, USERS_TITLE, evalPagePull, githubReads, lateMerge, mainOverlap, pullRequestBase, pullRequestBody, pullRequestHead, usersPart } from "./pull-request.mjs";
+import { EVALS_FOLDER, PR, USERS_FOLDER, USERS_TITLE, evalPagePull, githubReads, lateMerge, mainOverlap, pullRequestBody, pullRequestHead, usersPart } from "./pull-request.mjs";
 import { SlowRead, timeLeft } from "./host-limits.mjs";
 import { cachedMachine, cachedRoot } from "./start-cache.mjs";
 import { BACKS, REPORT_FIELDS } from "./report.mjs";
@@ -122,7 +120,7 @@ const ADDED = { ...FILLED, ...Object.fromEntries(Object.entries(SPARSE).map(([t,
 const FAULT_AGAIN_MS = 60 * 24 * 3600 * 1000;
 const RUN_ENDS = ["done", "blocked", "question", "failed"];
 const GONE = ["claim", "offer", "cancel", "accept", "unclaim", "gate replace", "gate give"];
-const COMMANDS = ["init", "logbook", "standing", "pages", "message", "task", "task-adopt", "milestone", "release", "round", "run", "finding", "verdict", "evidence", "lint", "gate", "log", "status", "stats", "merge-check", "config", "projects", "board", "observe", "link", "pickup", "move", "worktrees", "storage", "chief", "prior-art", "sandbox", "misses", "trial", "scorecard", "stable", "preview"];
+const COMMANDS = ["init", "logbook", "standing", "pages", "message", "task", "task-adopt", "milestone", "release", "round", "run", "finding", "verdict", "lint", "gate", "log", "status", "stats", "merge-check", "config", "projects", "board", "observe", "link", "pickup", "move", "worktrees", "storage", "chief", "prior-art", "sandbox", "misses", "trial", "scorecard", "stable", "preview"];
 const OPTIONS = {
   preview: ["json"],
   "logbook repair": ["accept-loss", "accept-change-loss"],
@@ -145,12 +143,11 @@ const OPTIONS = {
   "finding move": ["to", "into", "size", "why", "gate"],
   verdict: ["sha", "kind", "cycle", "pr", "run"],
   lint: ["sha"],
-  "evidence": ["sha", "pr", "duty", "type", "run", "digest", "author"],
   "gate add": ["question", "options", "recommend", "default", "message", "run", "design", "hold"],
   "gate answer": ["option", "other-hex", "via", "seen", "confirm"],
   log: ["why", "owner"],
   pickup: ["why"],
-  "merge-check": ["sha", "pr", "cycles", "head", "duties", "ready"],
+  "merge-check": ["sha", "pr", "cycles", "head", "ready"],
   board: ["name-hex", "view"],
   stats: ["task"],
   pages: ["run", "text"],
@@ -739,139 +736,6 @@ const dueOf = (dir, run, due = jsonObject(dueFile(dir, run)) ?? {}) => (tableRow
 const dueLine = (dir, run) => `${run}'s report is kept, but not recorded yet: ${dueOf(dir, run).problem ?? "the next write of any session records it"}`;
 const IN_CYCLE = ["reviewing", "repairing", "verifying", "verified", "pr-ready"];
 
-function testedTree(checkout, sha, started) {
-  return readLocalGit(checkout, ["ls-tree", "-r", "-z", "--name-only", sha]).toString().split("\0").filter(Boolean)
-    .every(path => lstatSync(join(checkout, path)).ctimeMs < started);
-}
-
-function keepRunActor(project, { run, task, role, actor, sha, outputs = [] }, env = process.env) {
-  if (!/^R[1-9]\d*$/.test(run) || typeof actor !== "string" || !actor.trim() || actor.length > 512) return;
-  const dir = storeDir(project, env), row = read(dir, "runs").find(r => r.id === run);
-  if (row?.task !== task || row.role !== role) return;
-  const cases = new Set();
-  if (role === "qa" && /^[a-f0-9]{40}$/.test(sha)) {
-    const eligible = new Map();
-    let commands;
-    for (const output of outputs) {
-      if (typeof output.command !== "string" || typeof output.stdout !== "string" || !output.stdout.includes("TAP version ")) continue;
-      const [, quoted, plain, named] = /^cd (?:'([^']+)'|([^\s'"\\$`;&|<>()]+)) && (.+)$/.exec(output.command) ?? [];
-      const command = named ?? output.command, cwd = named ? quoted ?? plain : output.cwd;
-      const suite = /^node --test --test-reporter=tap ([\w./-]+)$/.exec(command)?.[1] ??
-        (commands ??= instructionTestCommands(project,sha)).get(command);
-      if (!suite || suite.startsWith("-") || suite.split("/").some(s => !s || s === "." || s === "..")) continue;
-      const found = passedCases(output.stdout, suite);
-      if (!found.length || typeof cwd !== "string" || !isAbsolute(cwd) || !Number.isFinite(output.started)) continue;
-      const key = JSON.stringify([cwd, suite, output.started]);
-      if (!eligible.has(key)) {
-        let matches = false;
-        try {
-          matches = realpathSync(cwd) === gitPaths(cwd, ["rev-parse", "--show-toplevel"])[0] &&
-            projectRoot(cwd) === projectRoot(project) && gitPaths(cwd, ["rev-parse", "--verify", "HEAD"])[0] === sha &&
-            gitPaths(cwd, ["--literal-pathspecs", "ls-files", "--error-unmatch", "--", suite]).length === 1 &&
-            !readLocalGit(cwd, ["diff", "--no-ext-diff", "--no-textconv", "--name-only", sha, "--"]).length &&
-            testedTree(cwd, sha, output.started);
-        } catch {}
-        eligible.set(key, matches);
-      }
-      if (eligible.get(key)) for (const hash of found) if (cases.size < 512) cases.add(hash);
-    }
-  }
-  const brief = readRegular(join(dir, "briefs", run + ".md"), { link: false, max: 1 << 20 });
-  const folder = join(dir, "kept"), mark = JSON.stringify({ actor: reportDigest(actor), sha: /^[a-f0-9]{40}$/.test(sha) ? sha : "",
-    ...(brief && { brief: reportDigest(brief) }), cases: [...cases] });
-  mkdirSync(folder, { recursive: true, mode: 0o700 });
-  const file = join(folder, run + ".actor"), temp = join(folder, ".actor-" + randomUUID());
-  writeFileSync(temp, mark, { flag: "wx", mode: 0o600 });
-  try { linkSync(temp, file); }
-  catch (e) {
-    if (e.code !== "EEXIST") throw e;
-    const saved = JSON.parse(readRegular(file, { link: false, max: 65536 }));
-    if (saved.actor !== reportDigest(actor) || saved.sha !== (sha || "")) refuse(run + " already has an actor receipt for another agent or head.");
-  } finally { unlinkSync(temp); }
-}
-
-const instructionFile = dir => join(dir, "instruction-evidence.json");
-const instructionRecords = dir => JSON.parse(readRegular(instructionFile(dir), { link: false, max: 4 << 20 }) ?? "[]");
-function instructionContext(dir, runs, verdicts, checkout, decisions) {
-  const once = read => {
-    const files = new Map();
-    return run => {
-      if (!files.has(run)) files.set(run, read(run));
-      return files.get(run);
-    };
-  };
-  const rootOf = once(path => projectRoot(path)), movesOf = once(key => checkoutFact("mainMoves", [checkout, ...JSON.parse(key)], null));
-  const carriesOf = once(key => {
-    const [from, to, tasks] = JSON.parse(key);
-    return !!checkout && !carryProblem(checkout, from, to, verdicts.filter(v => tasks.includes(v.task)));
-  });
-  return {
-    runs, verdicts, builder: once(task => inBuilderTrial(decisions, task)), retained: once(run => keptOf(dir, run)),
-    carries: (from, to, tasks) => /^[0-9a-f]{40}$/.test(from ?? "") && carriesOf(JSON.stringify([from, to, [...tasks]])),
-    briefOf: once(run => readRegular(join(dir, "briefs", run + ".md"), { link: false, max: 1 << 20 })),
-    actorOf: once(run => JSON.parse(readRegular(join(dir, "kept", run + ".actor"), { link: false, max: 65536 }) ?? "null")),
-    sameProject: value => !!checkout && typeof value === "string" && isAbsolute(value) && rootOf(value) === rootOf(checkout),
-    mainKeeps: (from, to, paths) => {
-      const moved = checkout && /^[0-9a-f]{40}$/.test(from ?? "") ? movesOf(JSON.stringify([from, to])) : null;
-      return Array.isArray(moved) && !paths.some(path => moved.includes(path));
-    },
-  };
-}
-
-function dutyList(project, { sha, pr }, env) {
-  if (notFull(sha) || !PR.test(pr ?? "")) refuse("merge-check --duties needs --sha with the full 40-character SHA of the head and --pr with its pull request's number.");
-  const dir = storeDir(project, env), checkout = checkoutTop(project), id = basename(dir);
-  const [tasks, runs, ledger, decisions] = ["tasks", "runs", "ledger", "decisions"].map(table => read(dir, table));
-  const ofPr = prHistory(pr, tasks, decisions, ledger);
-  if (!ofPr.size) refuse(`no task of this project's logbook (${visible(id)}) is on PR ${pr}: the chief sets it with sage task <T> set pr=${pr}.`);
-  const exposure = instructionExposure(checkout, sha, pullRequestBase(pr, githubReads(checkout, env)));
-  if (exposure.error || exposure.unresolved?.length) refuse(visible(exposure.error || exposure.unresolved.join("; ")));
-  const missing = [...dutiesWithoutEvidence(exposure, instructionRecords(dir), id, pr, ofPr, instructionContext(dir, runs, ledger, checkout, decisions))];
-  const ids = [...ofPr], fields = { project: id, task: ids[0], pr, base: exposure.base, main: exposure.main, head: exposure.head };
-  const kept = runs.filter(r => ofPr.has(r.task) && r.status === "done").flatMap(r => {
-    const report = keptOf(dir, r.id);
-    return report?.sha === exposure.head && typeof report.text === "string" ? [`${r.id} ${r.role} ${reportDigest(report.text)}`] : [];
-  });
-  const line = duty => "Instruction " + visibleJSON({ ...fields, duty: duty.id, type: "judgment", claim: duty.text, decision: "", consequence: "", reason: "" });
-  const places = exposure.duties.reduce((sum, duty) => sum + duty.places.length, 0);
-  return [`${missing.length} of ${exposure.duties.length} instruction duties of PR ${pr} need evidence on ${exposure.head}.`,
-    `A duty is one changed text with each place that delivers it (${places} places in all): one judgment covers each place of its duty.`,
-    `The reviewer copies the Instruction line of each duty below, as one line, under EVIDENCE of its report, and fills in "decision", "consequence" and "reason"; an empty value is refused.${ids.length > 1 ? ` "task" is the task that records it: ${ids.join(" or ")}.` : ""}`,
-    `Kept reports on this head, with the digest of each: ${kept.join("; ") || "none"}.`,
-    `Record each duty with sage evidence <T> --pr ${pr} --sha ${exposure.head} --duty <id> --type <type> --run <the review run>; --digest and --author are optional.`,
-    ...missing.flatMap(({ duty, why }) => [`- ${duty.id} · ${duty.places.length} place${duty.places.length > 1 ? "s" : ""}`,
-      ...duty.places.map(place => `  at: ${visible(dutyPlace(place))}`), `  needs: ${visible(why)}`, `  ${line(duty)}`])].join("\n");
-}
-
-function recordInstruction(dir, project, task, opt, env) {
-  if (!PR.test(task.pr) || opt.pr !== task.pr || notFull(opt.sha) || !/^[0-9a-f]{64}$/.test(opt.duty ?? ""))
-    refuse("Give this task's current --pr, full --sha and --duty from the merge check.");
-  const exposure = instructionExposure(project, opt.sha, pullRequestBase(task.pr, githubReads(project, env)));
-  if (exposure.error || exposure.unresolved?.length) refuse(visible(exposure.error || exposure.unresolved.join("; ")));
-  const duty = exposure.duties.find(d => d.id === opt.duty);
-  if (!duty) refuse("The named duty is not delivered by this change. Read the current merge check.");
-  const binding = instructionBinding(basename(dir), task.id, task.pr, exposure, duty);
-  const kept = /^R[1-9]\d*$/.test(opt.run ?? "") ? keptOf(dir, opt.run) : undefined;
-  const digest = opt.digest ?? (typeof kept?.text === "string" ? reportDigest(kept.text) : undefined);
-  const ref = { ...binding, type: opt.type, run: opt.run, digest, author: opt.author };
-  delete ref.text;
-  const records = instructionRecords(dir);
-  const same = r => r.duty === ref.duty && r.task === ref.task && r.project === ref.project && r.pr === ref.pr &&
-    r.main === ref.main && r.base === ref.base && r.head === ref.head;
-  const context = instructionContext(dir, read(dir, "runs"), read(dir, "ledger"), checkoutTop(project), read(dir, "decisions"));
-  const sameMain = main => main === exposure.main || context.mainKeeps(main, exposure.main, dutyPaths(duty));
-  try { validateInstructionRecord(binding, ref, { ...context, sameMain }, records.find(r => same(r) && r.type === "plan")); } catch (e) { refuse(e.message + ". Nothing changed."); }
-  const prior = records.find(r => same(r) && r.type === ref.type && r.run === ref.run);
-  if (prior && Object.entries(ref).every(([k,v]) => prior[k] === v)) return "Instruction evidence already recorded for " + ref.duty;
-  if (prior || (ref.type === "plan" && records.some(r => same(r) && r.type === "plan"))) refuse("This registration or review already has a different record.");
-  const started = ref.type === "plan" ? { started: read(dir, "runs").filter(r => r.task === task.id && r.status !== "queued").map(r => r.id) } : {};
-  const content = JSON.stringify([...records, { ...ref, ...started, at: new Date().toISOString() }]) + "\n";
-  if (Buffer.byteLength(content) > (4 << 20)) refuse("The instruction evidence file would exceed 4 MiB.");
-  swap(instructionFile(dir), content);
-  return "Instruction " + ref.type + " recorded for " + [...new Set(duty.places.map(place => visible(place.path) + ":" + place.from))].join(", ") + " on " + ref.head +
-    (duty.places.length > 1 ? ": one record for the " + duty.places.length + " places of this text" : "");
-}
-
 const linkOnce = (from, to) => { try { linkSync(from, to); } catch (e) { if (e.code !== "EEXIST") throw e; } };
 function keepReport(project, { task, run, role, sha = "", text, record } = {}, env = process.env) {
   const dir = storeDir(project, env);
@@ -1058,7 +922,7 @@ function inlinePage(dir, run, env) {
     if (error instanceof Refusal) return { page: "damaged" };
     throw error;
   }
-  const sha = bytes && reportDigest(bytes);
+  const sha = bytes && hash(bytes);
   const page = digests.length ? (digests.every(digest => digest === sha) ? "recorded" : "damaged") : bytes ? "unrecorded" : "missing";
   return { file, decisions, digests, sha, page };
 }
@@ -1066,7 +930,7 @@ function inlinePage(dir, run, env) {
 function saveReportPage(dir, run, text, env) {
   const { file, decisions, digests, sha } = inlinePage(dir, run, env);
   if (!file || cell(file) !== file || /\p{Cc}/u.test(file)) refuse(`The report page of ${run.id} needs a regular file in its task folder. Nothing changed.`);
-  const expected = reportDigest(text);
+  const expected = hash(text);
   if ((sha && sha !== expected) || digests.some(digest => digest !== expected))
     refuse(`${file} already holds another report of ${run.id}, and a report is saved once. Nothing changed.`);
   if (!sha) {
@@ -1132,7 +996,7 @@ function compareRetainedReport(input, env = process.env) {
       || !Number.isFinite(Date.parse(kept.at)) || new Date(kept.at).toISOString() !== kept.at.replace("Z", ".000Z")
       || typeof kept.text !== "string" || Buffer.byteLength(kept.text, "utf8") > KEPT_TEXT_MAX
       || Buffer.from(kept.text, "utf8").toString("utf8") !== kept.text) return result("damaged");
-    return result("present", reportDigest(kept.text));
+    return result("present", hash(kept.text));
   } catch (error) {
     if (error instanceof Refusal && /^Invalid retained report comparison/.test(error.message)) throw error;
     refuse("Retained report comparison cannot read the project or report; check access and permissions.");
@@ -2228,7 +2092,7 @@ function parse(cmd, args) {
     else {
       const eq = a.includes("=");
       const o = a.slice(2, eq ? a.indexOf("=") : undefined);
-      const flag = !eq && ((cmd === "link" && o === "separate") || (cmd === "move" && o === "preview") || (cmd === "worktrees" && o === "yes") || (cmd === "standing" && o === "all") || (cmd === "merge-check" && ["duties", "ready"].includes(o)) || (cmd === "gate" && o === "hold"));
+      const flag = !eq && ((cmd === "link" && o === "separate") || (cmd === "move" && o === "preview") || (cmd === "worktrees" && o === "yes") || (cmd === "standing" && o === "all") || (cmd === "merge-check" && o === "ready") || (cmd === "gate" && o === "hold"));
       const v = flag ? true : eq ? a.slice(a.indexOf("=") + 1) : args[++i];
       if (!eq && !flag) spaced.push(o);
       if (o in opt) refuse(`--${o} is given twice. Give it once${o === "accept-loss" ? `, with the tables joined by a comma: --accept-loss ${opt[o]},${v}` : ""}.`);
@@ -2910,7 +2774,7 @@ const lateIn = (d) => list(LATE_STEP.exec(d.decision)?.[1]);
 const lateSteps = (task, decisions) => list(task.route).filter((b) => decisions.some((d) => d.task === task.id && lateIn(d).includes(b)));
 const kindsOf = (task, docs, decisions) => (docs?.only ? lateSteps(task, decisions).map((b) => VERDICT[b]).filter(Boolean) : cleanKinds(task));
 const cleanCycles = (task, rows, docs, decisions) => [...new Set(rows.map((r) => r.cycle))].filter((c) => kindsOf(task, docs, decisions).every((k) => rows.some((r) => r.cycle === c && r.kind === k))).length;
-const docsOf = (dir, checkout, sha) => (checkout === undefined ? null : checkoutFact("docs", [checkout, sha, jsonObject(join(dir, "config.json"))?.docs_paths], null));
+const docsOf = (dir, checkout, sha, mergedInto) => (checkout === undefined ? null : checkoutFact("docs", [checkout, sha, jsonObject(join(dir, "config.json"))?.docs_paths, mergedInto], null));
 
 function carryProblem(checkout, from, head, rows) {
   const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
@@ -3094,7 +2958,7 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
   let root = sageRoot(env);
   try {
     const project = seen.project = folder === undefined ? undefined : checkoutTop(folder);
-    const gh = seen.gh = project === undefined ? null : githubReads(project, env), baseOf = number => gh ? pullRequestBase(number, gh) : undefined;
+    const gh = seen.gh = project === undefined ? null : githubReads(project, env);
     if (notFull(sha)) return { ok: false, reason: notFull(sha) };
     if (head !== undefined && !pr) return { ok: false, reason: "--head needs --pr: the head branch is the pull request's." };
     if (head === "") return { ok: false, reason: "--head is empty: give the pull request's head branch (F-T273-10)." };
@@ -3107,7 +2971,7 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
     }
     sha = String(sha).toLowerCase();
     pr &&= prNumber(String(pr));
-    const docsMemo = new Map(), docsAt = (dir) => (docsMemo.has(dir) ? docsMemo : docsMemo.set(dir, docsOf(dir, gitOf(dir), sha))).get(dir);
+    const docsMemo = new Map(), docsAt = (dir) => (docsMemo.has(dir) ? docsMemo : docsMemo.set(dir, docsOf(dir, gitOf(dir), sha, mergedInto))).get(dir);
     seen.docs = home ? docsAt(home) : logbook !== null ? docsAt(join(root, logbook)) : null;
     const cfg = config(env, home);
     const broken = Object.keys(cfg).find((k) => cfg[k] === "invalid");
@@ -3157,17 +3021,6 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
       const graph = waitGraph(tasks, book ? rowsOf(book.milestones) : [], gates, decisions);
       const chief = basename(dir) !== mine ? undefined : merger ?? (session !== undefined ? chiefFor(project, session, env) : undefined);
       const checkoutRoot = gitOf(dir);
-      let instructionReason;
-      const checkPrs = pr ? (ofPr.size ? [pr] : []) : [...new Set(rows.map(row => row.pr).filter(value => PR.test(value)))];
-      if (checkoutRoot && checkPrs.length) {
-        for (const number of checkPrs) {
-          const exposure = checkoutFact("instructions", [checkoutRoot, sha, mergedInto ?? baseOf(number)], { error: "instruction evidence is not checked yet" });
-          const contributing = pr ? ofPr : prHistory(number, tasks, decisions, ledger);
-          instructionReason = visible(missingInstruction(exposure, instructionRecords(dir), basename(dir), number, contributing, instructionContext(dir, runs, ledger, checkoutRoot, decisions)));
-          if (instructionReason) break;
-        }
-        if (instructionReason) seen.docs = null;
-      }
       const lint = lintNeed(checkoutRoot), shut = archivedIn(dir), docs = docsAt(dir);
       const checked =[...new Set([...rows.map((r) => r.task), ...ofPr])].map((id) => {
         const task = byId.get(id), carry = carryOver(gitOf(dir), task, sha, ledgerOf.get(id) ?? []), own = carry.rows;
@@ -3192,10 +3045,6 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
         const gaps = [...judged.gaps.map((g, i) => (i ? g : { ...g, text: g.text + tail })), ...[fresh, busy, arena, held, owner, noted, archived].filter(Boolean).map((g) => ({ chief: g.chief, text: g.reason }))];
         return { dir, id, ofPr: ofPr.has(id), owns: owns(id), back: !owns(id) && back(id), trySet, own: own.length, done, gaps };
       });
-      if (instructionReason) {
-        const at = Math.max(0, checked.findIndex(r => r.gaps.length)), row = checked[at];
-        checked[at] = { ...row, gaps: [...row.gaps, { text: instructionReason }] };
-      }
       const finish = (row) => (row.gaps.length ? { ...row, ...gapResult(row.id, row.gaps) } : { ...row, ok: true, onlyChiefStep: true, reason: row.done });
       const settled = checked.map(finish);
       const here = new Map(settled.map((r) => [r.id, r]));
@@ -3617,7 +3466,6 @@ function sageCommand(argv, env) {
   if (cmd === "merge-check") {
     const cycles = opt.cycles === undefined ? undefined : (typed("cycles.small", opt.cycles) ?? refuse("--cycles is a whole number from 1 to 10"));
     if (opt.pr !== undefined && !PR.test(opt.pr)) refuse("--pr is the pull request's number, with no leading zero, for example --pr 5");
-    if (opt.duties !== undefined) return dutyList(project, opt, env);
     const r = mergeCheck(opt.sha ?? refuse("merge-check needs --sha with the full 40-character SHA of the head commit: git rev-parse <branch>"), env, { cycles, pr: opt.pr, head: opt.head, project, chief: opt.chief, readOnly: readMode });
     if (opt.ready !== undefined && r.ready) return `Ready for the chief: every gap left is the ${CHIEF_STEP}.\n${r.reason}`;
     return r.ok ? r.reason : refuse(r.reason);
@@ -4655,12 +4503,6 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       write(dir, "findings", findings);
       return `${f.key} ${f.status} · ${f.triage}${sub === "triage" ? settled(dir, id, reportersOf(f)) : ""}${sub === "triage" && PROOF_RUN.test(f.by ?? "") ? confirmLate(dir, id) : ""}`;
     }
-    case "evidence": {
-      if (pos.length !== 1) refuse("evidence takes one task id.");
-      const { task } = taskOf(dir, sub);
-      notHeld(task, "evidence");
-      return recordInstruction(dir, project, task, opt, env);
-    }
     case "verdict": {
       const { tasks, task } = taskOf(dir, need(sub, "the task id"));
       notHeld(task, "verdict");
@@ -4868,7 +4710,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         refuse(`${file} is not a page that pages record takes: it takes only a regular file of at most 16 MiB, not a link, a named pipe, a folder or a device. Save the page itself in ${folder}.`);
       }
       if (bytes === undefined) refuse(`${file} does not exist. Save the page in ${folder} first.`);
-      return recordPage(dir, taskId, file, reportDigest(bytes), read(dir, "decisions"));
+      return recordPage(dir, taskId, file, hash(bytes), read(dir, "decisions"));
     }
   }
 }
@@ -5048,5 +4890,5 @@ const { bindings, fillCommits, link, locate, movePlans, notePlugin, ownFolder, p
   listed: (root) => known(root, undefined, undefined, true),
   enroll });
 const { chiefs, chiefRow, rowOf } = createChiefs({ now, provider, readRegular, refuse, rowsOf, sheetText, swap });
-return { capacityWrite, capacityPlace, sandboxRows, SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, branchBar, actorOptions, git, projectRoot, readsOnly, stateForm, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, mergeAnswer, boardLandingCheck, carryOver, logbookView, sage, keepRunActor, keepReport, recordReport, stopReport, keepRunText, keepSpend, keepUsage, keepRefusal, observePush, compareRetainedReport, ownGates, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
+return { capacityWrite, capacityPlace, sandboxRows, SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, branchBar, actorOptions, git, projectRoot, readsOnly, stateForm, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, mergeAnswer, boardLandingCheck, carryOver, logbookView, sage, keepReport, recordReport, stopReport, keepRunText, keepSpend, keepUsage, keepRefusal, observePush, compareRetainedReport, ownGates, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
 }
