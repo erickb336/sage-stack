@@ -9,6 +9,11 @@ const LEAD_MOVES = { framed: ["briefed"], briefed: ["building"], building: ["rev
 const WORDS = { "run add": 2, "run done": 2, "finding add": 2, "finding close": 3, "finding triage": 4, evidence: 1, verdict: 1, lint: 1, round: 1 };
 const LIST = `A lead records only its own task, with ${LEAD_COMMANDS.slice(0, -1).filter((c) => c !== "task set").join(", ")}, pages, and task set of ${LEAD_FIELDS.join(", ")}. Put what else the logbook needs in your report.`;
 const TEAM_TEXT = [...TEAM].join(", ");
+export const keysOf = (task) => String(task.keys ?? "").split(",").filter(Boolean);
+
+export const joinedRound = (task, f) => f.source === "checks" && keysOf(task).includes(f.key) && Number(f.round) === Number(task.round);
+export const takesCiFailure = (view, task) => task.state === "repairing" && keysOf(task).length > 0
+  && !view.findings(task.id).some((f) => keysOf(task).includes(f.key) && (f.source === "checks" || view.row(f.run)?.role === "lead"));
 
 export function leadRequest(cmd, pos, opt) {
   const sub = /^[a-z]+$/.test(pos[0] ?? "") ? [pos[0]] : [];
@@ -42,9 +47,9 @@ export function leadProblem(request, { lead, view, ofTask, branchOfTask, head, p
   if (named && finding?.task !== own) return notOwn(request.key, "finding");
   const task = view.task(own), stopped = leadStopped(own, task);
   if (stopped) return stopped;
-  const roundKeys = String(task.keys ?? "").split(",").filter(Boolean);
+  const roundKeys = keysOf(task);
   const repair = command === "finding close" || (command === "verdict" && !view.shas(own).has(String(request.sha ?? "").toLowerCase()));
-  if (repair && task.state !== "repairing" && view.findings(own).some((f) => f.status === "open" && f.triage === "fix" && f.severity !== "low" && Number(f.round) >= Number(task.round))) {
+  if (repair && task.state !== "repairing" && view.findings(own).some((f) => f.status === "open" && f.triage === "fix" && f.severity !== "low" && Number(f.round) >= Number(task.round) && !joinedRound(task, f))) {
     const moves = [];
     for (let at = task.state; !["reviewing", "verifying"].includes(at) && LEAD_MOVES[at] && moves.length < 3; ) moves.push((at = LEAD_MOVES[at].includes("reviewing") ? "reviewing" : LEAD_MOVES[at][0]));
     const first = ["reviewing", "verifying"].includes(task.state) ? `run round ${own} first` : moves.at(-1) === "reviewing" ? `move ${own} to ${moves.join(", then to ")} first (task ${own} set state=${moves.join(", then state=")}), then run round ${own}` : `ask your chief to move ${own} to reviewing, then run round ${own}`;

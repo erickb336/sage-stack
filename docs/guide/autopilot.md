@@ -36,7 +36,9 @@ Each review and QA run reports findings, each with a severity: high, medium or l
 | High, not shown again or with no proof | The chief decides. |
 | Low | It stays on the task's polish list, or moves to a follow-up task. It never starts a round. |
 
-A task has 3 repair rounds by default (`max_rounds`). After the last one, the task is held, and the chief asks you a [hold question](questions.md#a-hold-question). When CI fails on a head, the lead repairs it in a round too.
+A task has 3 repair rounds by default (`max_rounds`). After the last one, the task is held, and the chief asks you a [hold question](questions.md#a-hold-question).
+
+When CI fails on a head, the lead repairs it in a round too. When CI fails on the commit of a repair, the lead repairs that in the same round, once for each round.
 
 ## The push rules
 
