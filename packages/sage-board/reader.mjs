@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { join, posix } from "node:path";
-import { BRIEF_FIELDS, KEPT_FILE_MAX, LONG_WIDTH, answerNames, boardAnswer, chiefName, headingId, markKept, prName, runWord, PAGE_MAX, REPORT_FIELDS, WIDTH, briefSections, fieldsOf, frameLines, keptUsersText, optionsOf, pageFile, pageTaskFolder, pageType, plainFile, plainWords, readReport, taskPanel } from "../sage-core/index.mjs";
+import { BRIEF_FIELDS, KEPT_FILE_MAX, LONG_WIDTH, agentWord, answerNames, boardAnswer, cap, chiefName, headingId, markKept, prName, runWord, PAGE_MAX, REPORT_FIELDS, WIDTH, briefSections, fieldsOf, frameLines, keptUsersText, optionsOf, pageFile, pageTaskFolder, pageType, plainFile, plainWords, readReport, taskPanel } from "../sage-core/index.mjs";
 
 const marksShown = text => String(text ?? "").replace(/\p{Cf}/gu, (c, at, all) => markKept(c, all.slice(Math.max(0, at - 40), at), all.slice(at + c.length, at + c.length + 2)) ? c : `[U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}]`);
 const TEXT_MAX = 1 << 20, MD_MAX = 2 << 20, VERSIONS_MAX = 30, SHOTS_MAX = 8, PICTURES_MAX = 500;
@@ -50,14 +50,14 @@ export const runFiles = (dir, folder, task, run) => ({ brief: shown(() => { cons
 
 const lastRun = (runs, role) => runs.filter(item => item.role === role).sort((a, b) => (Date.parse(b.started) || 0) - (Date.parse(a.started) || 0))[0];
 function reportFields(dir, folder, task, run) {
-  let text;
-  try { text = run && readRunReport(dir, folder, task, run).text; } catch {}
-  return Object.fromEntries((text ? fieldsOf(text, REPORT_FIELDS) : []).map(({ name, rest, lines }) => [name, dedent([rest, ...lines].join("\n"))]));
+  let text, problem = null;
+  try { text = run && readRunReport(dir, folder, task, run).text; } catch (error) { problem = whyUnread(error); }
+  return Object.assign(Object.fromEntries((text ? fieldsOf(text, REPORT_FIELDS) : []).map(({ name, rest, lines }) => [name, dedent([rest, ...lines].join("\n"))])), { problem });
 }
 const resultOf = (...of) => reportFields(...of).RESULT ?? "";
 export function runAbout(dir, folder, task, run) {
-  const { text, problem } = readBrief(dir, task.id, run), { STATUS, RESULT } = reportFields(dir, folder, task, run);
-  return { goal: text === undefined ? null : dedent(briefSections(text).GOAL) || null, unread: problem ?? null, status: STATUS || null, result: RESULT || null, design: designVersions(folder).some(version => version.run === run.id) };
+  const { text, problem } = readBrief(dir, task.id, run), report = reportFields(dir, folder, task, run);
+  return { goal: text === undefined ? null : dedent(briefSections(text).GOAL) || null, unread: problem ?? null, status: report.STATUS || null, result: report.RESULT || null, reportUnread: report.problem, design: designVersions(folder).some(version => version.run === run.id) };
 }
 export function changeText(dir, folder, task, runs) {
   const users = keptUsersText(dir, task.id);
@@ -175,7 +175,7 @@ export function readerUrl(key, kind, arg, view = {}) {
 }
 
 const versionNames = folder => folderNames(folder && join(folder, "designs")).filter(name => NAME.test(name) && !name.startsWith("."));
-export function designVersions(folder) {
+function designVersions(folder) {
   const root = folder && join(folder, "designs");
   return versionNames(folder).slice(-VERSIONS_MAX).flatMap(name => {
     const dir = join(root, name);
@@ -348,7 +348,7 @@ export function readerPage({ model, configured, url, origin, render }) {
       return inLink ? part : part.replace(own, (all, file) => pageType(file) && !posix.normalize(file).startsWith("..") ? `<a href="${esc(file.endsWith(".md") ? link("page", file) : pagesBase + file)}">${all}</a>` : all);
     }).join("");
   };
-  const field = (name, body, open, more = "", after = "") => `<details${open ? " open" : ""}><summary><span class="fname">${esc(name)}</span><span class="first">${esc(firstLine(body).replace(/^(?:[-*+]|\d+[.)])\s+/, ""))}${more}</span></summary><div class="body md">${body ? markdown(body).html : `<p class="muted">This field is empty.</p>`}${after}</div></details>`;
+  const field = (name, body, open, more = "", after = "") => `<details${open ? " open" : ""}><summary><span class="fname">${esc(name)}</span><span class="first">${esc(plainWords(firstLine(body)).replace(/^(?:[-*+]|\d+[.)])\s+/, ""))}${more}</span></summary><div class="body md">${body ? markdown(body).html : `<p class="muted">This field is empty.</p>`}${after}</div></details>`;
   const openBar = `<div class="bar"><a href="${esc(link(view.kind, view.arg, { open: "all" }))}">Open all</a><a href="${esc(link(view.kind, view.arg, { open: "none" }))}">Close all</a></div>`;
   const isOpen = (name, first) => view.open === "all" || view.open !== "none" && first.includes(name);
   const other = (kind, run) => runFiles(dir, folder, task, run)[kind] ? `<a href="${esc(link(kind, run.id))}">${kind === "brief" ? "Brief" : "Report"} of ${esc(run.id)}</a>`
@@ -359,7 +359,7 @@ export function readerPage({ model, configured, url, origin, render }) {
     brief() {
       if (!run) return runMissing();
       const { text, problem, from } = readBrief(dir, task.id, run);
-      const head = [["Run", esc(run.id)], ["Role", esc(run.role)], ["Task", taskLink], ["Chief", chief(run)], ["Model", esc(run.model || "not recorded")], ["Started", esc(when(run.started, model.at))]];
+      const head = [["Run", esc(run.id)], ["Role", esc(cap(agentWord(run.role)))], ["Task", taskLink], ["Chief", chief(run)], ["Model", esc(run.model || "not recorded")], ["Started", esc(when(run.started, model.at))]];
       const side = `<aside class="side"><h2>This run</h2><ul><li>${other("report", run)}</li><li>${taskA(`Task ${task.id}`)}</li></ul><p>GOAL and ACCEPTANCE open first: what the agent must do, and how the chief checks it. A closed field shows its first line.</p></aside>`;
       if (problem) return { crumb: run.id, title: `Brief of ${run.id}`, head, body: note(`<b>The board cannot read this brief.</b> ${esc(problem)}`, "fail") };
       if (text === undefined) return { crumb: run.id, title: `Brief of ${run.id}`, head, body: note(`<b>Not kept.</b> The logbook keeps no brief of ${esc(run.id)}. sage keeps briefs only for newer runs; this run is older, or its brief was not kept.`) };
@@ -368,7 +368,7 @@ export function readerPage({ model, configured, url, origin, render }) {
         const value = dedent(sections[name]), count = value.split(/\r?\n/).filter(line => line.trim()).length;
         return field(name, value, isOpen(name, ["GOAL", "ACCEPTANCE"]), count > 1 ? ` <span class="faint">(+${count - 1})</span>` : "");
       }).join("")}`;
-      return { crumb: run.id, title: `Brief of ${run.id} · ${run.role}`, head, body, side, file: `<span class="faint mono">briefs/${esc(from)} in the logbook</span>` };
+      return { crumb: run.id, title: `Brief of ${run.id} · ${agentWord(run.role)}`, head, body, side, file: `<span class="faint mono">briefs/${esc(from)} in the logbook</span>` };
     },
     report() {
       if (!run) return runMissing();
@@ -381,25 +381,25 @@ export function readerPage({ model, configured, url, origin, render }) {
       const ran = run.ended ? `${when(run.started, model.at)}–${when(run.ended, model.at)}` : `${when(run.started, model.at)}–`;
       const fields = text === undefined ? [] : fieldsOf(text, REPORT_FIELDS), of = name => { const item = fields.find(entry => entry.name === name); return item ? dedent([item.rest, ...item.lines].join("\n")) : ""; };
       const status = /^(done|blocked|question)\b/i.exec(of("STATUS"))?.[1].toLowerCase() ?? null;
-      const head = [["Status", status ? `<span class="pill ${status}">${runWord(status).text}</span>` : run.status ? `<span class="pill">${esc(runWord(run.status).text)}</span>` : "not recorded"], ["Run", esc(run.id)], ["Role", esc(run.role)], ["Chief", chief(run)], ["Model", esc(run.model || "not recorded")], ["Ran", esc(ran)]];
+      const head = [["Status", status ? `<span class="pill ${status}">${runWord(status).text}</span>` : run.status ? `<span class="pill">${esc(runWord(run.status).text)}</span>` : "not recorded"], ["Run", esc(run.id)], ["Role", esc(cap(agentWord(run.role)))], ["Chief", chief(run)], ["Model", esc(run.model || "not recorded")], ["Ran", esc(ran)]];
       const side = `<aside class="side"><h2>Links</h2><ul>${panel.prUrl ? `<li><a href="${esc(panel.prUrl)}">${esc(prName(panel.pr))}</a></li>` : ""}<li>${other("brief", run)}</li><li>${taskA(`Task ${task.id}`)}</li></ul></aside>`;
       if (problem) return { crumb: run.id, title: `Report of ${run.id}`, head, body: note(`<b>The board cannot read this report.</b> ${esc(problem)}`, "fail") };
-      if (text === undefined && run.status === "queued") return { crumb: run.id, title: `Report of ${run.id}`, head, body: note(`<b>Not written yet.</b> ${esc(run.role)} ${esc(run.id)} waits for an agent slot. The board shows the report when the run ends; reload this page then.`, "need") };
+      if (text === undefined && run.status === "queued") return { crumb: run.id, title: `Report of ${run.id}`, head, body: note(`<b>Not written yet.</b> ${esc(cap(agentWord(run.role)))} ${esc(run.id)} waits for an agent slot. The board shows the report when the run ends; reload this page then.`, "need") };
       if (text === undefined) return run.status === "running"
-        ? { crumb: run.id, title: `Report of ${run.id}`, head, body: note(`<b>Not written yet.</b> ${esc(run.role)} ${esc(run.id)} runs (${minutes(run.started, model.at)} min). The board shows the report when the run ends; reload this page then.`, "need") }
+        ? { crumb: run.id, title: `Report of ${run.id}`, head, body: note(`<b>Not written yet.</b> ${esc(cap(agentWord(run.role)))} ${esc(run.id)} runs (${minutes(run.started, model.at)} min). The board shows the report when the run ends; reload this page then.`, "need") }
         : { crumb: run.id, title: `Report of ${run.id}`, head, body: became + note(`<b>Not kept.</b> The logbook keeps no report of ${esc(run.id)}. sage keeps reports only for newer runs and for reviews; this run is older, or its report was not kept.`) };
       const result = of("RESULT"), findings = readReport(text).findings;
       const runRows = (task.findings ?? []).filter(entry => entry.run === run.id || String(entry.key).startsWith(`${run.id}-`));
       const unnamed = (task.findings ?? []).filter(entry => !entry.run && !RUN.test(String(entry.key).split("-")[0])).length;
       const stateOf = row => row.movedTo ? `moved to ${row.movedTo}` : row.status || row.triage || "";
-      const lead = firstLine(result), said = of("FINDINGS").split(/\r?\n/), intro = said.slice(0, (i => i < 0 ? said.length : i)(said.findIndex(line => /^\s*(?:[-*+]|\d+[.)])\s/.test(line)))).join(" ").trim();
+      const lead = plainWords(firstLine(result)), said = of("FINDINGS").split(/\r?\n/), intro = said.slice(0, (i => i < 0 ? said.length : i)(said.findIndex(line => /^\s*(?:[-*+]|\d+[.)])\s/.test(line)))).join(" ").trim();
       const findingRows = findings.map(item => `<div class="finding"><span><span class="pill ${item.severity}">${item.severity}</span></span><span class="mono">${esc(item.key)}</span><span>${esc(item.summary)}</span>${item.details.length ? `<span class="det">${esc(item.details.join("\n"))}</span>` : ""}</div>`).join("");
       const body = `${became}<section class="result" aria-label="RESULT"><span class="fname">RESULT</span><p class="lead">${esc(lead || "No RESULT")}</p><div class="md">${markdown(result.split(/\r?\n/).slice(1).join("\n")).html}</div></section>${openBar}${
         findings.length ? `<details${view.open !== "none" ? " open" : ""}><summary><span class="fname">FINDINGS</span><span class="first">${findings.length} ${findings.length === 1 ? "finding" : "findings"}</span></summary><div class="body">${intro ? `<p>${esc(intro)}</p>` : ""}${findingRows}</div></details>` : field("FINDINGS", of("FINDINGS"), view.open !== "none")}<h2 class="sec">In the logbook</h2>${runRows.length
           ? `<p class="muted">The logbook's own record of these findings, with their states:</p><table class="scores"><thead><tr><th scope="col">Finding</th><th scope="col">Severity</th><th scope="col">Summary</th><th scope="col">State</th></tr></thead><tbody>${runRows.map(row => `<tr><td class="mono">${esc(row.key)}</td><td>${esc(row.severity || "not recorded")}</td><td>${esc(row.summary || "not recorded")}</td><td>${esc(stateOf(row) || "not recorded")}</td></tr>`).join("")}</tbody></table>`
           : `<p class="muted">The logbook has no finding of ${esc(run.id)}.${unnamed ? ` ${unnamed === 1 ? `One finding of ${esc(task.id)} names no run` : `${unnamed} findings of ${esc(task.id)} name no run`}, so the logbook cannot say which run found ${unnamed === 1 ? "it" : "them"}.` : ""}</p>`}${
         ["QUESTIONS", "EVIDENCE", "NOT VERIFIED", "BRANCH"].map(name => field(name, of(name), isOpen(name, /^none\.?$/i.test(of("QUESTIONS")) ? ["NOT VERIFIED", "BRANCH"] : ["QUESTIONS", "NOT VERIFIED", "BRANCH"]), "", name === "BRANCH" && panel.prUrl ? `<p><a href="${esc(panel.prUrl)}">Open ${esc(prName(panel.pr))}</a></p>` : "")).join("")}`;
-      return { crumb: run.id, title: `Report of ${run.id} · ${run.role}`, head, body, side, file: from.startsWith("<a") ? from.replace(">Open", ' class="btn">Open') : `<span class="faint mono">${esc(from)}</span>` };
+      return { crumb: run.id, title: `Report of ${run.id} · ${agentWord(run.role)}`, head, body, side, file: from.startsWith("<a") ? from.replace(">Open", ' class="btn">Open') : `<span class="faint mono">${esc(from)}</span>` };
     },
     page() {
       const file = view.arg, [recorded] = recordedPages(task, folder, file);
@@ -424,7 +424,7 @@ export function readerPage({ model, configured, url, origin, render }) {
       const versions = designVersions(folder).filter(plainVersion), designer = task.runs.find(item => item.role === "designer" && item.status === "running");
       const head = [["Task", taskLink], ["Versions", versions.length ? esc(`${versions[0].name} to ${versions.at(-1).name}`) : "none"]];
       if (!versions.length) return { crumb: "Design", title: `Design of ${task.id}`, head, body: note(designer
-        ? `<b>Not written yet.</b> designer ${esc(designer.id)} runs (${minutes(designer.started, model.at)} min). The board shows the design when the run saves it in designs/&lt;version&gt;/; reload this page then.`
+        ? `<b>Not written yet.</b> Designer ${esc(designer.id)} runs (${minutes(designer.started, model.at)} min). The board shows the design when the run saves it in designs/&lt;version&gt;/; reload this page then.`
         : `<b>No design versions.</b> This task's pages folder has no designs/&lt;version&gt;/ folder.`, designer ? "need" : ""), missing: !designer };
       const today = versions.filter(item => item.today).at(-1) ?? versions.at(-1), byName = name => versions.find(item => item.name === name);
       const gates = task.gateRows ?? [];
@@ -452,9 +452,9 @@ ${decisions.length ? decisions.map(gate => `<div class="decision"><p><b>${esc(ga
       const versions = designVersions(folder), candidates = task.runs.filter(item => item.candidate && ["designer", "implementer"].includes(item.role));
       const finals = versions.filter(item => item.final), final = finals.length === 1 ? finals[0] : null;
       const judge = task.runs.filter(item => item.role === "arena-judge").at(-1);
-      const head = [["Task", taskLink], ["Judge", judge ? esc(`arena-judge ${judge.id}`) : "not recorded"], ["Chief", chief(judge)], ["Judged", esc(final?.at ? when(final.at, model.at) : "not recorded")]];
+      const head = [["Task", taskLink], ["Judge", judge ? esc(judge.id) : "not recorded"], ["Chief", chief(judge)], ["Judged", esc(final?.at ? when(final.at, model.at) : "not recorded")]];
       if (!candidates.length && !final) return { crumb: "Arena", title: `Arena of ${task.id}`, head, body: note(judge?.status === "running"
-        ? `<b>Not written yet.</b> arena-judge ${esc(judge.id)} runs (${minutes(judge.started, model.at)} min). The board shows the arena when the judge saves its scores and the final; reload this page then.`
+        ? `<b>Not written yet.</b> ${esc(cap(agentWord(judge.role)))} ${esc(judge.id)} runs (${minutes(judge.started, model.at)} min). The board shows the arena when the judge saves its scores and the final; reload this page then.`
         : "<b>No arena recorded.</b> No design version of this task names a candidate or the judge's final.", judge?.status === "running" ? "need" : ""), missing: judge?.status !== "running" };
       const f = final?.final, best = (f?.rubric.length ?? 0) * (f?.max ?? 5);
       const assessed = candidates.map(run => {

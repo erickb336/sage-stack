@@ -45,8 +45,8 @@ test("T1645: the stream gives each project's agent time and tokens in each of th
   const { weeks, spent } = spentIn(sample());
   assert.deepEqual(weeks.map(week => week.slice(0, 10)), WEEKS_MONDAY_21_SEP_TO_9_NOV);
   assert.deepEqual(spent, {
-    "alpha-aaaaaa": { minutes: [0, 60, 0, 0, 0, 0, 0, 150], tokens: [0, 1000, 0, 0, 0, 0, 0, 50000], own: [], uncounted: 1 },
-    "beta-bbbbbb": { minutes: last(180), tokens: last(2000), own: [], uncounted: 0 },
+    "alpha-aaaaaa": { minutes: [0, 60, 0, 0, 0, 0, 0, 150], tokens: [0, 1000, 0, 0, 0, 0, 0, 50000], own: [], uncounted: last(1) },
+    "beta-bbbbbb": { minutes: last(180), tokens: last(2000), own: [], uncounted: last(0) },
   }, "R4 is older than 8 weeks; R6 ended 1 s before the first week; R5 still runs; R2 has no token count");
 });
 
@@ -60,7 +60,7 @@ test("T1645: a run that ends after the model's time does not count yet, and the 
 test("F-T1158-5: the runs of a task that moved to the shared logbook stay in its old logbook and count in agent time of the project", () => {
   const shared = { ...book("shared", "alpha-aaaaaa", "alpha", table({ tasks: [task("T5", "merged", { adoption: JSON.stringify({ version: 2, provider: "codex", task: "T1" }) })], decisions: [merged("T5", "2026-11-12T00:00:00Z")] })), shared: true, chiefs: [], notes: [] };
   const old = { ...book("shared", "alpha-aaaaaa", "alpha", table({ tasks: [task("T1", "reviewing")], runs: [run("R1", "T1", "2026-11-10T00:00:00Z", "2026-11-10T02:00:00Z", "1000")] })), key: "old-codex/alpha-aaaaaa", old: { provider: "codex", of: "shared/alpha-aaaaaa" } };
-  assert.deepEqual(spentIn(model({ ...source("shared", [shared, old]), shared: true })).spent, { "alpha-aaaaaa": { minutes: last(120), tokens: last(1000), own: [], uncounted: 0 } });
+  assert.deepEqual(spentIn(model({ ...source("shared", [shared, old]), shared: true })).spent, { "alpha-aaaaaa": { minutes: last(120), tokens: last(1000), own: [], uncounted: last(0) } });
 });
 
 test("T1159 F-T1159-53: an open task that moved to the shared logbook counts once in the picker, not again for its old copy", () => {
@@ -79,7 +79,7 @@ test("T1193: the weeks count the weighted tokens of the transcripts, keep an old
     run("R4", "T1", at, done, "", { tokens: "", usage_provider: "codex" }),
   ];
   const built = model(source("claude", [book("claude", "gamma-cccccc", "gamma", table({ tasks: [task("T1", "building")], runs }))]));
-  assert.deepEqual(spentIn(built).spent["gamma-cccccc"], { minutes: last(240), tokens: last(800000), own: [["codex", last(52000)]], uncounted: 2 }, "a Codex count is not a weighted count, so the two stay apart; the peak context of an old row is no count");
+  assert.deepEqual(spentIn(built).spent["gamma-cccccc"], { minutes: last(240), tokens: last(800000), own: [["codex", last(52000)]], uncounted: last(2) }, "a Codex count is not a weighted count, so the two stay apart; the peak context of an old row is no count");
   const panel = taskPanel(built, built.tasks[0].key);
   assert.deepEqual(panel.runs.map(r => [r.weighted, r.peak, r.provider, r.own]), [[800000, 190000, null, null], [null, 310727, null, null], [null, null, "codex", 52000], [null, null, "codex", null]]);
   assert.deepEqual([panel.cost.weighted, panel.cost.counted, panel.cost.peak, panel.cost.providers.codex.tokens], [800000, 1, 310727, 52000]);

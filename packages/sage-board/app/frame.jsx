@@ -40,7 +40,7 @@ export function Frame({ open, crumb, up, name, note, side, children }) {
   useEffect(() => { const found = neighbours(open); if (found[0] !== previous || found[1] !== next) setNeighbours(found); });
   const step = (key, label, icon) => <button type="button" className="icb" aria-label={label} disabled={!key} onClick={() => { stepped.current = true; side.swap(key); }}><Icon name={icon} /></button>;
   return <>
-    <div className="panel-top" ref={top}>{up ? <button type="button" className="b up" onClick={up.go}><span>‹ {controlsShown(up.name)}</span></button> : <p className="side-of">{crumb}</p>}<span className="sr" role="status">{name}</span><span className="side-steps">{(previous || next) && <>{step(previous, "Previous task", "up")}{step(next, "Next task", "down")}</>}<button type="button" className="icb" aria-label="Close" onClick={side.close}><Icon name="close" /></button></span></div>
+    <div className="panel-top" ref={top}>{up ? <button type="button" className="b up" onClick={up.go}><span>‹ {controlsShown(up.name)}</span></button> : <p className="side-of">{crumb}</p>}<span className="sr" role="status">{controlsShown(name)}</span><span className="side-steps">{(previous || next) && <>{step(previous, "Previous task", "up")}{step(next, "Next task", "down")}</>}<button type="button" className="icb" aria-label="Close" onClick={side.close}><Icon name="close" /></button></span></div>
     <div className="panel-in side" key={open}><h2 id="side-h" ref={heading} tabIndex={-1}>{controlsShown(name)}</h2>{note}{children}</div>
   </>;
 }

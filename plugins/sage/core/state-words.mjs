@@ -21,10 +21,24 @@ const PHRASE = {
 };
 const ENDS = { __proto__: null, merged: "done", concluded: "done", abandoned: "stopped" };
 const OPEN = Object.keys(PHRASE).filter(state => !ENDS[state]);
-const AGENT_WORD = { __proto__: null, implementer: "builder", lead: "lead", designer: "designer", pe: "engineering checker", investigate: "researcher", "code-reviewer": "code reviewer", "security-reviewer": "security reviewer", "ux-reviewer": "screen reviewer", qa: "tester", "evidence-review": "report checker", "arena-judge": "judge" };
-export const agentWord = role => AGENT_WORD[role] ?? role;
+const AGENT = {
+  __proto__: null,
+  lead: ["lead", "runs the task and its checks"],
+  designer: ["designer", "draws the first screens"],
+  pe: ["engineering checker", "checks the plan before anyone builds it"],
+  "arena-judge": ["judge", "compares the versions and picks the best"],
+  implementer: ["builder", "writes the change and its tests"],
+  investigate: ["researcher", "looks for the cause"],
+  "code-reviewer": ["code reviewer", "reads the change for mistakes"],
+  "security-reviewer": ["security reviewer", "looks for ways to misuse the change"],
+  "ux-reviewer": ["screen reviewer", "compares the screens with the design"],
+  qa: ["tester", "uses the app as a person would"],
+  "evidence-review": ["report checker", "checks that a report proves what it says"],
+};
+export const agentWord = role => AGENT[role]?.[0] ?? role;
+export const agentDoes = role => AGENT[role] ? `It ${AGENT[role][1]}.` : null;
 export const cap = text => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
-const MARKED = /(\*\*\*|\*\*|__|`+|\*|(?<![\p{L}\p{N}])_)(?=\S)(.*?\S)\1(?![\p{L}\p{N}])/gu, LONG_LINE = 2000;
+const MARKED = /(\*\*\*|\*\*|`+|(?<![\p{L}\p{N}])__(?!\w+__)|(?<![\p{L}\p{N}*])\*(?=[\p{L}\p{N}\p{Pi}"'(`_])|(?<![\p{L}\p{N}_])_(?!_))(?=\S)(.*?\S)\1(?![\p{L}\p{N}])/gu, LONG_LINE = 2000;
 function unmarked(line) {
   if (line.length < LONG_LINE) line = line.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1");
   for (let before = null; before !== line && line.length < LONG_LINE;) { before = line; line = line.replace(MARKED, "$2"); }

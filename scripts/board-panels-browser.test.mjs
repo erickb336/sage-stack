@@ -1,10 +1,11 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { measureContrast } from "./fixtures/contrast.mjs";
-import { board, hashOf, open } from "./fixtures/now-page.mjs";
+import { editTable } from "./fixtures/logbook-edit.mjs";
+import { board, hashOf, open, openPaired } from "./fixtures/now-page.mjs";
 
 const SHOP = "sample-shop-5a0b1c", key = id => `shared/${SHOP}/${id}`, q = encodeURIComponent;
 const panel = page => page.locator(".side"), shows = (page, name) => panel(page).locator("h2").filter({ hasText: name }).waitFor();
@@ -75,6 +76,95 @@ test("T1645 with the keyboard only: a release opens its milestone, that opens a 
   await page.keyboard.press("Escape");
   await panel(page).waitFor({ state: "detached" });
   assert.deepEqual([await hashOf(page), await focused(page)], ["#agents", row]);
+});
+
+const jumpTo = async (page, words, name) => { await page.keyboard.press("/"); await page.getByRole("combobox").fill(words); await page.getByRole("option", { name }).first().waitFor(); await page.keyboard.press("Enter"); await panel(page).waitFor(); };
+const closed = page => panel(page).waitFor({ state: "detached" });
+test("F-T1645-27, F-T1645-34: after the jump box opens a file, a task, an agent or a milestone, Esc and Back bring the focus to the place before it; when that row is gone, no other row gets it", async t => {
+  const f = await board(t, "each"), pages = join(process.env.SAGE_WORKTREES, SHOP, "pages", "T9");
+  mkdirSync(pages, { recursive: true });
+  writeFileSync(join(pages, "notes.md"), "# Sample notes\n");
+  for (const [hash, row] of [["#agents", `.acards a[href$="${q(`${key("T4")}/R1`)}"]`], ["#now", `[data-part=work] [data-task="${key("T8")}"]`]]) {
+    const page = await open(t, f, { hash }), from = page.locator(row);
+    for (const [words, name] of [["notes.md", /^notes\.md/], ["Checkout fix", /^Checkout fix/], ["Checkout fix lead", /^Lead/], ["M1", /^Checkout,/]]) for (const back of ["Esc", "Back"]) {
+      await from.focus();
+      const before = await focused(page);
+      await jumpTo(page, words, name);
+      if (back === "Esc") await page.keyboard.press("Escape"); else await page.goBack();
+      await closed(page);
+      assert.equal(await focused(page), before, `${hash}, ${words}, ${back}`);
+    }
+    await page.getByRole("button", { name: "Jump to anything" }).focus();
+    await jumpTo(page, "Checkout fix", /^Checkout fix/);
+    await page.keyboard.press("Escape");
+    await closed(page);
+    assert.match(await focused(page), /^Jump to anything/);
+  }
+  const page = await open(t, f, { hash: "#now" }), from = page.locator(`[data-part=work] [data-task="${key("T8")}"]`);
+  await from.focus();
+  await jumpTo(page, "Checkout fix", /^Checkout fix/);
+  editTable(join(f.logbooks, SHOP), "tasks", rows => rows.map(task => task.id === "T8" ? { ...task, state: "abandoned" } : task));
+  await from.waitFor({ state: "detached" });
+  await page.keyboard.press("Escape");
+  await closed(page);
+  assert.equal(await page.evaluate(() => document.activeElement.id), "main");
+});
+
+test("F-T1645-16, F-T1645-39, F-T1645-17: the back button names the release and the role of an ended agent, and an ended agent has its chief", async t => {
+  const f = await board(t, "each", { edit: release }), page = await open(t, f, { hash: "#work" }), up = page.locator("dialog .up");
+  await jumpTo(page, "1.0", /^◎ 1\.0/);
+  await jumpTo(page, "Checkout fix lead", /^Lead/);
+  await shows(page, "Lead");
+  assert.equal(await up.textContent(), "‹ ◎ 1.0");
+  await page.goto(`${f.origin}/app/#work?open=${q(key("T15"))}`);
+  await panel(page).getByText("All files and history").click();
+  const agent = panel(page).locator(`a[href$="${q("/R16")}"], .all a[href*="${q(`${key("T15")}/R`)}"]`).first();
+  await agent.click();
+  await shows(page, "Builder");
+  assert.match(await panel(page).locator(".side-facts").textContent(), /Claude · C1$/);
+  assert.match(await panel(page).locator("h2 + p").textContent(), /^Done at .+\. It writes the change and its tests\.$/);
+});
+
+test("F-T1645-24, F-T1645-25, F-T1645-31: a design whose prototype runs says so one time; the prototype has its version's name in the panel, also for a screen reader", async t => {
+  const f = await board(t, "each");
+  design("v1", "A list of sample rows.");
+  design("v2", "One sample row fills the page.");
+  const note = page => panel(page).getByText("This page runs its own scripts in a sandbox."), page = await open(t, f, { hash: `#work?open=${q(`${key("T5")}/design`)}` });
+  await page.locator(".ver img").first().waitFor();
+  assert.equal(await note(page).count(), 0, "a picture runs nothing");
+  for (const name of ["v1", "v2"]) rmSync(join(process.env.SAGE_WORKTREES, SHOP, "pages", "T5", "designs", name, "screen.svg"));
+  await page.reload();
+  await page.locator(".ver iframe").nth(1).waitFor();
+  assert.equal(await note(page).count(), 1);
+  const file = await open(t, f, { hash: `#work?open=${q(`${key("T5")}/designs/v2/index.html`)}` });
+  await shows(file, "Version 2 prototype");
+  assert.equal(await note(file).count(), 1);
+  assert.equal(await file.locator("dialog .panel-top .sr").textContent(), "Version 2 prototype");
+});
+
+test("F-T1645-18: while the board reads the files for a longer text, or when that read fails, only names that match it show; a search keeps the questions that are read ahead", async t => {
+  const f = await board(t, "each"), pages = join(process.env.SAGE_WORKTREES, SHOP, "pages", "T9");
+  mkdirSync(pages, { recursive: true });
+  for (const name of ["notes-one.md", "notes-two.md"]) writeFileSync(join(pages, name), "# Sample\n");
+  const page = await open(t, f, { hash: "#work" }), box = page.getByRole("combobox"), files = page.getByRole("option", { name: /^notes-/ });
+  await page.route("**/app/find?q=notes-one*", route => route.abort());
+  await page.keyboard.press("/");
+  await box.fill("notes");
+  await files.nth(1).waitFor();
+  await box.fill("notes-one");
+  await page.waitForFunction(() => document.querySelectorAll("#jump-list [role=option]").length === 1);
+  assert.match(await files.textContent(), /^notes-one\.md/);
+});
+
+test("F-T1645-35: after an answer under a design in the panel of a task, the design says Sent and has Undo", async t => {
+  const f = await board(t, "each", { edit: logbooks => editTable(join(logbooks, SHOP), "gates", rows => rows.map(gate => gate.id === "G5" ? { ...gate, kind: "design", question: "Approve the design of Shared lists?", options: "Approve|Approve with your words|New version", recommendation: "Approve" } : gate)) });
+  design("v1", "A list of sample rows.");
+  const page = await openPaired(t, f, SHOP, `#work?open=${q(`${key("T5")}/design`)}`);
+  await panel(page).getByRole("button", { name: /^Choose: Approve$/ }).click();
+  const sent = panel(page).locator(".sent");
+  await sent.filter({ hasText: "Sent: Approve for Shared lists" }).waitFor();
+  await sent.getByRole("button", { name: "Undo" }).click();
+  await panel(page).getByRole("button", { name: /^Choose: Approve$/ }).waitFor();
 });
 
 test("T1645: two versions of a design stand side by side and under each other on a phone, one version alone has no choice, and nothing is wider than the screen", async t => {

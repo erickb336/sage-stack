@@ -1,7 +1,6 @@
 import { UNKNOWN, chiefName as nameOf, markKept, plainWords } from "../../sage-core/state-words.mjs";
 import { encodeKey } from "./use-model.js";
 
-export const Name = ({ item }) => <span className={item.named === false ? "tn fb" : "tn"} title={item.named === false ? "A name from the title: the chief has not named it yet" : undefined}>{controlsShown(item.name)}</span>;
 export const ofChief = (task, chief) => !chief || task.chief?.id === chief.id && task.key === `${chief.logbook}/${task.id}`;
 export const chiefName = chief => chief ? chief.old ?? nameOf(chief.id ?? `chief ${UNKNOWN}`, chief.provider) : "No chief";
 const hex = c => c.codePointAt(0).toString(16).padStart(4, "0");

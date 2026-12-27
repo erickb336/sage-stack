@@ -27,9 +27,11 @@ const problemOf = error => error === 404 ? "gone" : !liveRead && (error === 503 
 export const encodeKey = key => btoa(String.fromCharCode(...new TextEncoder().encode(key))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 export const pathOf = (kind, key, rest) => [kind, encodeKey(key), rest].filter(Boolean).join("/");
 const KEPT = 60, kept = new Map();
-export function readAnswer(path, signal) {
-  return fetch(`/app/${path}`, { signal }).then(answerOf).then(data => { kept.delete(path); kept.set(path, data); if (kept.size > KEPT) kept.delete(kept.keys().next().value); return data; });
+export const ask = (path, signal) => fetch(`/app/${path}`, { signal }).then(answerOf);
+function readAnswer(path, signal) {
+  return ask(path, signal).then(data => { kept.delete(path); kept.set(path, data); if (kept.size > KEPT) kept.delete(kept.keys().next().value); return data; });
 }
+export const heldAnswer = path => kept.get(path);
 export const readAhead = path => { if (!kept.has(path)) readAnswer(path).catch(() => {}); };
 export function useAnswer(path, at) {
   const [state, setState] = useState({});

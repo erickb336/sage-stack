@@ -711,7 +711,7 @@ function missingMilestones(source, project, group, graph) {
   }
   return items;
 }
-export const folderProblems = source => (source.diagnostics ?? NONE).filter(message => message !== "ENOENT" && !message.startsWith("config: "));
+const folderProblems = source => (source.diagnostics ?? NONE).filter(message => message !== "ENOENT" && !message.startsWith("config: "));
 function sourceNeeds(source) {
   const problems = folderProblems(source);
   return problems.length ? [{ kind: "source", title: `The ${title(source.label)} logbooks cannot be read`, text: `${problems.map(message => title(plainProblem(message))).join(". ")}. The board shows no ${title(source.label)} logbook. Check that the board can read the folder.`,

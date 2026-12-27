@@ -49,11 +49,29 @@ test("T1645: the weeks show the tasks, the agent time and the tokens; a press on
   assert.match(tokens, /^[\d.]+ M and [\d.]+ M in Codex$/);
   const rows = await lines(costs(page));
   assert.deepEqual(rows.map(row => row.split(/\s*\|\s*|\t/)[0]), ["Sample shop", "Sample notes", "Sample maps"]);
-  assert.match(rows[0], / M$/);
-  assert.match(rows[1], / M in Codex$/);
+  assert.match(rows[0], / M or more$/);
+  assert.match(rows[1], / M in Codex or more$/);
   const one = await open(t, { origin: new URL(page.url()).origin, now: new Date(await page.evaluate(() => Date.now())) }, { hash: `#results?p=${NOTES}` });
   await one.locator(".costs").waitFor();
   assert.deepEqual([await costs(one).count(), await one.getByText("What this project got and cost, 8 weeks").count()], [1, 1]);
+});
+
+test("F-T1645-14: a token sum without the count of each run says or more, for the week, each project and Codex, and also in the cost of a task", async t => {
+  const { f, page } = await results(t, "weeks"), week = async () => (await lines(page.locator(".wtwo > div"))).map(line => line.split(" | ")[1]), tokens = async i => (await costs(page).nth(i).locator("td").last().textContent()).trim();
+  await weeks(page).nth(5).press("Enter");
+  const [time] = await week();
+  for (const folder of [SHOP, NOTES]) editTable(join(f.logbooks, folder), "runs", rows => rows.map((run, i) => i % 2 ? run : { ...run, spend_weighted: "", tokens: "" }));
+  editTable(join(f.logbooks, MAPS), "runs", rows => rows.map(run => run.ended ? { ...run, spend_weighted: "40000" } : run));
+  await page.locator(".wtwo").getByText("or more").waitFor();
+  await costs(page).nth(2).getByText(/ M$/).waitFor();
+  assert.deepEqual((await week())[0], time);
+  assert.match((await week())[1], /^[\d.]+ M and [\d.]+ M in Codex or more$/);
+  assert.match(await tokens(0), /^[\d.]+ M or more$/);
+  assert.match(await tokens(1), /^[\d.]+ M in Codex or more$/);
+  assert.match(await tokens(2), /^[\d.]+ M$/, "each run of this project has its count");
+  await page.locator(".got a[data-task]", { hasText: "Sample change 8" }).filter({ hasText: "Sample shop" }).last().click();
+  await page.locator(".side summary", { hasText: "Cost" }).click();
+  assert.match(await page.locator(".side .kv").innerText(), /[\d.]+ (?:k|M) or more, weighted/);
 });
 
 test("T1645: with too little data the page says so, with no empty chart; what the board cannot read is not a 0", async t => {

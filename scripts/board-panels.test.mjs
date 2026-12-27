@@ -1,6 +1,7 @@
 import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
-import { mkdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, { mkdirSync, readFileSync, readdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import test from "node:test";
 import { DESIGN, movedTo, opened, pageOf, withOpen } from "../packages/sage-board/app/address.js";
@@ -9,7 +10,7 @@ import { boardOverview } from "../packages/sage-core/board-overview.mjs";
 import { gotLine } from "../packages/sage-board/reader.mjs";
 import { loadBoardApp } from "../packages/sage-board/server.mjs";
 import { boardFacts, find, placeOf } from "../packages/sage-core/board-page.mjs";
-import { plainWords } from "../packages/sage-core/state-words.mjs";
+import { agentDoes, plainWords } from "../packages/sage-core/state-words.mjs";
 import { writeTasksLogbook } from "./fixtures/board-app.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
 import { NOW, releasesSource, releasesTables } from "./fixtures/board-releases.mjs";
@@ -17,18 +18,21 @@ import { quietBoard } from "./fixtures/quiet-board.mjs";
 
 const APP = loadBoardApp(new URL("../plugins/sage/board/app/", import.meta.url).pathname);
 const q = encodeURIComponent, BOOK = "shared/sample-app-abc123", T3 = `${BOOK}/T3`, NOTE = "OUTSIDE-THE-LOGBOOK";
-async function serve(t, edit) {
+async function serve(t, edit, { sample, ...options } = {}) {
   const dir = tempDir("sage-board-panels-", t), before = process.env.SAGE_WORKTREES;
   process.env.SAGE_WORKTREES = join(dir, "worktrees");
   t.after(() => { if (before === undefined) delete process.env.SAGE_WORKTREES; else process.env.SAGE_WORKTREES = before; });
-  const book = writeTasksLogbook(join(dir, "logbooks"), join(dir, "worktrees"), NOW, { documents: true });
+  const book = writeTasksLogbook(join(dir, "logbooks"), join(dir, "worktrees"), NOW, { documents: true, ...sample });
   edit?.({ dir, book });
-  const server = quietBoard({ sources: [{ id: "shared", path: join(dir, "logbooks"), label: "Shared" }], port: await boardCommandPort(), app: APP, clock: () => NOW });
+  const server = quietBoard({ sources: [{ id: "shared", path: join(dir, "logbooks"), label: "Shared" }], port: await boardCommandPort(), app: APP, clock: () => NOW, ...options });
   t.after(() => server.close());
   const { port } = await server.start();
   await server.ready();
-  return async (path, options) => { const reply = await fetch(`http://127.0.0.1:${port}${path}`, options), body = await reply.text(); return { status: reply.status, body, data: reply.headers.get("content-type")?.includes("json") ? JSON.parse(body) : null }; };
+  const get = async (path, options) => { const reply = await fetch(`http://127.0.0.1:${port}${path}`, options), body = await reply.text(); return { status: reply.status, body, data: reply.headers.get("content-type")?.includes("json") ? JSON.parse(body) : null }; };
+  return Object.assign(get, { server, book, pages: id => join(dir, "worktrees", "sample-app-abc123", "pages", id) });
 }
+const row = (book, table, cells) => readFileSync(join(book, `${table}.tsv`), "utf8").split("\n")[0].split("\t").map(column => cells[column] ?? "").join("\t");
+const encoded = key => Buffer.from(key).toString("base64url");
 const runPath = (key, id) => `/app/run/${Buffer.from(key).toString("base64url")}/${id}`;
 
 test("T1645: each old address opens its new place, also one inside a saved question", () => {
@@ -73,24 +77,23 @@ test("T1645: an agent's own read gives its task's goal, its result, its files an
   assert.equal((await get(runPath(T3, "R5"), { headers: { "sec-fetch-site": "cross-site" } })).status, 403);
 });
 
-test("T1631 finding 5: a reports, briefs or kept folder that is a link shows nothing from outside the logbook", async t => {
-  const get = await serve(t, ({ dir, book }) => {
-    for (const name of ["reports", "kept", "briefs"]) {
-      const outside = join(dir, `outside-${name}`);
-      mkdirSync(join(book, name), { recursive: true });
-      renameSync(join(book, name), outside);
-      for (const [file, text] of [["R5.md", `STATUS done\nRESULT ${NOTE}\nGOAL ${NOTE}\n`], ["R7.md", `GOAL ${NOTE}\n`], ["R5.json", JSON.stringify({ text: `STATUS done\nRESULT ${NOTE}\n` })]]) writeFileSync(join(outside, file), text);
-      symlinkSync(outside, join(book, name));
-    }
-  });
-  for (const id of ["R5", "R7"]) {
-    const { status, body } = await get(runPath(T3, id));
-    assert.deepEqual([status, body.includes(NOTE)], [200, false], id);
-  }
-  for (const page of ["report/R5", "brief/R7"]) {
-    const { status, body } = await get(`/read/${Buffer.from(T3).toString("base64url")}/${page}`);
-    assert.deepEqual([status, body.includes(NOTE)], [200, false], page);
-  }
+for (const name of ["reports", "briefs", "kept", "gates"]) test(`T1631 finding 5, F-T1645-22: a ${name} folder that is a link shows nothing from outside the logbook`, async t => {
+  const said = `STATUS done\nRESULT ${NOTE}\nGOAL ${NOTE}\n`, files = { reports: { "R5.md": said }, briefs: { "R7.md": `GOAL        ${NOTE}\n` }, kept: { "R5.json": JSON.stringify({ task: "T3", run: "R5", text: said }) }, gates: { "G4.json": JSON.stringify({ text: NOTE, message: { kind: "question", title: NOTE, blocks: [{ t: "p", text: NOTE }] } }) } }[name];
+  const setUp = linked => ({ dir, book }) => {
+    const outside = join(dir, "outside");
+    if (name === "kept") renameSync(join(book, "reports"), join(dir, "no-reports"));
+    mkdirSync(join(book, name), { recursive: true });
+    for (const [file, text] of Object.entries(files)) writeFileSync(join(book, name, file), text);
+    if (linked) { renameSync(join(book, name), outside); symlinkSync(outside, join(book, name)); }
+  };
+  const addresses = [runPath(T3, "R5"), runPath(T3, "R7"), ...["report/R5", "brief/R7"].map(page => `/read/${encoded(T3)}/${page}`), `/app/gate/${encoded(`${BOOK}/G4`)}`];
+  const showing = async linked => {
+    const get = await serve(t, setUp(linked)), pages = await Promise.all(addresses.map(address => get(address)));
+    assert.ok(pages.every(({ status }) => status === 200));
+    return pages.filter(({ body }) => body.includes(NOTE)).length;
+  };
+  assert.ok(await showing(false) > 0, "the sample file shows when its folder is in the logbook");
+  assert.equal(await showing(true), 0);
 });
 
 test("T1645: the jump box's read finds a file and an earlier agent by its words, and takes no other question", async t => {
@@ -100,6 +103,90 @@ test("T1645: the jump box's read finds a file and an earlier agent by its words,
   assert.deepEqual(await found("no such thing at all"), []);
   for (const query of ["", "?q=a&x=1", "?q=a&q=b", `?q=${"a".repeat(121)}`]) assert.ok((await get(`/app/find${query}`)).status >= 400, query);
   assert.equal((await get("/app/find?q=a", { headers: { "sec-fetch-site": "cross-site" } })).status, 403);
+});
+
+async function countReads(t, folder) {
+  const reads = { opened: 0, listed: 0 }, { openSync, readdirSync } = fs;
+  fs.openSync = (path, ...rest) => { if (String(path).includes(folder)) reads.opened++; return openSync(path, ...rest); };
+  fs.readdirSync = (path, ...rest) => { if (String(path).includes(folder)) reads.listed++; return readdirSync(path, ...rest); };
+  syncBuiltinESMExports();
+  t.after(() => { Object.assign(fs, { openSync, readdirSync }); syncBuiltinESMExports(); });
+  return () => { const now = { ...reads }; Object.assign(reads, { opened: 0, listed: 0 }); return now; };
+}
+test("F-T1645-13, F-T1645-20: a search opens no page file and lets a task answer first, also cold; after a change of the logbook it reads no folder again", async t => {
+  const get = await serve(t, null, { sample: { many: 200 }, duringRead: () => {} }), order = [], pages = get.pages("");
+  for (let task = 1000; task < 1100; task++) { mkdirSync(get.pages(`T${task}`), { recursive: true }); for (let file = 0; file < 12; file++) writeFileSync(join(get.pages(`T${task}`), `page-${file}.md`), "# Sample\n"); }
+  const reads = await countReads(t, pages), ask = (name, path) => get(path).then(({ data }) => { order.push(name); return data; });
+  const [found] = await Promise.all([ask("search", "/app/find?q=page"), ask("task", `/app/task/${encoded(`${BOOK}/T1100`)}`)]);
+  assert.deepEqual([found.length, found[0].group, order], [9, "Files", ["task", "search"]]);
+  const cold = reads();
+  assert.equal(cold.opened, 0, "the check of a file stays where the file opens");
+  assert.ok(cold.listed >= 100);
+  const file = join(get.book, "tasks.tsv");
+  writeFileSync(file, readFileSync(file, "utf8").replace("Sample ended task 7", "A changed name"));
+  await get.server.probeAndWait(get.book);
+  assert.equal((await get("/app/find?q=changed%20page")).data[0].from, "A changed name · sample-app");
+  assert.deepEqual(reads(), { opened: 0, listed: 0 });
+});
+
+test("F-T1645-13: after 20 seconds a search reads the names of only the folders that changed", async t => {
+  const get = await serve(t, null, { sample: { many: 40 }, duringRead: () => {} }), find = async words => (await get(`/app/find?q=${q(words)}`)).data.map(({ name }) => name);
+  for (const task of ["T1000", "T1001"]) { mkdirSync(get.pages(task), { recursive: true }); writeFileSync(join(get.pages(task), "old.md"), "# Sample\n"); }
+  assert.deepEqual(await find("old"), ["old.md", "old.md"]);
+  const later = Date.now() + 21_000;
+  t.mock.method(Date, "now", () => later);
+  writeFileSync(join(get.pages("T1001"), "new.md"), "# Sample\n");
+  const reads = await countReads(t, get.pages(""));
+  assert.deepEqual(await find("new"), ["new.md"]);
+  assert.deepEqual(reads(), { opened: 0, listed: 1 });
+});
+
+test("F-T1645-38: the jump box finds a design one time, and it opens with its versions side by side", async t => {
+  const get = await serve(t), { data } = await get("/app/find?q=design"), designs = data.filter(({ key }) => key.includes("/design"));
+  assert.ok(designs.length > 0 && designs.every(({ key, name, from }) => key.endsWith("/design") && name === "Design" && from), JSON.stringify(designs));
+  assert.equal(new Set(designs.map(({ key }) => key)).size, designs.length);
+  assert.deepEqual((await get("/app/find?q=index.html")).data, []);
+});
+
+test("F-T1645-19: a change of the logbook reads the texts of what you got again only when a text changed", async t => {
+  const files = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`T${1001 + i}.md`, `Sample change ${i}.\n`]));
+  const get = await serve(t, ({ book }) => { mkdirSync(join(book, "for-users"), { recursive: true }); for (const [file, text] of Object.entries(files)) writeFileSync(join(book, "for-users", file), text);
+    const tasks = readFileSync(join(book, "tasks.tsv"), "utf8").split("\n").filter(line => /^T10[012]\d\t.*\tmerged\t/.test(line)).map(line => line.split("\t")[0]), at = new Date(Date.parse(NOW) - 3_600_000).toISOString();
+    writeFileSync(join(book, "decisions.tsv"), readFileSync(join(book, "decisions.tsv"), "utf8").trimEnd() + "\n" + tasks.map(id => row(book, "decisions", { at, task: id, decision: "state merged", why: "sample" })).join("\n") + "\n"); }, { sample: { many: 30 }, duringRead: () => {} });
+  const change = async (from, to) => { const file = join(get.book, "tasks.tsv"); writeFileSync(file, readFileSync(file, "utf8").replace(from, to)); await get.server.probeAndWait(get.book); };
+  await change("Sample ended task 7", "A first name");
+  await change("A first name", "A second name");
+  const reads = await countReads(t, join(get.book, "for-users"));
+  await change("A second name", "A third name");
+  const again = reads().opened;
+  assert.ok(again < 5, `only the changed task's text, not ${again}`);
+  writeFileSync(join(get.book, "for-users", "new.tmp"), "Another text.\n");
+  renameSync(join(get.book, "for-users", "new.tmp"), join(get.book, "for-users", "T1002.md"));
+  await get.server.probeAndWait(get.book);
+  assert.ok(reads().opened > 2);
+});
+
+test("F-T1645-26: each role of sage says in one line what it does; an unknown role says nothing", () => {
+  const roles = readdirSync(new URL("../packages/sage-core/roles/", import.meta.url)).map(file => file.replace(".md", "")).filter(role => !["chief-of-staff", "report", "review-report"].includes(role));
+  assert.ok(roles.length > 10);
+  assert.deepEqual(roles.filter(role => !/^It [a-z].*\.$/.test(agentDoes(role))), []);
+  assert.equal(agentDoes("code-reviewer"), "It reads the change for mistakes.");
+  for (const role of ["sample-role", "toString", "__proto__", undefined]) assert.equal(agentDoes(role), null);
+});
+
+test("F-T1645-28, F-T1645-29: the full report and brief name the role as the panel does, and the result shows no Markdown marks", async t => {
+  const get = await serve(t, ({ book }) => writeFileSync(join(book, "reports", "R5.md"), "STATUS done\nRESULT The **Pay** button pays once.\nFINDINGS none\n"));
+  const report = (await get(`/read/${encoded(T3)}/report/R5`)).body, brief = (await get(`/read/${encoded(T3)}/brief/R7`)).body;
+  assert.match(report, /<h1>Report of R5 · code reviewer<\/h1>/);
+  assert.match(report, /<dd>Code reviewer<\/dd>/);
+  assert.match(report, /<p class="lead">The Pay button pays once\.<\/p>/);
+  for (const page of [report, brief]) assert.doesNotMatch(page, /code-reviewer|>implementer|· implementer/);
+});
+
+test("F-T1645-17, F-T1645-40: an ended agent has its chief; a report over the read limit says so", async t => {
+  const get = await serve(t, ({ book }) => writeFileSync(join(book, "reports", "R5.md"), `STATUS done\nRESULT ${"long ".repeat(250_000)}\n`), { sample: { chiefCases: true } }), { run, result, reportUnread } = (await get(runPath(T3, "R5"))).data;
+  assert.equal("chief" in run, true);
+  assert.deepEqual([result, reportUnread], [null, "The file is over 1 MiB, so the reader does not show it."]);
 });
 
 test("T1645: the jump box shows nine places, the exact ones first, and says how many match", () => {
@@ -127,6 +214,8 @@ test("T1631 findings 7, 9, 11: a recorded text shows its words, with no Markdown
   for (const [text, words] of [
     ["**Bold** words and `code`", "Bold words and code"], ["Refused:\\n- F-1 is open\\n- F-2 is open", "Refused:\n- F-1 is open\n- F-2 is open"], ["# A heading\ntext", "A heading\ntext"],
     ["[the page](https://example.com/a_b)", "the page"], ["snake_case_name and 2 * 3 * 4", "snake_case_name and 2 * 3 * 4"], ["", ""],
+    ["Delete *.log,*.tmp in the build folder?", "Delete *.log,*.tmp in the build folder?"], ["Remove __init__ and __main__?", "Remove __init__ and __main__?"], ["Check src/*.js and lib/*.js", "Check src/*.js and lib/*.js"], ["`*.log` and `__init__`", "*.log and __init__"],
+    ["__Bold words__, *one* word, _two_ and ***three***", "Bold words, one word, two and three"], ["**.env** and *\"quoted\"*", ".env and \"quoted\""],
   ]) assert.equal(plainWords(text), words, text);
 });
 

@@ -340,7 +340,7 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     clearTimeout(timeTimer);
     timeTimer = setTimeout(() => schedule(true), Math.min(Math.max(0, Math.min(message.boundary ?? Infinity, fullAt + timeEvery) - Date.now()), 2_147_483_647));
     timeTimer.unref();
-    lastSeed = { type: "seed", rows: message.rows, hooks };
+    lastSeed = { type: "seed", rows: message.rows, found: message.found, hooks };
     light?.post(lastSeed);
     readyAccept();
     wakeIdlers();
@@ -487,7 +487,7 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
   }
 
   function ask(question) {
-    const thread = answering === null ? null : boards[answering];
+    const thread = question.kind === "find" ? light : answering === null ? null : boards[answering];
     if (!thread) return Promise.resolve(null);
     return new Promise(done => {
       const key = ++asks;

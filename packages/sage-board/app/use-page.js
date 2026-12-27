@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DESIGN, listLink, movedTo, opened, pageOf, withOpen, workLink } from "./address.js";
 import { rowOf, selectRow } from "./keys.jsx";
+import { openedFrom } from "./panel.js";
 
 const note = more => history.replaceState({ ...history.state, ...more }, "");
 function pageHere() {
@@ -30,7 +31,7 @@ function themeOfFile(event) {
 }
 
 export function usePage(ready) {
-  const [page, setPage] = useState(pageHere), places = useRef(new Map()), shown = useRef(null), last = useRef(null);
+  const [page, setPage] = useState(pageHere), places = useRef(new Map()), beforeJump = useRef(null), shown = useRef(null), last = useRef(null);
   const side = useMemo(() => {
     const go = (hash, state = history.state) => { history.replaceState(state, "", hash); setPage(pageHere); };
     const over = hash => { history.pushState({ trail: [...trail(), pageOf(location.hash).open] }, "", hash); setPage(pageHere); };
@@ -48,8 +49,10 @@ export function usePage(ready) {
     const follow = event => {
       const link = event.target.closest?.('a[href^="#"], a[href^="/read/"]');
       if (!link || !plainClick(event) || link.target === "_blank") return;
-      const href = link.getAttribute("href"), here = pageOf(location.hash), panel = link.closest("dialog"), nth = linksTo(href).indexOf(link);
-      note({ scroll: scrollY, ...!panel ? { focus: href, nth } : panel.matches(".jump") ? {} : { panel: { scroll: panel.scrollTop, focus: href, nth } } });
+      const href = link.getAttribute("href"), here = pageOf(location.hash), panel = link.closest("dialog"), jumped = !!panel?.matches(".jump");
+      const from = jumped ? openedFrom() : link, under = from.closest("dialog"), focus = from.getAttribute("href"), place = { focus, nth: linksTo(focus).indexOf(from) };
+      note({ scroll: scrollY, ...under ? { panel: { scroll: under.scrollTop, ...place } } : { ...place, jumped } });
+      if (jumped && !under) beforeJump.current = from;
       if (!opensOver(link, here)) return;
       event.preventDefault();
       const { open, q } = pageOf(href);
@@ -71,7 +74,9 @@ export function usePage(ready) {
     last.current = { base, hash: location.hash, open: trail()[1] ?? page.open };
     if (from?.base === base) {
       if (!from.open || page.open) return;
-      const came = kept?.focus && pageOf(kept.focus).open, back = came && samePlace(came, from.open) && linksTo(kept.focus)[kept.nth];
+      const link = linksTo(kept?.focus)[kept?.nth];
+      if (kept?.jumped) return [beforeJump.current, link, document.getElementById("main")].find(place => place?.getClientRects().length).focus({ preventScroll: true });
+      const came = kept?.focus && pageOf(kept.focus).open, back = came && samePlace(came, from.open) && link;
       (back || [from.open, opened(from.open).task].filter(Boolean).flatMap(open => linksTo(workLink({ open }))).find(link => link.getClientRects().length))?.focus({ preventScroll: true });
     } else if (typeof kept?.focus === "string") {
       scrollTo(0, place);

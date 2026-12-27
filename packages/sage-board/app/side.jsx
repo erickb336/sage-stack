@@ -9,9 +9,9 @@ import { Dialog } from "./dialog.jsx";
 import { Frame, Problems, Section, Skeleton, Text } from "./frame.jsx";
 import { DesignPanel, FileLine, FilePanel } from "./material.jsx";
 import { chiefName, controlsShown, inWords, readLink } from "./task.jsx";
-import { clock, plural } from "./time.js";
+import { clock, partly, plural } from "./time.js";
 import { TaskTime } from "./timeline.jsx";
-import { Asked, Timed, pathOf, useAnswer } from "./use-model.js";
+import { Asked, Timed, heldAnswer, pathOf, useAnswer } from "./use-model.js";
 import { openedBefore } from "./use-page.js";
 import { StepBars, barLook, checksText, doneText, says } from "./work.jsx";
 import { unseen } from "../../sage-core/board-page.mjs";
@@ -91,7 +91,7 @@ function Cost({ cost, brief, blind }) {
   const of = (limit, show) => limit ? ` of ${show(limit)}` : "", { budget } = brief;
   return <details><summary>Cost</summary>{blind ? <p>{CANNOT_TELL}</p> : <dl className="kv">
     <div><dt>Agent time</dt><dd>{cost.timed ? `${hours(cost.ms)}${of(budget?.ms, hours)}` : UNKNOWN}</dd></div>
-    <div><dt>Tokens</dt><dd>{cost.counted ? `${tokens(cost.weighted)}${of(budget?.tokens, tokens)}, weighted` : "not measured"}{otherCounts(cost) && <span className="muted"><br />{otherCounts(cost)}</span>}</dd></div>
+    <div><dt>Tokens</dt><dd>{cost.counted ? `${partly(tokens(cost.weighted), true, cost.uncounted)}${of(budget?.tokens, tokens)}, weighted` : "not measured"}{otherCounts(cost) && <span className="muted"><br />{otherCounts(cost)}</span>}</dd></div>
     <div><dt>Agents</dt><dd>{cost.runs}</dd></div>
   </dl>}</details>;
 }
@@ -196,8 +196,9 @@ function MilestonePanel({ open, group, release, facts, all, side }) {
 }
 
 function nameOf(open, facts, all) {
-  const { task, thing, run, milestone } = opened(open);
-  if (run) return cap(agentWord(all.agents.flatMap(book => book.runs).find(item => item.id === run && item.task.key === task)?.role ?? "agent"));
+  const { task, thing, run, milestone, release } = opened(open);
+  if (run) return cap(agentWord((all.agents.flatMap(book => book.runs).find(item => item.id === run && item.task.key === task) ?? heldAnswer(pathOf("run", task, run))?.run)?.role ?? `agent ${run}`));
+  if (release) return `${MARKS.release} ${all.releases.find(item => item.key === release)?.name ?? "The release"}`;
   if (thing) return thing === DESIGN ? "The design" : "The file";
   return facts.byKey.get(task)?.task.name ?? all.milestones.find(item => item.key === milestone)?.name ?? "The task";
 }

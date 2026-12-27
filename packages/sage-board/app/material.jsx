@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { milestoneLink, opened, pageOf, placeOfItem, taskLink } from "./address.js";
-import { useNeedsLink } from "./answers.jsx";
+import { SentLine, useNeedsLink } from "./answers.jsx";
 import { Frame } from "./frame.jsx";
 import { AskInPanel } from "./gate.jsx";
 import { Icon } from "./icons.jsx";
@@ -68,9 +68,9 @@ function madeBy(item, detail) {
 
 export function FilePanel({ open, up, at, theme, side, children }) {
   const { task: key, thing } = opened(open), item = shapeOf(key, thing), { data: detail } = useAnswer(pathOf("task", key), at), [title, setTitle] = useState(null);
-  const recorded = detail?.files.recorded.find(page => page.file === item?.file), run = item?.run && detail?.runs.find(run => run.id === item.run);
+  const recorded = detail?.files.recorded.find(page => page.file === item?.file), design = detail?.files.designs.find(design => design.prototype === item?.file), run = item?.run && detail?.runs.find(run => run.id === item.run);
   const here = item && (!detail || (item.kind ? run : detail.files.more || detail.files.pages?.some(page => page.name === item.file)));
-  return <Frame open={open} up={up} side={side} name={title ?? item?.name ?? "This file is not on the board"} note={here && <p className="muted">{detail ? controlsShown(madeBy(item, detail)) : " "}</p>}>
+  return <Frame open={open} up={up} side={side} name={title ?? (design ? `${design.label} prototype` : item?.name) ?? "This file is not on the board"} note={here && <p className="muted">{detail ? controlsShown(madeBy(item, detail)) : " "}</p>}>
     {here ? <>
       {recorded?.state === "changed" && <p className="am">It changed after the chief recorded it at {clock(recorded.at, detail.at)}. You see the new page.</p>}
       {item.frame === "script" && <p className="muted">{SCRIPT_PAGE_NOTE}</p>}
@@ -104,9 +104,13 @@ export function DesignPanel({ open, up, card, facts, all, archived, side, childr
           {designs.length > 1 && <div className="pills" role="group" aria-label="Versions"><button type="button" className="pillopt" aria-pressed={!one} onClick={() => choose(null)}>Side by side</button>{designs.map(design => <button type="button" key={design.name} className="pillopt" aria-pressed={design === one} onClick={() => choose(design.name)}>{controlsShown(design.label)}</button>)}</div>}
           {first?.prototype && <OwnTab href={pagesPath(key) + first.prototype}>Open the prototype</OwnTab>}
         </div>
+        {shown.some(design => !design.shots.length && design.prototype) && <p className="muted">{SCRIPT_PAGE_NOTE}</p>}
         <div className={shown.length > 1 ? "vers" : "vers one"}>{shown.map(design => <Version key={design.name} design={design} taskKey={key} every={!!one || designs.length === 1} at={detail.at} />)}</div>
         <OwnTab href={readLink(key, (one ?? designs[0]).arena ? "arena" : "design")} />
       </>}
-    {children ?? (asked && <AskInPanel item={asked} at={all.at} archived={archived} />)}
+    {children ?? <>
+      {asked && <AskInPanel item={asked} at={all.at} archived={archived} />}
+      {all.answered.filter(item => item.task?.key === key).map(item => <SentLine key={item.key} item={item} all={all} />)}
+    </>}
   </Frame>;
 }

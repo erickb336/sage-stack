@@ -3,7 +3,7 @@ import { milestoneName } from "./milestone-rules.mjs";
 import { isOpen, rowState } from "./board-model.mjs";
 import { isSilent, needsLook } from "./agent-flag.mjs";
 import { STOP_STATES } from "./routes.mjs";
-import { cap, isKnown, milestoneSentence, runWord, taskSentence, waitText } from "./state-words.mjs";
+import { agentWord, cap, isKnown, milestoneSentence, runWord, taskSentence, waitText } from "./state-words.mjs";
 import { measureTotals, runMeasure } from "./usage.mjs";
 import { DAY, time } from "./board-page.mjs";
 import { spentOf } from "./board-stats.mjs";
@@ -74,7 +74,7 @@ function oldReadOf({ oldRead, projects = [], diagnostics = [], changing = [] }, 
   return { projects: shown.map(project => names.get(project.key)), why };
 }
 
-export function projectNames(model) {
+function projectNames(model) {
   const projects = model.projects ?? [], count = name => projects.filter(project => project.name === name).length;
   return new Map(projects.map(project => [project.key, count(project.name) > 1 ? `${project.name} (${project.key})` : project.name]));
 }
@@ -196,9 +196,9 @@ const firstLine = text => lines(text)[0] ?? "";
 function logOf(task) {
   const events = [
     ...(task.decisionRows ?? []).map(row => ({ at: row.at, who: "chief", text: `${row.decision}${row.why ? ` · ${row.why}` : ""}` })),
-    ...task.runs.flatMap(run => run.status === "queued" ? [{ at: run.started, who: run.id, text: `${run.role} queued for an agent slot${run.place ? `, place ${run.place}` : ""}` }] : [
-      { at: run.started, who: run.id, text: failedDecision(task, run) === LAPSED ? `${run.role} admitted from the queue, but its agent did not start` : `${run.role} started${run.admitted ? " after its place in the queue" : ""}` },
-      ...(run.status === "running" ? [] : [{ at: run.ended, who: run.id, text: `${run.role} ended: ${runWord(run.status).text}` }]),
+    ...task.runs.flatMap(run => run.status === "queued" ? [{ at: run.started, who: run.id, text: `${cap(agentWord(run.role))} queued for an agent slot${run.place ? `, place ${run.place}` : ""}` }] : [
+      { at: run.started, who: run.id, text: failedDecision(task, run) === LAPSED ? `${cap(agentWord(run.role))} admitted from the queue, but its agent did not start` : `${cap(agentWord(run.role))} started${run.admitted ? " after its place in the queue" : ""}` },
+      ...(run.status === "running" ? [] : [{ at: run.ended, who: run.id, text: `${cap(agentWord(run.role))} ended: ${runWord(run.status).text}` }]),
     ]),
     ...task.ledger.map(row => ({ at: row.at, who: row.run || "CI", text: `${row.kind}${row.cycle ? ` · cycle ${row.cycle}` : ""}${row.sha ? ` on ${String(row.sha).slice(0, 7)}` : ""}` })),
   ].map(event => ({ ...event, at: iso(event.at) }));
@@ -220,7 +220,7 @@ export function taskPanel(model, key) {
     decisions: [...(task.gateRows ?? [])].reverse().map(gate => ({ id: gate.id, question: firstLine(gate.question), answer: gate.answer || null, pending: boardAnswer(gate)?.answer ?? null, recommendation: gate.recommendation || null, waits: waiting.has(gate.id), at: iso(gate.at) })),
     artifacts: task.artifacts.map(record => ({ id: record.id, type: record.data.type, label: record.data.label, run: record.data.run ?? null, at: iso(record.observedAt),
       url: /^https:\/\//.test(record.data.url ?? "") ? record.data.url : null, path: record.data.path ?? null, verified: !!record.content?.verified })),
-    runs: task.runs.map(run => ({ id: run.id, role: run.role, model: run.model || null, status: run.status, started: iso(run.started), ended: iso(run.ended), ...runMeasure(run), place: run.place ?? null, state: agents.get(run.id)?.state ?? null, flag: needsLook(run.flag) ? run.flag : null })),
+    runs: task.runs.map(run => ({ id: run.id, role: run.role, chief: run.chief || null, model: run.model || null, status: run.status, started: iso(run.started), ended: iso(run.ended), ...runMeasure(run), place: run.place ?? null, state: agents.get(run.id)?.state ?? null, flag: needsLook(run.flag) ? run.flag : null })),
     ...aboutOf(model, task),
   };
 }

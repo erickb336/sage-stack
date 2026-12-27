@@ -13,11 +13,11 @@ export function spentOf(tasks, at) {
   for (const task of tasks) for (const run of task.runs) {
     const from = time(run.started), to = time(run.ended), week = to === null || to > at ? -1 : starts.findLastIndex(start => start <= to);
     if (week < 0) continue;
-    const spent = projects.get(task.group) ?? projects.set(task.group, { ms: none(), tokens: none(), own: new Map(), uncounted: 0 }).get(task.group), { weighted, own, provider } = runMeasure(run);
+    const spent = projects.get(task.group) ?? projects.set(task.group, { ms: none(), tokens: none(), own: new Map(), uncounted: none() }).get(task.group), { weighted, own, provider } = runMeasure(run);
     if (from !== null) spent.ms[week] += Math.max(0, to - from);
     if (weighted !== null) spent.tokens[week] += weighted;
     else if (own !== null) (spent.own.get(provider) ?? spent.own.set(provider, none()).get(provider))[week] += own;
-    else spent.uncounted++;
+    else spent.uncounted[week]++;
   }
   return {
     weeks: starts.map(start => new Date(start).toISOString()),

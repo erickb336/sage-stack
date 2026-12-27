@@ -5,7 +5,7 @@ import { Icon } from "./icons.jsx";
 import { MOD, closePanel, openPanel } from "./panel.js";
 import { controlsShown } from "./task.jsx";
 import { plural } from "./time.js";
-import { readAnswer } from "./use-model.js";
+import { ask } from "./use-model.js";
 import { says } from "./work.jsx";
 import { find, placeOf } from "../../sage-core/board-page.mjs";
 import { MARKS, agentWord, cap } from "../../sage-core/state-words.mjs";
@@ -24,14 +24,14 @@ function placesOf({ cards }, { projects, milestones, releases, agents }) {
 }
 
 function useFound(text) {
-  const words = text.trim(), [found, setFound] = useState({ words: "", places: [] });
+  const words = text.trim(), [places, setPlaces] = useState([]);
   useEffect(() => {
     if (!words) return;
     const controller = new AbortController();
-    readAnswer(`find?q=${encodeURIComponent(words)}`, controller.signal).then(places => setFound({ words, places: places.map(({ group, key, ...place }) => ({ ...place, group, key: `${group} ${key}`, name: controlsShown(place.name), href: taskLink(key) })) }), () => {});
+    ask(`find?q=${encodeURIComponent(words)}`, controller.signal).then(found => setPlaces(found.map(({ group, key, name, from }) => placeOf({ group, key: `${group} ${key}`, name: controlsShown(name), from, href: taskLink(key), id: key.split("/").at(-1).toLowerCase() }))), () => {});
     return () => controller.abort();
   }, [words]);
-  return words && words.startsWith(found.words) ? found.places : [];
+  return useMemo(() => words ? find(places, words)[0] : [], [places, words]);
 }
 
 export function Jump({ all, facts }) {

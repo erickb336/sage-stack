@@ -4,6 +4,7 @@ const hour = new Intl.DateTimeFormat([], HOUR), day = new Intl.DateTimeFormat([]
 export const when = at => full.format(new Date(at));
 export const dayOf = at => day.format(new Date(at));
 export const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+export const partly = (words, some, missing) => !missing ? words : some ? `${words} or more` : "?";
 export const atLeast = (count, some) => !some ? count : count ? `${count}+` : "?";
 export function clock(at, now = at) {
   const date = new Date(at ?? NaN);

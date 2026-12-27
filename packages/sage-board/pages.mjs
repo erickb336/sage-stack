@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readdirSync } from "node:fs";
+import { lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { KEPT_FILE_MAX, PAGE_POLICY, PAGE_TYPES, REPORT_FIELDS, SCRIPT_PAGE_NOTE, SWITCH_SCRIPT, runFailure, fieldsOf, pageFile, pageTaskFolder, pageType } from "../sage-core/index.mjs";
 import { readJson, readerUrl } from "./reader.mjs";
@@ -52,21 +52,28 @@ const switchOnly = (bytes) => {
   return text.includes(SWITCH_SCRIPT) && !/^(?:\xfe\xff|\xff\xfe)/.test(text) && !/http-equiv|srcdoc/i.test(text.replaceAll(OWN_TAG, ""));
 };
 
-export function listPages(folder) {
-  const pages = [];
+export const changedAt = dir => { try { return lstatSync(dir).mtimeMs; } catch { return null; } };
+export const isListed = ({ dirs }) => dirs.every(([dir, at]) => changedAt(dir) === at);
+export function listNames(folder) {
+  const names = [], dirs = [];
   let seen = 0, more = false;
-  for (const queue = [""]; queue.length && !more;) {
-    const dir = queue.shift();
+  for (const queue = folder ? [""] : []; queue.length && !more;) {
+    const dir = queue.shift(), path = join(folder, dir), at = changedAt(path);
+    dirs.push([path, at]);
     let entries;
-    try { entries = readdirSync(join(folder, dir), { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)); } catch { continue; }
+    try { entries = readdirSync(path, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)); } catch { continue; }
     for (const entry of entries) {
-      if (++seen > SCAN || pages.length === LIST) { more = true; break; }
+      if (++seen > SCAN || names.length === LIST) { more = true; break; }
       const name = dir ? `${dir}/${entry.name}` : entry.name;
       if (entry.isDirectory() && pageType(`${name}/x.txt`)) queue.push(name);
-      else if (entry.isFile()) { const page = pageFile(folder, name); if (page) pages.push({ name, ...page }); }
+      else if (entry.isFile() && pageType(name)) names.push({ name, at });
     }
   }
-  return { pages, more };
+  return { names, dirs, more };
+}
+export function listPages(folder) {
+  const { names, more } = listNames(folder);
+  return { pages: names.flatMap(({ name }) => { const page = pageFile(folder, name); return page ? [{ name, ...page }] : []; }), more };
 }
 
 const sizeText = (n) => n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`;

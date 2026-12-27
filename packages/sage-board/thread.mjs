@@ -2,9 +2,10 @@ import { lstatSync, readFileSync, readdirSync, writeSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMainThread, parentPort, workerData } from "node:worker_threads";
-import { AGENT_QUIET_MS, DONE_MS, applyParts, boardRead, readCache, readChange, readHookNotes, readBoardSources, readOutside, outsideRound, gitInOutsideReader, buildBoardModel, cardCache, boardOverview, jsonCell, logbookBytes, modelDelta, modelParts, modelText, taskPanel, landingRule, pageTaskFolder, agentWord, cap, find, placeOf } from "../sage-core/index.mjs";
+import { AGENT_QUIET_MS, DONE_MS, applyParts, boardRead, readCache, readChange, readHookNotes, readBoardSources, readOutside, outsideRound, gitInOutsideReader, buildBoardModel, cardCache, boardOverview, jsonCell, logbookBytes, modelDelta, modelParts, modelText, taskPanel, landingRule, pageTaskFolder } from "../sage-core/index.mjs";
+import { filesAndAgents, findRow } from "./find.mjs";
 import { gateMaterial } from "./material.mjs";
-import { failureOf, listPages } from "./pages.mjs";
+import { changedAt, failureOf, listPages } from "./pages.mjs";
 import { briefAbout, changeText, designsOf, gateTitle, gotLine, logbookDir, notFoundPage, readJson, readerPage, recordedPages, runAbout, runFiles } from "./reader.mjs";
 
 const MARKDOWN = await import("./markdown.mjs").then(module => module.renderMarkdown, () => null);
@@ -21,7 +22,7 @@ const hookShape = notes => JSON.stringify([notes.present, notes.problem, notes.s
 const json = (status, value) => ({ status, type: JSON_TYPE, body: JSON.stringify(value) });
 const text = (status, words) => ({ status, type: PLAIN, body: `${words}\n` });
 
-const DISK_REMEASURE_MS = 60_000, FILES_MS = 20_000, MB = 1_000_000;
+const DISK_REMEASURE_MS = 60_000, MB = 1_000_000;
 
 export const folderIdentity = info => `${info.dev}:${info.ino}:${info.birthtimeMs}`;
 
@@ -63,8 +64,8 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
   const walkNumber = () => Atomics.add(walks, 0, 1) + 1;
   let read = null, built = null, model = null, shown = null, readAt = null, checkable = false, behind = false;
   const cache = readCache(), cards = cardCache(), outside = { known: new Map(), read: new Map(), model: new Map() };
+  const jump = filesAndAgents(ended);
   let rows = null, hooks = {};
-  let files = { at: 0 };
   const disk = new Map();
   function diskOf(sources) {
     const at = Date.now();
@@ -76,6 +77,15 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
       total += kept.bytes;
     }
     return Math.round(total / MB);
+  }
+  const got = new WeakMap();
+  function gotOf(task, books) {
+    const dir = logbookDir(configured, task), was = got.get(task);
+    if (!books.has(dir)) books.set(dir, dir && ["for-users", "reports", "kept"].map(name => changedAt(join(dir, name))).join());
+    if (was?.at === books.get(dir)) return was.text;
+    const text = gotLine(dir, pageTaskFolder(task.project.slice(task.project.indexOf("/") + 1), task.id), task);
+    if (text) got.set(task, { at: books.get(dir), text });
+    return text;
   }
   let sent = null;
   const proposed = new Map();
@@ -139,8 +149,8 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
       const next = diagnostics.length ? { ...built, stale: true, oldRead: !own, diagnostics, changing }
         : changing.length && !own ? { ...built, stale: false, oldRead: "changing", changing: changing.map(item => ({ project: item.project, at: built.at })) }
         : { ...built, stale: false };
-      const overview = { ...boardOverview(next), disk: diskOf(read ?? []) }, folderOf = task => pageTaskFolder(task.project.slice(task.project.indexOf("/") + 1), task.id);
-      overview.got = next.tasks.filter(task => ["merged", "concluded"].includes(task.state) && task.completedAt > Date.parse(next.at) - DONE_MS).map(task => ({ key: task.key, text: gotLine(logbookDir(configured, task), folderOf(task), task) }));
+      const overview = { ...boardOverview(next), disk: diskOf(read ?? []) }, books = new Map();
+      overview.got = next.tasks.filter(task => ["merged", "concluded"].includes(task.state) && task.completedAt > Date.parse(next.at) - DONE_MS).map(task => ({ key: task.key, text: gotOf(task, books) }));
       for (const book of overview.agents) for (const run of book.runs) if (run.status === "failed") {
         if (ended()) return;
         const task = next.tasks.find(item => item.key === run.task.key), row = task?.runs.find(item => item.id === run.id), dir = task && logbookDir(configured, task);
@@ -155,7 +165,7 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
         tasks,
       };
       const seed = agentRows(next).map(row => ({ source: row.source ?? null, logbook: row.logbook ?? null, runId: row.runId ?? null, slot: row.slot?.name ?? null, activity: row.activity }));
-      shown = { built, key, model: next, parts, body, facts, seed, next: overview.next };
+      shown = { built, key, model: next, parts, body, facts, seed, found: next.tasks.filter(task => !task.moved).map(findRow), next: overview.next };
     }
     model = shown.model;
     const event = bytes(`{"at":${JSON.stringify(readAt)},${shown.body.slice(1)}`), now = Date.now();
@@ -166,7 +176,7 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
       const at = task.completedAt === null ? NaN : task.completedAt + DONE_MS + 1;
       return Number.isFinite(at) && at > now ? Math.min(first, at) : first;
     }, Math.min(model.agents?.next > now ? model.agents.next : Infinity, shown.next > now ? shown.next : Infinity));
-    post({ type: "published", seq, kind: change.kind, from: sent?.seq ?? null, delta: change.text ?? null, event, at: readAt, facts: shown.facts, rows: shown.seed, boundary: Number.isFinite(boundary) ? boundary : null }, [event]);
+    post({ type: "published", seq, kind: change.kind, from: sent?.seq ?? null, delta: change.text ?? null, event, at: readAt, facts: shown.facts, rows: shown.seed, found: shown.found, boundary: Number.isFinite(boundary) ? boundary : null }, [event]);
   }
 
   function confirm({ seq, full = null, delta = null }) {
@@ -194,23 +204,6 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
     return json(200, { at: panel.at, task: { key, name: panel.name, project: panel.project }, run: { ...run, ...runFiles(dir, folder, task, run), ...(run.status === "failed" && { failure: failureOf({ dir, task, run: task.runs.find(item => item.id === id) }) }) }, ...runAbout(dir, folder, task, run), log: panel.log.filter(event => event.who === id) });
   }
 
-  function filesFound() {
-    if (files.at > Date.now() - FILES_MS) return files.places;
-    const places = [];
-    for (const task of model.tasks.filter(task => !task.moved)) {
-      const from = [task.name, task.projectName].filter(Boolean).join(" · "), folder = pageTaskFolder(task.project.slice(task.project.indexOf("/") + 1), task.id);
-      for (const page of folder ? listPages(folder).pages : []) places.push(placeOf({ group: "Files", key: `${task.key}/${page.name}`, name: page.name, from, at: page.at }));
-      for (const run of task.runs) if (!["running", "queued"].includes(run.status)) places.push(placeOf({ group: "Earlier agents", key: `${task.key}/${run.id}`, name: `${cap(agentWord(run.role))}, ${run.id}`, from, id: run.id.toLowerCase(), at: Date.parse(run.started) || 0 }));
-    }
-    places.sort((a, b) => b.at - a.at);
-    files = { at: Date.now(), places };
-    return places;
-  }
-  function findAnswer(words) {
-    if (!model) return text(503, "The board snapshot is unavailable.");
-    return json(200, find(filesFound(), words)[0].map(({ group, key, name, from }) => ({ group, key, name, from })));
-  }
-
   function gateAnswer(key) {
     const at = key.lastIndexOf("/"), logbook = key.slice(0, at), id = key.slice(at + 1);
     const task = GATE.test(id) && model?.tasks.find(item => item.project === logbook && item.gateRows?.some(gate => gate.id === id));
@@ -231,17 +224,17 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
     return { status: page.status, type: "text/html; charset=utf-8", body: page.top + page.rest, policy: page.policy };
   }
 
-  const answers = { task: ({ key }) => taskAnswer(key), run: ({ key, run }) => runAnswer(key, run), gate: ({ key }) => gateAnswer(key), find: ({ words }) => findAnswer(words), read: ({ url, origin }) => readerAnswer(url, origin) };
-  function ask({ id, kind, ...question }) {
+  const answers = { task: ({ key }) => taskAnswer(key), run: ({ key, run }) => runAnswer(key, run), gate: ({ key }) => gateAnswer(key), find: async ({ words }) => json(200, await jump.find(words)), read: ({ url, origin }) => readerAnswer(url, origin) };
+  async function ask({ id, kind, ...question }) {
     stop(2);
     let answer;
-    try { answer = answers[kind](question); }
+    try { answer = await answers[kind](question); }
     catch { answer = text(503, "The board snapshot is unavailable."); }
     const body = bytes(answer.body);
     post({ type: "answer", id, status: answer.status, kind: answer.type, body, policy: answer.policy ?? null }, [body]);
   }
 
-  function seed(next) { ({ rows, hooks } = next); }
+  function seed(next) { ({ rows, hooks } = next); jump.hold(next.found); }
 
   function light({ hooks: ids, folders, at }) {
     if (!rows) return;
