@@ -146,7 +146,8 @@ test("F-T1645-18: while the board reads the files for a longer text, or when tha
   const f = await board(t, "each"), pages = join(process.env.SAGE_WORKTREES, SHOP, "pages", "T9");
   mkdirSync(pages, { recursive: true });
   for (const name of ["notes-one.md", "notes-two.md"]) writeFileSync(join(pages, name), "# Sample\n");
-  const page = await open(t, f, { hash: "#work" }), box = page.getByRole("combobox"), files = page.getByRole("option", { name: /^notes-/ });
+  const question = `#needs?q=${q(key("G5"))}`, page = await open(t, f, { hash: question }), text = page.getByText("Viewers can only read the list."), box = page.getByRole("combobox"), files = page.getByRole("option", { name: /^notes-/ });
+  await text.waitFor();
   await page.route("**/app/find?q=notes-one*", route => route.abort());
   await page.keyboard.press("/");
   await box.fill("notes");
@@ -154,6 +155,13 @@ test("F-T1645-18: while the board reads the files for a longer text, or when tha
   await box.fill("notes-one");
   await page.waitForFunction(() => document.querySelectorAll("#jump-list [role=option]").length === 1);
   assert.match(await files.textContent(), /^notes-one\.md/);
+  for (let i = 0; i < 61; i++) await Promise.all([page.waitForResponse(/find\?q=part/), box.fill(`part ${i}`)]);
+  await page.keyboard.press("Escape");
+  await page.route("**/app/gate/**", route => route.abort());
+  await page.evaluate(() => { location.hash = "#work"; });
+  await text.waitFor({ state: "detached" });
+  await page.evaluate(hash => { location.hash = hash; }, question);
+  await text.waitFor();
 });
 
 test("F-T1645-35: after an answer under a design in the panel of a task, the design says Sent and has Undo", async t => {

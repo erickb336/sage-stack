@@ -139,12 +139,14 @@ The page shows one question in full, and the list of all that waits for you. The
 
 <img alt="The jump box over the page Work, with SAMPLE DATA: the word shared in the field, then the task and the two agents at work that match it." src="../assets/board-jump.png" width="100%">
 
-Type a part of a name or a number. The box finds each task, each milestone, each release and each agent, in all projects. The files of the tasks and the agents that ended come last, because the board reads them on each search.
+Type a part of a name or a number. The box finds each task, each milestone, each release and each agent, in all projects. The files of the tasks and the agents that ended come after them, because the board looks for them on the disk.
+
+A design is one row, "Design", and it opens with its versions side by side.
 
 - **A number** such as `T32`, `32` or `PR 28` puts that task first. `M2` finds that milestone, `R12` that agent, and `1.0` that release.
 - **The arrow keys** choose a row, and Enter opens it.
 - **More than 9 matches:** a line says how many there are. Type more to find the others.
-- **Esc** closes the box and brings you back.
+- **Esc** closes the box and brings you back. When the box opened something, Esc or Back closes that too, and the focus returns to where you were before the box.
 
 ### Keys and small screens
 
@@ -253,8 +255,8 @@ The line at the top names the milestone and the release of the task. A click ope
 A file opens in the panel too: from a task, an agent, a question or the jump box. The button at the top left goes back to where you were, for example "‹ Sample shared limits". When a question waits for the file, its answers stand under it.
 
 - **A brief, a report or a Markdown page** opens as text, with its parts.
-- **A page in HTML, a picture or a text file** opens as it is.
-- **A PDF or a prototype** opens in its own tab.
+- **A page in HTML, a prototype, a picture or a text file** opens as it is. A prototype has the name of its version, for example "Version 2 prototype".
+- **A PDF** opens in its own tab.
 - **"Open in its own tab"** opens any file in full.
 
 <img alt="The design of a task in the panel, with SAMPLE DATA: the versions 1 and 2 side by side, the tabs for one version, and the link to the prototype." src="../assets/board-design.png" width="100%">
@@ -295,7 +297,7 @@ The page shows who works now, and on what. Each task with an agent at work has o
 
 <img alt="The lead of a task open in the panel over the page Agents, with SAMPLE DATA: how long it has worked, what it was asked to do, and its files." src="../assets/board-agent.png" width="100%">
 
-A click on an agent opens it in the panel: how long it has worked or how it ended, what it was asked to do, its result, and its files. When it has a problem, the panel says what you can do. The board never stops an agent: ask the chief for that.
+A click on an agent opens it in the panel: how long it has worked or how it ended, what its role does, what it was asked to do, its result, and its files. When it has a problem, the panel says what you can do. The board never stops an agent: ask the chief for that.
 
 ## Results
 
@@ -306,7 +308,7 @@ A click on an agent opens it in the panel: how long it has worked or how it ende
 - **Tasks done each week:** the last 8 weeks. A click on a bar shows the agent time and the tokens of that week. With fewer than two weeks of work, the page says so and draws no chart.
 - **What each project got and cost:** the tasks done, the agent time and the tokens in 8 weeks. The tokens of Codex are their own count, because the two providers do not count in the same way.
 
-A number that the board could not read in full shows as "3+", "45 h or more" or "?".
+A number that the board could not read in full shows as "3+", "45 h or more" or "?". The tokens show "or more" also when an agent of that week or project has no count, and "not counted" when none has one.
 
 ## Act from the board
 

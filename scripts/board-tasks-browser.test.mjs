@@ -143,7 +143,7 @@ test("T1061, T1644: an open task reads again when the logbook changes; it says s
   const { page, logbook } = await open(t, {}, work("T3"));
   const decide = text => appendFileSync(join(logbook, "decisions.tsv"), `${new Date().toISOString()}\tT3\t${text}\t\n`);
   const all = await everything(page);
-  await all.filter({ hasText: "qa started" }).waitFor();
+  await all.filter({ hasText: "Tester started" }).waitFor();
   decide("sample decision one");
   await all.locator(".log li").first().filter({ hasText: "sample decision one" }).waitFor();
   assert.equal(await page.evaluate(() => document.activeElement.textContent), "All files and history", "a live update does not move the focus");

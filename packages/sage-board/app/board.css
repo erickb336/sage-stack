@@ -561,7 +561,7 @@ a.came { animation: came 1.6s ease-out; }
 .costs { width: 100%; margin-top: 8px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .costs :is(th, td) { padding: 12px 0 12px 12px; border-top: 1px solid var(--line); text-align: right; vertical-align: baseline; }
 .costs thead th { border: 0; color: var(--muted); font: 12px var(--mono); }
-.costs :is(th, td):first-child { padding-left: 0; text-align: left; font-weight: 400; overflow-wrap: anywhere; }
+.costs :is(th, td):first-child { width: 34%; padding-left: 0; text-align: left; font-weight: 400; overflow-wrap: anywhere; }
 @container (max-width: 1080px) {
   .acards { columns: 1; }
 }

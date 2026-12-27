@@ -9,7 +9,7 @@ import { editTable } from "./fixtures/logbook-edit.mjs";
 import { quietBoard } from "./fixtures/quiet-board.mjs";
 import { countRowRenders } from "./fixtures/react-renders.mjs";
 
-const TIMES = 15, STARTS = 5;
+const TIMES = 15, STARTS = 5, PAGE_FILES = 14;
 const board = resolve(process.argv[2] ?? new URL("../plugins/sage/board", import.meta.url).pathname);
 const { createBoardServer, loadBoardApp } = await import(pathToFileURL(join(board, "server.mjs"))), { startLink } = await import(pathToFileURL(join(board, "access.mjs")));
 const ms = list => { const sorted = [...list].sort((a, b) => a - b); return { middle: Math.round(sorted[Math.floor(sorted.length / 2)]), worst: Math.round(sorted.at(-1)) }; };
@@ -17,8 +17,11 @@ const chromium = requireBrowser(), dir = mkdtempSync(join(tmpdir(), "sage-board-
 const USEFUL = "main [data-part=needs]";
 process.env.SAGE_WORKTREES = join(dir, "worktrees");
 writeLargeLogbooks(logbooks, new Date().toISOString());
-for (const folder of readdirSync(logbooks).filter(name => name.startsWith("sample-"))) for (let task = 145; task <= 160; task++) {
+for (const folder of readdirSync(logbooks).filter(name => name.startsWith("sample-"))) for (let task = 1; task <= 160; task++) {
   const pages = join(process.env.SAGE_WORKTREES, folder, "pages", `T${task}`);
+  mkdirSync(pages, { recursive: true });
+  for (let file = 1; file <= PAGE_FILES; file++) writeFileSync(join(pages, `sample-page-${file}.md`), "# Sample page\n");
+  if (task < 145) continue;
   for (const version of ["v1", "v2"]) {
     mkdirSync(join(pages, "designs", version), { recursive: true });
     writeFileSync(join(pages, "designs", version, "screen.svg"), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200"><rect width="320" height="200" fill="#dde4ee"/></svg>');
@@ -119,6 +122,16 @@ try {
     if (await page.locator(".jump-b").count()) {
       const jump = new Map(ON_JUMP.map(([name]) => [name, []])), needs = new Map(ON_NEEDS.map(([name]) => [name, []]));
       for (let i = 0; i < TIMES; i++) for (const [name, ...how] of ON_JUMP) { jump.get(name).push(await act(page, ...how)); await page.waitForTimeout(60); }
+      const opened = [];
+      for (let i = 0; i < TIMES; i++) {
+        await act(page, ".jump-b");
+        const from = await page.evaluate(() => performance.now());
+        await act(page, JUMP, String(i + 21));
+        await act(page, JUMP, "Enter");
+        opened.push(await (await page.waitForFunction(filledAt, ".side-facts")).jsonValue() - from);
+        await act(page, ...ESC);
+      }
+      jump.set("a task opened right after the first letter, with all its content", opened);
       await pair(page, origin);
       await act(page, ".nav a[data-bar=needs]");
       for (let i = 0; i < QUESTIONS - 1; i++) for (const [name, ...how] of ON_NEEDS) { await page.waitForTimeout(700); needs.get(name).push(await act(page, ...how)); }

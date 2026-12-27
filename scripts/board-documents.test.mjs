@@ -44,7 +44,7 @@ test("T1064: a brief shows its ten fields in order, GOAL and ACCEPTANCE open, a 
   assert.deepEqual(fieldsOpen(page.html), ["GOAL open", "SCOPE", "CONTEXT", "DECISIONS", "ACCEPTANCE open", "VERIFY", "BUDGET", "FORBIDDEN", "REPORT", "STANDING"]);
   assert.match(page.html, /<span class="fname">SCOPE<\/span><span class="first">Task T3 only\. Branch sage\/t3-limits, in your own worktree\. <span class="faint">\(\+2\)<\/span>/, "a closed field shows its first line and how many lines follow");
   assert.match(page.html, /<ul>\n<li>Change the limit reader\.<\/li>\n<li>Keep the old keys readable\.<\/li>/, "the field's list renders as a list, without the column indent");
-  assert.match(page.text, /Run R7 Role implementer Task T3 Chief Codex · C2 Model sonnet Started/);
+  assert.match(page.text, /Run R7 Role Builder Task T3 Chief Codex · C2 Model sonnet Started/);
   assert.match(page.html, /<li><span class="faint">No report<\/span><\/li>/, "T1126: R7 keeps no report, so the reader names none and links none");
   assert.match(page.html, /<a class="back" href="\/app\/#work\?open=shared%2Fsample-app-abc123%2FT3">&#8592; Back to T3<\/a>/, "T1083, T1645: the back link opens the task's panel");
   assert.ok(fieldsOpen(read(w, "T3", "brief", "R7", { open: "all" }).html).every(name => name.endsWith(" open")));
@@ -122,7 +122,7 @@ test("T1064: a report shows each finding that the hook reads, with the hook's se
 
 test("T1064: the reader states: a running run's report is not written yet, an older run's report or brief is not kept, a review's kept report is the fallback, a stale logbook names the copy's time", t => {
   const w = world(t);
-  assert.match(read(w, "T3", "report", "R6").text, /Not written yet\. qa R6 runs \(30 min\)\. The board shows the report when the run ends/);
+  assert.match(read(w, "T3", "report", "R6").text, /Not written yet\. Tester R6 runs \(30 min\)\. The board shows the report when the run ends/);
   assert.match(read(w, "T3", "report", "R7").text, /Not kept\. The logbook keeps no report of R7\./, "R7's kept report names another task, so it is not R7's");
   assert.match(read(w, "T3", "brief", "R5").text, /Not kept\. The logbook keeps no brief of R5\./);
   rmSync(join(w.logbook, "reports", "R5.md"));
@@ -486,7 +486,7 @@ test("T1075: each reader state says what it is: a missing run, question, design 
   for (const [task, kind, arg] of [["T3", "brief", "R7"], ["T10", "design", null], ["T10", "arena", null], ["T10", "question", "G4"]]) assert.equal(read(w, task, kind, arg).status, 200, `${kind} ${arg ?? ""}`);
   addFixtureRows(w, "runs", [{ id: "R13", task: "T3", role: "qa", round: "0", status: "queued", chief: "C1" }, { id: "R14", task: "T3", role: "security-reviewer", round: "0", status: "done", started: NOW, ended: NOW, chief: "C1" }]);
   writeFileSync(join(w.logbook, "kept", "R14.json"), "{ not json");
-  assert.match(read(w, "T3", "report", "R13").text, /Not written yet\. qa R13 waits for an agent slot\./);
+  assert.match(read(w, "T3", "report", "R13").text, /Not written yet\. Tester R13 waits for an agent slot\./);
   assert.match(read(w, "T3", "report", "R14").text, /The board cannot read this report\. Its kept file is not valid JSON\./);
   writeFileSync(join(w.pages, "T3", "binary.md"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0xff, 0xfe]));
   writeFileSync(join(w.pages, "T3", "empty.md"), "\n");

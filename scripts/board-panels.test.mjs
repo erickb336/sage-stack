@@ -162,8 +162,8 @@ test("F-T1645-19: a change of the logbook reads the texts of what you got again 
   assert.ok(again < 5, `only the changed task's text, not ${again}`);
   writeFileSync(join(get.book, "for-users", "new.tmp"), "Another text.\n");
   renameSync(join(get.book, "for-users", "new.tmp"), join(get.book, "for-users", "T1002.md"));
-  await get.server.probeAndWait(get.book);
-  assert.ok(reads().opened > 2);
+  await change("A third name", "A fourth name");
+  assert.ok(reads().opened >= 20);
 });
 
 test("F-T1645-26: each role of sage says in one line what it does; an unknown role says nothing", () => {

@@ -57,7 +57,7 @@ test("T1061: the stream lists every task with its priority, kind, chief tag and 
 test("T1061: the panel gives the clean-cycle count, the log, the decisions and the artifacts", t => {
   const panel = taskPanel(modelOf(world(t).sources), KEY("T3"));
   assert.deepEqual(panel.cycles, { required: 1, clean: 0, reviews: true });
-  assert.deepEqual(panel.log.map(event => event.text), ["qa started", "review-clean · cycle 1 on bbbbbbb", "code-reviewer ended: done", "checks-pass · cycle 1 on bbbbbbb", "code-reviewer started", "implementer ended: done", "implementer started", "state reviewing · the PR is open", "task added · framed"], "newest first");
+  assert.deepEqual(panel.log.map(event => event.text), ["Tester started", "review-clean · cycle 1 on bbbbbbb", "Code reviewer ended: done", "checks-pass · cycle 1 on bbbbbbb", "Code reviewer started", "Builder ended: done", "Builder started", "state reviewing · the PR is open", "task added · framed"], "newest first");
   assert.deepEqual(panel.decisions, [{ id: "G6", question: "Keep one limit for both providers?", answer: "A: yes", pending: null, recommendation: "A: yes", waits: false, at: "2026-11-13T04:00:00.000Z" }]);
   assert.deepEqual(panel.artifacts.map(item => [item.label, item.run, item.url]), [["Limits design note", "R7", "https://github.com/sample-owner/sample-app/pull/12"]]);
   assert.equal(panel.prUrl, "https://github.com/sample-owner/sample-app/pull/12", "from the PR observation's repository");
@@ -142,9 +142,9 @@ test("T1061 (F-T1061-29): a throw while the task route builds its answer is a 50
 test("T1062 F-T1062-5, F-T1062-6: a queued run shows once in the task's log, as queued with its place", t => {
   const { sources } = world(t, { agents: true });
   const model = modelOf(sources), panel = taskPanel(model, KEY("T41"));
-  assert.deepEqual(panel.log.filter(event => event.who === "R33").map(event => [event.at, event.text]), [[new Date(Date.parse(NOW) - 2 * 60_000).toISOString(), "implementer queued for an agent slot, place 3"]],
+  assert.deepEqual(panel.log.filter(event => event.who === "R33").map(event => [event.at, event.text]), [[new Date(Date.parse(NOW) - 2 * 60_000).toISOString(), "Builder queued for an agent slot, place 3"]],
     "one line, when it was queued: no 'started' and no 'ended' for a run that has not started");
-  assert.deepEqual(taskPanel(model, KEY("T2")).log.filter(event => event.who === "R24").map(event => event.text), ["qa queued for an agent slot, place 1"]);
+  assert.deepEqual(taskPanel(model, KEY("T2")).log.filter(event => event.who === "R24").map(event => event.text), ["Tester queued for an agent slot, place 1"]);
 });
 
 test("T1062, T1515, T1645: the stream's agents are the running and queued runs, and the failed runs that need a look; no ended run travels", t => {
@@ -195,8 +195,8 @@ test("T1062 F-T1062-11, F-T1062-14: a failed run shows its reason, and a lapsed 
   const model = modelOf(sources), run = boardOverview(model).agents[0].runs.find(item => item.id === "R38");
   assert.deepEqual([run.look, run.why], [true, "no agent started within 10 minutes of its admission"]);
   const log = taskPanel(model, KEY("T40")).log;
-  assert.deepEqual(log.filter(event => event.who === "R38").map(event => event.text), ["qa ended: stopped · failed", "qa admitted from the queue, but its agent did not start"]);
-  assert.deepEqual(log.filter(event => event.who === "R39").map(event => event.text), ["code-reviewer ended: done", "code-reviewer started after its place in the queue"]);
+  assert.deepEqual(log.filter(event => event.who === "R38").map(event => event.text), ["Tester ended: stopped · failed", "Tester admitted from the queue, but its agent did not start"]);
+  assert.deepEqual(log.filter(event => event.who === "R39").map(event => event.text), ["Code reviewer ended: done", "Code reviewer started after its place in the queue"]);
 });
 
 const claudeSource = (tables, more = []) => ({ id: "claude", label: "claude", provider: null, config: {}, diagnostics: [], hooks: { present: false, slots: [], helpers: [], problem: null },

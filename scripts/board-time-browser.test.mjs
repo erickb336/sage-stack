@@ -311,7 +311,7 @@ test("T1646 and T1639: the jump box opens a task over Time and Order, and Esc gi
     await page.keyboard.press("Escape");
     await panel(page).waitFor({ state: "detached" });
     await nextFrame(page);
-    assert.deepEqual(await page.evaluate(() => [location.hash, scrollY, document.activeElement.dataset.task]), view === ORDER ? [...before.slice(0, 2), key("T14")] : before, `${view}: the focus is on the row of the task when the view has it`);
+    assert.deepEqual(await page.evaluate(() => [location.hash, scrollY, document.activeElement.dataset.task]), before, view);
   }
 });
 
