@@ -575,8 +575,17 @@ test("F-T1639-16, -19: the jump box finds a milestone by its number, and says ho
   await box.fill("M2");
   assert.deepEqual(await page.getByRole("option").evaluateAll(all => all.map(row => row.firstChild.textContent)), ["Sharing"]);
   await box.fill("sample shop");
-  const [, shown, all] = /^(\d+) of (\d+) results\. Type more to find the others\.$/.exec(await said().innerText());
-  assert.ok(Number(shown) === await page.getByRole("option").count() && Number(all) > 9);
+  await page.locator("#jump-list .lab", { hasText: /^(Files|Earlier agents)$/ }).first().waitFor();
+  const [line, names] = await page.locator(".jump").evaluate(jump => {
+    let group, names = 0;
+    for (const row of jump.querySelectorAll("[role=option]")) {
+      group = row.parentElement.querySelector(".lab")?.textContent ?? group;
+      if (group !== "Files" && group !== "Earlier agents") names++;
+    }
+    return [jump.querySelector("[role=status]").textContent, names];
+  });
+  const [, shown, all] = /^(\d+) of (\d+) results\. Type more to find the others\.$/.exec(line);
+  assert.ok(Number(shown) === names && Number(all) > 9);
   await box.fill("");
   assert.equal(await said().evaluate(line => line.classList.contains("sr")), true, "no words about matches before a search");
 });

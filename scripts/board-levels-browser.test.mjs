@@ -171,10 +171,12 @@ test("F-T1631-16: when the reply of a saved answer is lost, the answer shows as 
   await choices(page).first().click();
   const unsent = page.locator(".unsent");
   assert.equal(await unsent.locator("p").textContent(), "Maybe not sent: yes. The board could not reach your Mac.");
-  let tries = 0;
+  let tries = 0, lose;
+  const lost = new Promise(done => { lose = done; });
   await page.unroute("**/api/answer");
-  await page.route("**/api/answer", async route => { tries++; await route.fetch({ headers: { ...await route.request().allHeaders(), "sec-fetch-site": "same-origin" } }); await route.abort(); });
+  await page.route("**/api/answer", async route => { tries++; await route.fetch({ headers: { ...await route.request().allHeaders(), "sec-fetch-site": "same-origin" } }); await route.abort(); lose(); });
   await unsent.getByRole("button", { name: "Try again" }).click();
+  await lost;
   assert.equal((await until(page, () => w.answered("G1")))?.answer, "yes");
   await page.locator(`[data-answered="${w.key("G1")}"]`, { hasText: "Sent: yes for" }).locator("button:enabled").waitFor();
   assert.deepEqual([tries, await unsent.count()], [1, 0]);

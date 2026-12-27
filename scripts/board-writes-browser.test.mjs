@@ -405,13 +405,17 @@ test("F-T1059-43: a write that the board stops waiting for says one thing: not c
 test("F-T1076-13: a write whose connection drops after the server got it says that it may have landed, not that nothing was written", async t => {
   const w = await openBoard(t), { page } = w;
   await w.pair();
+  let lose;
+  const lost = new Promise(done => { lose = done; });
   await w.context.route(`${w.origin}/api/answer`, async route => {
     await route.fetch({ headers: { ...await route.request().allHeaders(), "sec-fetch-site": "same-origin" } });
     await route.abort("connectionreset");
+    lose();
   });
   await page.locator(".nav [data-bar=needs]").click();
   await page.evaluate(() => { window.said = []; new MutationObserver(() => { for (const el of document.querySelectorAll(".unsent")) window.said.push(el.textContent); }).observe(document.body, { subtree: true, childList: true }); });
   await choose(page, "no").click();
+  await lost;
   await page.locator(".qlist .sent").getByText(/^Sent: no for /).waitFor();
   assert.deepEqual((await page.evaluate(() => window.said)).filter(text => !text.startsWith("Maybe not sent: no")), [], "no claim that the write did not land");
   assert.equal(JSON.parse(w.gate("G1").answered).answer, "no", "the write landed");
