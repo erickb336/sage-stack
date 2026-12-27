@@ -117,9 +117,11 @@ function logLines(log) {
 }
 
 function failStep(view, task, sha) {
-  if (!["reviewing", "repairing"].includes(task.state)) return "fail, no repair";
-  const recorded = view.verdicts(task.id).some((r) => r.kind === "checks-fail" && r.sha === sha), waits = view.findings(task.id).some((f) => f.status === "open" && (f.source === "checks" || f.triage === "fix") && !keysOf(task).includes(f.key));
-  return task.state === "repairing" && recorded && !waits && !takesCiFailure(view, task) ? "fail, in the round" : "fail";
+  if (task.state === "reviewing") return "fail";
+  if (task.state !== "repairing") return "fail, no repair";
+  const recorded = view.verdicts(task.id).some((r) => r.kind === "checks-fail" && r.sha === sha);
+  const waits = view.findings(task.id).some((f) => f.status === "open" && (f.source === "checks" || f.triage === "fix") && !keysOf(task).includes(f.key));
+  return recorded && !waits && !takesCiFailure(view, task) ? "fail, in the round" : "fail";
 }
 
 export async function waitForCi(tool, project, task, { env = process.env, ms, gh = ghRead(project, env) } = {}) {
