@@ -281,7 +281,7 @@ test("T1666: the number that the task has, its own branch and the branch that it
   for (const [more, ref, pr] of [[{}, "someone/readme", "7"], [{ pr: "" }, "tool/T2-short-name", "8"], [{ branch: "sage/t9" }, "sage/t9", "8"]]) {
     const id = w.task("building", more);
     w.pull(pr, { ref });
-    assert.match(w.refused("task", id, "set", "state=merged", `pr=${pr}`, "--why", "x"), /^--why gives the reason of .* or of a merge record whose pull request comes from no branch of the task: /);
+    assert.match(w.refused("task", id, "set", "state=merged", `pr=${pr}`, "--why", "x"), /^--why gives the reason of .* of a merge record whose pull request comes from no branch of the task, /);
     w.as("task", id, "set", "state=merged", `pr=${pr}`);
     assert.equal(w.state(id), "merged", ref);
   }

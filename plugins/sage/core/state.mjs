@@ -253,7 +253,7 @@ const candidateBar = (task, landing, candidates, runs) => {
 };
 const landingBar = (task, runs) => candidateBar(task, task.branch, runs.filter(isCandidate), runs);
 const moveBar = (state, task, runs) => (state === "verified" ? landingBar(task, runs) : state === "concluded" ? openBar(task, runs) : "");
-const whyBar = (id) => `--why gives the reason of an abandon, of a dropped step, of a move back that is not a step of the table of moves, of an added step, of a larger size, of a skip of the design step, or of a merge record whose pull request comes from no branch of the task: for example sage task ${id} set state=abandoned --why "<reason>". Nothing changed.`;
+const whyBar = (id) => `--why gives the reason of an abandon, of a dropped step, of a move back that is not a step of the table of moves, of a merge record whose pull request comes from no branch of the task, of an added step, of a larger size, or of a skip of the design step: for example sage task ${id} set state=abandoned --why "<reason>". Nothing changed.`;
 const candidateOf = (value) => {
   const k = cell(value);
   return /^[1-9]\d*$/.test(k) ? k : refuse(`--candidate is a whole number from 1, not ${JSON.stringify(visible(String(value)))}. Nothing changed.`);
