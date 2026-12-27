@@ -4668,7 +4668,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       const decision = look ? keepLook({ dir, pages: pagesRoot(project, env), task: on, decision: text, save: swap, refuse }) : id;
       write(dir, "decisions", [...rows, { at: now(), task: on, decision, why, ...(task && { by: `${own ? "own " : ""}${opt.chief}`, ...(opt.owner && { handover: OWNER_NOTE }) }) }]);
       if (notes) return `logged. It counts as your answer to this: ${notes}. Do what it asks before ${sub} merges.`;
-      return !task || own || ENDED.includes(task.state) ? "logged" : `logged. The merge of ${sub} now waits until the session that has it answers this note (${task.chief ? `chief ${chiefLabel(dir, task.chief)}` : "no session has it now"}).${opt.owner ? " Until then, no session takes it without the owner's words." : ""}`;
+      return !task || own || ENDED.includes(task.state) ? "logged" : `logged. The merge of ${sub} now waits until the session that has it answers this note (${task.chief ? `chief ${chiefLabel(dir, task.chief)}` : "no session has it now"}).${opt.owner ? " Until then, no other session takes it without the owner's words." : ""}`;
     }
     case "status":
       return [status(dir), updateOf(dir, env)].filter(Boolean).join("\n");

@@ -176,6 +176,7 @@ export const agentNote = ({ status, flag }) => status === "queued" ? ["waits for
 export const prName = number => `PR ${number}`;
 export const chiefName = (id, provider) => [provider && `${String(provider).charAt(0).toUpperCase()}${String(provider).slice(1)}`, id].filter(Boolean).join(" · ");
 
+const counted = (count, one) => `${count} ${count === 1 ? one : `${one}s`}`;
 export const stoppedAt = (chief) => chief.reason === "ended" ? chief.endedAt : chief.reason === "quiet-8h" ? new Date(Date.parse(chief.heartbeat) + 8 * 3_600_000).toISOString() : chief.heartbeat;
 export const chiefMark = (chief) => chief.session === "stopped" ? chief.reason === "ended" ? "ended" : "stopped" : ["live", "quiet"].includes(chief.session) ? chief.session : UNKNOWN;
 const CHIEF_STOPPED = [`${MARKS.stopped} stopped`, "rd"];

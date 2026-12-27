@@ -332,6 +332,16 @@ for (const [name, other] of [["Codex", codex], ["Claude", claude]]) {
   });
 }
 
+test("F-T1581-2: after another session takes 1 of a stopped chief's 3 tasks, the board counts the 2 tasks that it still has", (t) => {
+  const s = two(t), { w, c1, c2 } = s;
+  for (const title of ["a", "b", "c"]) s.add(c1, title);
+  w.record("C1", stopped);
+  c2("pickup", "T1");
+  const now = Date.now(), overview = boardOverview(buildBoardModel(readBoardSources([{ id: "shared", path: w.env.SAGE_SHARED_HOME, label: "shared" }], { now }), { now: new Date(now).toISOString() }));
+  const chief = overview.chiefs.find((c) => c.id === "C1");
+  assert.deepEqual([chief.stopped, chief.tasks], [true, 2]);
+});
+
 test("T1581 test 5: at the next write, 20 running runs of a stopped session free their places, and its tasks and task questions stay", (t) => {
   const s = two(t, claude), { w, c1, c2 } = s;
   c1("config", "max_agents=20");
@@ -399,7 +409,7 @@ for (const [name, from, fresh] of [["a Codex session", codex, true], ["another C
 const WAIT = "the owner said: do not merge T1 before Friday", CLEAN = "T1 may merge: 1 clean cycle on this SHA", SAID = ["--why", "said in the chat"], NOTE = [...SAID, "--owner", "yes"];
 const wrote = (id, words, minutes) => `${id} wrote "${words}" (said in the chat) at ${ran(minutes)}`;
 const open = (...notes) => `answer each open note on T1. ${notes.join("; ")}. Read it, do what it asks, then write your answer: sage log T1 "<answer>" --why "<reason>".`, bar = (...notes) => `T1: chief's step: ${open(...notes)}`;
-const waits = (id, provider) => `logged. The merge of T1 now waits until the session that has it answers this note (chief ${id} (${provider})).`, kept = (line) => `${line} Until then, no session takes it without the owner's words.`, answered = (notes) => `logged. It counts as your answer to this: ${notes}. Do what it asks before T1 merges.`;
+const waits = (id, provider) => `logged. The merge of T1 now waits until the session that has it answers this note (chief ${id} (${provider})).`, kept = (line) => `${line} Until then, no other session takes it without the owner's words.`, answered = (notes) => `logged. It counts as your answer to this: ${notes}. Do what it asks before T1 merges.`;
 function merging(w, tools, cli) {
   const cycle = (id, kinds = ["checks-pass", "review-clean", "qa-pass"], ...more) => { for (const kind of kinds) cli[id](...backed(["verdict", "T1", "--sha", SHA, "--kind", kind, "--pr", "41", ...more], { cli: cli[id], keep: (fields) => tools[id].keepReport(w.project, fields, w.env) })); };
   const check = (id) => { try { return tools[id].sage(["merge-check", "--sha", SHA, "--pr", "41", "--project", w.project, "--chief", id], w.env); } catch (e) { return e.message; } };
@@ -572,7 +582,7 @@ for (const [name, other] of [["Claude and Codex", codex], ["two Claude sessions"
   for (const id of ["T1", "T2", "T3", "T4"]) w.set("tasks", id, { state: "building" });
   w.set("tasks", "T4", { chief: "" });
   c1("log", "T1", SAYS, ...NOTE);
-  for (const id of ["T2", "T4", "T5"]) assert.match(c2("log", id, SAYS, ...NOTE), / Until then, no session takes it without the owner's words\.$/);
+  for (const id of ["T2", "T4", "T5"]) assert.match(c2("log", id, SAYS, ...NOTE), / Until then, no other session takes it without the owner's words\.$/);
   assert.doesNotMatch(c2("log", "T3", SAYS, ...SAID), /takes it/);
   minutes(40);
   const held = (...ids) => { for (const id of ids) { assert.ok(line(id)?.endsWith(` · ${why()}`), c2("pickup")); refused(w, () => c2("pickup", id), (e) => e.message.includes(` is not free: ${why()}. When the owner says in your chat to take it now: sage pickup ${id} --why "<the owner's words>".`)); } };

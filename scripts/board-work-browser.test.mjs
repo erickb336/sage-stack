@@ -527,7 +527,7 @@ test("F-T1644-52: the task that Now opens from its problem says the same words a
     return [await box.locator(words).allTextContents(), await page.evaluate(() => { const { copied } = window; delete window.copied; return copied; })];
   };
   const now = await read(hero, "p");
-  assert.deepEqual(now, [["Slow uploads may have stopped.", "Its agent shows no change for over a day."], 'In Sample shop, task T1 "Slow uploads" may have stopped. The owning chief, Claude · C1, may have stopped: R1 shows no change for over 24 h. Look at the task, then start it again, or tell me why it cannot go on.']);
+  assert.deepEqual(now, [["Slow uploads may have stopped.", "Its agent shows no change for over a day."], 'In Sample shop, task T1 "Slow uploads" may have stopped. The owning chief, Claude · C1, may have stopped: R1 shows no change for over 24 h. Look at the task. If it is yours, start it again. If it is free, take it with sage pickup and go on. Else tell me why it is not free, and I say what comes next.']);
   await hero.getByRole("link", { name: "Open the task" }).click();
   await shows(page, "Slow uploads");
   assert.deepEqual(await read(panel(page).locator(".askbox.bad"), "p"), now);
