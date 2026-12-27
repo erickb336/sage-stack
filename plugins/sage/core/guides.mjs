@@ -39,13 +39,13 @@ function lastLines(record) {
 }
 
 const anAgent = role => `${/^[aeiou]/.test(agentWord(role)) ? "an" : "a"} ${agentWord(role)}`;
-function reasonOf({ name, codexOnly }, roles, ran) {
+function reasonOf({ name, codexOnly }, roles, { ran, enough }) {
   if (codexOnly) return ["uncounted", CODEX_OPENS];
   if (AT_START.has(name)) return ["uncounted", null];
   if (roles.length === 1 && roles[0] === CHIEF) return ["uncounted", "Only the chief gets it."];
   if (REASONS[name] === CHIEF_OPENS) return ["uncounted", CHIEF_OPENS];
   if (name.startsWith(PRINCIPLE) && !roles.length) return ["norole", "No role gets it now."];
-  if (roles.length && !roles.some(role => ran.has(role))) return ["rare", `Only ${roles.filter(role => role !== CHIEF).map(anAgent).join(" or ")} gets it, and none worked in this time.`];
+  if (enough && roles.length && !roles.some(role => ran.has(role))) return ["rare", `Only ${roles.filter(role => role !== CHIEF).map(anAgent).join(" or ")} gets it, and none worked in this time.`];
   return REASONS[name] ? ["rare", REASONS[name]] : ["unknown", null];
 }
 
@@ -74,7 +74,7 @@ export function guideUse({ guides, books, now, weeks, complete = true, starts = 
     guides: guides.map(guide => {
       const { name, kind, since = null } = guide, { tasks, ...use } = uses.get(name) ?? newUse(), roles = name.startsWith(PRINCIPLE) ? Object.keys(starts).filter(role => starts[role].includes(name.slice(PRINCIPLE.length))) : [];
       const after = since === null ? null : counted.filter(run => run.ended >= since).length, isNew = since !== null && (now - since < NEW_FOR || after < GUIDES_ENOUGH);
-      const [known, why] = use.used ? ["used", null] : reasonOf(guide, roles, ran), state = SETTLED.has(known) ? known : isNew ? "new" : enough ? known : "early";
+      const [known, why] = use.used ? ["used", null] : reasonOf(guide, roles, { ran, enough }), state = SETTLED.has(known) ? known : isNew ? "new" : enough ? known : "early";
       return { name, kind, state, why, roles, atStart: AT_START.has(name), ...(state === "new" && { since: new Date(since).toISOString(), after }), ...use, tasks: [...tasks].slice(0, NEWEST_TASKS), taskCount: tasks.size };
     }),
   };
