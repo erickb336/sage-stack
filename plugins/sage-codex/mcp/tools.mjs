@@ -155,9 +155,9 @@ export const TOOLS = {
     argv: () => ["merge-check"],
   },
   log: {
-    describe: "Add a line to the decision trail. With owner yes it is a note of the owner's words, such as wait with the task: no other session takes the task without the owner's word, and it does not merge, until the session that has it ends the wait with a line with owner done, also when that session is this one or takes the task later. Write done only when the condition of the wait is met or the owner agrees: decision then says why the wait ends. Without owner, a line on a task of another session is a note that holds only the merge, and no line without owner ends the owner's wait. Put the id that the decision is about first.",
+    describe: "Add a line to the decision trail. Give owner yes only when the owner says to wait with the task or its merge: decision is then the owner's words, no other session takes the task without the owner's word, and it does not merge, until the session that has it ends the wait with a line with owner done, also when that session is this one or takes the task later. Write done only when the condition of the wait is met or the owner agrees: decision then says why the wait ends. Pass on other words of the owner without owner: a line without owner on a task of another session is a note that holds only the merge, and no line without owner ends the owner's wait. Put the id that the decision is about first.",
     input: { task: z.union([task, z.literal("-")]).describe("the task id, or - for none"), decision: word.describe("the decision"), why: z.string().describe("the reason"),
-      owner: z.enum(["yes", "done"]).optional().describe("yes: decision is the owner's words, and the task and its merge wait. done: this line ends each open wait of the owner on the task; only the session that has the task writes it") },
+      owner: z.enum(["yes", "done"]).optional().describe("yes: decision is the owner's words to wait, and the task and its merge wait. done: this line ends each open wait of the owner on the task; only the session that has the task writes it") },
     pos: ["task", "decision"], argv: (i) => ["log", i.task, i.decision],
   },
   worktrees: {

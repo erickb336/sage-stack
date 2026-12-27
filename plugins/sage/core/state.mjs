@@ -3665,7 +3665,7 @@ function ownerBar(dir, task, chief, env, lead = false) {
   const owner = ownerLine(dir, task, chief);
   if (lead) return `${owner} Nothing changed. Report this to your chief: a lead writes only while its chief owns the task.`;
   const { held } = factsOf(task, workFacts(dir, env));
-  return held ? `${owner} Nothing changed. ${taskLabel(task)} is not free: ${held}. When the owner says in your chat to take it now: sage pickup ${task.id} --why "<the owner's words>". To pass on the owner's words: sage log ${task.id} "<the words>" --why "<reason>" --owner yes.`
+  return held ? `${owner} Nothing changed. ${taskLabel(task)} is not free: ${held}. When the owner says in your chat to take it now: sage pickup ${task.id} --why "<the owner's words>". To pass on the owner's words: sage log ${task.id} "<the words>" --why "<reason>". Add --owner yes only when the words say to wait with ${task.id} or its merge.`
     : `${task.id} is free: take it with sage pickup ${task.id}. Nothing changed. It is ${taskLabel(task)}, ${task.chief ? `last with chief ${chiefLabel(dir, task.chief)}` : "with no chief"}.`;
 }
 const liveBar = (dir, task, chief, env) => (ENDED.includes(task.state) ? "" : ownerBar(dir, task, chief, env));
@@ -4666,7 +4666,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         return lines.join("\n") || `no decisions ${on ? `on ${on}` : "with no task"}`;
       }
       const task = opt.chief !== undefined && named, own = task && task.chief === opt.chief && opt.owner !== "yes", { waits, notes } = task ? openNotes(task, rows) : {}, done = opt.owner === "done";
-      if (opt.owner !== undefined && (!["yes", "done"].includes(opt.owner) || !task)) refuse("--owner takes only yes or done, on a task of a shared logbook: with yes, the task and its merge wait, until the session that has the task writes a line with done. Without --owner, the line is written and holds no merge. Nothing changed.");
+      if (opt.owner !== undefined && (!["yes", "done"].includes(opt.owner) || !task)) refuse("--owner takes only yes or done, on a task of a shared logbook. Use yes only when the owner says to wait: then the task and its merge wait, until the session that has the task writes a line with done. Leave --owner out for each other line: it starts no wait. Nothing changed.");
       if (done && !waits) refuse(`${on} has no open "wait" of the owner, so there is nothing to end. Nothing changed.`);
       if (done && !own) refuse(`${ownerLine(dir, task, opt.chief)} Nothing changed. Only the session that has ${on} ends the owner's "wait". When the owner says in your chat to take it: sage pickup ${on} --why "<the owner's words>". Then end the wait: ${endWait(on)}.`);
       const text = flat(need(id, "the decision")), look = text.startsWith("Look:"), why = need(opt.why, "--why");

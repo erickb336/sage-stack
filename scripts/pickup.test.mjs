@@ -71,7 +71,7 @@ test("T1581 test 1: each row of the held table refuses the take with who, why an
   assert.match(c1("task", "T3"), / · only for Claude/, "sage task shows the mark");
   at(t, 29);
   s.alive("C1", "C2");
-  refused(w, () => c2("pickup", "T5"), new RegExp("T5 belongs to chief C1 \\(claude\\), not to C2\\. Nothing changed\\. T5 \"[^\"]+\" \\(not started\\) is not free: its last change was at " + clock(0) + " UTC, so it is free at " + clock(30) + " UTC at the earliest\\. When the owner says in your chat to take it now: sage pickup T5 --why \"<the owner's words>\"\\. To pass on the owner's words: sage log T5 \"<the words>\" --why \"<reason>\" --owner yes\\.$"));
+  refused(w, () => c2("pickup", "T5"), new RegExp("T5 belongs to chief C1 \\(claude\\), not to C2\\. Nothing changed\\. T5 \"[^\"]+\" \\(not started\\) is not free: its last change was at " + clock(0) + " UTC, so it is free at " + clock(30) + " UTC at the earliest\\. When the owner says in your chat to take it now: sage pickup T5 --why \"<the owner's words>\"\\. To pass on the owner's words: sage log T5 \"<the words>\" --why \"<reason>\"\\. Add --owner yes only when the words say to wait with T5 or its merge\\.$"));
   at(t, 40);
   s.alive("C1", "C2");
   refused(w, () => c2("pickup", "T1"), /R1 \(code-reviewer\) works on it, and it is free 30 minutes after that run ends/);
@@ -482,8 +482,8 @@ for (const [name, id, other] of [["Claude", "C1", claude], ["Codex", "C2", codex
     w.set("tasks", "T1", { state });
     say("log", "T1", "an ordinary line", "--why", "w");
     assert.equal(check(id), CLEAN);
-    refused(w, () => say("log", "T1", WAIT, ...SAID, "--owner", "no"), /^Error: --owner takes only yes or done, on a task of a shared logbook: .* Nothing changed\.$/);
-    for (const mark of [NOTE, DONE]) refused(w, () => say("log", "-", WAIT, ...mark), /^Error: --owner takes only yes or done, on a task of a shared logbook: /);
+    refused(w, () => say("log", "T1", WAIT, ...SAID, "--owner", "no"), /^Error: --owner takes only yes or done, on a task of a shared logbook\. Use yes only when the owner says to wait: .* Nothing changed\.$/);
+    for (const mark of [NOTE, DONE]) refused(w, () => say("log", "-", WAIT, ...mark), /^Error: --owner takes only yes or done, on a task of a shared logbook\. /);
     refused(w, () => say("log", "T1", "go on", ...DONE), /^Error: T1 has no open "wait" of the owner, so there is nothing to end\. Nothing changed\.$/);
     refused(w, () => say("log", "T1", "--owner", "yes"), /^Error: missing the decision$/);
     assert.equal(say("log", "T1", WAIT, ...NOTE), kept(id, name.toLowerCase()));
@@ -626,6 +626,20 @@ for (const [name, other] of [["Claude and Codex", codex], ["two Claude sessions"
   c1("log", "T2", "and then wait", ...NOTE);
   c1("log", "T2", long, ...NOTE);
   assert.ok(line("T2").includes(`the owner said "and then wait" ${day} and "${"x".repeat(299)}\u{1F438}…" ${day}, so it waits`), `${line("T2")}: each open note, at most 300 characters of it`);
+});
+
+for (const [name, other] of [["Claude and Codex", codex], ["two Claude sessions", claude]]) test(`F-T1589-24: ${name}: a session that follows the refusal of a take passes on "make the button blue", and the task stays free under today's rules`, (t) => {
+  at(t, 0);
+  const s = two(t, other), { w, c1, c2 } = s, WORDS = "make the button blue";
+  s.add(c1, "a", "--priority", "P1");
+  const said = (() => { try { return c2("pickup", "T1"); } catch (e) { return e.message; } })();
+  const [, id, more] = said.match(/To pass on the owner's words: sage log (T1) "<the words>" --why "<reason>"([^.]*)\./);
+  assert.equal(c2("log", id, WORDS, ...SAID, ...more.split(" ").filter(Boolean)), waits("C1", "claude"), "the words reach the session that has the task, and start no wait");
+  assert.ok(c2("log", "T1").includes(WORDS));
+  at(t, 31);
+  s.alive("C1", "C2");
+  assert.match(c2("pickup"), /^1\. T1 "/m, "the list offers the task");
+  assert.match(c2("pickup", "T1"), /^T1 taken by C2 /, "a free session takes it with no words of the owner");
 });
 
 test("T1589: an owner's note of an older sage has no mark, so any later line of its session still answers it", (t) => {
