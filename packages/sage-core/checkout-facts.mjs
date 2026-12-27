@@ -12,9 +12,9 @@ export const CHECKOUT_FACTS = {
     }
   },
   docs: (checkout, sha, docsPaths, mergedInto) => docsOnly(checkout, sha, docsPaths ?? undefined, mergedInto ?? undefined),
-  carry(checkout, from, head, found) {
+  carry(checkout, from, head, found, mergedInto) {
     try {
-      return cleanMergesOfMain(checkout, from, head, new Set(found));
+      return cleanMergesOfMain(checkout, from, head, new Set(found), mergedInto);
     } catch (e) {
       return `git could not read it (${e?.code ?? (typeof e?.status === "number" ? `exit ${e.status}` : e?.signal ?? e?.message)})${e?.status === 128 ? ": the folder is not a git clone, or it lacks a head (fetch origin)" : ""}`;
     }
@@ -33,7 +33,7 @@ const ownPatchId = (project, main, sha, context) => {
   return readLocalGit(project, ["patch-id", "--stable"], diff).toString().split(" ")[0];
 };
 
-function cleanMergesOfMain(project, from, head, found) {
+function cleanMergesOfMain(project, from, head, found, mergedInto) {
   const out = (args, input) => readLocalGit(project, args, input).toString();
   const yes = (args) => {
     try {
@@ -45,7 +45,7 @@ function cleanMergesOfMain(project, from, head, found) {
   };
   const branch = defaultBranch(project);
   if (!branch) return NO_DEFAULT_BRANCH;
-  const { name, sha: main } = branch;
+  const { name } = branch, main = mergedInto ?? branch.sha;
   const line = out(["rev-list", "--first-parent", "--parents", `${from}..${head}`]).trim().split("\n").filter(Boolean).map((l) => l.split(" "));
   if (!line.length) return `${head} is not a later commit than ${from}`;
   if (line.some(([, first], i) => first !== (line[i + 1]?.[0] ?? from))) return `${from} is not on the first-parent line of ${head} (a rebase or an amended commit)`;

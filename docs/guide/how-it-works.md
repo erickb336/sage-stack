@@ -217,7 +217,7 @@ A problem that a review marked for repair holds the merge until a review of a ne
 | verified | merged, pr-ready, reviewing |
 | pr-ready | merged, reviewing |
 
-Abandoned is not a row of the table: the chief stops a task with `state=abandoned` and a reason (`--why`). Your answer "merge as it is" to a hold question is not a row either: it moves a task that its repair rounds held to reviewing or verifying ([A hold question](questions.md#a-hold-question)). Merged is a third exception: a pull request that you merged on GitHub without sage makes its task merged from any state, also from abandoned ([Autopilot, reviews and merges](autopilot.md)).
+Abandoned is not a row of the table: the chief stops a task with `state=abandoned` and a reason (`--why`). Your answer "merge as it is" to a hold question is not a row either: it moves a task that its repair rounds held to reviewing or verifying ([A hold question](questions.md#a-hold-question)). Merged is a third exception: a pull request that you merged on GitHub without sage makes its task merged from any state but concluded, also from abandoned ([Autopilot, reviews and merges](autopilot.md)).
 
 **One command walks several steps.** The chief names the state that a task should reach, for example `sage task T12 set state=reviewing`. The state tool walks the shortest path in the table of moves, and each step on the way runs its own check:
 
@@ -245,7 +245,7 @@ A walk never passes held, repairing or replan, and it passes pr-ready only as it
 
 **The design step.** A large task has a design step, and the chief can add one to a task of any size. A move from framed to briefed skips that step, so it needs the chief's reason too, or a walk to your design approval instead.
 
-**Where the reason goes.** `--why` goes only with an abandon, a dropped step, a move back that is not one step of the table of moves, or a skip of the design step. On a plain walk, such as briefed to reviewing, `--why` refuses, so that no decision row keeps a reason that nothing asked for.
+**Where the reason goes.** `--why` goes only with an abandon, a dropped step, a move back that is not one step of the table of moves, a skip of the design step, or the record of a merge whose pull request comes from no branch of the task. On a plain walk, such as briefed to reviewing, `--why` refuses, so that no decision row keeps a reason that nothing asked for.
 
 Every task has a priority, from P0 (your current focus and what blocks it) to P3 (parked but kept). The chief sets it when it adds the task.
 
