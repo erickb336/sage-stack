@@ -29,6 +29,10 @@ test("T1645 Agents: each task has one card with its agents in the owner's words;
   await page.getByRole("dialog", { name: "Lead" }).waitFor();
   assert.equal(await hashOf(page), `#agents?open=${q(`${TASK}/R1`)}`, "the agent opens over the page");
   assert.equal(await page.locator(".side h2 + p").textContent(), "At work for 2 h 0 min. It runs the task and its checks.");
+  await page.goBack();
+  await first.locator("a", { hasText: "failed" }).click();
+  await page.getByRole("dialog", { name: "Builder" }).waitFor();
+  assert.match(await page.locator(".side h2 + p").textContent(), /^It stopped at 11:42, after 1 h 0 min\. It left no reason\. It writes the change and its tests\.$/);
 });
 
 test("T1645 chiefs: the card says who works, for how many tasks and who merges; the panel gives the rest, and one press shows only its tasks", async t => {

@@ -11,13 +11,13 @@ import { agentDoes, agentNote, agentWord, cap, runWord } from "../../sage-core/s
 const isLost = run => run.status === "running" && run.flag?.level === "red", hasEnded = run => isLost(run) || !["running", "queued"].includes(run.status);
 const sentence = text => text.replace(/[^.!?…]$/, "$&.");
 function State({ run, failure, now }) {
-  const why = failure ?? run.why, said = why && sentence(cap(inWords(why))), [, tone] = agentNote(run) ?? [], since = <Timed>{now => age(run, Date.parse(now))}</Timed>, does = agentDoes(run.role);
-  const [fact, more] = run.status === "queued" ? [`It waits for a free place, ${ordinal(run.place ?? 0)} in the queue.`]
-    : isLost(run) ? ["It stopped, and left no report.", said]
+  const why = failure ?? run.why, said = why ? ` ${sentence(cap(inWords(why)))}` : "", [, tone] = agentNote(run) ?? [], since = <Timed>{now => age(run, Date.parse(now))}</Timed>, does = agentDoes(run.role);
+  const [state, note] = run.status === "queued" ? [`It waits for a free place, ${ordinal(run.place ?? 0)} in the queue.`]
+    : isLost(run) ? [`It stopped, and left no report.${said}`]
     : run.status === "running" ? [<>At work for {since}.</>, said]
-    : run.status === "failed" ? [`It stopped at ${clock(run.ended, now)}, after ${age(run)}.`, said || "It left no reason."]
+    : run.status === "failed" ? [`It stopped at ${clock(run.ended, now)}, after ${age(run)}.${said || " It left no reason."}`]
     : [`${run.status === "done" ? "Done" : cap(runWord(run.status).text)} at ${clock(run.ended, now)}, after ${age(run)}.`];
-  return <p className={tone || "muted"}>{fact}{does && <span className="muted"> {does}</span>}{more && ` ${more}`}</p>;
+  return <p className={tone || "muted"}>{state}{does && <span className="muted"> {does}</span>}{note}</p>;
 }
 
 function Next({ run, problems, card, clock }) {
