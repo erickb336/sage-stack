@@ -2,11 +2,11 @@ import { age, ordinal, runTokens, span } from "./agent.jsx";
 import { DESIGN, taskLink } from "./address.js";
 import { Frame, Problems, Section, Skeleton, Text } from "./frame.jsx";
 import { FileLine } from "./material.jsx";
-import { controlsShown, inWords } from "./task.jsx";
+import { chiefName, controlsShown, inWords } from "./task.jsx";
 import { clock } from "./time.js";
 import { Timed, pathOf, useAnswer } from "./use-model.js";
 import { unseen } from "../../sage-core/board-page.mjs";
-import { agentNote, agentWord, cap, chiefName, runWord } from "../../sage-core/state-words.mjs";
+import { agentNote, agentWord, cap, runWord } from "../../sage-core/state-words.mjs";
 
 const isLost = run => run.status === "running" && run.flag?.level === "red", hasEnded = run => isLost(run) || !["running", "queued"].includes(run.status);
 const sentence = text => text.replace(/[^.!?…]$/, "$&.");
@@ -36,7 +36,7 @@ function Late({ about, task, now }) {
       <details><summary>Cost</summary><dl className="kv"><div><dt>Agent time</dt><dd>{run.status === "queued" ? "not started" : <Timed>{now => span((run.ended ? Date.parse(run.ended) : Date.parse(now)) - Date.parse(run.started))}</Timed>}</dd></div><div><dt>Tokens</dt><dd>{runTokens(run) ?? "counted when it ends"}</dd></div></dl></details>
       {log.length > 0 && <details><summary>History</summary><History log={log} now={now} /></details>}
     </div>
-    <p className="lab side-facts">{[`Agent ${run.id}`, run.model, chiefName(run.chief, run.provider)].filter(Boolean).map((part, i, all) => <span key={part}>{controlsShown(part)}{i < all.length - 1 && " · "}</span>)}</p>
+    <p className="lab side-facts">{[`Agent ${run.id}`, run.model, run.chief === task.chief?.id ? chiefName(task.chief) : run.chief].filter(Boolean).map((part, i, all) => <span key={part}>{controlsShown(part)}{i < all.length - 1 && " · "}</span>)}</p>
   </>;
 }
 

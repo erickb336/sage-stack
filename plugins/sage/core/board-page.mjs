@@ -202,8 +202,8 @@ export function placeOf({ name, from, id = "", exact = [id], ...rest }) {
 }
 
 export function find(places, text) {
-  const words = wordsOf(text).slice(0, WORDS), one = words.join(""), start = ` ${words.join(" ")}`;
-  if (!one) return [text.trim() ? [] : places.slice(0, SHOWN), 0];
+  const words = wordsOf(text).slice(0, WORDS), one = text.toLowerCase().replace(/[\s#-]+/g, ""), start = ` ${words.join(" ")}`;
+  if (!words.length) return [text.trim() ? [] : places.slice(0, SHOWN), 0];
   const parts = text => words.filter(word => !text.includes(` ${word} `)).length;
   const rank = ({ exact, pr, words: name, own, all }) => exact.includes(one) ? 0 : pr === one ? 1 : !words.every(word => all.includes(word)) ? null
     : 2 + [all, own, name].reduce((sum, text) => sum * 10 + parts(text), 0) * 10 + (name.startsWith(start) ? 0 : words.every(word => name.includes(` ${word}`)) ? 1 : 2);

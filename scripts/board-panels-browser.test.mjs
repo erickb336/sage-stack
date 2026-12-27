@@ -1,6 +1,6 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { measureContrast } from "./fixtures/contrast.mjs";
@@ -45,6 +45,36 @@ test("T1645 with the keyboard only: a file inside an agent inside a task inside 
   await page.keyboard.press("Escape");
   await panel(page).waitFor({ state: "detached" });
   assert.deepEqual([await focused(page), await page.evaluate(() => scrollY), await hashOf(page)], [from, place, "#now"]);
+});
+
+function release(logbooks) {
+  const file = name => join(logbooks, SHOP, `${name}.tsv`);
+  writeFileSync(file("releases"), "name\tgoal\tat\n1.0\tThe shop opens for everyone.\t2026-12-01T10:00:00.000Z\n");
+  writeFileSync(file("milestones"), readFileSync(file("milestones"), "utf8").trimEnd().split("\n").map((line, i) => `${line}\t${i ? "1.0" : "release"}`).join("\n") + "\n");
+}
+
+test("T1645 with the keyboard only: a release opens its milestone, that opens a task, and that opens its design; the focus goes to each name, and Esc ends on the page where the owner was", async t => {
+  const f = await board(t, "each", { edit: release }), page = await open(t, f, { hash: "#agents" });
+  design("v1", "A list of sample rows.");
+  const step = async (link, name) => { await link.focus(); await page.keyboard.press("Enter"); await shows(page, name); assert.equal(await focused(page), await panel(page).locator("h2").textContent()); };
+  const box = page.getByRole("combobox"), from = page.locator(".acards a[data-task]").first();
+  await from.focus();
+  const row = await focused(page);
+  await page.keyboard.press("/");
+  await box.fill("1.0");
+  await page.getByRole("option", { name: /^◎ 1\.0/ }).waitFor();
+  await page.keyboard.press("Enter");
+  await shows(page, "1.0");
+  await step(panel(page).getByRole("link", { name: /^Sharing/ }), "Sharing");
+  assert.match(await page.locator("dialog .side-of").textContent(), /◎ 1\.0 › Milestone$/);
+  await step(panel(page).getByRole("link", { name: /^Shared lists/ }), "Shared lists");
+  await step(panel(page).getByRole("link", { name: /^Design/ }), "Design of Shared lists");
+  await page.getByRole("button", { name: "‹ Shared lists" }).focus();
+  await page.keyboard.press("Enter");
+  await shows(page, /^Shared lists$/);
+  await page.keyboard.press("Escape");
+  await panel(page).waitFor({ state: "detached" });
+  assert.deepEqual([await hashOf(page), await focused(page)], ["#agents", row]);
 });
 
 test("T1645: two versions of a design stand side by side and under each other on a phone, one version alone has no choice, and nothing is wider than the screen", async t => {

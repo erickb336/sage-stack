@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { DESIGN, listLink, movedTo, opened, pageOf, taskLink, withOpen, workLink } from "./address.js";
+import { DESIGN, listLink, movedTo, opened, pageOf, withOpen, workLink } from "./address.js";
 import { rowOf, selectRow } from "./keys.jsx";
 
 const note = more => history.replaceState({ ...history.state, ...more }, "");
@@ -72,7 +72,7 @@ export function usePage(ready) {
     if (from?.base === base) {
       if (!from.open || page.open) return;
       const came = kept?.focus && pageOf(kept.focus).open, back = came && samePlace(came, from.open) && linksTo(kept.focus)[kept.nth];
-      (back || [workLink({ open: from.open }), taskLink(opened(from.open).task)].flatMap(linksTo).find(link => link.getClientRects().length))?.focus({ preventScroll: true });
+      (back || [from.open, opened(from.open).task].filter(Boolean).flatMap(open => linksTo(workLink({ open }))).find(link => link.getClientRects().length))?.focus({ preventScroll: true });
     } else if (typeof kept?.focus === "string") {
       scrollTo(0, place);
       if (page.open) return;

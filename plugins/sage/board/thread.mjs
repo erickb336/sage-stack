@@ -200,7 +200,7 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
     for (const task of model.tasks.filter(task => !task.moved)) {
       const from = [task.name, task.projectName].filter(Boolean).join(" · "), folder = pageTaskFolder(task.project.slice(task.project.indexOf("/") + 1), task.id);
       for (const page of folder ? listPages(folder).pages : []) places.push(placeOf({ group: "Files", key: `${task.key}/${page.name}`, name: page.name, from, at: page.at }));
-      for (const run of task.runs) if (run.status !== "running") places.push(placeOf({ group: "Earlier agents", key: `${task.key}/${run.id}`, name: `${cap(agentWord(run.role))}, ${run.id}`, from, id: run.id.toLowerCase(), at: Date.parse(run.started) || 0 }));
+      for (const run of task.runs) if (!["running", "queued"].includes(run.status)) places.push(placeOf({ group: "Earlier agents", key: `${task.key}/${run.id}`, name: `${cap(agentWord(run.role))}, ${run.id}`, from, id: run.id.toLowerCase(), at: Date.parse(run.started) || 0 }));
     }
     places.sort((a, b) => b.at - a.at);
     files = { at: Date.now(), places };
