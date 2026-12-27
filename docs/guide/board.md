@@ -302,7 +302,7 @@ A click on an agent opens it in the panel: how long it has worked or how it ende
 <img alt="The page Results with SAMPLE DATA: what you got today, yesterday, this week and last week, the tasks done each week with the agent time and the tokens, and the cost of the project." src="../assets/board-results-light.png#gh-light-mode-only" width="100%">
 <img alt="The page Results with SAMPLE DATA: what you got today, yesterday, this week and last week, the tasks done each week with the agent time and the tokens, and the cost of the project." src="../assets/board-results.png#gh-dark-mode-only" width="100%">
 
-- **What you got:** each task that was done today, yesterday, this week and last week, with what changed for you. A line shows where you looked last in this browser. The older tasks are in the list of Work.
+- **What you got:** each task that was done in the last 7 days, the newest first, with what changed for you. A line shows where you looked last in this browser. The older tasks are in the list of Work.
 - **Tasks done each week:** the last 8 weeks. A click on a bar shows the agent time and the tokens of that week. With fewer than two weeks of work, the page says so and draws no chart.
 - **What each project got and cost:** the tasks done, the agent time and the tokens in 8 weeks. The tokens of Codex are their own count, because the two providers do not count in the same way.
 

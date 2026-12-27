@@ -38,8 +38,8 @@ function Period({ name, tasks, blind, ...rest }) {
 }
 
 function WhatYouGot({ done, blind, all, names, project, now }) {
-  const recent = done.filter(task => Date.parse(task.doneAt) > Date.parse(now) - DONE_MS), seen = useSeenFrom(recent), groups = periods(now, Date.parse(all.weeks.at(-1)));
-  const inPeriod = i => recent.filter(task => { const at = Date.parse(task.doneAt); return at >= groups[i][1] && (!i || at < groups[i - 1][1]); });
+  const recent = done.filter(({ at }) => at > Date.parse(now) - DONE_MS), seen = useSeenFrom(recent.map(({ task }) => task)), groups = periods(now, Date.parse(all.weeks.at(-1)));
+  const inPeriod = i => recent.filter(({ at }) => at >= groups[i][1] && (!i || at < groups[i - 1][1])).map(({ task }) => task);
   return (
     <section className="nc got" aria-labelledby="got-h">
       <h2 id="got-h">What you got</h2>
@@ -103,18 +103,18 @@ function Costs({ rows }) {
 export function Results({ all, facts, project, now }) {
   useLeaving();
   const scope = useMemo(() => all.projects.filter(item => project ? item.key === project : !item.archived), [all.projects, project]), names = new Map(scope.length > 1 ? scope.map(item => [item.key, item.name]) : []);
-  const done = useMemo(() => { const own = new Set(scope.map(item => item.key)); return facts.cards.filter(card => card.end === "done" && own.has(card.task.project) && card.task.doneAt).map(card => card.task).sort((a, b) => Date.parse(b.doneAt) - Date.parse(a.doneAt)); }, [facts.cards, scope]);
-  const starts = all.weeks.map(at => Date.parse(at)), inWeek = (tasks, i) => tasks.filter(({ doneAt }) => Date.parse(doneAt) >= starts[i] && !(Date.parse(doneAt) >= starts[i + 1])).length;
+  const done = useMemo(() => { const own = new Set(scope.map(item => item.key)); return facts.cards.filter(card => card.end === "done" && own.has(card.task.project) && card.at).sort((a, b) => b.at - a.at); }, [facts.cards, scope]);
+  const starts = all.weeks.map(at => Date.parse(at)), inWeek = i => done.filter(({ at }) => at >= starts[i] && !(at >= starts[i + 1])).length;
   const spent = all.spent.filter(item => scope.some(({ key }) => key === item.key));
   const rows = scope.map(item => {
-    const own = spent.find(({ key }) => key === item.key), minutes = sum(own?.minutes ?? []), noRuns = unseen([item], "runs"), noEnds = unseen([item], "decisions"), count = done.filter(task => task.project === item.key && Date.parse(task.doneAt) >= starts[0]).length;
+    const own = spent.find(({ key }) => key === item.key), minutes = sum(own?.minutes ?? []), noRuns = unseen([item], "runs"), noEnds = unseen([item], "decisions"), count = done.filter(({ task, at }) => task.project === item.key && at >= starts[0]).length;
     return { key: item.key, name: item.name, count, minutes, unread: noRuns || noEnds, done: atLeast(count, noEnds), time: partly(timeWords(minutes), minutes, noRuns), tokens: tokenWords(sum(own?.tokens ?? []), (own?.own ?? []).map(([name, counts]) => [name, sum(counts)]), own?.uncounted, noRuns) };
   }).filter(row => row.count || row.minutes || row.unread).sort((a, b) => b.count - a.count || b.minutes - a.minutes);
   const blind = unseen(scope, "decisions");
   return (
     <div className="resultspage">
       <WhatYouGot done={done} blind={blind} all={all} names={names} project={project} now={now} />
-      <div><Weeks perWeek={starts.map((_, i) => inWeek(done, i))} spent={spent} weeks={all.weeks} blind={blind} noRuns={unseen(scope, "runs")} />{rows.length > 0 && <Costs rows={rows} />}</div>
+      <div><Weeks perWeek={starts.map((_, i) => inWeek(i))} spent={spent} weeks={all.weeks} blind={blind} noRuns={unseen(scope, "runs")} />{rows.length > 0 && <Costs rows={rows} />}</div>
     </div>
   );
 }

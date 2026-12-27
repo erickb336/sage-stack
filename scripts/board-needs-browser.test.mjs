@@ -317,15 +317,17 @@ test("T1639 jump box: the field keeps the focus and names the chosen row; the ar
 });
 
 test("T1639 jump box with 1,600 tasks: it draws 9 rows at most, bounds a long pasted text, and a change of the board while it is open keeps the text and the focus", async t => {
-  const f = await board(t, "large"), page = await open(t, f), box = page.getByRole("combobox"), rows = page.getByRole("option");
+  const f = await board(t, "large"), page = await open(t, f), box = page.getByRole("combobox"), rows = page.getByRole("option"), FOUND = "**/app/find?**";
   await hero(page).locator(".q").waitFor();
+  await page.route(FOUND, route => route.abort());
   await page.keyboard.press("/");
   for (const [text, most] of [["s", 9], ["se", 9], ["work", 9]]) { await box.fill(text); assert.equal(await rows.count(), most, text); }
   await box.fill("");
   await box.evaluate(field => { field.focus(); document.execCommand("insertText", false, "search ".repeat(20_000)); });
   assert.ok((await box.inputValue()).length <= 120);
+  await page.unroute(FOUND);
   await box.fill("search");
-  await f.server.idle(); await nextFrame(page);
+  await page.getByRole("option", { name: /^Code reviewer, R432/ }).first().waitFor();
   const before = await rows.allInnerTexts();
   await page.evaluate(() => window.boardSend({}));
   await nextFrame(page);
