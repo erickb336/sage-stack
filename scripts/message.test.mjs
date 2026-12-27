@@ -809,6 +809,20 @@ test("F-T1046-3: the card rule holds the background condition only for Claude's 
   assert.match(rule, /Codex's card does not hold your turn, so in Codex you may use it while work runs\./);
 });
 
+test("T1658: both chiefs' texts keep the rules that wait for the owner's yes", () => {
+  for (const [plugin, text] of [["sage", "agents/chief-of-staff.md"], ["sage-codex", "chief-bindings.json"]]) {
+    const built = readFileSync(join(HERE, "..", "plugins", plugin, text), "utf8");
+    const chief = plugin === "sage" ? built : renderChiefInstructions(JSON.parse(built));
+    for (const rule of [
+      /\n4\. .*With no answer, a case that changes what the user sees waits\./,
+      /A track of more than one pull request waits for the user's yes on its entry point/,
+      /2 different shapes as pictures\. One that changes the data that they keep, or what they see, waits for the answer\./,
+      /Ask once about each thing that the user would notice, and wait;/,
+      /fix it; propose to seal the lesson .*No new check, rule or sage change before their yes\./,
+    ]) assert.match(chief, rule, plugin);
+  }
+});
+
 test("T1124: a page block may name the answer that its page shows and a heading of a .md page to open at; a bad value is refused", () => {
   const { sage } = sandbox();
   const question = fixture("02-question.json");

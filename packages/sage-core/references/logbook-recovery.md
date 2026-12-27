@@ -54,3 +54,13 @@ When decisions.tsv fails the check, the repair cannot write its decision, and it
 | Command | Does |
 | --- | --- |
 | `logbook` · `logbook repair --accept-loss <table>[,<table>...]` · `logbook repair --accept-change-loss yes` | Prints the logbook's folder. `repair --accept-loss` starts each named table that fails the logbook check again, without rows. Run it only after the user accepts the loss of their rows. Name every damaged table in one command, joined by commas (`--accept-loss tasks,ledger`): a repair refuses when another table fails too, and names the command with both. The old file stays beside each as `<table>.tsv.lost-<n>`, and the decision trail records each repair before the table starts again. A named table that passes the check refuses the whole command. `repair --accept-change-loss yes` is the way past a saved change that cannot finish (see "A saved change that cannot finish"). After the owner accepts the loss, the chief runs it, or the owner runs it in a terminal when the chief cannot. In Codex, the chief cannot. On a shared logbook each form of `repair` names no chief, because it is the owner's act. |
+
+## Several sessions on one project
+
+- Several chief sessions may share one project's logbook. Each command that changes the logbook holds its lock while it runs.
+- A command waits up to 3 s for the lock. Then it refuses with `the logbook is busy: pid <n> on <host> has held <path> for <n> s`, or with `<path> has no valid owner file`. Nothing changed: run the command again. A report that meets a busy lock at its agent's stop is kept, `status` names it, and the next write of any session records it.
+- The next command clears a lock that a crashed command left. A lock from another machine, a live process that is not sage, or an odd owner file stays. Remove the folder in the message only when no sage command runs.
+- The next command also removes the temp folder (`.lock.<id>`) of a command that was killed while it waited.
+- `status`, `logbook`, `standing` and `merge-check` take no lock. They work while another command runs.
+- The sessions may run two versions of sage. A version refuses to change a logbook whose tables have columns that it does not know: its write would lose them. The refusal says to update the sage plugin and restart the session, and that `status`, `logbook`, `standing` and `merge-check` still work.
+- A command refuses, before any change, when status.md or standing.md is not a regular file, also a link to nothing.

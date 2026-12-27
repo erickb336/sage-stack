@@ -65,7 +65,7 @@ const BLOCKED_STEP = STEP_6
   + (STEP_6.includes("`skills/sage/references/blocked-report.md`") ? readFileSync(at("../plugins/sage/skills/sage/references/blocked-report.md"), "utf8") : assert.fail("step 6 points to its reference"));
 const SAGE_MOVES = [...BLOCKED_STEP.matchAll(/^(?: {3})?- (\w+) to (\w+) \(`sage task <T> set state=\2`\)/gm)].map((m) => `${m[1]}>${m[2]}`);
 const READY_STEP = (/^ {3}5\. \*\*A ready report\*\*[\s\S]*?(?=^ {3}6\. )/m.exec(DISPATCH)?.[0] ?? assert.fail("the chief bindings have step 5, a ready report"))
-  + (DISPATCH.includes("`skills/sage/references/moved-head.md`") ? readFileSync(at("../plugins/sage/skills/sage/references/moved-head.md"), "utf8") : assert.fail("step 5 points to its reference for a moved head"));
+  + (DISPATCH.includes("read **A ready report on a moved head** in `skills/sage/references/blocked-report.md`") ? BLOCKED_STEP.split("\n## A ready report on a moved head\n")[1] : assert.fail("step 5 points to its reference for a moved head"));
 function sageSays(start, values = {}, within = "") {
   const line = BLOCKED_STEP.split("\n").find((l) => l.includes(within) && l.includes(`\`${start}`)) ?? assert.fail(`the chief bindings' step 6 has no \`${start} ...\` in a line with "${within}"`);
   const span = [...line.matchAll(/`(sage [^`]+)`/g)].map((m) => m[1]).find((s) => s.startsWith(start));
