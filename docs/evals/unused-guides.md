@@ -41,10 +41,10 @@ The size of all the texts, measured before and after the change:
 | | Before | After |
 | --- | --- | --- |
 | Texts | 117 | 95 |
-| Bytes | 634,586 | 602,577 (5% less) |
+| Bytes | 634,586 | 602,538 (5% less) |
 | The builder's start text | | 300 bytes more |
-| The Claude chief's start text | | 87 bytes more |
-| The Codex chief's start text | | 258 bytes more |
+| The Claude chief's start text | | 48 bytes more |
+| The Codex chief's start text | | 219 bytes more |
 | The start texts of the other 10 roles | | no change |
 
 So the gain is a simpler sage, not a lower cost.

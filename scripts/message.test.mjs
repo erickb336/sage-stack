@@ -816,8 +816,8 @@ test("T1658: both chiefs' texts keep the rules that wait for the owner's yes", (
     for (const rule of [
       /\n4\. .*With no answer, a case that changes what the user sees waits\./,
       /A track of more than one pull request waits for the user's yes on its entry point/,
-      /2 different shapes, each as one picture\. A shape that changes the data that they keep, or what they see, waits for the answer\./,
-      /Ask once about each thing that the user would notice, and wait for the answer/,
+      /2 different shapes as pictures\. One that changes the data that they keep, or what they see, waits for the answer\./,
+      /Ask once about each thing that the user would notice, and wait;/,
       /seal the lesson .*Sage itself changes only after the user's yes\./,
     ]) assert.match(chief, rule, plugin);
   }
