@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CopyButton } from "./actions.jsx";
 import { RestoreButton } from "./archive.jsx";
-import { DESIGN, listLink } from "./address.js";
+import { DESIGN, listLink, placeOfItem } from "./address.js";
 import { Ask, SentLine, UndoButton, Unsent, bare, subjectOf, unsentOf, useNeedsLink } from "./answers.jsx";
 import { isAnswers, useGate } from "./gate.jsx";
-import { Material, designOf, placeOfItem } from "./material.jsx";
+import { Material, designOf } from "./material.jsx";
 import { Calm, Waits } from "./now.jsx";
 import { Side } from "./side.jsx";
 import { controlsShown, inWords, readLink } from "./task.jsx";

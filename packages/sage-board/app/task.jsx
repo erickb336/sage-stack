@@ -10,5 +10,5 @@ const hex = c => c.codePointAt(0).toString(16).padStart(4, "0");
 export const controlsShown = text => String(text ?? "").replace(/\u{1f3f4}[\u{e0030}-\u{e0039}\u{e0061}-\u{e007a}]{2,6}\u{e007f}|[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu, (c, at, all) =>
   c.length > 2 || markKept(c, all.slice(Math.max(0, at - 40), at), all.slice(at + c.length, at + c.length + 2)) ? c
   : ({ "\n": "\\n", "\r": "\\r", "\t": "\\t" })[c] ?? (c.length > 1 ? `\\u{${hex(c)}}` : `\\u${hex(c)}`));
-export const inWords = text => controlsShown(plainWords(text).replace(/\s*\n\s*/g, " "));
+export const inWords = text => controlsShown(plainWords(text).split("\n").map(line => line.trim()).filter(Boolean).join(" "));
 export const readLink = (key, kind, arg) => `/read/${encodeKey(key)}/${kind}${arg ? `/${arg}` : ""}`;

@@ -14,6 +14,7 @@ export function opened(open) {
   const [, task = open, thing = null] = IN_TASK.exec(open) ?? [];
   return { task, thing, run: /^R[1-9]\d*$/.test(thing) ? thing : null };
 }
+export const placeOfItem = ({ logbook }, item) => `${logbook}/${item.task}/${item.file ?? DESIGN}${item.at ? `#${item.at}` : ""}`;
 export const isWide = open => opened(open).thing === DESIGN;
 const VIEWS = ["list", "time", "week", "order"];
 const ofQuestion = (q, file) => q && file && file !== DESIGN ? `${q.slice(0, q.lastIndexOf("/"))}/${file.replace(/\/arena$/, `/${DESIGN}`)}` : q && file;

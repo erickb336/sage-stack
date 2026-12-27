@@ -1,6 +1,6 @@
 import { useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { PairLine, paired, post, useAccess } from "./actions.jsx";
-import { DESIGN, needsLink, taskLink } from "./address.js";
+import { DESIGN, needsLink, placeOfItem, taskLink } from "./address.js";
 import { controlsShown, inWords } from "./task.jsx";
 import { Filter, LinkLost } from "./use-model.js";
 import { DESIGN_OPTIONS, WORDS_MAX, answerNames, answerState, isDesign, nextStep, withWords } from "../../sage-core/state-words.mjs";
@@ -70,7 +70,7 @@ function Leads({ need, option, rows, gate }) {
   const link = useNeedsLink(), drawn = gate?.material.items.find(item => item.answer && same(item.answer));
   return <>
     {rows ? row && <dl>{row.slice(1).map((cell, i) => <div key={i}><dt>{inWords(rows.head[i + 1])}</dt><dd>{inWords(cell)}</dd></div>)}</dl> : <><i className="sk" /><i className="sk" /></>}
-    {drawn && <a className="lnk" href={link({ q: need.key, open: `${need.logbook}/${drawn.task}/${drawn.file}` })}>See it in {controlsShown(drawn.title)}</a>}
+    {drawn && <a className="lnk" href={link({ q: need.key, open: placeOfItem(need, drawn) })}>See it in {controlsShown(drawn.title)}</a>}
   </>;
 }
 

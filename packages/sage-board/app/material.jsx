@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { DESIGN, milestoneLink, opened, pageOf, taskLink } from "./address.js";
+import { DESIGN, milestoneLink, opened, pageOf, placeOfItem, taskLink } from "./address.js";
 import { useNeedsLink } from "./answers.jsx";
 import { Frame } from "./frame.jsx";
 import { AskInPanel } from "./gate.jsx";
@@ -24,7 +24,6 @@ function shapeOf(key, thing) {
 
 const isGone = item => item.gone || item.unknown;
 export const designOf = ({ material: { items } }) => ["design", "prototype", "picture"].map(kind => items.find(item => item.kind === kind && !isGone(item))).find(Boolean) ?? null;
-export const placeOfItem = (gate, item) => `${gate.logbook}/${item.task}/${item.file ?? DESIGN}${item.at ? `#${item.at}` : ""}`;
 
 export const FileLine = ({ href, icon = "file", children }) => <li><a className="file" href={href}><Icon name={icon} /><span>{children}</span></a></li>;
 export function Material({ gate, q, about, isTask, subject, children }) {

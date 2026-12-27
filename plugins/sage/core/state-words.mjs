@@ -26,10 +26,11 @@ export const agentWord = role => AGENT_WORD[role] ?? role;
 export const cap = text => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 const MARKED = /(\*\*\*|\*\*|__|`+|\*|(?<![\p{L}\p{N}])_)(?=\S)(.*?\S)\1(?![\p{L}\p{N}])/gu, LONG_LINE = 2000;
 function unmarked(line) {
+  if (line.length < LONG_LINE) line = line.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1");
   for (let before = null; before !== line && line.length < LONG_LINE;) { before = line; line = line.replace(MARKED, "$2"); }
   return line;
 }
-export const plainWords = text => String(text ?? "").replace(/\r\n?|\\r\\n|\\n/g, "\n").replace(/^[ \t]*(?:```.*|~~~.*|[-*_=]{3,})[ \t]*$/gm, "").replace(/^[ \t]*(?:#{1,6}[ \t]+|>[ \t]?)/gm, "").replace(/!?\[([^\]\n]*)\]\([^)\n]*\)/g, "$1").split("\n").map(unmarked).join("\n").trim();
+export const plainWords = text => String(text ?? "").replace(/\r\n?|\\r\\n|\\n/g, "\n").replace(/^[ \t]*(?:```.*|~~~.*|[-*_=]{3,})[ \t]*$/gm, "").replace(/^[ \t]*(?:#{1,6}[ \t]+|>[ \t]?)/gm, "").split("\n").map(unmarked).join("\n").trim();
 export const andOf = list => list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)}` : list[0] ?? "";
 const dayOf = at => { const when = typeof at === "number" ? at : Date.parse(at); return Number.isFinite(when) ? ` ${new Date(when).getDate()} ${MONTHS[new Date(when).getMonth()]}` : ""; };
 export const refusedBy = card => !!card?.problems?.some(problem => problem.kind === "merge-refused");
