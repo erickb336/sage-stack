@@ -203,24 +203,25 @@ test("F-T1646-22: Time and Order draw some rows for each click, the click after 
   assert.equal(await rows.count(), 130, "the list from before the filter has its rows again");
 });
 
-test("F-T1646-35, F-T1646-24: in Time, the rows, the place and the focus stay after Files and history, another page, another range and a reload", async t => {
+test("F-T1646-35, F-T1646-24: in Time, the rows, the place and the focus stay after an agent in the panel, another page, another range and a reload", async t => {
   const done = Array.from({ length: 130 }, (_, i) => ({ name: `Done ${i + 1}${i % 3 ? "" : " internationalisation"}`, state: "merged", last: 20 + i / 10, runs: [["implementer", 21 + i / 10, 20 + i / 10]] })), f = await board(t, shop(done));
   for (const [width, height] of [[1440, 900], [390, 844]]) {
-    const page = await open(t, f, { hash: WEEK, width, height }), rows = page.locator(".main .trow"), row = item(page, "T46"), files = panel(page).getByRole("link", { name: "Files and history" });
+    const page = await open(t, f, { hash: WEEK, width, height }), rows = page.locator(".main .trow"), row = item(page, "T46"), agent = panel(page).locator("details .all a[href*='%2FR']").first();
     const top = () => row.evaluate(one => Math.round(one.getBoundingClientRect().top)), near = async (at, why) => { assert.equal(await rows.count(), 60, `${why}, ${width} px`); await nextFrame(page); assert.ok(Math.abs(await top() - at) <= 2, `${why}, ${width} px: ${await top()} and not ${at}`); };
     await page.getByRole("button", { name: "Show 40 more" }).click();
     await row.scrollIntoViewIfNeeded();
     await nextFrame(page);
     const at = await top();
     await row.click();
-    await files.waitFor();
+    await panel(page).getByText("All files and history", { exact: true }).click();
+    await agent.waitFor();
     await nextFrame(page);
     const beside = await top();
-    await files.click();
-    await page.locator("h1").filter({ hasText: "Done 46" }).waitFor();
+    await agent.click();
+    await page.locator(".up").filter({ hasText: "Done 46" }).waitFor();
     await page.goBack();
-    await files.waitFor();
-    await near(beside, "after Files and history");
+    await agent.waitFor();
+    await near(beside, "after the agent");
     await page.keyboard.press("Escape");
     await panel(page).waitFor({ state: "detached" });
     assert.equal(await page.evaluate(() => document.activeElement.dataset.task), key("T46"));
@@ -310,7 +311,7 @@ test("T1646 and T1639: the jump box opens a task over Time and Order, and Esc gi
     await page.keyboard.press("Escape");
     await panel(page).waitFor({ state: "detached" });
     await nextFrame(page);
-    assert.deepEqual(await page.evaluate(() => [location.hash, scrollY, document.activeElement.dataset.task]), view === ORDER ? [...before.slice(0, 2), key("T14")] : before, `${view}: the focus is on the row of the task when the view has it`);
+    assert.deepEqual(await page.evaluate(() => [location.hash, scrollY, document.activeElement.dataset.task]), before, view);
   }
 });
 
@@ -371,7 +372,7 @@ test("T1646: a new minute moves one value of each time line and draws no row, no
   for (const hash of ["#now", TIME, WEEK, ORDER, "#work", `${TIME}&open=${q(key("T2"))}`]) {
     const page = await open(t, f, { hash });
     await item(page, "T2").first().waitFor();
-    if (hash.includes("open")) await panel(page).locator(".ptime").waitFor();
+    if (hash.includes("open")) await panel(page).locator(".side-facts").waitFor();
     await f.server.idle(); await nextFrame(page);
     const start = await page.evaluate(() => {
       window.changed = [];
@@ -386,6 +387,15 @@ test("T1646: a new minute moves one value of each time line and draws no row, no
     assert.ok(changed.length <= 5, `${hash}: ${changed.length} changes`);
     if (before.length) assert.ok((await left())[0] > before[0], `${hash}: the line of now moves`);
   }
+});
+
+test("T1645: a page that shows its tasks draws nothing more when nothing changes", async t => {
+  const f = await board(t, "time"), page = await open(t, f, { hash: "#work" });
+  await item(page, "T2").first().waitFor();
+  await f.server.idle(); await nextFrame(page);
+  const commits = () => page.evaluate(() => window.boardCommits.length), drawn = await commits();
+  await page.waitForTimeout(1500);
+  assert.equal(await commits(), drawn);
 });
 
 test("T1646: at a new hour the time line moves on, also past midnight", async t => {
@@ -407,7 +417,7 @@ test("F-T1646-1, F-T1646-4: names such as constructor and a state that the board
     { name: "Checkout fix", state: "building", agents: ["implementer"] },
   ];
   const f = await board(t, shop(tasks, { milestones: [{ id: "M1", name: "constructor", goal: "One tap pays.", pilot: "T1" }] }));
-  for (const hash of ["#now", "#work", "#work?view=list", TIME, WEEK, ORDER, "#agents", "#stats", `#work?open=${q(key("T1"))}`, `#work?open=${q(key("T2"))}`, `#run?key=${q(key("T1"))}&run=R1`]) {
+  for (const hash of ["#now", "#work", "#work?view=list", TIME, WEEK, ORDER, "#agents", "#results", `#work?open=${q(key("T1"))}`, `#work?open=${q(key("T2"))}`, `#run?key=${q(key("T1"))}&run=R1`]) {
     const page = await open(t, f, { hash });
     await page.locator("h1").first().waitFor();
     assert.equal(await page.getByText("cannot read").count(), hash.includes("T2") ? 1 : 0, hash);

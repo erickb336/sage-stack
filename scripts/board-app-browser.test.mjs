@@ -1,6 +1,6 @@
 import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
-import { chmodSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { requireBrowser } from "./browser-prerequisite.mjs";
 import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
@@ -48,7 +48,8 @@ test("T1054: Now and Agents make no request outside the board and give no script
   await page.locator("[data-part=needs] .q").waitFor();
   await page.locator(".nav [data-bar=agents]").click();
   await page.locator("main h1", { hasText: "Agents" }).waitFor();
-  assert.deepEqual(await texts(page.locator(".chief-box h2")), ["No chief recorded"]);
+  assert.deepEqual(await texts(page.locator(".acards h2")), ["Sample chief records", "Sample shared limits"]);
+  await page.getByText("No chief works here now.").waitFor();
   assert.ok(requests.length >= 4);
   assert.deepEqual(requests.filter(url => !url.startsWith(`${base}/`)), [], "no request outside 127.0.0.1");
   assert.deepEqual(problems, [], "no script error and no CSP refusal");
@@ -114,21 +115,21 @@ async function restarted(t, { saved = true, clock = false, path } = {}) {
   return { page, holds, problems, shown };
 }
 
-test("T1299 (F-T1299-3, -4, -2, -5): after a restart the top bar names the saved read with the time of its read, also when the link drops; a link to the files of a task shows Reading the task until the first read ends, then fills in", async t => {
-  const { page, holds, problems, shown } = await restarted(t, { path: `/app/#task?key=${encodeURIComponent("sample/sample-app-abc123/T3")}&tab=log` });
-  const top = page.locator("header .live"), heading = page.locator("main h1");
+test("T1299 (F-T1299-3, -4, -2, -5): after a restart the top bar names the saved read with the time of its read, also when the link drops; the panel of a task shows what the saved read holds and Reading until the first read ends, then fills in", async t => {
+  const { page, holds, problems, shown } = await restarted(t, { path: `/app/#task?key=${encodeURIComponent("sample/sample-app-abc123/T3")}` });
+  const top = page.locator("header .live"), reading = page.locator(".side", { hasText: "Reading" });
   await top.filter({ hasText: "updates now" }).waitFor();
   assert.equal(await top.textContent(), `from ${await shown(SAVED_READ_AT)}, updates now`, "F-T1299-3, -4: the saved read, named by the time of its own read");
   await page.waitForFunction(() => window.boardTaskAnswers.includes(503));
   await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
-  assert.equal(await heading.textContent(), "Reading the task", "F-T1299-5: the first read still runs, so the task page waits, as on a first start");
+  assert.equal(await reading.locator("h2").textContent(), "Sample shared limits", "F-T1299-5: the first read still runs, so the rest of the task waits, as on a first start");
   await page.evaluate(() => window.boardSources.at(-1).dispatchEvent(new Event("error")));
   await top.filter({ hasText: "not updated since" }).waitFor();
   assert.equal(await top.textContent(), `not updated since ${await shown(SAVED_READ_AT)}`, `F-T1299-2: a lost link over the saved read names the time of that read, not the time the link dropped: ${await top.textContent()}`);
   free(holds);
-  await heading.filter({ hasText: "Sample shared limits" }).waitFor();
+  await page.locator(".side .folds").waitFor();
   await top.filter({ hasText: /^live$/ }).waitFor();
-  assert.deepEqual(await page.evaluate(() => window.boardHeadings), ["Reading the task", "Sample shared limits"], "F-T1299-5: the page fills in by itself, with no error heading on the way");
+  assert.deepEqual(await page.evaluate(() => window.boardHeadings), ["Work"], "F-T1299-5: the page and its panel fill in by themselves, with no error heading on the way");
   assert.match((await page.evaluate(() => window.boardTaskAnswers)).join(" "), /^(503 )+200( 200)*$/, "the task page asked during the first read, and again when it ended");
   assert.deepEqual(problems, []);
 });
@@ -272,100 +273,6 @@ test("T1135 F-T1135-12: a link to a project that the board does not show says so
   assert.equal(await notice.count(), 0);
 });
 
-test("T1138: Results shows all projects or one, with a table for each chart, in AA contrast, and changes no other page", async t => {
-  const { page, problems } = await open(t, { edit: fourProjects });
-  await page.locator(".nav [data-bar=results]").click();
-  await page.locator(".chart").first().waitFor();
-  const tiles = async () => Object.fromEntries((await page.locator(".stat-tiles .kpi").evaluateAll(items => items.map(item => [item.querySelector(".l").textContent, item.querySelector(".n").textContent]))));
-  const all = await tiles();
-  assert.equal(all["open tasks"], "19", "6 open tasks in each of 3 copies of the sample, and 1 in old-notes");
-  assert.deepEqual([all["money spent"], all["your own time"]], ["not recorded yet", "not recorded yet"]);
-  assert.equal(await page.locator(".chart").count(), 9, "T1376: with the chart of logbook disk use by project");
-  assert.match(await page.locator("table.sr").first().textContent(), /^Merged pull requests per week\. .*week of /, "a screen reader gets each chart as a table");
-  await page.locator(".scope a", { hasText: "old-notes" }).click();
-  await until(() => hash(page), "#stats?project=old-notes-bbbbbb");
-  await until(() => tiles().then(item => item["open tasks"]), "1");
-  assert.equal(await page.locator(".chart").count(), 5, "one project has no by-project charts");
-  for (const theme of ["dark", "light"]) {
-    await page.evaluate(name => { document.documentElement.dataset.theme = name; }, theme);
-    assert.deepEqual((await page.evaluate(measureContrast)).filter(item => item.ratio < item.need), [], `${theme}: every text meets AA`);
-  }
-  await page.locator(".nav [data-bar=work]").click();
-  await until(() => page.locator(".stat-tiles").count(), 0);
-  assert.deepEqual(problems, []);
-});
-
-function eightProjects(sample, root) {
-  const at = hours => new Date(Date.now() - DAY - hours * 3_600_000).toISOString(), end = new Date(Date.now() - DAY).toISOString();
-  for (const [i, hours] of [5, 5, 5, 5, 5, 0.1, 0.2].entries()) {
-    const folder = join(root, `busy-${i}-${"a".repeat(6)}`);
-    mkdirSync(folder);
-    const rows = { tasks: [{ id: "T1", title: "Sample busy task", size: "small", route: "build", state: "building", round: "0" }], runs: [{ id: "R1", task: "T1", role: "implementer", round: "0", status: "done", tokens: "1000", started: at(hours), ended: end }] };
-    for (const [name, columns] of Object.entries(TABLES)) writeFileSync(join(folder, `${name}.tsv`), [columns, ...(rows[name] ?? []).map(row => columns.map(column => row[column] ?? ""))].map(cells => cells.join("\t")).join("\n") + "\n");
-  }
-}
-
-const statsPage = async (t, options) => {
-  const opened = await open(t, options);
-  await opened.page.locator(".nav [data-bar=results]").click();
-  await opened.page.locator(".chart").first().waitFor();
-  return opened;
-};
-
-test("F-T1158-4: the Others row of agent time by project is in tenths of an hour, like the other rows", async t => {
-  const { page, problems } = await statsPage(t, { edit: eightProjects });
-  const hours = page.locator(".chart", { hasText: "Agent time and tokens by project" }).locator(".hbars > div");
-  assert.equal(await hours.count(), 7, "6 projects and one Others row of 0.1 h and 0.2 h");
-  assert.match(await hours.last().locator(".n").textContent(), /^\d others$/);
-  for (const value of await hours.locator(".v").allTextContents()) assert.match(value, /^\d+(\.\d)? h · /, `in tenths of an hour: ${value}`);
-  assert.deepEqual(problems, []);
-});
-
-test("F-T1158-8: each column chart has a title on both axes, and each week tick has its day and its month, also at 390 px", async t => {
-  const { page, problems } = await statsPage(t);
-  const merges = page.locator(".chart", { hasText: "Merged pull requests per week" });
-  assert.deepEqual(await merges.locator(".u").allTextContents(), ["Pull requests", "Week that starts on Monday (UTC)"]);
-  assert.deepEqual(await page.locator(".chart", { hasText: "Repair rounds per merged pull request" }).locator(".u").allTextContents(), ["Pull requests", "Repair rounds"]);
-  const ticks = await merges.locator(".xs span").allTextContents();
-  assert.equal(ticks.length, 8);
-  for (const tick of ticks) assert.match(tick, /^(\d{1,2} [A-Z][a-z]{2}|[A-Z][a-z]{2} \d{1,2})$/, `each tick has its day and its month: ${tick}`);
-  await page.setViewportSize({ width: 390, height: 900 });
-  assert.ok((await merges.locator(".xs span").evaluateAll(items => items.map(item => item.scrollWidth <= item.clientWidth + 1))).every(Boolean), "the ticks fit at 390 px");
-  assert.deepEqual(problems, []);
-});
-
-test("F-T1291-2: in the chart of weighted tokens, a week whose runs have no measure shows a dash and no bar, and a week with no run shows 0", async t => {
-  const { page, problems } = await statsPage(t, { edit: fourProjects });
-  const chart = page.locator(".chart", { hasText: "Weighted tokens per week" });
-  const read = async () => ({
-    columns: [...new Set(await chart.locator(".cols > div").evaluateAll(items => items.map(item => `${item.textContent}, ${item.querySelector("i") ? "bar" : "no bar"}, hover ${item.title.split(": ")[1]}`)))].sort(),
-    table: [...new Set(await chart.locator("td").allTextContents())].sort(),
-    line: /weighted by price\.(.*)$/.exec(await chart.locator(".ax").textContent())[1],
-  });
-  await until(read, { columns: ["0, bar, hover 0", "–, no bar, hover not measured"], table: ["0", "not measured"], line: " A dash (–) means not measured: no run of that week has a weighted count." });
-  await page.locator(".scope a", { hasText: "old-notes" }).click();
-  await until(read, { columns: ["0, bar, hover 0"], table: ["0"], line: "" });
-  assert.deepEqual(problems, []);
-});
-
-test("F-T1158-7 and F-T1158-3: when a logbook cannot be read, Stats shows one banner that says what it leaves out, and fetches again on each read", async t => {
-  const { page, project, problems } = await statsPage(t);
-  const openTasks = () => page.locator(".stat-tiles .kpi", { hasText: "open tasks" }).locator(".n").textContent();
-  const before = Number(await openTasks());
-  const addTask = id => writeFileSync(join(project, "tasks.tsv"), readFileSync(join(project, "tasks.tsv"), "utf8") + TABLES.tasks.map(column => ({ id, title: "Sample new task", size: "small", route: "build", state: "framed", round: "0" })[column] ?? "").join("\t") + "\n");
-  chmodSync(join(project, "runs.tsv"), 0);
-  addTask("T90");
-  await page.getByText("The numbers below are not complete.").waitFor();
-  assert.equal(await page.locator(".banner").count(), 1, "the board's stale banner does not show beside it");
-  assert.deepEqual(await page.locator(".banner li").allTextContents(), ["the agent time and tokens of sample-app (Sample logbook)"]);
-  await until(() => openTasks().then(Number), before + 1);
-  addTask("T91");
-  await until(() => openTasks().then(Number), before + 2);
-  assert.match(await page.locator("header.top").textContent(), /not updated since/, "the top bar still says that the board shows its last good copy");
-  chmodSync(join(project, "runs.tsv"), 0o644);
-  assert.deepEqual(problems, []);
-});
-
 test("F-T1168-8: a board that only reads says so once on Now", async t => {
   const { page } = await open(t, { viewport: { width: 390, height: 900 } });
   const body = await page.locator("body").innerText(), count = pattern => body.match(pattern)?.length ?? 0;
@@ -374,7 +281,7 @@ test("F-T1168-8: a board that only reads says so once on Now", async t => {
   assert.equal(count(/Pair/g), 0, "no pairing advice on a board that cannot pair");
 });
 
-test("F-T1186-3, F-T1186-5, F-T1186-4: the Agents page says at each chief what it picked up, with the lost runs, and where its work went, with a date for an older pick-up", async t => {
+test("F-T1186-3, F-T1186-5, F-T1186-4: the Agents page says at a chief what it picked up, with the lost runs, and with a date for an older pick-up", async t => {
   const dir = tempDir("sage-board-app-pickups-", t), shared = join(dir, "shared"), checkout = join(dir, "app"), now = Date.now(), at = h => new Date(now - h * 3_600_000).toISOString();
   mkdirSync(join(checkout, ".git"), { recursive: true });
   const project = writeAppLogbook(shared, new Date(now).toISOString()), picked = at(30);
@@ -391,9 +298,8 @@ test("F-T1186-3, F-T1186-5, F-T1186-4: the Agents page says at each chief what i
   t.after(async () => { await context.close(); await server.close(); });
   const page = await context.newPage();
   await page.goto(`http://127.0.0.1:${port}/app/#agents`);
-  await page.locator(".chief-box").first().waitFor();
-  const text = async id => page.locator(".chief-box", { has: page.locator("h2", { hasText: id }) }).textContent();
-  assert.match(await text("C3"), /picked up 2 tasks and 1 question at [^·]*[A-Z][a-z]{2}[^·]*\d{2}:\d{2}, 1 run lost/);
-  assert.match(await text("C1"), /passed on to C3 at [^·]*[A-Z][a-z]{2}[^·]*\d{2}:\d{2}/);
-  assert.doesNotMatch(await text("C1"), /[Aa]ny free session can take its tasks/);
+  await page.locator(".chiefs li").first().waitFor();
+  const text = async id => page.locator(".chiefs li").filter({ hasText: id }).first().textContent();
+  assert.match(await text("C3"), /[Pp]icked up 2 tasks and 1 question at [^·]*[A-Z][a-z]{2}[^·]*\d{2}:\d{2}, 1 run lost/);
+  assert.deepEqual(await page.locator(".chiefs b").allTextContents(), ["Claude · C3"], "a stopped chief whose tasks all moved is not in the list");
 });

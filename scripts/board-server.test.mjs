@@ -1,7 +1,7 @@
 import { tempDir } from "./test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import fs, { appendFileSync, chmodSync, linkSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import fs, { appendFileSync, chmodSync, mkdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { EventEmitter } from "node:events";
 import { request } from "node:http";
 import { syncBuiltinESMExports } from "node:module";
@@ -69,7 +69,7 @@ async function keepWriting(write, seen) {
 }
 
 function events(t, f) {
-  const frames = [], activity = {}, models = [], waiters = new Set(), page = pageStream();
+  const frames = [], models = [], waiters = new Set(), page = pageStream();
   let response, failure;
   function stop(error) {
     failure = error;
@@ -93,7 +93,6 @@ function events(t, f) {
       try {
         for (const frame of page.push(chunk)) {
           frames.push(frame);
-          if (frame.event === "activity") Object.assign(activity, frame.data);
           if (frame.model) models.push({ ...frame.model, revision: frame.id.split(".")[1] });
           for (const waiter of waiters) if (waiter.predicate()) {
             clearTimeout(waiter.timer); waiters.delete(waiter); waiter.resolve();
@@ -106,7 +105,7 @@ function events(t, f) {
   req.on("error", stop); req.end();
   t.after(() => { req.destroy(); response?.destroy(); stop(new Error("event test closed")); });
   return {
-    frames, activity, until, ended: () => Boolean(failure),
+    frames, until, ended: () => Boolean(failure),
     async next(predicate = () => true, expected) {
       let index;
       await until(() => (index = models.findIndex(predicate)) >= 0, expected);
@@ -474,10 +473,6 @@ test("a folder that is gone before the board can watch it (a write's short lock)
 });
 
 const wait = ms => new Promise(wake => setTimeout(wake, ms));
-const call = i => i.toString(16).padStart(8, "0");
-const action = (i, run = "R1") => `${JSON.stringify({ v: 1, at: new Date(Date.UTC(2026, 10, 14, 12, 0, i)).toISOString(), run, tool: "Read", kind: "file", target: `src/sample-${i}.mjs`, call: call(i), mark: "ok" })}\n`;
-const R1 = "sample/project-abcdef/R1";
-
 async function lightBoard(t, { lightEvery, quiet = false, slotOnly = false, hooks = true, start = fixture } = {}) {
   let reads = 0;
   const f = await start(t, { quiet: true, lightEvery, duringRead: () => { reads++; }, before(project, root) {
@@ -485,34 +480,22 @@ async function lightBoard(t, { lightEvery, quiet = false, slotOnly = false, hook
     if (hooks) slot(root, "slot-1", ["project-project", "role-sage_qa", "run-R1"]);
     if (slotOnly) slot(root, "slot-2", ["project-project", "role-sage_explore"]);
     if (quiet) { const long = new Date(Date.now() - 40 * 60_000); for (const name of slotOnly ? ["slot-2", "slot-1"] : ["slot-1"]) utimesSync(join(root, ".hooks", "slots", name), long, long); }
-    mkdirSync(join(project, "actions"));
   } });
-  return { ...f, file: join(f.project, "actions", "R1.jsonl"), slot: join(f.root, ".hooks", "slots", "slot-1"), reads: () => reads };
+  return { ...f, slot: join(f.root, ".hooks", "slots", "slot-1"), reads: () => reads };
 }
 
-test("T1100: 100 action appends and 100 slot renewals cause at most 1 full read of the logbook, and the app stream gets coalesced activity events", async t => {
-  const every = 400, f = await lightBoard(t, { start: controlledBoard, lightEvery: every }), { stream } = f;
+test("T1100: 100 slot renewals cause at most 1 full read of the logbook, and no model", async t => {
+  const f = await lightBoard(t, { start: controlledBoard, lightEvery: 400 }), { stream } = f;
   const reads = f.reads(), models = () => stream.frames.filter(frame => frame.model).length, shown = models();
-  const start = performance.now();
   for (let i = 1; i <= 100; i++) {
-    appendFileSync(f.file, action(i)); f.notify(f.file);
     const now = new Date(); utimesSync(f.slot, now, now); f.notify(f.slot, "rename");
     await wait(20);
   }
-  const renewed = lstatSync(f.slot).mtimeMs;
-  await wait(every + 500);
-  await stream.until(() => stream.activity[R1]?.now?.call === call(100) && stream.activity[R1]?.activity === renewed);
+  await wait(900);
   await f.server.idle();
   const full = f.reads() - reads;
-  assert.ok([0, 1].includes(full), `Expected at most one full read for 100 appends and 100 slot renewals, saw ${full}`);
-  assert.deepEqual(stream.activity[R1].now, JSON.parse(action(100)), "the event carries the run's last action, as the file has it");
-  const sent = stream.frames.filter(frame => frame.event === "activity"), elapsed = performance.now() - start;
-  assert.ok(sent.length >= 2 && sent.length <= Math.floor(elapsed / every) + 3, `timing-ok: the light reads are at least ${every} ms apart, so ${elapsed.toFixed(0)} ms hold at most ${Math.floor(elapsed / every) + 3} events, not one for each change; saw ${sent.length}`);
-  assert.ok(sent.every(frame => Object.keys(frame.data).every(key => key === R1)), "an activity event names only the runs that changed");
-  assert.equal(models(), shown, "the light path sends no model");
-  const later = events(t, f);
-  await later.until(() => later.activity[R1]?.now?.call === call(100));
-  assert.deepEqual(later.frames.map(frame => frame.event), ["app", "model", "activity"], "a new stream gets the app build, the model, then the activity of each running agent");
+  assert.ok([0, 1].includes(full), `Expected at most one full read for 100 slot renewals, saw ${full}`);
+  assert.equal(models(), shown);
 });
 
 test("T1100: a quiet agent that wakes, also one whose slot names no run, and a slot that comes, still get a full read, so the Agents data shows the new state", async t => {
@@ -547,8 +530,6 @@ test("T1099: the board sees slots that arrive after it starts watching the empty
   mkdirSync(hooks); f.notify(hooks, "rename");
   for (let i = 0; i < 600 && !f.watches.has(hooks); i++) await wait(50);
   assert.ok(f.watches.has(hooks));
-  writeFileSync(f.file, action(1)); f.notify(f.file);
-  await f.stream.until(() => f.stream.activity[R1]?.now?.call === call(1));
   quietHooks(f.root);
   f.notify(join(hooks, "slots"), "rename");
   const next = await f.stream.next();
@@ -563,74 +544,6 @@ test("T1099 (F-T1088-2): a board that starts before the hook's folder exists see
   renameSync(quietHooks(f.dir), join(f.root, ".hooks"));
   await stream.until(() => /^no note for 40 min/.test(r1()?.why ?? ""));
   await keepWriting(() => { const now = new Date(); utimesSync(f.slot, now, now); }, stream.until(() => r1() && !r1().flag));
-  await keepWriting(() => writeFileSync(f.file, action(1)), stream.until(() => stream.activity[R1]?.now?.call === call(1)));
-});
-
-test("T1100: GET /api/actions/R<n> gives a known run's last 20 actions, and refuses path tricks, unknown runs and links", async t => {
-  const f = await lightBoard(t), logbook = "sample/project-abcdef", url = (run, query = `logbook=${logbook}`) => `/api/actions/${run}?${query}`;
-  const get = async (path, options) => { const reply = await read(f, path, options); return { ...reply, json: reply.body && reply.headers["content-type"]?.startsWith("application/json") ? JSON.parse(reply.body) : null }; };
-  assert.deepEqual((await get(url("R1"))).json, { logbook, run: "R1", actions: [], dropped: 0 }, "the hook has written no action yet");
-  rmSync(join(f.project, "actions"), { recursive: true });
-  assert.deepEqual((await get(url("R1"))).json, { logbook, run: "R1", actions: [], dropped: 0 }, "no actions folder yet: no writer before task B");
-  mkdirSync(join(f.project, "actions"));
-  writeFileSync(f.file, Array.from({ length: 25 }, (_, i) => action(i + 1)).join("") + `${JSON.stringify({ ...JSON.parse(action(26)), input: "secret" })}\n${action(27, "R2")}{"partial`);
-  const full = await get(url("R1"));
-  assert.equal(full.status, 200); assert.match(full.headers["content-type"], /^application\/json/);
-  assert.deepEqual(full.json.actions, Array.from({ length: 20 }, (_, i) => JSON.parse(action(i + 6))), "the last 20 valid lines; a partial last line waits for its writer");
-  assert.equal(full.json.dropped, 2, "a line with an extra key and a line of another run are not readable");
-  assert.equal((await get(url("R1", "logbook=sample%2Fproject-abcdef"))).status, 200, "an encoded slash is the same logbook");
-  assert.deepEqual((await get(url("R2"))).json.actions, [], "an ended run of the logbook is known");
-  assert.equal((await get(url("R1"), { method: "HEAD" })).status, 200);
-  const refused = [url("R3"), url("R0"), url("r1"), url("R1", "logbook=sample/other-abcdef"), url("R1", "logbook=other/project-abcdef"),
-    "/api/actions/R1", `/api/actions/R1/../R2?logbook=${logbook}`, `/api/actions/..%2F..%2Fconfig.json?logbook=${logbook}`, `/api/actions/R1.jsonl?logbook=${logbook}`,
-    url("R1", "logbook=sample/../project-abcdef"), url("R1", "logbook=sample%2F..%2Fproject-abcdef"), url("R1", `logbook=${logbook}&logbook=${logbook}`), url("R1", `logbook=${logbook}&x=1`)];
-  for (const path of refused) { const reply = await get(path); assert.equal(reply.status, 404, path); assert.doesNotMatch(reply.body, /sample-\d+\.mjs/, path); }
-  for (const method of ["POST", "PUT", "DELETE"]) assert.equal((await get(url("R1"), { method })).status, 405, method);
-  assert.equal((await get(url("R1"), { rawHeaders: ["Host", "sample.tailnet.ts.net"] })).status, 403);
-  assert.equal((await get(url("R1"), { rawHeaders: ["Host", `127.0.0.1:${f.port}`, "X-Forwarded-For", "100.64.0.7"] })).status, 403);
-  const outside = join(f.dir, "outside"); mkdirSync(outside);
-  writeFileSync(join(outside, "R1.jsonl"), action(99));
-  rmSync(f.file); symlinkSync(join(outside, "R1.jsonl"), f.file);
-  const file = await get(url("R1")); assert.equal(file.status, 403, "a linked action file"); assert.doesNotMatch(file.body, /sample-99/);
-  rmSync(f.file); linkSync(join(outside, "R1.jsonl"), f.file);
-  const hard = await get(url("R1")); assert.equal(hard.status, 403, "a hard link to a file outside the logbook"); assert.doesNotMatch(hard.body, /sample-99/);
-  rmSync(join(f.project, "actions"), { recursive: true }); symlinkSync(outside, join(f.project, "actions"));
-  const folder = await get(url("R1")); assert.equal(folder.status, 403, "a linked actions folder"); assert.doesNotMatch(folder.body, /sample-99/);
-});
-
-test("T1138: GET /app/stats gives the numbers of all projects or of one, names a logbook that it cannot read, and refuses other queries", async t => {
-  const f = await fixture(t, { before: project => writeFileSync(join(project, "runs.tsv"), `${HEADERS.runs.replaceAll(" ", "\t")}\nR1\tT1\timplementer\t0\t\t\tdone\t5000\t\t2020-01-01T00:00:00Z\t${new Date().toISOString()}\n`) });
-  const get = async path => { const reply = await read(f, path); return { ...reply, json: reply.status === 200 ? JSON.parse(reply.body) : null }; };
-  const all = await get("/app/stats");
-  assert.equal(all.status, 200); assert.match(all.headers["content-type"], /^application\/json/);
-  assert.deepEqual([all.json.project, all.json.total.open, all.json.total.tokens, all.json.total.measure.peak, all.json.total.runs, all.json.gaps], [null, 1, null, 5000, 1, []], "T1291: no run of the project has a measure, so its tokens are null (not measured), never 0");
-  const one = await get("/app/stats?project=project-abcdef");
-  assert.deepEqual([one.status, one.json.project, one.json.projects.map(row => row.key)], [200, "project-abcdef", ["project-abcdef"]]);
-  assert.ok(logbookBytes(f.project) > 0);
-  assert.deepEqual([all.json.total.disk, one.json.total.disk, one.json.projects[0].disk], Array(3).fill(logbookBytes(f.project)), "T1376: the disk use of the one logbook on this Mac, for all projects and for the project");
-  for (const [path, status] of [["/app/stats?project=other-abcdef", 404], ["/app/stats?project=", 404], ["/app/stats?project=a&project=b", 400], ["/app/stats?logbook=x", 400]]) assert.equal((await get(path)).status, status, path);
-  assert.equal((await read(f, "/app/stats", { rawHeaders: ["Host", "attacker.test"] })).status, 403);
-  assert.equal((await read(f, "/app/stats", { method: "POST" })).status, 405);
-  chmodSync(join(f.project, "runs.tsv"), 0);
-  appendFileSync(join(f.project, "tasks.tsv"), row("Sample new task", "T3"));
-  let gaps = [];
-  for (let i = 0; i < 100 && !gaps.length; i++) { await new Promise(done => setTimeout(done, 100)); gaps = (await get("/app/stats")).json.gaps; }
-  assert.deepEqual(gaps, [{ project: "project", what: "the agent time and tokens of project (Sample source logbook)" }], "the stats read the new logbook, not the board's last good copy; F-T1158-10: only the runs are left out; F-T1158-7: the project keeps its name");
-  assert.equal((await get("/app/stats")).json.total.open, 2, "the rest still counts, with the new task");
-});
-
-test("F-T1158-3: while the board shows its last good copy, a read that changes the numbers still sends an event, so Stats fetches them", async t => {
-  const f = await fixture(t), stream = events(t, f);
-  const good = await stream.next(model => !model.stale);
-  assert.match(good.stats, /^[A-Za-z0-9+/]{43}=$/, "a digest of the numbers");
-  chmodSync(join(f.project, "runs.tsv"), 0);
-  appendFileSync(join(f.project, "tasks.tsv"), row("Sample second task", "T3"));
-  const stale = await stream.next(model => model.stale);
-  assert.notEqual(stale.stats, good.stats);
-  appendFileSync(join(f.project, "tasks.tsv"), row("Sample third task", "T4"));
-  const later = await stream.next(model => model.stale && model.stats !== stale.stats);
-  assert.equal(later.at, stale.at, "the board still shows its last good copy");
-  assert.equal(JSON.parse((await read(f, "/app/stats")).body).total.open, 3, "Stats of the newest read count the new tasks");
 });
 
 test("F-T1498-16: a watcher that coalesces probe events can report readiness, then the board must go idle", async t => {

@@ -85,7 +85,7 @@ function connect(f, { headers = {}, page = pageStream() } = {}) {
       if (found) return Promise.resolve(found);
       return new Promise((accept, reject) => { const waiter = { predicate, accept, timer: setTimeout(() => { waiters.delete(waiter); reject(new Error(`no frame: ${what}`)); }, GUARD) }; waiters.add(waiter); });
     },
-    kinds: () => frames.map(frame => frame.event).filter(event => !["activity", "app"].includes(event)),
+    kinds: () => frames.map(frame => frame.event).filter(event => event !== "app"),
     close() { req.destroy(); response?.destroy(); },
   };
 }
@@ -197,7 +197,7 @@ function conclude(f, result) {
 test("T1631 what you got: a merged task has the first line of its text for users, a concluded one the first line of its result, and a text that comes later reaches the page", async t => {
   const f = await board(t), page = connect(f), got = gotOf(page); t.after(() => page.close());
   await page.until(frame => frame.event === "model", "the first model");
-  assert.deepEqual([got("T1"), got("T20")], ["", undefined], "T1 merged 2 hours ago with no text; T20 merged 50 hours ago");
+  assert.deepEqual([got("T1"), got("T20")], ["", ""], "T1 merged 2 hours ago and T20 50 hours ago, both with no text: Results shows 7 days");
   forUsers(f, "\n- Each install gets the **same** files, see [the guide](docs/guide.md).\n- A second line.\n");
   await page.until(frame => frame.model && got("T1") === "Each install gets the same files, see the guide.", "the text for users");
   await conclude(f, "The upload waits for a lock.\n            More detail.");
@@ -278,7 +278,7 @@ test("T1296: a slow page gets the deltas it missed from the ring when it reads a
   slow.incoming.on("data", chunk => slow.frames.push(...slow.page.push(chunk)));
   slow.incoming.resume();
   for (let i = 0; i < 300 && !(slow.page.model && has(slow.page.model, "Sample small change 3")); i++) await new Promise(wake => setTimeout(wake, 100));
-  const kinds = slow.frames.map(frame => frame.event).filter(event => !["activity", "app", "read"].includes(event));
+  const kinds = slow.frames.map(frame => frame.event).filter(event => !["app", "read"].includes(event));
   assert.equal(kinds[0], "model");
   assert.deepEqual(kinds.slice(1), ["delta", "delta", "delta"], `the missed deltas, not a second model: ${kinds}`);
   const whole = await fresh(f);
@@ -373,7 +373,7 @@ test("F-T1310-1: a board thread makes its next change from the model that the bo
     return inbox.slice(from).find(item => item.type === type);
   };
   const build = async () => { await reply({ type: "build" }, "plan"); await reply({ type: "read", now: null }, "built"); };
-  const publish = seq => reply({ type: "publish", seq, diagnostics: [], changing: [], own: true, stats: "" }, "published");
+  const publish = seq => reply({ type: "publish", seq, diagnostics: [], changing: [], own: true }, "published");
   await build();
   assert.equal((await publish(1)).kind, "full", "a thread that holds no sent model sends the whole model");
   port1.postMessage({ type: "sent", seq: 1 });
@@ -402,10 +402,10 @@ test("F-T1374-41: a board thread that keeps its old read because each new read c
   };
   const modelOf = message => JSON.parse(new TextDecoder().decode(message.event));
   await reply({ type: "build" }, "plan"); await reply({ type: "read", now: null }, "built");
-  const own = modelOf(await reply({ type: "publish", seq: 1, diagnostics: [], changing: [], own: true, stats: "" }, "published"));
+  const own = modelOf(await reply({ type: "publish", seq: 1, diagnostics: [], changing: [], own: true }, "published"));
   assert.equal(own.oldRead, null, "the thread's own read is current");
   const name = own.projects[0].name;
-  const kept = modelOf(await reply({ type: "publish", seq: 2, diagnostics: [], changing: [{ project: name, at: new Date().toISOString() }], own: false, stats: "" }, "published"));
+  const kept = modelOf(await reply({ type: "publish", seq: 2, diagnostics: [], changing: [{ project: name, at: new Date().toISOString() }], own: false }, "published"));
   assert.deepEqual([kept.stale, kept.oldRead], [false, { projects: [name], why: "changing" }]);
   assert.match(headlineOf(kept, String).say, /^Not updated since /);
 });

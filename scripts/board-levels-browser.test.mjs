@@ -246,8 +246,15 @@ test("T1216: each level shows its loading state while the board reads", async t 
   await context.route(`${origin}/app/task/**`, () => {});
   for (const [level, hash] of Object.entries(LEVELS)) {
     await page.goto(`${origin}/app/${hash}`);
-    await page.locator("main", { hasText: { l4: "Reading the run" }[level] ?? "The board reads your projects." }).waitFor();
+    await page.locator("main", { hasText: "The board reads your projects." }).waitFor();
     await shot(page, `${level}-loading-1440`);
+  }
+  await context.unroute(`${origin}/app/events`);
+  await context.route(`${origin}/app/run/**`, () => {});
+  for (const [level, name] of [["l3", "Sample shared limits"], ["l4", "Lead"]]) {
+    await page.goto(`${origin}/app/${LEVELS[level]}`);
+    await page.reload();
+    await page.locator(".side", { hasText: "Reading" }).locator("h2", { hasText: name }).waitFor();
   }
 });
 
@@ -262,7 +269,7 @@ test("T1216: each level shows its empty state in one line, not empty cards", asy
   assert.equal(await page.locator(".side section li").count(), 2, "both merged tasks stay in the panel of the milestone");
   await shot(page, "l2-empty-1440");
   await page.goto(`${origin}/app/${LEVELS.l4}`);
-  await page.getByText("The log shows here when the agent writes its first note.").waitFor();
+  await page.locator(".side").getByText("Its report comes here when it ends.").waitFor();
   await shot(page, "l4-empty-1440");
 });
 
@@ -277,10 +284,10 @@ test("T1216: each level shows its failure and keeps the rest of the page", async
   await page.locator(".side", { hasText: "The board cannot read the rest of this task now. The board is reading again. Try again in a moment." }).locator("h2", { hasText: "Sample shared limits" }).waitFor();
   await shot(page, "l3-failure-1440");
   const healthy = await fixture(t);
-  await context.route(`${healthy}/api/actions/**`, route => route.fulfill({ status: 503, contentType: "text/plain", body: "The board cannot read this run's actions now. Try again.\n" }));
+  await context.route(`${healthy}/app/run/**`, route => route.fulfill({ status: 503, contentType: "text/plain", body: "The board is reading again. Try again in a moment.\n" }));
   await page.goto(`${healthy}/app/${LEVELS.l4}`);
-  await page.locator("[data-part=failure]", { hasText: "The board cannot read this run's log now." }).waitFor();
-  assert.equal(await page.locator("[data-part=facts]").count(), 1, "the run still says what happened");
+  await page.locator(".side [role=alert]", { hasText: "The board cannot read the rest of this agent now." }).waitFor();
+  await page.locator(".side", { hasText: "At work for" }).locator("h2", { hasText: "Lead" }).waitFor();
   await shot(page, "l4-failure-1440");
 });
 
@@ -297,19 +304,18 @@ test("T1216: when the model is too big to send, each level shows the red note an
   }
 });
 
-test("F-T1216-31, F-T1216-32: a run link says when the board cannot read the runs table, and a link with no run says so", async t => {
+test("F-T1216-31, F-T1216-32: an agent's link says when the board cannot read the agents, and when the task has no such agent; an old link with no run opens the task", async t => {
   const origin = await fixture(t, { damaged: true }), { page } = await newPage(t, 1440);
   await page.goto(`${origin}/app/${LEVELS.l4}`);
-  await page.locator("main h1", { hasText: "The board cannot read this run now" }).waitFor();
+  await page.locator(".side h2", { hasText: "The board cannot read this agent now" }).waitFor();
   assert.match(await page.locator(".banner").textContent(), /This page leaves out its agents\./);
-  assert.equal(await page.getByText("This run is not in the logbook").count(), 0, "the run is not called missing");
+  assert.equal(await page.getByText("not on the board").count(), 0, "the agent is not called missing");
   await shot(page, "run-unread-1440");
   const healthy = await fixture(t);
   await page.goto(`${healthy}/app/#run?key=${KEY("T3")}`);
-  await page.locator("main h1", { hasText: "The link names no run" }).waitFor();
-  assert.equal(await page.locator("main").getByRole("link", { name: "Open the task" }).getAttribute("href"), `#work?open=${KEY("T3")}`);
-  assert.equal(await page.locator(".crumb [aria-current=page]").textContent(), "Run");
-  await shot(page, "run-no-id-1440");
+  await page.locator(".side h2", { hasText: "Sample shared limits" }).waitFor();
+  await page.goto(`${healthy}/app/#run?key=${KEY("T3")}&run=R999`);
+  await page.locator(".side", { hasText: "The task has no agent R999." }).locator("h2", { hasText: "This agent is not on the board" }).waitFor();
 });
 
 async function sample(t, { archivedGate = false } = {}) {
@@ -332,15 +338,17 @@ test("F-T1216-21: a stopped or failed run with no report says that it stopped; o
   const { origin, key } = await sample(t), { page } = await newPage(t, 1440);
   const report = async (task, run) => {
     await page.goto(`${origin}/app/#run?key=${encodeURIComponent(key(task))}&run=${run}`);
-    await page.locator("main h1", { hasText: run }).waitFor();
-    return page.locator("[data-part=report] p").first().textContent();
+    await page.locator(".side", { hasText: `Agent ${run}` }).waitFor();
+    return page.locator(".side").innerText();
   };
-  assert.equal(await report("T301", "R242"), "No report. The run stopped.", "R242 is running in the logbook, but its agent stopped with no report");
-  assert.equal(await page.locator("[data-part=facts] .big2").textContent(), "Stopped without a report");
+  const lost = await report("T301", "R242");
+  assert.match(lost, /It stopped, and left no report\./, "R242 is running in the logbook, but its agent stopped with no report");
+  assert.match(lost, /What next/);
+  assert.doesNotMatch(lost, /At work|comes here when it ends/);
   await shot(page, "run-stopped-1440");
-  assert.equal(await report("T210", "R254"), "No report. The run stopped.", "R254 failed");
+  assert.match(await report("T210", "R254"), /It stopped at .*, after /, "R254 failed");
   await shot(page, "run-failed-1440");
-  assert.equal(await report("T301", "R241"), "No report yet: the run is at work.");
+  assert.match(await report("T301", "R241"), /At work for .*Its report comes here when it ends\./s);
 });
 
 test("F-T1216-22: a merge that waits for its check names its pull request, its next step and no ask time", async t => {
@@ -592,7 +600,7 @@ test("T1250 keys: ? lists the keys and Esc closes the list; o opens the row; g t
   await page.getByRole("dialog", { name: "Projects" }).locator("[data-project]", { hasText: "sample-app" }).waitFor();
 });
 
-test("T1250 keep place: Back from the files of a task returns to the same scroll place on Now, with the focus on the row you opened", async t => {
+test("T1250 keep place: Back from a file inside a task returns to the task and then to the same scroll place on Now, with the focus where it was", async t => {
   const origin = await fixture(t), { page } = await newPage(t, 1440);
   await page.setViewportSize({ width: 1440, height: 420 });
   await page.goto(`${origin}/app/#now`);
@@ -602,9 +610,14 @@ test("T1250 keep place: Back from the files of a task returns to the same scroll
   const y = await page.evaluate(() => scrollY), href = await row.getAttribute("href");
   assert.ok(y > 0, `the page scrolls: ${y}`);
   await row.click();
-  await page.locator(".side").getByRole("link", { name: /^Files and history/ }).click();
-  await page.locator(".taskpage").waitFor();
-  await page.goBack(); await page.goBack();
+  const name = await page.locator(".side h2").textContent();
+  await page.locator(".side summary", { hasText: "All files and history" }).click();
+  const agent = page.locator(".side details .all a[href*='%2FR']").first(), inside = await agent.getAttribute("href");
+  await agent.click();
+  await page.locator(".up", { hasText: name }).waitFor();
+  await page.goBack();
+  await page.waitForFunction(href => document.activeElement.getAttribute("href") === href, inside);
+  await page.goBack();
   await hero(page).waitFor();
   await page.waitForFunction(at => scrollY === at, y);
   assert.equal(await selected(page), href, "Back selects the row you opened");

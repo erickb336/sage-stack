@@ -1,9 +1,7 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { nowLink } from "./address.js";
 import { PROJECT } from "./use-model.js";
-import { UNKNOWN, chiefName, runWord } from "../../sage-core/state-words.mjs";
-import { chiefState, chiefSub } from "./task.jsx";
-import { clock, when } from "./time.js";
+import { clock } from "./time.js";
 
 const TOKEN_KEY = "board-token";
 const stored = { get: () => { try { return localStorage.getItem(TOKEN_KEY) ?? ""; } catch { return ""; } }, set: value => { try { value ? localStorage.setItem(TOKEN_KEY, value) : localStorage.removeItem(TOKEN_KEY); } catch {} } };
@@ -131,79 +129,3 @@ export function StopBoard({ keep }) {
 export const Stopped = ({ at }) => (
   <main className="stopped-page"><section className="card" role="status"><h1>The board stopped</h1><p>You stopped it at {clock(at)}. The chiefs and their agents keep working.</p><p>{AGAIN} You can close this tab.</p></section></main>
 );
-
-const SEEN_KEY = "board-seen", AWAY_MS = 5 * 60_000;
-const keep = (name, value) => { try { if (value !== undefined) window[name].setItem(SEEN_KEY, value); return window[name].getItem(SEEN_KEY); } catch { return null; } };
-const time = value => Number.isFinite(Date.parse(value)) ? value : "", session = keep("sessionStorage");
-const seen = { previous: time(session ?? keep("localStorage")), listeners: new Set() };
-keep("sessionStorage", seen.previous);
-let away = null, timer;
-addEventListener("pagehide", () => keep("localStorage", new Date().toISOString()));
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "hidden") { const at = new Date().toISOString(); timer = setTimeout(() => { away = keep("localStorage", at); }, AWAY_MS); return; }
-  clearTimeout(timer);
-  if (away) { seen.previous = keep("sessionStorage", away); away = null; seen.listeners.forEach(fn => fn()); }
-});
-export const useSeen = () => useShared(seen.listeners, () => seen.previous || null);
-
-const dot = chief => chief.stopped ? "stopped" : chief.waitsForOwner ? "waits" : chief.session ?? "unknown";
-const STATE = { live: chiefState("live"), quiet: chiefState("quiet"), stopped: chiefState("stopped"), waits: chiefState("waits"), unknown: UNKNOWN };
-
-function ChiefMenu({ chief, onFilter, close }) {
-  const [name, setName] = useState(chief.named ? chief.given : ""), [said, setSaid] = useState(null);
-  const writes = useAccess();
-  const save = async event => {
-    event.preventDefault();
-    const result = await post("name", { logbook: chief.logbook, chief: chief.id, name });
-    setSaid(result);
-  };
-  return (
-    <div className="menu" role="dialog" aria-label={chiefName(chief.id, chief.provider)}>
-      <p className="menu-h"><span className={`dot ${dot(chief)}`} aria-hidden="true" />{chiefName(chief.id, chief.provider)}<span className="grow" />{STATE[dot(chief)]}</p>
-      <dl className="facts">
-        <dt>Started</dt><dd>{chief.startedAt ? when(chief.startedAt) : UNKNOWN}</dd>
-        <dt>Last event</dt><dd>{chief.heartbeat ? clock(chief.heartbeat) : UNKNOWN}</dd>
-        <dt>Agents</dt><dd>{chief.agents} {runWord("running").text}</dd>
-        <dt>Autopilot</dt><dd>{chief.autopilot === null ? UNKNOWN : chief.autopilot ? "on" : "off"} · you switch it in the chief's chat</dd>
-      </dl>
-      {writes === "paired" ? (
-        <form onSubmit={save} className="rename">
-          <label>Name <input value={name} maxLength={60} onChange={event => setName(event.target.value)} placeholder="Empty: the default name" /></label>
-          <button type="submit" className="btn">Rename</button>
-          {said && <p className={said.ok ? "done" : "refused"} role="status">{said.text}</p>}
-        </form>
-      ) : <p className="hint">Pair this browser to rename the chief.</p>}
-      <button type="button" className="btn" onClick={() => { onFilter(chief.key); close(); }}>Show only {chief.id}'s work</button>
-    </div>
-  );
-}
-
-export function ChiefChips({ chiefs, filter, setFilter }) {
-  const [open, setOpen] = useState(null), [unfolded, setUnfolded] = useState(false);
-  useEffect(() => {
-    if (!open) return;
-    const key = event => { if (event.key === "Escape") setOpen(null); };
-    addEventListener("keydown", key);
-    return () => removeEventListener("keydown", key);
-  }, [open]);
-  if (!chiefs.length) return null;
-  return (
-    <div className={`chips${unfolded ? " unfolded" : ""}`} role="group" aria-label="Chiefs">
-      <button type="button" className="chip fold" aria-expanded={unfolded} onClick={() => setUnfolded(!unfolded)}>
-        {chiefs.map(chief => <span key={chief.key}><span className={`dot ${dot(chief)}`} aria-hidden="true" />{chief.id} · <span className="state">{dot(chief) === "live" && chief.autopilot !== null ? `autopilot ${chief.autopilot ? "on" : "off"}` : STATE[dot(chief)]}</span> </span>)}{unfolded ? "▴" : "▾"}
-      </button>
-      <button type="button" className="chip all" aria-pressed={!filter} onClick={() => setFilter(null)}>All chiefs</button>
-      {chiefs.map(chief => (
-        <span className="chip-wrap" key={chief.key}>
-          <button type="button" className="chip" aria-pressed={filter === chief.key} data-chief={chief.key} onClick={() => setFilter(filter === chief.key ? null : chief.key)}
-            title={`${STATE[dot(chief)]} · show only this chief's work`}>
-            <span className={`dot ${dot(chief)}`} aria-hidden="true" /><b>{chiefName(chief.id, chief.provider)}</b> <span className="faint">{chiefSub(chief)}</span>
-            <span className="state">{STATE[dot(chief)]}{dot(chief) === "live" && chief.autopilot !== null && ` · autopilot ${chief.autopilot ? "on" : "off"}`}</span>
-          </button>
-          <button type="button" className="chip caret" aria-expanded={open === chief.key} aria-label={`More about ${chief.id}`} onClick={() => setOpen(open === chief.key ? null : chief.key)}>▾</button>
-          {open === chief.key && <ChiefMenu chief={chief} onFilter={setFilter} close={() => setOpen(null)} />}
-        </span>
-      ))}
-    </div>
-  );
-}

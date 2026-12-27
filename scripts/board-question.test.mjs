@@ -70,12 +70,9 @@ test("T1121 R6: the material of a question lists the pages that it names, then i
   ], "named first, in the message's order; pe-check.md is named, so it does not show again under the task's pages");
   assert.equal(list.more, 0);
   const pe = list.items[1];
-  assert.equal(pe.title, "The PE check");
-  assert.deepEqual([pe.src, pe.at], [readerUrl(KEY("T10"), "page", "pe-check.md", { in: "board" }), "h-the-data"]);
-  assert.equal(pe.open, `${readerUrl(KEY("T10"), "page", "pe-check.md")}#h-the-data`);
-  const page = readerPage({ model: w.model(), configured: w.sources, url: pe.src, origin: ORIGIN, render: renderMarkdown });
+  assert.deepEqual([pe.title, pe.at], ["The PE check", "h-the-data"]);
+  const page = readerPage({ model: w.model(), configured: w.sources, url: readerUrl(KEY(pe.task), pe.kind, pe.file, { in: "board" }), origin: ORIGIN, render: renderMarkdown });
   assert.match(page.rest, /<h2 id="h-the-data">The data<\/h2>/, "a named part opens at the heading that the reader renders");
-  assert.deepEqual([list.items[3].frame, list.items[3].src], ["script", "/pages/sample-app-abc123/T10/designs/v2/index.html"], "a prototype opens in a frame that runs its scripts");
 });
 
 test("T1121 R6, T1156 F-T1156-31: the list keeps 8 places for pages that it can show and counts the rest; the asking run's report and brief keep their places, task pages go first; a named page that is gone or of an unknown task stays in the list, marked, and takes no place", t => {
@@ -84,7 +81,7 @@ test("T1121 R6, T1156 F-T1156-31: the list keeps 8 places for pages that it can 
   message(w, "G4", [{ t: "page", title: "A plan that is gone", task: "T10", file: "gone.md" }, { t: "page", title: "Far page", task: "T999", file: "far.md" }]);
   const list = material(w);
   assert.equal(MAX, 8);
-  assert.equal(list.items.filter(item => !item.gone && item.frame !== null).length, 8, "8 pages that the board can show");
+  assert.equal(list.items.filter(item => !item.gone && !item.unknown).length, 8, "8 pages that the board can show");
   assert.equal(list.more, 14 - 8, "named 1, design and prototype 2, pages 9, the run's report and brief 2: 14 that the board can show");
   assert.deepEqual(list.items.slice(0, 3).map(item => [item.file, !!item.gone]), [["designs/v2/notes.md", false], ["gone.md", true], ["far.md", false]]);
   assert.deepEqual(list.items.map(item => item.group), ["named", "named", "named", "task", "task", "task", "task", "task", "run", "run"], "F-T1121-12: the task pages are cut, not the asking run");
@@ -97,8 +94,7 @@ test("T1121 G189: a question lists no page of the tasks that its task waits for;
   assert.ok(plain.items.every(item => item.task === "T10"), "no page of T3, which T10 waits for");
   message(w, "G4", [{ t: "page", title: "Retry design", task: "T3", file: "retry-design.md" }, { t: "page", title: "Far page", task: "T999", file: "far.md" }]);
   const named = material(w).items.filter(item => item.group === "named");
-  assert.deepEqual(named.map(item => [item.task, item.src]), [["T10", readerUrl(KEY("T10"), "page", "designs/v2/notes.md", { in: "board" })], ["T3", readerUrl(KEY("T3"), "page", "retry-design.md", { in: "board" })], ["T999", undefined]]);
-  assert.equal(named[2].frame, null, "F-T1121-19: the item has no frame");
+  assert.deepEqual(named.map(item => [item.task, item.file, !!item.unknown]), [["T10", "designs/v2/notes.md", false], ["T3", "retry-design.md", false], ["T999", "far.md", true]], "F-T1121-19: the item of an unknown task opens nothing");
   const question = readerPage({ model: w.model(), configured: w.sources, url: readerUrl(KEY("T10"), "question", "G4"), origin: ORIGIN, render: renderMarkdown });
   assert.match(question.rest, new RegExp(`<a href="${readerUrl(KEY("T3"), "page", "retry-design.md")}">Retry design</a>`), "the reader's question page links the named page of T3 too");
 });
@@ -125,9 +121,9 @@ test("T1156 F-T1156-10: the question of a task with an arena lists the arena and
   const w = world(t), designs = join(w.pages, "T10", "designs");
   for (const name of ["v1", "v2"]) rmSync(join(designs, name), { recursive: true, force: true });
   const items = material(w).items.filter(item => item.group === "task");
-  assert.deepEqual(items.map(item => [item.kind, item.title, item.src]), [
-    ["arena", "Arena · 2 candidates and the final", readerUrl(KEY("T10"), "arena", null, { in: "board" })],
-    ["prototype", "The judge's final prototype", "/pages/sample-app-abc123/T10/designs/final/index.html"]], "a task with only an arena, no plain design version, shows the arena and the final's prototype");
+  assert.deepEqual(items.map(item => [item.kind, item.title, item.file]), [
+    ["design", "Arena · 2 candidates and the final", undefined],
+    ["prototype", "Final prototype", "designs/final/index.html"]], "a task with only an arena, no plain design version, shows the arena and the final's prototype");
 });
 
 test("T1156 F-T1156-11, -33: a part link opens at the reader's own heading id; the reader's question page of an archived project offers Restore on the board, not an answer", t => {
@@ -182,7 +178,7 @@ test("T1121 R5: the app may frame only reader pages and the pages folder; a read
   assert.doesNotMatch(framed.headers["content-security-policy"], /allow-scripts/);
   assert.doesNotMatch(framed.body, /<header class="top">|class="back"/, "no top bar and no back link in the frame");
   assert.match(framed.body, /<a href="\/read\/[\w-]+\/brief\/R5\?in=board">Brief of R5<\/a>/, "F-T1121-20: a link to another reader page of the task stays in the frame");
-  assert.match(framed.body, /<a target="_blank" rel="noopener noreferrer" href="\/app\/#task\?key=[^"]+">Task T3<\/a>/, "F-T1121-20: a link to a board page opens a new tab");
+  assert.match(framed.body, /<a target="_blank" rel="noopener noreferrer" href="\/app\/#work\?open=[^"]+">Task T3<\/a>/, "F-T1121-20: a link to a board page opens a new tab");
   assert.doesNotMatch(framed.body, /target="_top"/);
   assert.match(framed.body, /<a target="_blank" rel="noopener noreferrer" href="https:\/\/github\.com\/sample-owner\/sample-app\/pull\/12">PR 12<\/a>/, "a link to another site opens a new tab");
   assert.match(framed.body, /<a href="\/read\/[\w-]+\/report\/R5\?open=all&#38;in=board">Open all<\/a>/, "Open all stays in the frame");

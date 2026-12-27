@@ -1,5 +1,5 @@
 const BUILT = "built", MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
-const checked = ({ ready }) => ready ? "ready to merge" : "checks passed";
+const checked = ({ ready, refused }) => ready ? "ready to merge" : refused ? "the merge check refused it" : "checks passed";
 const PHRASE = {
   __proto__: null,
   framed: f => f.agents ? `in ${f.step ?? "the plan"}` : "not started",
@@ -21,13 +21,34 @@ const PHRASE = {
 };
 const ENDS = { __proto__: null, merged: "done", concluded: "done", abandoned: "stopped" };
 const OPEN = Object.keys(PHRASE).filter(state => !ENDS[state]);
-const AGENT_WORD = { __proto__: null, implementer: "implementer", lead: "lead", designer: "designer", pe: "PE", investigate: "investigator", "code-reviewer": "code reviewer", "security-reviewer": "security reviewer", "ux-reviewer": "UX reviewer", qa: "QA agent", "evidence-review": "evidence reviewer", "arena-judge": "arena judge" };
-export const agentWord = role => AGENT_WORD[role] ?? role;
+const AGENT = {
+  __proto__: null,
+  lead: ["lead", "runs the task and its checks"],
+  designer: ["designer", "draws the first screens"],
+  pe: ["engineering checker", "checks the plan before anyone builds it"],
+  "arena-judge": ["judge", "compares the versions and picks the best"],
+  implementer: ["builder", "writes the change and its tests"],
+  investigate: ["researcher", "looks for the cause"],
+  "code-reviewer": ["code reviewer", "reads the change for mistakes"],
+  "security-reviewer": ["security reviewer", "looks for ways to misuse the change"],
+  "ux-reviewer": ["screen reviewer", "compares the screens with the design"],
+  qa: ["tester", "uses the app as a person would"],
+  "evidence-review": ["report checker", "checks that a report proves what it says"],
+};
+export const agentWord = role => AGENT[role]?.[0] ?? role;
+export const agentDoes = role => AGENT[role] ? `It ${AGENT[role][1]}.` : null;
 export const cap = text => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+const MARKED = /((?<!\/)\*{2,3}|`+|(?<![\p{L}\p{N}])__(?!\w+__)|(?<![\p{L}\p{N}*/])\*(?=[\p{L}\p{N}\p{Pi}"'(`_])|(?<![\p{L}\p{N}_])_(?!_))(?=\S)(.*?\S)(?!(?<=\/)\*)\1(?![\p{L}\p{N}])/gu, LONG_LINE = 2000;
+function unmarked(line) {
+  if (line.length < LONG_LINE) line = line.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1");
+  for (let before = null; before !== line && line.length < LONG_LINE;) { before = line; line = line.replace(MARKED, "$2"); }
+  return line;
+}
+export const plainWords = text => String(text ?? "").replace(/\r\n?|\\r\\n|\\n/g, "\n").replace(/^[ \t]*(?:```.*|~~~.*|[-*_=]{3,})[ \t]*$/gm, "").replace(/^[ \t]*(?:#{1,6}[ \t]+|>[ \t]?)/gm, "").split("\n").map(unmarked).join("\n").trim();
 export const andOf = list => list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)}` : list[0] ?? "";
 const dayOf = at => { const when = typeof at === "number" ? at : Date.parse(at); return Number.isFinite(when) ? ` ${new Date(when).getDate()} ${MONTHS[new Date(when).getMonth()]}` : ""; };
 const factsOf = card => ({ asked: !!card?.reasons?.length, step: card?.loop?.name || null, made: card?.loop?.build ? BUILT : card?.loop?.investigate ? "report written" : null,
-  clean: card?.loop?.cycles?.clean ?? null, required: card?.loop?.cycles?.required ?? 1, day: dayOf(card?.completedAt), agents: (card?.agents ?? []).length, review: !!card?.mergeCheck?.review, ready: !!card?.mergeCheck?.ok });
+  clean: card?.loop?.cycles?.clean ?? null, required: card?.loop?.cycles?.required ?? 1, day: dayOf(card?.completedAt), agents: (card?.agents ?? []).length, review: !!card?.mergeCheck?.review, ready: !!card?.mergeCheck?.ok, refused: !!card?.refused });
 export const MOVED_COPY = "the task moved to the shared logbook, and its work goes on there. This old copy is read-only";
 export const endOf = task => task.moved ? "moved" : ENDS[task.state] ?? null;
 const phraseOf = card => card.moved ? MOVED_COPY : PHRASE[card.state](factsOf(card));
@@ -114,12 +135,10 @@ export function releaseWord(words = []) {
 
 export const PRIORITIES = ["P0", "P1", "P2", "P3"];
 export const WORDS = ["not started", "waiting", "needs you", "in progress", "done", "stopped"];
-export const URGENCY = ["needs you", "in progress", "waiting", "not started", "done", "stopped"];
 export const LOOK_AT_IT = "Look at it", STOPPED_NO_REPORT = "Stopped without a report", ACTIVITY_UNKNOWN = "activity unknown";
 export const FLAGS = ["failed", "blocked", LOOK_AT_IT, STOPPED_NO_REPORT];
 export const UNKNOWN = "unknown", MILESTONE_UNKNOWN = "Milestone unknown", CANNOT_TELL = "The board cannot tell.";
 export const MARKS = { __proto__: null, "not started": "○", waiting: "⧗", "needs you": "?", "in progress": "▶", done: "✓", stopped: "■", problem: "!", unknown: "◌", milestone: "◫", release: "◎", "cannot start": "⊘" };
-export const FLAGGED = "with a problem flag";
 export const KINDS = { design: ["◇", "Design"], ui: ["▢", "UI"], orchestration: ["⋈", "Orchestration"], optimization: ["↗", "Optimization"], "bug-fix": ["✱", "Bug fix"], logbook: ["≡", "Logbook"], docs: ["¶", "Docs"], security: ["▲", "Security"], providers: ["⊞", "Providers"], checks: ["⊨", "Checks"], eval: ["⌖", "Eval"] };
 
 const each = (keys, word) => Object.fromEntries(keys.map(key => [key, [word]]));
@@ -151,6 +170,7 @@ export const runWord = (status, flag = null) => {
   const word = shown(OBJECTS.agent.states[status]);
   return flag && word.word !== UNKNOWN ? { ...word, flag: flag.text, mark: flag.level === "calm" ? word.mark : MARKS.problem, text: `${word.text} · ${flag.text}` } : word;
 };
+export const agentNote = ({ status, flag }) => status === "queued" ? ["waits for a free place", ""] : status === "failed" ? [`${MARKS.problem} failed`, "rd"] : flag?.level === "red" ? [`${MARKS.problem} stopped with no report`, "rd"] : flag ? [flag.level === "amber" ? "longer than usual" : "activity not known", ""] : null;
 export const prName = number => `PR ${number}`;
 export const chiefName = (id, provider) => [provider && `${String(provider).charAt(0).toUpperCase()}${String(provider).slice(1)}`, id].filter(Boolean).join(" · ");
 
@@ -160,6 +180,8 @@ const moved = counts => andOf(MOVED.filter(([kind]) => counts[kind]).map(([kind,
 export const pickupNotes = ({ pickedUp, passedOn }, clock) => [pickedUp && `picked up ${moved(pickedUp)} at ${clock(pickedUp.at)}${pickedUp.lost ? `, ${counted(pickedUp.lost, "run")} lost` : ""}`, passedOn && `passed on to ${passedOn.to} at ${clock(passedOn.at)}`].filter(Boolean).join(" · ");
 export const stoppedAt = (chief) => chief.reason === "ended" ? chief.endedAt : chief.reason === "quiet-8h" ? new Date(Date.parse(chief.heartbeat) + 8 * 3_600_000).toISOString() : chief.heartbeat;
 export const chiefMark = (chief) => chief.session === "stopped" ? chief.reason === "ended" ? "ended" : "stopped" : ["live", "quiet"].includes(chief.session) ? chief.session : UNKNOWN;
+const CHIEF_STOPPED = [`${MARKS.stopped} stopped`, "rd"];
+export const CHIEF_LOOK = { __proto__: null, live: ["● live", "gd"], quiet: ["◐ quiet", "muted"], stopped: CHIEF_STOPPED, ended: CHIEF_STOPPED, [UNKNOWN]: [`${MARKS.unknown} not known`, "muted"] };
 export const ANSWERED_ON = { __proto__: null, board: "on the board", chat: "in the chat", "claude-card": "on a Claude card", "codex-card": "on a Codex card" };
 export const DESIGN_OPTIONS = ["Approve", "Approve with your words", "New version"];
 export const WORDS_MAX = 1000;

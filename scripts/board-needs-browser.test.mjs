@@ -271,7 +271,7 @@ test("T1639 a new question takes no click and no key for 0.5 s", async t => {
 
 test("T1639 jump box: from each page one key finds a task by its number, its pull request or a part of its name, a milestone and an agent at work; Esc brings the focus back", async t => {
   const f = await board(t, "each"), page = await open(t, f, { hash: "#now" }), box = page.getByRole("combobox"), found = () => page.getByRole("option").evaluateAll(all => all.map(row => row.firstChild.textContent));
-  const PAGES = ["#now", "#needs", "#work", "#work?view=list", "#agents", "#stats", `#work?open=${q(key(SHOP, "T9"))}`, `#task?key=${q(key(SHOP, "T9"))}&tab=log`, `#run?key=${q(key(SHOP, "T9"))}&run=R1`];
+  const PAGES = ["#now", "#needs", "#work", "#work?view=list", "#agents", "#results", `#work?open=${q(key(SHOP, "T9"))}`, `#run?key=${q(key(SHOP, "T9"))}&run=R1`];
   for (const hash of PAGES) {
     await page.goto(`${f.origin}/app/${hash}`);
     const from = page.locator(".nav [data-bar=work]");
@@ -294,7 +294,7 @@ test("T1639 jump box: from each page one key finds a task by its number, its pul
   for (const text of ["T9", "9", "#9", "t 9", "28", "PR 28", "check fix", "CHECKOUT F"]) await go(text, "Checkout fix", `open=${q(key(SHOP, "T9"))}`);
   assert.match(await side(page).locator("h2").first().innerText(), /Checkout fix/);
   await go("shari", "Sharing", `open=${q(`m.${key(SHOP, "M2")}`)}`);
-  await go("lead check", "Lead, Checkout fix", `#run?key=${q(key(SHOP, "T9"))}&run=`);
+  await go("lead check", "Lead, Checkout fix", `open=${q(`${key(SHOP, "T9")}/R`)}`);
 });
 
 test("T1639 jump box: the field keeps the focus and names the chosen row; the arrows go round; nothing found says what to try; a moved copy is not in the list", async t => {
@@ -317,15 +317,17 @@ test("T1639 jump box: the field keeps the focus and names the chosen row; the ar
 });
 
 test("T1639 jump box with 1,600 tasks: it draws 9 rows at most, bounds a long pasted text, and a change of the board while it is open keeps the text and the focus", async t => {
-  const f = await board(t, "large"), page = await open(t, f), box = page.getByRole("combobox"), rows = page.getByRole("option");
+  const f = await board(t, "large"), page = await open(t, f), box = page.getByRole("combobox"), rows = page.getByRole("option"), FOUND = "**/app/find?**";
   await hero(page).locator(".q").waitFor();
+  await page.route(FOUND, route => route.abort());
   await page.keyboard.press("/");
   for (const [text, most] of [["s", 9], ["se", 9], ["work", 9]]) { await box.fill(text); assert.equal(await rows.count(), most, text); }
   await box.fill("");
   await box.evaluate(field => { field.focus(); document.execCommand("insertText", false, "search ".repeat(20_000)); });
   assert.ok((await box.inputValue()).length <= 120);
+  await page.unroute(FOUND);
   await box.fill("search");
-  await f.server.idle(); await nextFrame(page);
+  await page.getByRole("option", { name: /^Code reviewer, R432/ }).first().waitFor();
   const before = await rows.allInnerTexts();
   await page.evaluate(() => window.boardSend({}));
   await nextFrame(page);
@@ -333,7 +335,7 @@ test("T1639 jump box with 1,600 tasks: it draws 9 rows at most, bounds a long pa
 });
 
 test("T1639 keys: g with n, i, w, a or r opens each page; the switch in Keys turns the single characters off, also after a reload, and Cmd or Ctrl with K, Enter and Esc still work", async t => {
-  const page = await open(t, await board(t, "question"), { hash: "#stats" }), at = bar => page.locator(`.nav [data-bar=${bar}][aria-current=page]`).waitFor();
+  const page = await open(t, await board(t, "question"), { hash: "#results" }), at = bar => page.locator(`.nav [data-bar=${bar}][aria-current=page]`).waitFor();
   for (const [letter, bar] of [["n", "now"], ["i", "needs"], ["w", "work"], ["a", "agents"], ["r", "results"]]) { await page.keyboard.press("g"); await page.keyboard.press(letter); await at(bar); }
   await page.keyboard.press("?");
   const letters = page.getByRole("switch", { name: /^Single-letter keys/ });
@@ -345,7 +347,7 @@ test("T1639 keys: g with n, i, w, a or r opens each page; the switch in Keys tur
     if (reload) { await page.reload(); await at("results"); }
     for (const one of ["/", "?", "g", "n", "j", "1"]) await page.keyboard.press(one);
     await nextFrame(page);
-    assert.deepEqual([await page.locator("dialog").count(), await hashOf(page)], [0, "#stats"], "no single character acts");
+    assert.deepEqual([await page.locator("dialog").count(), await hashOf(page)], [0, "#results"], "no single character acts");
     await page.keyboard.press("ControlOrMeta+k");
     await page.getByRole("combobox").waitFor();
     await page.keyboard.press("Escape");
@@ -492,7 +494,7 @@ test("F-T1639-11: the links of a question and of an answer keep the project filt
   await side(page).getByRole("link", { name: "See the costs first" }).click();
   await ready(page);
   await kept(at);
-  assert.match(await ask(page).getByRole("link", { name: "See it in The box" }).getAttribute("href"), new RegExp(`^${at.replace(/[?.]/g, "\\$&")}&file=`));
+  assert.match(await ask(page).getByRole("link", { name: "See it in The box" }).getAttribute("href"), new RegExp(`^${at.replace(/[?.]/g, "\\$&")}&open=${q(`${key(NOTES, "T1")}/box.html`)}$`));
   await page.route("**/api/answer", async route => { inChat(f, NOTES, "G1", "On their own"); await route.continue(); });
   await page.keyboard.press("1");
   await late(page).getByRole("link", { name: "See the answer" }).click();

@@ -81,12 +81,13 @@ test("T1644 panel: it shows the state, the steps, the purpose with the checked c
   const page = await open(t, await board(t, "each"), { hash: `${WORK}?${opened("T9")}` });
   await shows(page, "Checkout fix");
   await panel(page).locator(".folds").waitFor();
-  assert.deepEqual(await panel(page).locator("h3").allTextContents(), ["At work now", "What it is for", "Before and after it"]);
+  assert.deepEqual(await panel(page).locator("section h3").allTextContents(), ["At work now", "What it is for", "Before and after it"]);
   assert.deepEqual(await panel(page).locator(".crit li").allTextContents(), ["The first tap pays once, not checked yet", "A second tap does nothing, not checked yet"]);
   assert.match(await panel(page).innerText(), /The Pay button works on the first tap\.[\s\S]*Order history waits for it/);
   await panel(page).getByText("Cost", { exact: true }).click();
   assert.match(await panel(page).locator("dl.kv").innerText(), /Agent time\s+\d+ min of 2 h/);
-  assert.equal(await panel(page).getByRole("link", { name: /^Files and history/ }).getAttribute("href"), `#task?key=${q(key("T9"))}&tab=artifacts`);
+  await panel(page).getByText("All files and history", { exact: true }).click();
+  assert.match(await panel(page).locator(".all").innerText(), /Agents[\s\S]*History/);
   await item(page, "T13").click();
   await shows(page, "Map colours");
   await page.evaluate(() => { navigator.clipboard.writeText = async text => { window.copied = text; }; });
@@ -201,11 +202,6 @@ test("T1644 addresses: each old address opens the right place, and a reload keep
       if (name) await shows(page, name); else assert.equal(await panel(page).count(), 0, `${from}, ${how}`);
     }
   }
-  for (const [tab, name] of [["artifacts", "Files"], ["log", "History"]]) {
-    await page.goto(`${f.origin}/app/#task?key=${T9}&tab=${tab}`);
-    await page.locator("main h1", { hasText: "Checkout fix" }).waitFor();
-    assert.equal(await page.getByRole("tab", { selected: true }).textContent(), name);
-  }
   await page.goto(`${f.origin}/app/#work?open=${q(key("T99"))}`);
   await shows(page, "This task is not on the board");
 });
@@ -286,7 +282,7 @@ test("T1644 repaint: one changed task draws one card on the board and one row in
   }
 });
 
-test("F-T1644-4, F-T1644-5, F-T1644-13: a reload keeps the project on a page that has no filter, and the place in the list; the menu says that the board reads before it has the projects", async t => {
+test("F-T1644-4, F-T1644-5, F-T1644-13: a reload keeps the project with a panel open, and the place in the list; the menu says that the board reads before it has the projects", async t => {
   const f = await board(t, "large"), page = await open(t, f, { hash: `${LIST}&p=${largeFolder(0)}` });
   await page.locator(".wr").first().waitFor();
   await page.evaluate(() => scrollTo(0, 300));
@@ -295,12 +291,12 @@ test("F-T1644-4, F-T1644-5, F-T1644-13: a reload keeps the project on a page tha
   await page.locator(".wr").first().waitFor();
   await until(() => page.evaluate(() => scrollY), 300, "the same place after a reload");
   await page.locator(".wr").first().click();
-  await panel(page).getByRole("link", { name: /Files and history/ }).click();
-  await page.locator(".tabs").waitFor();
+  await panel(page).getByText("All files and history", { exact: true }).click();
+  await panel(page).locator(".all").waitFor();
   await page.reload();
-  await page.locator(".tabs").waitFor();
+  await panel(page).locator(".folds").waitFor();
   await page.locator(".nav [data-bar=work]").click();
-  await until(() => hashOf(page), `${WORK}?p=${largeFolder(0)}`, "the project stays after a reload on a page with no filter");
+  await until(() => hashOf(page), `${WORK}?p=${largeFolder(0)}`, "the project stays after a reload with a panel open");
   const early = await open(t, f, { hash: WORK, hold: true });
   await early.keyboard.press("g"); await early.keyboard.press("p");
   await early.getByRole("dialog", { name: "Projects" }).getByText("The board reads your projects.").waitFor();

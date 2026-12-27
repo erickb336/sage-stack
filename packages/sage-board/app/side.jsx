@@ -1,39 +1,29 @@
-import { Fragment, useEffect, useRef, useState } from "react";
-import { otherCounts, span, stateText, tokens } from "./agent.jsx";
+import { Fragment, useState } from "react";
+import { otherCounts, span, tokens } from "./agent.jsx";
+import { AgentPanel, History } from "./agent-panel.jsx";
 import { CopyButton } from "./actions.jsx";
-import { filesLink, milestoneLink, openedMilestone, runLink, taskLink } from "./address.js";
+import { DESIGN, isWide, milestoneLink, opened, releaseLink, taskLink } from "./address.js";
 import { Ask, SentLine, Unsent, unsentOf } from "./answers.jsx";
 import { Archived } from "./archive.jsx";
 import { Dialog } from "./dialog.jsx";
-import { Icon } from "./icons.jsx";
-import { neighbours } from "./keys.jsx";
-import { chiefName, controlsShown, useTask } from "./task.jsx";
-import { clock, plural } from "./time.js";
+import { Frame, Problems, Section, Skeleton, Text } from "./frame.jsx";
+import { DesignPanel, FileLine, FilePanel } from "./material.jsx";
+import { chiefName, controlsShown, inWords, readLink } from "./task.jsx";
+import { clock, partly, plural } from "./time.js";
 import { TaskTime } from "./timeline.jsx";
-import { Asked, Timed } from "./use-model.js";
+import { Asked, Timed, heldAnswer, pathOf, useAnswer } from "./use-model.js";
+import { openedBefore } from "./use-page.js";
 import { StepBars, barLook, checksText, doneText, says } from "./work.jsx";
 import { unseen } from "../../sage-core/board-page.mjs";
-import { CANNOT_TELL, NO_AGENT, UNKNOWN, UP_NEXT, agentWord, answerState, cap, goOnRequest, prName, problemWords, questionText } from "../../sage-core/state-words.mjs";
+import { CANNOT_TELL, MARKS, NO_AGENT, UNKNOWN, UP_NEXT, agentNote, agentWord, answerState, cap, goOnRequest, prName, questionText } from "../../sage-core/state-words.mjs";
 
-const BARS = 24, TASKS = 30;
-const Section = ({ label, children }) => <section><h3 className="lab">{label}</h3>{children}</section>;
-
-function Frame({ open, crumb, name, side, children }) {
-  const heading = useRef(null), top = useRef(null), stepped = useRef(false), [[previous, next], setNeighbours] = useState([]);
-  useEffect(() => { top.current.parentElement.scrollTop = 0; if (!stepped.current) heading.current.focus(); stepped.current = false; }, [open]);
-  useEffect(() => { const found = neighbours(open); if (found[0] !== previous || found[1] !== next) setNeighbours(found); });
-  const step = (key, label, icon) => <button type="button" className="icb" aria-label={label} disabled={!key} onClick={() => { stepped.current = true; side.swap(key); }}><Icon name={icon} /></button>;
-  return <>
-    <div className="panel-top" ref={top}><p className="side-of">{crumb}</p><span className="sr" role="status">{name}</span><span className="side-steps">{(previous || next) && <>{step(previous, "Previous task", "up")}{step(next, "Next task", "down")}</>}<button type="button" className="icb" aria-label="Close" onClick={side.close}><Icon name="close" /></button></span></div>
-    <div className="panel-in side" key={open}><h2 id="side-h" ref={heading} tabIndex={-1}>{controlsShown(name)}</h2>{children}</div>
-  </>;
-}
+const BARS = 24, TASKS = 30, FILES = 5;
 
 function Answers({ all, facts, mine, archived }) {
   const questions = facts.asking.filter(({ need }) => mine(need));
   return <>
     {questions.map(item => <div className="askbox" key={item.need.key} data-need={item.need.key} data-nav>
-      <p className="askq">{controlsShown(questionText(item.need, item.task))}</p>
+      <p className="askq">{inWords(questionText(item.need, item.task))}</p>
       {item.need.askedAt && <p className="muted"><Asked at={item.need.askedAt} /></p>}
       <Ask need={item.need} archived={archived} />
     </div>)}
@@ -42,21 +32,13 @@ function Answers({ all, facts, mine, archived }) {
   </>;
 }
 
-function Problems({ facts, about }) {
-  return facts.problemsOf(about).map(item => ({ ...item, ...problemWords(item, { clock: facts.clock }) })).map(problem => <div className="askbox bad" key={problem.run?.id ?? problem.need?.key ?? problem.kind}>
-    <p className="askq">{controlsShown(problem.say)}</p>
-    {problem.more && <p className="muted">{controlsShown(problem.more)}</p>}
-    {problem.next && <p><b>{problem.next}</b></p>}
-    {problem.copy && <CopyButton text={problem.copy} className="b">Copy a request for the chief</CopyButton>}
-  </div>);
+function RunLine({ run, now }) {
+  const [note, tone] = agentNote(run) ?? [];
+  return <li><a className="hp" href={taskLink(run.task.key, run.id)} data-run={run.id}>
+    <span>{cap(agentWord(run.role))}</span><span className="lab">{run.status !== "queued" && (run.ended ? clock(run.ended, now) : <Timed>{now => span(Date.parse(now) - Date.parse(run.started))}</Timed>)}</span>
+    {note && <span className={tone || "muted"}>{run.look && run.why ? cap(inWords(run.why)) : note}</span>}
+  </a></li>;
 }
-
-const RunLine = ({ run, now }) => (
-  <li><a className="hp" href={runLink(run.task.key, run.id)} data-run={run.id}>
-    <span>{cap(agentWord(run.role))}</span><span className="lab">{run.status === "queued" ? stateText(run) : run.ended ? clock(run.ended, now) : <Timed>{now => span(Date.parse(now) - Date.parse(run.started))}</Timed>}</span>
-    {run.status !== "queued" && run.look && <span className={run.flag?.level === "red" ? "rd" : "am"}>{controlsShown([stateText(run), run.why].filter(Boolean).join(". "))}</span>}
-  </a></li>
-);
 
 function AtWork({ card, all, projectName, blind, now }) {
   const { task, quiet, kind, problem } = card, runs = all.agents.flatMap(book => book.runs).filter(run => run.task.key === task.key && (["running", "queued"].includes(run.status) || run.look && !problem));
@@ -69,14 +51,12 @@ function AtWork({ card, all, projectName, blind, now }) {
   </Section>;
 }
 
-const listed = text => text.split(/\r?\n(?=\s*[-*+] )|\r?\n\s*\r?\n/).filter(item => item.trim()).map(item => item.replace(/^\s*[-*+] /, "").replace(/\s*\n\s*/g, " "));
-const Text = ({ text }) => listed(text).map((line, i) => <p key={i}>{controlsShown(line)}</p>);
 function Purpose({ detail, blind }) {
   const { brief, title, request } = detail;
   return <Section label="What it is for">
     {brief.goal ? <Text text={brief.goal} /> : <p>{controlsShown(title)}</p>}
-    {!brief.goal && <p className="muted">{blind && brief.state === "none" ? CANNOT_TELL : controlsShown(brief.why ?? `The brief of ${brief.run} names no goal.`)}</p>}
-    {brief.criteria?.length > 0 && <ul className="crit">{brief.criteria.map((line, i) => <li key={i} className={line.by ? "met" : undefined} title={line.by ? `Checked by ${line.by}` : undefined}>{controlsShown(line.text)}<span className="sr">{line.by ? ", checked" : ", not checked yet"}</span></li>)}</ul>}
+    {!brief.goal && <p className="muted">{blind && brief.state === "none" ? CANNOT_TELL : inWords(brief.why ?? `The brief of ${brief.run} names no goal.`)}</p>}
+    {brief.criteria?.length > 0 && <ul className="crit">{brief.criteria.map((line, i) => <li key={i} className={line.by ? "met" : undefined} title={line.by ? `Checked by ${line.by}` : undefined}>{inWords(line.text)}<span className="sr">{line.by ? ", checked" : ", not checked yet"}</span></li>)}</ul>}
     {request && <details><summary>What you asked for</summary><Text text={request} /></details>}
   </Section>;
 }
@@ -101,7 +81,7 @@ function Around({ card, facts, detail }) {
 function Decided({ decisions, now }) {
   const answered = decisions.filter(item => !item.waits);
   return answered.length > 0 && <details><summary>Your answers</summary><ul>{answered.map(({ id, question, answer, pending, at }) => <li key={id}>
-    <p>{controlsShown(question)}</p><p className="muted">{answer ?? pending ? `You answered: ${controlsShown(answer ?? pending)}` : "Not answered"} · {clock(at, now)}</p>
+    <p>{inWords(question)}</p><p className="muted">{answer ?? pending ? `You answered: ${inWords(answer ?? pending)}` : "Not answered"} · {clock(at, now)}</p>
   </li>)}</ul></details>;
 }
 
@@ -111,7 +91,7 @@ function Cost({ cost, brief, blind }) {
   const of = (limit, show) => limit ? ` of ${show(limit)}` : "", { budget } = brief;
   return <details><summary>Cost</summary>{blind ? <p>{CANNOT_TELL}</p> : <dl className="kv">
     <div><dt>Agent time</dt><dd>{cost.timed ? `${hours(cost.ms)}${of(budget?.ms, hours)}` : UNKNOWN}</dd></div>
-    <div><dt>Tokens</dt><dd>{cost.counted ? `${tokens(cost.weighted)}${of(budget?.tokens, tokens)}, weighted` : "not measured"}{otherCounts(cost) && <span className="muted"><br />{otherCounts(cost)}</span>}</dd></div>
+    <div><dt>Tokens</dt><dd>{cost.counted ? `${partly(tokens(cost.weighted), true, cost.uncounted)}${of(budget?.tokens, tokens)}, weighted` : "not measured"}{otherCounts(cost) && <span className="muted"><br />{otherCounts(cost)}</span>}</dd></div>
     <div><dt>Agents</dt><dd>{cost.runs}</dd></div>
   </dl>}</details>;
 }
@@ -121,16 +101,46 @@ function Change({ detail: { change } }) {
   return change !== undefined && <Section label="What changed for you">{change ? <><Text text={change.text} /><p className="muted">From {GOT[change.from] ?? GOT.report}.</p></> : <p>The logbook keeps no text of this change.</p>}</Section>;
 }
 
+const FileOf = ({ detail, name, state, at }) => <FileLine href={taskLink(detail.key, name)}>{controlsShown(name)}{state === "changed" && <span className="am">It changed after the chief recorded it at {clock(at, detail.at)}.</span>}</FileLine>;
+const plainFiles = ({ files }) => (files.pages ?? []).filter(page => !page.name.startsWith("designs/")).sort((a, b) => b.at - a.at);
+const recordOf = ({ files }, name) => files.recorded.find(page => page.file === name);
+function Files({ detail }) {
+  const { designs } = detail.files, versions = designs.filter(design => !design.arena).length, pages = plainFiles(detail);
+  return (designs.length > 0 || pages.length > 0) && <Section label="Files"><ul>
+    {designs.length > 0 && <FileLine href={taskLink(detail.key, DESIGN)}>{versions ? `Design, ${plural(versions, "version")}` : `Designs to compare, ${designs.length}`}</FileLine>}
+    {pages.slice(0, FILES).map(({ name }) => <FileOf key={name} detail={detail} name={name} {...recordOf(detail, name)} />)}
+  </ul></Section>;
+}
+
+const RECORD = { changed: "changed after it was recorded", gone: "the file is gone", same: "recorded" };
+const Group = ({ name, children }) => <><h3 className="lab">{name}</h3><ul>{children}</ul></>;
+function Everything({ detail, now, blind }) {
+  const { files, runs, artifacts, log, logMore } = detail, pages = files.pages ?? [], gone = files.recorded.filter(page => page.state === "gone");
+  return <details><summary>All files and history</summary><div className="all">
+    {pages.length > 0 && <Group name="Files">{pages.map(({ name, at }) => { const record = recordOf(detail, name); return <li key={name}><a href={taskLink(detail.key, name)}>{controlsShown(name)}</a> <span className="muted">{clock(at, now)}{record && `, ${RECORD[record.state]}`}</span></li>; })}</Group>}
+    {gone.length > 0 && <Group name="Recorded, now gone">{gone.map(({ file, at }) => <li key={file}>{controlsShown(file)} <span className="muted">recorded {clock(at, now)}</span></li>)}</Group>}
+    {files.more && <p className="muted">The list stops here. The folder holds more files.</p>}
+    {pages.length > 0 && <p><a className="lnk" href={`/pages/${detail.logbook}/${detail.id}/`} target="_blank" rel="noopener noreferrer">Open the folder in its own tab ↗</a></p>}
+    {artifacts.length > 0 && <Group name="Kept by the chief">{artifacts.map(({ id, url, label, path, at }) => <li key={id}>{url ? <a href={url} target="_blank" rel="noopener noreferrer">{controlsShown(label)} ↗</a> : controlsShown(label)} <span className="muted">{clock(at, now)}</span>{path && <span className="paths">{controlsShown(path)}</span>}</li>)}</Group>}
+    {runs.length > 0 && <Group name="Agents">{runs.map(run => <li key={run.id}><a href={taskLink(detail.key, run.id)}>{cap(agentWord(run.role))} {run.id}</a> <span className="muted">{clock(run.started, now)}{run.status === "failed" && ", failed"}</span></li>)}</Group>}
+    {runs.some(run => run.role === "arena-judge") && <p><a className="lnk" href={readLink(detail.key, "arena")} target="_blank" rel="noopener noreferrer">The scores of the candidates ↗</a></p>}
+    <h3 className="lab">History</h3>
+    {log.length ? <History log={log} now={now} /> : <p className="muted">{blind ? CANNOT_TELL : "Nothing is recorded yet."}</p>}
+    {logMore > 0 && <p className="muted">{plural(logMore, "older event is", "older events are")} not shown.</p>}
+  </div></details>;
+}
+
 function Late({ card, facts, all, hidden, now }) {
-  const { data: detail, problem } = useTask(card.task.key, all.at);
+  const { data: detail, problem } = useAnswer(pathOf("task", card.task.key), all.at);
   if (!detail) return problem ? <p className="muted" role="alert">The board cannot read the rest of this task now. {["gone", "read"].includes(problem) ? "It tries again when the logbook changes." : problem}</p>
-    : <Section label="What it is for"><i className="sk" /><i className="sk" /></Section>;
+    : <Skeleton label="What it is for" />;
   return <>
     {problem && <p className="muted" role="status">The board could not refresh this task. It shows what it read last.</p>}
     <Change detail={detail} />
+    <Files detail={detail} />
     <Purpose detail={detail} blind={hidden("runs")} />
     <Around card={card} facts={facts} detail={detail} />
-    <div className="folds"><Decided decisions={detail.decisions} now={now} /><Cost cost={detail.cost} brief={detail.brief} blind={hidden("runs")} /><a className="fold" href={filesLink(card.task.key)}>Files and history<span aria-hidden="true">›</span></a></div>
+    <div className="folds"><Decided decisions={detail.decisions} now={now} /><Cost cost={detail.cost} brief={detail.brief} blind={hidden("runs")} />{card.task.merge && card.task.refused && <details><summary>What the merge check said</summary><div className="all"><Text text={card.task.merge} /></div></details>}<Everything detail={detail} now={now} blind={hidden("runs", "decisions", "findings", "ledger", "gates")} /></div>
     <Facts task={detail} />
   </>;
 }
@@ -144,20 +154,20 @@ function Facts({ task }) {
 const stepText = ({ task, end, step }) => end ?? (step !== UP_NEXT ? step : task.state === "framed" ? "not started" : task.waits && "waits");
 function saying({ task, end, text, question }, answered) {
   if (answered && !question) return answerState(answered).says;
-  return `${cap(controlsShown(end && !task.moved ? text : task.says))}.${task.merge ? ` ${controlsShown(task.merge)}` : ""}`;
+  return `${cap(controlsShown(end && !task.moved ? text : task.says))}.${task.merge && !task.refused ? ` ${inWords(task.merge)}` : ""}`;
 }
 
 function TaskPanel({ card, facts, all, side, now }) {
-  const { task } = card, project = all.projects.find(item => item.key === task.project), hidden = (...tables) => unseen([project], ...tables), mine = item => item.task?.key === task.key;
+  const { task } = card, release = facts.releaseOf(task), project = all.projects.find(item => item.key === task.project), hidden = (...tables) => unseen([project], ...tables), mine = item => item.task?.key === task.key;
   const marks = { done: " ✓", now: " · now", failed: " · failed" };
   return (
-    <Frame open={task.key} side={side} name={task.name} crumb={<>{controlsShown(project.name)}{task.milestone && <> › <a href={milestoneLink(task.milestone.key)}>{controlsShown(task.milestone.name)}</a></>}</>}>
+    <Frame open={task.key} side={side} name={task.name} crumb={<>{controlsShown(project.name)}{release && <> › <a href={releaseLink(release.key)}>{MARKS.release} {controlsShown(release.name)}</a></>}{task.milestone && <> › <a href={milestoneLink(task.milestone.key)}>{controlsShown(task.milestone.name)}</a></>}</>}>
       <p>{saying(card, all.answered.findLast(mine))}</p>
       {task.moved && <a className="lnk" href={taskLink(task.moved)}>Open the live task</a>}
       {(!card.end || card.end === "done") && <StepBars task={task} step={card.step} look={barLook(card)}>{name => <>{name}{task.parts?.filter(([step]) => step === name).map(([, part, mark]) => <small key={part}>{part}{marks[mark]}</small>)}</>}</StepBars>}
       <TaskTime card={card} />
       <Answers all={all} facts={facts} mine={mine} archived={project.archived} />
-      <Problems facts={facts} about={task.key} />
+      <Problems problems={facts.problemsOf(task.key)} clock={facts.clock} />
       <Archived project={project} />
       {!project.archived && <AtWork card={card} all={all} projectName={project.name} blind={!task.ended && hidden("runs")} now={now} />}
       <Late card={card} facts={facts} all={all} hidden={hidden} now={now} />
@@ -165,28 +175,44 @@ function TaskPanel({ card, facts, all, side, now }) {
   );
 }
 
-function MilestonePanel({ milestone, facts, all, side }) {
-  const [every, setEvery] = useState(false), { key } = milestone, progress = facts.progress(key), { own, total } = progress, project = all.projects.find(item => item.key === milestone.project), mine = item => item.milestone === key;
-  const bars = own.filter(card => !card.end || card.end === "done").sort((a, b) => (b.end === "done") - (a.end === "done")), shown = every ? own : own.slice(0, TASKS);
+const TaskLine = ({ card }) => <li><a className="hp" href={taskLink(card.task.key)}><span>{controlsShown(card.task.name)}</span><span className="lab">{stepText(card)}</span><span className={card.question ? "am" : "muted"}>{controlsShown([says(card), card.quiet].filter(Boolean).join(" · "))}</span></a></li>;
+function MilestonePanel({ open, group, release, facts, all, side }) {
+  const [every, setEvery] = useState(false), { key } = group, progress = facts.progress(key), { own, total } = progress, project = all.projects.find(item => item.key === group.project);
+  const milestones = release ? all.milestones.filter(item => release.milestones.includes(item.key)) : [], tasks = release ? own.filter(({ task }) => release.singles.includes(task.key)) : own, mine = item => [key, ...milestones.map(item => item.key)].includes(item.milestone);
+  const bars = own.filter(card => !card.end || card.end === "done").sort((a, b) => (b.end === "done") - (a.end === "done")), shown = every ? tasks : tasks.slice(0, TASKS), of = release ?? facts.releaseOf({ milestone: { key } });
   return (
-    <Frame open={key} side={side} name={milestone.name} crumb={`${controlsShown(project.name)} › Milestone`}>
-      {milestone.goal ? <Text text={milestone.goal} /> : milestone.goal === null && <p className="muted">The logbook keeps no goal for this milestone.</p>}
+    <Frame open={open} side={side} name={release ? `${MARKS.release} ${group.name}` : group.name} crumb={<>{controlsShown(project.name)}{!release && of && <> › <a href={releaseLink(of.key)}>{MARKS.release} {controlsShown(of.name)}</a></>} › {release ? "Release" : "Milestone"}</>}>
+      {group.goal ? <Text text={group.goal} /> : group.goal === null && <p className="muted">The logbook keeps no goal for this {release ? "release" : "milestone"}.</p>}
       {total > 0 && <span className="bars many" aria-hidden="true">{bars.slice(0, BARS).map(card => <span key={card.task.key}><i className={card.end ?? (card.step === UP_NEXT && !card.question ? undefined : barLook(card))} /></span>)}</span>}
       <p className="muted">{doneText(progress)}</p>
       <Answers all={all} facts={facts} mine={mine} archived={project.archived} />
-      <Problems facts={facts} about={key} />
+      <Problems problems={facts.problemsOf(key)} clock={facts.clock} />
       <Archived project={project} />
-      <Section label="Its tasks"><ul>{shown.map(card => <li key={card.task.key}><a className="hp" href={taskLink(card.task.key)}><span>{controlsShown(card.task.name)}</span><span className="lab">{stepText(card)}</span><span className={card.question ? "am" : "muted"}>{controlsShown([says(card), card.quiet].filter(Boolean).join(" · "))}</span></a></li>)}</ul></Section>
-      {shown.length < own.length && <button type="button" className="kmore" onClick={() => setEvery(true)}>Show {own.length - shown.length} more</button>}
+      {milestones.length > 0 && <Section label="Its milestones"><ul>{milestones.map(item => <li key={item.key}><a className="hp" href={milestoneLink(item.key)}><span>{controlsShown(item.name)}</span><span className="lab">{doneText(facts.progress(item.key))}</span></a></li>)}</ul></Section>}
+      {tasks.length > 0 && <Section label={milestones.length ? "Its other tasks" : "Its tasks"}><ul>{shown.map(card => <TaskLine key={card.task.key} card={card} />)}</ul></Section>}
+      {shown.length < tasks.length && <button type="button" className="kmore" onClick={() => setEvery(true)}>Show {tasks.length - shown.length} more</button>}
     </Frame>
   );
 }
 
-export function Side({ open, beside, facts, all, side, now }) {
-  const key = openedMilestone(open), card = facts.byKey.get(open), [first] = key ? facts.progress(key).own : [], milestone = key && (all.milestones.find(item => item.key === key) ?? (first && { ...first.task.milestone, project: first.task.project }));
-  return <Dialog beside={beside} label="side-h" home="" onClose={side.close}>
-    {card ? <TaskPanel card={card} facts={facts} all={all} side={side} now={now} />
-      : milestone ? <MilestonePanel key={open} milestone={milestone} facts={facts} all={all} side={side} />
-      : <Frame open={open} side={side} name={`This ${key ? "milestone" : "task"} is not on the board`} crumb=""><p className="muted">It may have moved. Find it by its name on the page Work.</p></Frame>}
+function nameOf(open, facts, all) {
+  const { task, thing, run, milestone, release } = opened(open);
+  if (run) return cap(agentWord((all.agents.flatMap(book => book.runs).find(item => item.id === run && item.task.key === task) ?? heldAnswer(pathOf("run", task, run))?.run)?.role ?? `agent ${run}`));
+  if (release) return `${MARKS.release} ${all.releases.find(item => item.key === release)?.name ?? "The release"}`;
+  if (thing) return thing === DESIGN ? "The design" : "The file";
+  return facts.byKey.get(task)?.task.name ?? all.milestones.find(item => item.key === milestone)?.name ?? "The task";
+}
+
+export function Side({ open, beside = false, facts, all, side, now, theme, question }) {
+  const { task: key, thing, run, milestone, release } = opened(open), card = facts.byKey.get(key), from = openedBefore() ?? (question ? null : key), [first] = milestone ? facts.progress(milestone).own : [];
+  const group = milestone ? all.milestones.find(item => item.key === milestone) ?? (first && { ...first.task.milestone, project: first.task.project }) : all.releases.find(item => item.key === release);
+  const up = from ? { name: nameOf(from, facts, all), go: () => side.up(from) } : { name: "The question", go: side.close }, shared = { open, up, card, facts, all, side, now };
+  return <Dialog beside={beside} look={question || isWide(open) ? "wide" : ""} label="side-h" home={question ? "#ask" : ""} onClose={side.close}>
+    {group ? <MilestonePanel key={open} open={open} group={group} release={release && group} facts={facts} all={all} side={side} />
+      : !card ? <Frame open={open} side={side} name={`This ${milestone ? "milestone" : release ? "release" : "task"} is not on the board`} crumb=""><p className="muted">It may have moved. Find it by its name on the page Work.</p></Frame>
+      : run ? <AgentPanel key={open} {...shared} id={run} />
+      : thing === DESIGN ? <DesignPanel key={open} {...shared} archived={all.projects.find(item => item.key === card.task.project)?.archived}>{question}</DesignPanel>
+      : thing ? <FilePanel key={open} {...shared} at={all.at} theme={theme}>{question}</FilePanel>
+      : <TaskPanel card={card} facts={facts} all={all} side={side} now={now} />}
   </Dialog>;
 }

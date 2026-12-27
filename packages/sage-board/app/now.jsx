@@ -1,15 +1,16 @@
-import { CopyButton, CopyCommand, useAccess, useSeen } from "./actions.jsx";
+import { CopyButton, CopyCommand, useAccess } from "./actions.jsx";
 import { listLink, milestoneLink, nowLink, taskLink } from "./address.js";
 import { Ask, SentLine, Unsent, hasPick, subjectOf, unsentOf } from "./answers.jsx";
 import { openPanel } from "./panel.js";
+import { Got, useSeenFrom } from "./results.jsx";
 import { controlsShown } from "./task.jsx";
-import { ago, atLeast, clock, plural } from "./time.js";
+import { ago, atLeast, plural } from "./time.js";
 import { Timeline, useAxis } from "./timeline.jsx";
 import { Asked, Timed } from "./use-model.js";
 import { unseen } from "../../sage-core/board-page.mjs";
 import { CANNOT_TELL, FINISH_FROM, START_PHRASE, UP_NEXT, andOf, finishWords, isDesign, prName, questionText, rangeOf, rangeWords } from "../../sage-core/state-words.mjs";
 
-const ROWS = 8, PROJECTS = 4, GOT = 3, SOON = 2;
+const ROWS = 8, PROJECTS = 4, LATEST = 3, SOON = 2;
 
 function shownRows(rows) {
   const still = rows.filter(row => row.kind === "still"), rest = rows.filter(row => row.kind !== "still");
@@ -121,24 +122,19 @@ function Projects({ projects, all }) {
   );
 }
 
-function Got({ page, all, shown: scope, project, now }) {
-  const seen = useSeen(), texts = new Map(all.got.map(item => [item.key, item.text])), names = new Map(page.projects.map(item => [item.key, item.name]));
-  const shown = page.done.slice(0, GOT), fresh = seen === null ? 0 : page.done.filter(task => Date.parse(task.doneAt) > Date.parse(seen)).length;
-  const row = task => (
-    <li key={task.key}><a href={taskLink(task.key)} data-task={task.key} data-nav><b>{controlsShown(task.name)}</b><time dateTime={task.doneAt}>{clock(task.doneAt, now)}</time>
-      <p>{[!project && names.get(task.project), controlsShown(texts.get(task.key))].filter(Boolean).join(" · ")}</p></a></li>
-  );
+function GotToday({ page: { done, projects }, all, shown, project, now }) {
+  const seen = useSeenFrom(done), names = new Map(project ? [] : projects.map(item => [item.key, item.name]));
   return (
     <section className="nc got" aria-labelledby="got-h" data-part="got">
-      <div className="nh"><h2 id="got-h">What you got today</h2><a className="pill" href={listLink("stats", project)}>all results</a></div>
-      {shown.length ? <ul>{shown.slice(0, fresh).map(row)}{fresh > 0 && fresh < shown.length && <li className="seen">you looked here at {clock(seen, now)}</li>}{shown.slice(fresh).map(row)}</ul> : <p className="muted">{unseen(scope, "decisions") ? CANNOT_TELL : "Nothing yet today."}</p>}
+      <div className="nh"><h2 id="got-h">What you got today</h2><a className="pill" href={listLink("results", project)}>all results</a></div>
+      {done.length ? <Got tasks={done.slice(0, LATEST)} all={all} names={names} seen={seen} now={now} /> : <p className="muted">{unseen(shown, "decisions") ? CANNOT_TELL : "Nothing yet today."}</p>}
     </section>
   );
 }
 
 export function Now({ page, all, rows, project, now }) {
   const shown = all.projects.filter(item => project ? item.key === project : !item.archived);
-  return <div className="nowpage"><Hero page={page} all={all} rows={rows} project={project} /><Work page={page} shown={shown} project={project} /><Next page={page} shown={shown} project={project} /><Projects projects={page.projects} all={all} /><Got page={page} all={all} shown={shown} project={project} now={now} /></div>;
+  return <div className="nowpage"><Hero page={page} all={all} rows={rows} project={project} /><Work page={page} shown={shown} project={project} /><Next page={page} shown={shown} project={project} /><Projects projects={page.projects} all={all} /><GotToday page={page} all={all} shown={shown} project={project} now={now} /></div>;
 }
 
 export function Start({ archived, bar }) {
@@ -164,7 +160,7 @@ const EXAMPLES = {
     { task: { name: "Search filters" }, kind: "moves", step: "Build", text: "45 min to 2.5 h left", finish: { low: 45, high: 150 }, bars: [["Plan", 45, 30], ["Build", 30, null], ["Lead", 45, null]] },
   ] },
   needs: { title: "Needs you", text: "Can a viewer copy a shared list into their own lists?", more: "When a task needs a decision, it asks you here. You answer with one click." },
-  agents: { title: "Agents at work", rows: [["Faster search", "implementer, 18 min"], ["Price labels", "code-reviewer, 6 min"]] },
+  agents: { title: "Agents at work", rows: [["Faster search", "Builder, 18 min"], ["Price labels", "Code reviewer, 6 min"]] },
   results: { title: "What you got today", rows: [["Order emails", "Buyers get one email for each order."], ["Dark mode", "The app follows the setting of the phone."]] },
 };
 function Example({ name }) {
