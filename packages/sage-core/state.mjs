@@ -21,7 +21,7 @@ import { ROLES, ROLE_PRINCIPLES } from "./roles.mjs";
 import { guideFiles } from "./guides.mjs";
 import { CANDIDATES, TEAM, WRITERS, article } from "./role-policy.mjs";
 import { BREAKS, COMMIT_EMAIL, COMMIT_NAME, FINDING_CLASSES, HIDDEN, HOLD_GATE, HOLD_OPTIONS, LINE, MAX_AGENTS, PRIORITIES, PRIORITY_SCALE, ROUND_CEILING, START_SAGE_MODE, TABLES as PLAIN_TABLES, TASK_ADDED, TASK_KINDS, asksHold, boardAnswer, breakdownLine, countOf, findingMoveOf, gateDigest, heldByRound, nameProblem, optionsOf, proposalOf } from "./logbook-fields.mjs";
-import { BREAKDOWN, ENDED, GATE_ID, MET, MILESTONE_ID, OUTSIDE_MERGE, TASK_ID, breakdownGate, renameRows, renamedIds, byIds, dead, droppedBy, endedOutside, gateLines, lostClause, mergedOutside, milestoneState, milestoneWordOf, progressOf, progressText, releaseKey, releaseNameProblem, releasesOf, shownGraph, shownMilestoneState, shownWaits, unmetWaits, waitGraph, waitWords, waitsOf, waitsWithState } from "./milestone-rules.mjs";
+import { BREAKDOWN, ENDED, GATE_ID, MET, MILESTONE_ID, OUTSIDE_MERGE, TASK_ID, breakdownGate, renameRows, renamedIds, byIds, dead, droppedBy, endedOutside, gateLines, lostClause, milestoneState, milestoneWordOf, progressOf, progressText, releaseKey, releaseNameProblem, releasesOf, shownGraph, shownMilestoneState, shownWaits, unmetWaits, waitGraph, waitWords, waitsOf, waitsWithState } from "./milestone-rules.mjs";
 import { FILES_MAX, FILE_PATH_MAX_BYTES, OBSERVATIONS_MAX_BYTES, OBSERVATION_DATA_MAX_BYTES, validateObservation, validateObservations } from "./observations.mjs";
 import { pushedBranches } from "./push-policy.mjs";
 import { MOVES, PLAN_MAX, checkoutGone, checkoutLine, createSharedRoot, githubRemote, sharedRoot, unreadableFolder } from "./shared-root.mjs";
@@ -2582,19 +2582,19 @@ function githubMerge(dir, project, before, id, changes, facts, env) {
   if (!pull.merged && pull.state === "open") no(`GitHub shows PR ${task.pr} as open`, "Record the merge after GitHub shows it.");
   if (!pull.merged) no(`GitHub shows PR ${task.pr} as closed without a merge`, `If another pull request brought the change in, give its number: ${again} pr=<n>.`);
   if (pull.base !== pull.main) no(`GitHub shows PR ${task.pr} as merged into ${visible(pull.base)}, not into the default branch ${visible(pull.main)}`, `When another pull request brings the change into ${visible(pull.main)}, give its number: ${again} pr=<n>.`);
+  const live = plan.runs.filter((r) => r.task === id && LIVE.includes(r.status)).map((r) => `${r.id} (${r.role}${r.status === "queued" ? ", queued" : ""})`);
+  if (live.length) no(`${live.join(" and ")} still ${live.length === 1 ? "works" : "work"} on it`, `Wait for the end of ${live.length === 1 ? "that run" : "those runs"}, then run it again: ${again}.`);
   const n = logbookView(project, env).cleanCycles(id, pull.head);
   const why = `PR ${task.pr} was merged on GitHub by ${pull.by ? cell(pull.by) : "an account that GitHub does not name"} at ${pull.merged}, as merge commit ${pull.commit} of head ${pull.head}. ${id} was ${from}, and ${n === null ? "its route needs no review of that head" : `sage has ${n} clean cycle${n === 1 ? "" : "s"} for that head`}.`;
   let walk;
   try { walk = planTaskChanges(before, id, changes, now(), facts); } catch (error) { if (!(error instanceof Refusal)) throw error; }
-  if (walk?.landed === pull.head) {
+  if (walk?.landed === pull.head && (n === null || n >= cyclesFor(was, config(env, dir)))) {
     walk.decisions.findLast((d) => d.task === id && d.decision === "state merged").why = why;
     return { ...walk, pull };
   }
-  const live = plan.runs.filter((r) => r.task === id && LIVE.includes(r.status)).map((r) => `${r.id} (${r.role}${r.status === "queued" ? ", queued" : ""})`);
-  if (live.length) no(`${live.join(" and ")} still ${live.length === 1 ? "works" : "work"} on it`, `Wait for the end of ${live.length === 1 ? "that run" : "those runs"}, then run it again: ${again}.`);
   Object.assign(task, { state: "merged", hold: "", keys: "" });
   const row = { at: now(), task: id, decision: "state merged", why: `${OUTSIDE_MERGE}${why} Sage did not check this merge.` };
-  if (!plan.decisions.some((d) => mergedOutside(d, id))) plan.decisions.push(row);
+  if (before.decisions.findLast((d) => d.task === id && d.decision.startsWith("state "))?.why !== row.why) plan.decisions.push(row);
   const asked = facts.gates.filter((g) => g.task === id && !g.answer && !pendingOf(g) && endedOutside(g, task, [row])).map((g) => g.id);
   const open = blockingOf(facts.findings, id), medium = open.find((f) => f.severity === "medium");
   plan.note += ` · ${row.why}${asked.length ? ` · no longer asked, and kept as not answered: ${asked.join(", ")}` : ""}${open.length ? ` · still open: ${open.map((f) => `${f.key} (${f.severity})`).join(", ")}` : ""}`

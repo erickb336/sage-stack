@@ -9,6 +9,7 @@ import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
 import { boardOverview, taskPanel } from "../packages/sage-core/board-overview.mjs";
 import * as claude from "../plugins/sage/skills/sage/sage.mjs";
 import { tool as codex } from "../plugins/sage-codex/skills/sage/sage.mjs";
+import { readerPage, readerUrl } from "../packages/sage-board/reader.mjs";
 import { editTable } from "./fixtures/logbook-edit.mjs";
 import { QUESTION } from "./fixtures/question-message.mjs";
 import { backedSage } from "./verdict-backing.mjs";
@@ -28,7 +29,7 @@ else if (fs.existsSync(file)) console.log(fs.readFileSync(file, "utf8"));
 else { console.error("gh: Not Found (HTTP 404)"); process.exit(1); }
 `, { mode: 0o755 });
   writeFileSync(calls, "");
-  const env = { ...process.env, PATH: `${fakes}:${process.env.PATH}`, HOME: join(base, "home"), SAGE_HOME: join(base, "sage"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), SAGE_WORKTREES: join(base, "worktrees"), SAGE_TEST_PIDS: "{}" };
+  const env = { ...process.env, PATH: `${fakes}:${process.env.PATH}`, HOME: join(base, "home"), SAGE_HOME: join(base, "sage"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), SAGE_WORKTREES: join(base, "worktrees"), SAGE_TEST_PIDS: "{}", SAGE_GH_READ_MS: "60000" };
   const project = gitRepo(join(base, "project"));
   if (remote) execFileSync("git", ["-C", project, "remote", "add", "origin", remote]);
   const as = backedSage(tool, project, env), dir = as("init").replace(/^\S+ /, "");
@@ -100,6 +101,21 @@ test("T710: a head that passed each of sage's checks walks to merged as before, 
   assert.deepEqual(w.history(ids[1]), [outside(ids[1], "verifying", "0 clean cycles", other)]);
 });
 
+test("T710: a head that passed its checks still waits for the agent that works on the task, and a head with 1 of its 2 cycles is a merge outside sage", (t) => {
+  const w = world(t), checked = (more) => {
+    const id = w.task("verifying", more);
+    for (const kind of ["checks-pass", "review-clean", "qa-pass"]) w.as("verdict", id, "--sha", HEAD, "--kind", kind, "--cycle", "1", "--pr", "7");
+    return id;
+  };
+  w.pull(7);
+  const busy = checked({ branch: "sage/t1" }), run = w.as("run", "add", busy, "--role", "qa").split(" ")[0];
+  assert.match(w.refused("task", busy, "set", "state=merged"), new RegExp(`^${busy} stays verifying: ${run} \\(qa\\) still works on it\\. `));
+  const half = checked({ branch: "sage/t2" }), gate = ask(w, half);
+  editTable(w.dir, "tasks", (all) => all.map((row) => (row.id === half ? { ...row, state: "verifying", risk: "data" } : row)));
+  assert.match(w.as("task", half, "set", "state=merged"), new RegExp(` · no longer asked, and kept as not answered: ${gate}`));
+  assert.deepEqual(w.history(half), [outside(half, "verifying", "1 clean cycle")]);
+});
+
 test("T710: each other answer refuses with the next step, and the logbook stays as it was", (t) => {
   const w = world(t);
   for (const id of [w.task("reviewing"), w.task("abandoned")]) {
@@ -158,9 +174,13 @@ test("T710: the task's open question asks nobody after the record and stays not 
   assert.match(w.as("status"), /^gates +0 open$/m);
   assert.deepEqual(claude.ownGates(w.project, {}, w.env).open, []);
   assert.deepEqual(taskPanel(w.board(), `claude/sample-abc123/${id}`).decisions.map(({ id, answer, pending, waits }) => ({ id, answer, pending, waits })), [{ id: gate, answer: null, pending: null, waits: false }]);
+  const page = (gateId) => readerPage({ model: w.board(), configured: [], url: readerUrl(`claude/sample-abc123/${id}`, "question", gateId), origin: "http://127.0.0.1:5000", render: String }).rest;
+  assert.match(page(gate), /Not answered, and no longer asked\./);
+  assert.doesNotMatch(page(gate), /Answer on the board/);
   const later = ask(w, id);
   editTable(w.dir, "gates", (all) => all.map((row) => (row.id === later ? { ...row, at: "2099-01-01T00:00:00Z" } : row)));
   assert.deepEqual(needs(), [later]);
+  assert.match(page(later), /Answer on the board/);
 });
 
 test("T710: the open findings stay open, and the answer names them with the command that moves one, which then works", (t) => {
@@ -219,4 +239,8 @@ test("T710: a record that stopped after its history line ends with one line, and
   assert.deepEqual(boardOverview(w.board()).needs.map((need) => need.gate), [gate]);
   w.as("task", id, "set", "state=merged");
   assert.deepEqual([w.state(id), w.history(id).length], ["merged", 1]);
+  w.as("task", id, "set", "state=abandoned", "--why", "the wrong pull request");
+  w.pull(8);
+  w.as("task", id, "set", "state=merged", "pr=8");
+  assert.match(w.history(id)[1], /^Merged outside sage: PR 8 was merged on GitHub .* was abandoned, /, "a later record has its own line");
 });
