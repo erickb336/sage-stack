@@ -92,3 +92,11 @@ test("T1439: the shared test setup refuses a child env whose HOME is the home th
   assert.deepEqual(run.stdout.trim().split("\n").map((line) => /^a test reached the real home folder: spawnSync\(\) with an env whose HOME is the real home at file:.*\[eval1\]:\d+:\d+\. Give that env a scratch HOME\.$/.test(line)), [true, true], run.stdout);
   assert.match(run.stderr, /^A test reached the real home folder \(T944, T969\)\. Give each env a scratch HOME:\nat file:.*\[eval1\]/);
 });
+
+test("T1445: a test process that loads the shared test setup and reaches a guarded port also fails at its exit with one line for the try", async (t) => {
+  const { dir, port, accepted } = await guarded(t);
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", `import ${JSON.stringify(SETUP)};\nawait fetch("http://127.0.0.1:${port}/").catch(() => {});`], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: dir, SAGE_TEST_GUARDED_PORTS: String(port), [LOG]: "" } });
+  assert.equal(run.status, 1, run.stderr);
+  assert.equal(run.stderr.match(new RegExp(`^- process \\d+ connects to port ${port}: `, "gm"))?.length, 1, run.stderr);
+  assert.deepEqual(accepted, []);
+});

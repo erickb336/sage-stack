@@ -25,9 +25,11 @@ test("T1445: npm run check names each test file whose first import is not the te
     "wrong-helper.test.mjs": 'import "./fixtures/late-helper.mjs";\n',
     "wrong-circle.test.mjs": 'import "./fixtures/circle.mjs";\n',
     "wrong-browser.test.mjs": 'import test from "node:test";\n',
+    "right-mark.test.mjs": '\uFEFFimport "./test-env.mjs";\n',
     "right-plain.test.mjs": '// a comment\nimport "./test-env.mjs";\nimport test from "node:test";\ntest("a", () => {});\n',
     "right-names.test.mjs": "import {\n  tempDir,\n} from './test-env.mjs';\nimport test from 'node:test';\ntest('a', () => { tempDir('a-'); });\n",
     "right-helper.test.mjs": 'import "./fixtures/setup-helper.mjs";\nimport "node:test";\n',
+    "broken.test.mjs": 'import "./test-env.mjs";\nconst a = "unterminated\n',
     "fixtures/setup-helper.mjs": 'export * from "../test-env.mjs";\nimport "node:os";\n',
     "fixtures/late-helper.mjs": 'import "node:os";\nimport "../test-env.mjs";\n',
     "fixtures/circle.mjs": 'import "./circle.mjs";\nimport "../test-env.mjs";\n',
@@ -38,6 +40,7 @@ test("T1445: npm run check names each test file whose first import is not the te
   assert.equal(run.status, 1, run.stdout);
   const line = (name) => `✗ scripts/${name}: the test setup is not its first import, so this test can reach your real home folder and settings; put this line above every other import: import "./test-env.mjs";`;
   assert.deepEqual(run.stderr.split("\n").filter((text) => text.includes("the test setup")).sort(), Object.keys(files).filter((name) => name.startsWith("wrong-")).map(line).sort());
+  assert.match(run.stderr, /^✗ scripts\/broken\.test\.mjs: its imports cannot be read, so fix its syntax first: Parse error .*broken\.test\.mjs:2:\d+$/m);
 });
 
 function standIn(t) {

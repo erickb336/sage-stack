@@ -1,9 +1,10 @@
 const LEAKS = /^(?:SAGE_|GIT_|GH_(?!CONFIG_DIR$)|GITHUB_|CLAUDE_|AGENT_KIT_|FAKE_GH_|CODEX_HOME$|XDG_CONFIG_HOME$)/;
-for (const name of Object.keys(process.env)) if (LEAKS.test(name)) delete process.env[name];
+for (const name of Object.keys(process.env)) if (LEAKS.test(name) && name !== LOG) delete process.env[name];
 import { mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
-import { createRequire, syncBuiltinESMExports } from "node:module";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { LOG, withGuard } from "./fixtures/owner-board-guard.mjs";
 process.env.TMPDIR = realpathSync(tmpdir());
 const startHome = process.env.HOME;
 if (startHome && !process.env.PLAYWRIGHT_BROWSERS_PATH && process.platform !== "win32") process.env.PLAYWRIGHT_BROWSERS_PATH = join(process.platform === "darwin" ? join(startHome, "Library", "Caches") : process.env.XDG_CACHE_HOME || join(startHome, ".cache"), "ms-playwright");
@@ -18,7 +19,6 @@ process.env.GIT_CONFIG_NOSYSTEM = "1";
 process.env.GIT_ALLOW_PROTOCOL = "file";
 
 process.env.SAGE_TEST_MACHINE_ID = "test-machine";
-const { LOG, withGuard } = createRequire(import.meta.url)("./fixtures/owner-board-guard.mjs");
 process.env.NODE_OPTIONS = withGuard(process.env.NODE_OPTIONS);
 
 import os from "node:os";
