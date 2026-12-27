@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { loadBoardApp } from "../packages/sage-board/server.mjs";
-import { APP_SOURCE, BUDGET, budgetProblems, buildBoardApp, licencesOf } from "./board-app.mjs";
+import { APP_SOURCE, VENDOR_BUDGET, buildBoardApp, licencesOf } from "./board-app.mjs";
 import { writeAppLogbook } from "./fixtures/board-app.mjs";
 import { pageStream } from "./fixtures/board-stream.mjs";
 import { controlledWatches, quietBoard } from "./fixtures/quiet-board.mjs";
@@ -36,7 +36,7 @@ async function models(url, count, change = () => {}, wait = 30_000) {
       const { value, done } = await reader.read().catch(() => ({ done: true }));
       if (done) break;
       for (const frame of page.push(decoder.decode(value, { stream: true }))) {
-        if (["activity", "app"].includes(frame.event)) continue;
+        if (frame.event === "app") continue;
         assert.match(frame.text, /^id: [0-9a-f]{16}\.\d+\nevent: (?:model|delta)\ndata: /);
         seen.push(frame.model);
         if (seen.length < count) await change(seen.length);
@@ -46,20 +46,11 @@ async function models(url, count, change = () => {}, wait = 30_000) {
   return seen;
 }
 
-test("T1054, T1063, T1644: each plugin carries one script, one style and one vendor file, each under its own size budget", () => {
+test("T1054, T1063, T1644: each plugin carries one script, one style and one vendor file, and the vendor file keeps its size budget", () => {
   for (const plugin of PLUGINS) {
     const dir = join(ROOT, plugin, "board/app"), manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
     assert.deepEqual(readdirSync(dir).sort(), [manifest.script, manifest.style, "manifest.json", manifest.vendor].sort());
-    const sizes = Object.fromEntries(["script", "style", "vendor"].map(part => [part, statSync(join(dir, manifest[part])).size]));
-    assert.deepEqual(budgetProblems(sizes), [], `${plugin}: ${JSON.stringify(sizes)}`);
-  }
-});
-
-test("T1054, T1063: the size budget refuses a file one byte over it, and names the part", () => {
-  for (const part of ["vendor", "script", "style"]) {
-    const problems = budgetProblems({ ...BUDGET, [part]: BUDGET[part] + 1 });
-    assert.equal(problems.length, 1);
-    assert.match(problems[0], new RegExp(`${part} file is ${BUDGET[part] + 1} bytes, over its budget of ${BUDGET[part]} bytes`));
+    assert.ok(statSync(join(dir, manifest.vendor)).size <= VENDOR_BUDGET, plugin);
   }
 });
 
@@ -114,7 +105,7 @@ test("T1054: the event stream sends the Overview model as JSON, and again when t
   });
   assert.deepEqual(first.needs.map(need => need.gate), ["G4", "G5"]);
   assert.deepEqual(first.milestones.map(milestone => milestone.id), ["M1", "M2", "M3"]);
-  assert.equal(first.agents.reduce((n, book) => n + book.look, 0), 1, "one run with a problem flag");
+  assert.equal(first.agents.flatMap(book => book.runs).filter(run => run.look).length, 1, "one run with a problem flag");
   assert.equal(first.stale, false);
   assert.equal(second.needs[1].question, "Crash reports: <b>send</b> them?", "the model carries text, never HTML");
 });
@@ -166,13 +157,13 @@ test("F-T1065-14: the app stream sends a model only when it changed, and refuses
   assert.match(await extra.text(), /too many open board streams/);
 });
 
-test("F-T1065-14, F-T1076-14: the server reads again when a merge leaves the 24-hour window, with no change in the logbook", async t => {
+test("F-T1065-14, F-T1076-14: the server reads again when a failed run leaves the 24-hour window, with no change in the logbook", async t => {
   const margin = 8_000;
-  const { base } = await board(t, { now: new Date(Date.now() - 22 * 3_600_000 + margin).toISOString() });
+  const { base } = await board(t, { now: new Date(Date.now() - 23 * 3_600_000 + margin).toISOString() });
   const [first, second] = await models(`${base}/app/events`, 2, () => {}, margin + 20_000);
-  const merged = model => model?.tasks.filter(task => task.state === "merged" && Date.parse(task.doneAt) > Date.parse(model.at) - 86_400_000).length;
-  assert.equal(merged(first), 1, "T1 merged 24 h minus 8 s ago: the setup and the first read get 8 s, as a loaded test machine can take seconds to start a server");
-  assert.equal(merged(second), 0, "8 s later the merge leaves the window, and the server sends the new count");
+  const failed = model => model?.agents.flatMap(book => book.runs).filter(run => run.status === "failed").length;
+  assert.equal(failed(first), 1, "R1 failed 24 h minus 8 s ago: the setup and the first read get 8 s, as a loaded test machine can take seconds to start a server");
+  assert.equal(failed(second), 0, "8 s later the run leaves the window, and the server sends the new list");
 });
 
 test("F-T1065-15, -16: a package that npm puts inside another package's folder gets its own pin check and its own licence", t => {

@@ -1,12 +1,12 @@
 export function countRowRenders() {
-  const FUNCTION = 0, SIMPLE_MEMO = 15, HOST = 5, IDS = ["data-run", "data-need", "data-answered", "data-milestone", "data-task", "data-project"];
+  const FUNCTION = 0, SIMPLE_MEMO = 15, HOST = 5, IDS = ["data-run", "data-need", "data-answered", "data-milestone", "data-task", "data-guide", "data-project"];
   const last = new WeakMap();
   window.boardCommits = [];
   window.boardRecords = new Map();
   const idOf = node => {
     if (!(node instanceof Element)) return null;
     const own = IDS.find(name => node.hasAttribute(name));
-    if (own) return `${own.slice(5)} ${node.getAttribute(own)}${own === "data-run" ? ` ${node.getAttribute("data-task")}` : ""}`;
+    if (own) return `${own.slice(5)} ${node.getAttribute(own)}${own === "data-run" && node.hasAttribute("data-task") ? ` ${node.getAttribute("data-task")}` : ""}`;
     const link = node.tagName === "LI" ? node.querySelector(":scope > a[data-task]") : null;
     return link ? `task ${link.getAttribute("data-task")}` : null;
   };

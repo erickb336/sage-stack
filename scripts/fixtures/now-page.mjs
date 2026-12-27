@@ -21,14 +21,14 @@ before(async () => { browser = await chromium.launch(); });
 after(async () => { await browser?.close(); });
 
 export const DAMAGED = "not a header\n", OVER_LIMIT = Buffer.alloc(READ_LIMIT.file + 1, "x");
-export async function board(t, state, { writes = true, damage, as = DAMAGED, edit } = {}) {
+export async function board(t, state, { writes = true, damage, as = DAMAGED, edit, guidesRoot } = {}) {
   const dir = tempDir("sage-board-now-", t), logbooks = join(dir, "logbooks"), old = join(dir, "old"), saved = process.env.SAGE_WORKTREES, now = new Date(new Date().setHours(12, 0, 0, 0));
   process.env.SAGE_WORKTREES = join(dir, "worktrees");
   const stateDir = join(dir, "state");
   if (state === "large") writeLargeLogbooks(logbooks, now.toISOString()); else if (state === "moved") writeMovedState(logbooks, old, now.toISOString()); else writeNowState(logbooks, now.toISOString(), state);
   edit?.(logbooks);
   if (damage) writeFileSync(join(logbooks, damage), as);
-  const server = quietBoard({ sources: [...state === "moved" ? [{ id: "claude", path: old, label: "Claude", provider: "claude" }] : [], { id: "shared", path: logbooks, label: "Shared" }], port: await boardCommandPort(), app: APP, clock: () => now.toISOString(), ...writes && { stateDir, pairCommand: "node /sample/board/cli.mjs board --pair" } }, { create: createBoardServer });
+  const server = quietBoard({ sources: [...state === "moved" ? [{ id: "claude", path: old, label: "Claude", provider: "claude" }] : [], { id: "shared", path: logbooks, label: "Shared" }], port: await boardCommandPort(), app: APP, ...guidesRoot !== undefined && { guidesRoot }, clock: () => now.toISOString(), ...writes && { stateDir, pairCommand: "node /sample/board/cli.mjs board --pair" } }, { create: createBoardServer });
   const { port } = await server.start();
   await server.ready();
   t.after(async () => { await server.close(); if (saved === undefined) delete process.env.SAGE_WORKTREES; else process.env.SAGE_WORKTREES = saved; });
@@ -40,8 +40,8 @@ export async function open(t, { origin, now }, { hash = "", width = 1440, height
   t.after(() => context.close());
   await context.route("**/*", route => /^http:\/\/127\.0\.0\.1:\d+\//.test(route.request().url()) ? route.continue() : route.abort());
   if (hold) await context.route(`${origin}/app/events`, () => {});
-  await context.addInitScript(value => location.protocol === "http:" && localStorage.setItem("board-theme", value), theme);
-  if (seen) await context.addInitScript(at => localStorage.setItem("board-seen", at), new Date(now - seen * 3_600_000).toISOString());
+  await context.addInitScript(value => origin !== "null" && localStorage.setItem("board-theme", value), theme);
+  if (seen) await context.addInitScript(at => origin !== "null" && localStorage.setItem("board-seen", at), new Date(now - seen * 3_600_000).toISOString());
   await context.addInitScript(countRowRenders);
   await context.addInitScript(() => {
     let every = window.setInterval;

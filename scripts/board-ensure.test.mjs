@@ -771,7 +771,7 @@ test("F-T216-13, T1079: the server writes board.pid and board.port as new files,
     assert.equal(readFileSync(pidFile, "utf8"), `${process.pid}\n`);
     assert.equal(readFileSync(second, "utf8"), "more sample text\n");
     assert.equal(readFileSync(portPath, "utf8"), `${port}\n`);
-    assert.deepEqual(readdirSync(dirname(config)).sort(), ["board.json", "board.pid", "board.port"], "no temporary file is left");
+    assert.deepEqual(readdirSync(dirname(config)).sort(), ["board.json", "board.pid", "board.port", "state"], "no temporary file is left");
   } finally { await server.close(); }
   assert.equal(existsSync(pidFile), false);
   assert.equal(readFileSync(portPath, "utf8"), `${port}\n`, "the port stays for the Page links when the board stops");

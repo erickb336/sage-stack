@@ -36,9 +36,9 @@ export function selectRow(row, came = false) {
   if (came) row.classList.add("came");
 }
 
-export function useKeys(up, side) {
+export function useKeys(side) {
   const now = useRef({ g: 0 });
-  now.current.up = up; now.current.side = side;
+  now.current.side = side;
   useEffect(() => {
     const press = event => {
       const { key } = event, mod = MAC ? event.metaKey : event.ctrlKey;
@@ -65,7 +65,6 @@ export function useKeys(up, side) {
         const all = rows(), i = all.indexOf(row);
         return selectRow(all[i < 0 ? (step === 1 ? 0 : all.length - 1) : Math.max(0, Math.min(all.length - 1, i + step))]);
       }
-      if (key === "u" && now.current.up) { location.hash = now.current.up; return; }
       if (row && (key === "o" || (key === "Enter" && !document.activeElement.matches("a, button")))) { event.preventDefault(); return (row.matches("a, button") ? row : row.querySelector("a"))?.click(); }
       choose(row ?? (open || !/^[1-3]$/.test(key) ? null : atQuestion()));
     };

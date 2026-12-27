@@ -105,7 +105,8 @@ test("F-T1631-56, F-T1631-63: for each mix of started tasks, the counts, the sen
       assert.equal(chat, `All is well: ${moving ? `Nothing needs you. ${agents + 1} agents work on ${moving + 1} tasks in 2 projects.` : "Sample notes: 1 agent works on Search filters. Nothing needs you."}`, mix);
     }
     await page.goto(`${f.origin}/app/#agents`);
-    assert.equal(await page.locator("[data-count=agents] .n").textContent(), `${agents + 1}${count ? "" : "+"} of 40`, mix);
+    await page.locator(".agentspage").waitFor();
+    assert.equal(await page.locator(".acards [data-run]:has(.lab:not(:empty))").filter({ hasNotText: "! failed" }).count(), agents + 1, mix);
     await page.context().close();
   }
 });
@@ -127,11 +128,11 @@ test("F-T1631-56, F-T1631-63: before an answer, just after it and after its Undo
   }
 });
 
-const FILTER = `?project=${NOTES}`, TASK = key(NOTES, "T1");
-const ADDRESSES = { Now: `#now?p=${NOTES}`, "Needs you": `#needs${FILTER}`, Work: `#work?p=${NOTES}`, "The list": `#work?view=list&p=${NOTES}`, Agents: `#agents${FILTER}`, Results: `#stats${FILTER}`, Task: `#work?p=${NOTES}&open=${q(TASK)}`, "Its files": `#task?key=${q(TASK)}&tab=artifacts`, Run: `#run?key=${q(TASK)}&run=R1` };
+const FILTER = `?p=${NOTES}`, TASK = key(NOTES, "T1");
+const ADDRESSES = { Now: `#now${FILTER}`, "Needs you": `#needs${FILTER}`, Work: `#work${FILTER}`, "The list": `#work?view=list&p=${NOTES}`, Agents: `#agents${FILTER}`, Results: `#results${FILTER}`, Task: `#work?p=${NOTES}&open=${q(TASK)}`, "Its design": `#work?p=${NOTES}&open=${q(`${TASK}/design`)}`, Agent: `#work?p=${NOTES}&open=${q(`${TASK}/R1`)}` };
 const FALSE_WITHOUT = {
   decisions: /Nothing yet today|Sample notes\n[^\n]*done today|\b0\s+pull requests merged/i,
-  runs: /No agent is running|No agent works|\b0 of \d+|This run is not in|No agent has run|(?:Artifacts|Log|Reports ·) 0|Brief · none|\b0 h\b|\b0 runs/i,
+  runs: /No agent is running|No agent works|\b0 of \d+|has no agent|No agent has run|(?:Artifacts|Log|Reports ·) 0|Brief · none|\b0 h\b|\b0 runs/i,
   gates: /Nothing needs you|No question was asked|Decisions 0|\b0\s+need you/i,
   findings: /\b0 open(?! PR)/i,
   ledger: /\b0 of \d+ clean|CI (?:passes|fails)|\b0 of \d+ review/i,
@@ -145,12 +146,12 @@ for (const [how, as, tables] of [["damaged", DAMAGED, Object.keys(LEFT_OUT)], ["
   for (const table of tables) {
     const f = await board(t, "calm", { damage: join(NOTES, `${table}.tsv`), as }), page = await open(t, f);
     for (const [name, hash] of Object.entries(ADDRESSES)) {
-      if (table === "tasks" && ["Task", "Its files", "Run"].includes(name)) continue;
+      if (table === "tasks" && ["Task", "Its design", "Agent"].includes(name)) continue;
       const at = `${name} without ${table}`;
       await page.goto("about:blank");
       await page.goto(`${f.origin}/app/${hash}`);
       await page.locator(".banner").waitFor();
-      await page.locator("[aria-busy], .loading, .about-skel").first().waitFor({ state: "detached" });
+      await page.locator("[aria-busy], .loading, .sk").first().waitFor({ state: "detached" });
       assert.deepEqual(await page.locator(".banner p").allInnerTexts(), [`The board cannot read all of Sample notes. This page leaves out ${LEFT_OUT[table]}.`], at);
       assert.equal(await page.locator("[role=alert]").count(), 1, `${at}: one place`);
       const wrong = FALSE_WITHOUT[table].exec((await page.locator("main, .side").allInnerTexts()).join("\n"));
@@ -164,13 +165,18 @@ for (const [how, as, tables] of [["damaged", DAMAGED, Object.keys(LEFT_OUT)], ["
   assert.deepEqual(said, []);
 });
 
-test("T1125: What you got says where you looked last in this browser; a first visit has no such line, and a visit that ends keeps its time here only", async t => {
+test("T1125: What you got says where you looked last in this browser; a first visit has no such line, and a visit to Results keeps its time here only", async t => {
   const f = await board(t, "question"), first = await open(t, f), posts = [];
   first.on("request", request => { if (request.method() === "POST") posts.push(request.url()); });
   await first.locator("[data-part=got] li").first().waitFor();
   assert.equal(await first.locator(".seen").count(), 0);
   await first.reload();
   await first.locator("[data-part=got] li").first().waitFor();
+  assert.equal(await first.evaluate(() => localStorage.getItem("board-seen")), null, "a look at Now alone does not move the line");
+  await first.locator(".nav [data-bar=results]").click();
+  await first.locator(".resultspage").waitFor();
+  await first.reload();
+  await first.locator(".resultspage").waitFor();
   assert.ok(await first.evaluate(() => localStorage.getItem("board-seen")));
   assert.deepEqual(posts, []);
   const later = await open(t, f, { seen: 0.6 });
@@ -189,8 +195,8 @@ test("T1631 addresses: each old address of the board opens its page", async t =>
   const f = await board(t, "question"), page = await open(t, f), t1 = key(SHOP, "T1");
   const table = [
     ["", "#now", "now"], ["#overview", "#now", "now"], ["#project=sample-shop", "#now?p=sample-shop", "now"], [`#project?key=${SHOP}`, `#now?p=${SHOP}`, "now"], [`#overview?project=${SHOP}`, `#now?p=${SHOP}`, "now"],
-    [`#tasks?task=${q(t1)}`, `#work?view=list&open=${q(t1)}`, "work"], [`#tasks?project=${SHOP}`, `#work?view=list&p=${SHOP}`, "work"], ["#pull-requests", "#work?view=list", "work"], ["#agents", "#agents", "agents"], [`#stats?show=${SHOP}`, `#stats?project=${SHOP}`, "results"],
-    [`#question?key=${q(key(SHOP, "G1"))}`, `#needs?q=${q(key(SHOP, "G1"))}`, "needs"], [`#question?key=${q(key(SHOP, "G1"))}&open=${q("T1/plan.md")}`, `#needs?q=${q(key(SHOP, "G1"))}&file=${q("T1/plan.md")}`, "needs"], [`#needs?p=${NOTES}&q=${q(key(NOTES, "G1"))}`, `#needs?p=${NOTES}&q=${q(key(NOTES, "G1"))}`, "needs"], [`#task?key=${q(t1)}`, `#work?open=${q(t1)}`, "work"], [`#run?key=${q(t1)}&run=R1`, `#run?key=${q(t1)}&run=R1`, "work"], [`#milestone?project=${SHOP}`, `#work?view=list&p=${SHOP}`, "work"], ["#not-a-page", "#now", "now"], ["#constructor", "#now", "now"],
+    [`#tasks?task=${q(t1)}`, `#work?view=list&open=${q(t1)}`, "work"], [`#tasks?project=${SHOP}`, `#work?view=list&p=${SHOP}`, "work"], ["#pull-requests", "#work?view=list", "work"], ["#agents", "#agents", "agents"], [`#stats?show=${SHOP}`, `#results?p=${SHOP}`, "results"], [`#stats?project=${SHOP}`, `#results?p=${SHOP}`, "results"], ["#stats", "#results", "results"], [`#agents?project=${SHOP}`, `#agents?p=${SHOP}`, "agents"],
+    [`#question?key=${q(key(SHOP, "G1"))}`, `#needs?q=${q(key(SHOP, "G1"))}`, "needs"], [`#question?key=${q(key(SHOP, "G1"))}&open=${q("T1/plan.md")}`, `#needs?q=${q(key(SHOP, "G1"))}&open=${q(key(SHOP, "T1/plan.md"))}`, "needs"], [`#needs?p=${NOTES}&q=${q(key(NOTES, "G1"))}`, `#needs?p=${NOTES}&q=${q(key(NOTES, "G1"))}`, "needs"], [`#task?key=${q(t1)}`, `#work?open=${q(t1)}`, "work"], [`#run?key=${q(t1)}&run=R1`, `#work?open=${q(`${t1}/R1`)}`, "work"], [`#milestone?project=${SHOP}`, `#work?view=list&p=${SHOP}`, "work"], ["#not-a-page", "#now", "now"], ["#constructor", "#now", "now"],
   ], got = [];
   for (const [from, , bar] of table) {
     await page.goto("about:blank");
@@ -213,9 +219,9 @@ test("T1631 bar and filter: the filter follows you from page to page, Needs you 
   await page.locator(".pills a", { hasText: "List" }).click();
   await page.waitForFunction(project => location.hash === `#work?view=list&p=${project}`, NOTES);
   await page.locator(".nav [data-bar=results]").click();
-  await page.waitForFunction(project => location.hash === `#stats?project=${project}`, NOTES);
+  await page.waitForFunction(project => location.hash === `#results?p=${project}`, NOTES);
   await page.locator(".scope [data-project=all]").click();
-  await page.waitForFunction(() => location.hash === "#stats");
+  await page.waitForFunction(() => location.hash === "#results");
   const calm = await open(t, await board(t, "calm"));
   await calm.locator(".nav [data-bar=needs]").click();
   await calm.waitForFunction(() => location.hash === "#needs");
@@ -330,17 +336,6 @@ test("F-T1631-14: with all projects, each row of Work names its project", async 
     assert.deepEqual((await lines(all.locator(row))).filter(line => !/Sample (?:shop|notes|maps)/.test(line)), [], name);
     assert.deepEqual((await lines(one.locator(row))).filter(line => /Sample shop/.test(line)), [], `${name}: one project needs no name`);
   }
-});
-
-test("F-T1631-15: with all projects, Agents says the one limit once, with the counts of all", async t => {
-  const f = await board(t, "question");
-  editTable(join(f.logbooks, SHOP), "runs", rows => [...rows, { ...rows[0], id: "R90", status: "queued", ended: "" }]);
-  editTable(join(f.logbooks, NOTES), "runs", rows => [...rows, { ...rows[0], id: "R91", status: "queued", ended: "" }]);
-  const agents = await open(t, f, { hash: "#agents" });
-  await agents.locator(".book").nth(2).waitFor();
-  assert.equal(await agents.locator(".seats").count(), 1);
-  await agents.locator('[data-count=queued] .n', { hasText: "2" }).waitFor();
-  assert.deepEqual(await agents.locator("[data-count=agents] .n").allTextContents(), ["6 of 40"]);
 });
 
 test("F-T1631-19: a new question looks off while it takes no answer yet", async t => {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { PairBox, linkProject, post, useAccess } from "./actions.jsx";
 import { AlertIcon } from "./icons.jsx";
 import { closePanel, openPanel } from "./panel.js";

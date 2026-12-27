@@ -7,7 +7,8 @@ import { basename, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MessageChannel, Worker } from "node:worker_threads";
 import { boardRead, outsidePlace, sharedRoot, BOARD_PORT, WORDS_MAX } from "../core/index.mjs";
-import { COOKIE, boardAccess, saveRead, savedRead } from "./access.mjs";
+import { COOKIE, boardAccess, firstSeen, saveRead, savedRead } from "./access.mjs";
+import { pluginGuides, pluginRoot } from "./guides.mjs";
 import { pagesRequest, servePages } from "./pages.mjs";
 import { GATE, LOGBOOK, OUTSIDE_READER, folderIdentity, serve } from "./thread.mjs";
 import { ARCHIVED, ARCHIVE_JOBS, writeInWorker, writesEnded } from "./writes.mjs";
@@ -86,6 +87,7 @@ const forwarded = name => name === "forwarded" || name.startsWith("x-forwarded-"
 const BODY_MAX = 16 * 1024;
 const PAIR_AGAIN = "To pair it, type show board in a chief's chat, and click the link that it sends; or choose This browser in the board's menu, for a code from Terminal.";
 const HEADERS_MAX = 64 * 1024;
+const RUN = /^R[1-9]\d*$/, FIND_MAX = 120;
 const CHIEF = /^C[1-9]\d*$/;
 const JOBS = {
   answer: body => GATE.test(body.gate) && Number.isInteger(body.option) && body.option >= 1 && body.option <= 99 && /^[0-9a-f]{16}$/.test(body.digest ?? "") && (body.words === undefined || typeof body.words === "string" && [...body.words].length <= WORDS_MAX)
@@ -112,7 +114,7 @@ function jsonBody(request) {
   });
 }
 
-export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null, booted, settleReads = SETTLE_READS, lightEvery = LIGHT_EVERY, timeEvery = TIME_EVERY, duringRead = null, holds = null, providerRoots = [], app = loadBoardApp(), reader = MARKDOWN !== null, stateDir = null, pairCommand = null, write = writeInWorker, onStop = null, onWatch = null, maxModel = MAX_MODEL, blockedFor = BLOCKED_FOR, outsideFor = OUTSIDE_FOR, outsideStart = OUTSIDE_START, outsideAgain = OUTSIDE_AGAIN } = {}) {
+export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null, booted, settleReads = SETTLE_READS, lightEvery = LIGHT_EVERY, timeEvery = TIME_EVERY, duringRead = null, holds = null, providerRoots = [], app = loadBoardApp(), guidesRoot = pluginRoot(), reader = MARKDOWN !== null, stateDir = null, pairCommand = null, write = writeInWorker, onStop = null, onWatch = null, maxModel = MAX_MODEL, blockedFor = BLOCKED_FOR, outsideFor = OUTSIDE_FOR, outsideStart = OUTSIDE_START, outsideAgain = OUTSIDE_AGAIN } = {}) {
   if (!Number.isSafeInteger(port) || port !== 0 && (port < 1024 || port > 65535)) throw new TypeError("board port must be an integer from 1024 through 65535, or 0 for a free port that the system picks");
   if (clock !== null && typeof clock !== "function") throw new TypeError("the board clock must be a function that gives an ISO time");
   if (!Number.isSafeInteger(maxModel) || maxModel < 1) throw new TypeError("the board's model limit must be a positive number of bytes");
@@ -132,11 +134,11 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
   const access = stateDir ? boardAccess(stateDir) : null;
   const watchers = new Map(), watchErrors = new Map(), clients = new Set(), pending = new Map();
   let refreshTimer, timeTimer, settleTimer, startPromise, closePromise, closed = false, wantFull = false, fullAt = 0;
-  let lightTimer, lightAt = 0, activity = new Map(), archiving = Promise.resolve();
-  const dirty = { hooks: new Set(), books: new Set(), folders: false };
-  let modelEvent = null, modelSize = 0, modelAt = null, stats = null, facts = null, shownSeq = 0, notice = null, noticeTimer;
+  let lightTimer, lightAt = 0, archiving = Promise.resolve();
+  const dirty = { hooks: new Set(), folders: false };
+  let modelEvent = null, modelSize = 0, modelAt = null, facts = null, shownSeq = 0, notice = null, noticeTimer;
   let epoch = newEpoch(), modelSeq = 0, ring = [], ringBytes = 0, lastPublish = null;
-  const boards = [null, null], threadOptions = { configured, providerRoots, reader, holds, booted, walks: new Int32Array(new SharedArrayBuffer(4)), closing: new Int32Array(new SharedArrayBuffer(4)) };
+  const boards = [null, null], threadOptions = { configured, providerRoots, reader, plugin: pluginGuides(guidesRoot, (provider, names) => stateDir ? firstSeen(stateDir, provider, names, new Date().toISOString()) : {}), holds, booted, walks: new Int32Array(new SharedArrayBuffer(4)), closing: new Int32Array(new SharedArrayBuffer(4)) };
   let light = null, answering = null, answeringGood = false, building = null, again = false, changingShown = false;
   let planShown = 0, publishes = 0, asks = 0, hooks = {}, lastSeed = null, stops = [];
   let readyAccept, readyReject, savedAt = 0;
@@ -163,7 +165,7 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
   function removeClient(client) {
     clients.delete(client);
     clearTimeout(client.deadline);
-    client.pending = null; client.activity = null;
+    client.pending = null;
   }
 
   function send(client, message) {
@@ -175,10 +177,9 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
       client.deadline.unref();
       client.response.once("drain", () => {
         clearTimeout(client.deadline); client.blocked = false;
-        const next = client.pending, keys = client.activity, behind = client.behind; client.pending = null; client.activity = null; client.behind = false;
+        const next = client.pending, behind = client.behind; client.pending = null; client.behind = false;
         if (behind) publish(client);
         if (next) send(client, next);
-        if (keys) sendActivity(client, Object.fromEntries([...keys].filter(key => activity.has(key)).map(key => [key, activity.get(key)])));
       });
     }
   }
@@ -197,12 +198,6 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     if (parts.length) send(client, parts.length === 1 ? parts[0] : Buffer.concat(parts));
   }
 
-  function sendActivity(client, changes) {
-    if (!Object.keys(changes).length) return;
-    if (client.blocked) { client.activity = new Set([...client.activity ?? [], ...Object.keys(changes)]); return; }
-    send(client, `event: activity\ndata: ${JSON.stringify(changes)}\n\n`);
-  }
-
   const shownNotice = client => modelEvent && modelSize > maxModel ? TOO_BIG(modelSize, maxModel, client?.fit) : notice;
   function sendNotice(client) {
     send(client, `event: notice\ndata: ${JSON.stringify({ text: shownNotice(client) })}\n\n`);
@@ -217,7 +212,7 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     const found = partsOf(path);
     if (!found) return schedule(true);
     const parts = name === null ? found.parts : [...found.parts, name], kind = boardRead(parts);
-    if (kind === "light") lightSchedule({ ...parts[0] === ".hooks" ? { hooks: found.source.id } : { book: `${found.source.id}/${parts[0]}` }, folder: name === null || folderMoved(join(path, name)) });
+    if (kind === "light") lightSchedule({ hooks: found.source.id, folder: name === null || folderMoved(join(path, name)) });
     else if (kind) schedule(kind !== "read");
   }
 
@@ -227,7 +222,6 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
 
   function lightSchedule(change) {
     if (change.hooks) dirty.hooks.add(change.hooks);
-    if (change.book) dirty.books.add(change.book);
     if (change.folder) dirty.folders = true;
     if (closed || lightTimer) return;
     lightTimer = setTimeout(lightRead, Math.max(20, lightAt + lightEvery - Date.now()));
@@ -237,8 +231,8 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
   function lightRead() {
     lightTimer = undefined; lightAt = Date.now();
     if (closed || !light) return;
-    light.post({ type: "light", hooks: [...dirty.hooks], books: [...dirty.books], folders: dirty.folders, at: clock ? Date.parse(clock()) : Date.now() });
-    dirty.hooks.clear(); dirty.books.clear(); dirty.folders = false;
+    light.post({ type: "light", hooks: [...dirty.hooks], folders: dirty.folders, at: clock ? Date.parse(clock()) : Date.now() });
+    dirty.hooks.clear(); dirty.folders = false;
   }
 
   function schedule(full = false) {
@@ -310,7 +304,6 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     building = null;
     if (message.kind === "full") fullAt = Date.now();
     const diagnostics = message.failed ? message.diagnostics : [...message.diagnostics, ...watchErrors.values()];
-    stats = message.failed ? null : new Map(message.stats.map(([key, body]) => [key, Buffer.from(body)]));
     hooks = message.hooks;
     if (!message.failed) lookOutside(message.outside);
     if (message.changing.length && !changingShown) settle();
@@ -320,7 +313,7 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
       if (answering !== null && boards[answering] !== thread) boards[answering].post({ type: "drop" });
       answering = boards.indexOf(thread); answeringGood = good;
     }
-    lastPublish = { type: "publish", diagnostics, changing: message.changing, own: boards[answering] === thread, stats: message.digest };
+    lastPublish = { type: "publish", diagnostics, changing: message.changing, own: boards[answering] === thread };
     boards[answering].post({ ...lastPublish, seq: ++publishes });
     if (again) refresh();
   }
@@ -348,7 +341,7 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     clearTimeout(timeTimer);
     timeTimer = setTimeout(() => schedule(true), Math.min(Math.max(0, Math.min(message.boundary ?? Infinity, fullAt + timeEvery) - Date.now()), 2_147_483_647));
     timeTimer.unref();
-    lastSeed = { type: "seed", rows: message.rows, hooks };
+    lastSeed = { type: "seed", rows: message.rows, found: message.found, hooks };
     light?.post(lastSeed);
     readyAccept();
     wakeIdlers();
@@ -423,23 +416,13 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     if (facts && !refreshTimer && !building && !again && !outside.child && shownSeq === publishes) for (const accept of idlers.splice(0)) accept();
   }
 
-  function lit(message) {
-    if (message.all) activity = new Map(Object.entries(message.all));
-    for (const book of message.books ?? []) lightSchedule({ book });
-    if (message.changes && Object.keys(message.changes).length) {
-      for (const [key, entry] of Object.entries(message.changes)) activity.set(key, entry);
-      for (const client of clients) sendActivity(client, message.changes);
-    }
-    if (message.refresh) schedule();
-  }
-
   function receive(thread, message) {
     if (closed) return;
     if (message.type === "plan") return message.read ? watchThenRead(thread, message) : reconcileWatchers(message);
     if (message.type === "built") return built(thread, message);
     if (message.type === "checked") return checked(thread);
     if (message.type === "published") return published(thread, message);
-    if (message.type === "activity") return lit(message);
+    if (message.type === "changed") return schedule();
     const asked = pending.get(message.id);
     pending.delete(message.id);
     asked?.done(message);
@@ -495,7 +478,7 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
       if (index === -1) {
         light = spawn();
         if (lastSeed) light.post(lastSeed);
-        if (dirty.hooks.size || dirty.books.size || dirty.folders) lightSchedule({});
+        if (dirty.hooks.size || dirty.folders) lightSchedule({});
       }
       else boards[index] = spawn();
       if (again) refresh();
@@ -505,7 +488,7 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
   }
 
   function ask(question) {
-    const thread = answering === null ? null : boards[answering];
+    const thread = question.kind === "find" ? light : answering === null ? null : boards[answering];
     if (!thread) return Promise.resolve(null);
     return new Promise(done => {
       const key = ++asks;
@@ -532,10 +515,6 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     const fail = (status, text) => { response.writeHead(status, { "Content-Type": "text/plain; charset=utf-8" }); response.end(request.method === "HEAD" ? undefined : `${text}\n`); };
     if (!browserBoundary(request) || !onMac(request)) return fail(403, "This request is not permitted.");
     if (boardHeader) response.setHeader("X-Sage-Board", boardHeader);
-    if (request.url.startsWith("/api/actions/")) {
-      if (!["GET", "HEAD"].includes(request.method)) { response.setHeader("Allow", "GET, HEAD"); return fail(405, "This method is not permitted."); }
-      return answer(request, response, fail, { kind: "actions", url: request.url });
-    }
     if (request.url.startsWith("/api/")) return serveApi(request, response, fail).catch(error => response.headersSent ? response.destroy() : json(response, 500, { problem: broken(error) }));
     if (!["GET", "HEAD"].includes(request.method)) { response.setHeader("Allow", "GET, HEAD"); return fail(405, "This method is not permitted."); }
     if (request.url === "/app" || request.url.startsWith("/app/")) return serveApp(request, response, fail);
@@ -625,10 +604,9 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
       if (request.method === "HEAD") return response.end();
       response.flushHeaders();
       const last = EVENT_ID.exec(oneHeader(request, "last-event-id") ?? "");
-      const client = { response, blocked: false, behind: false, pending: null, activity: null, deadline: null, epoch: last?.[1] ?? null, seq: last ? Number(last[2]) : null, at: null };
+      const client = { response, blocked: false, behind: false, pending: null, deadline: null, epoch: last?.[1] ?? null, seq: last ? Number(last[2]) : null, at: null };
       clients.add(client); response.once("close", () => removeClient(client));
       send(client, `event: app\ndata: ${JSON.stringify({ script: app.script })}\n\n`); publish(client);
-      sendActivity(client, Object.fromEntries(activity));
       if (shownNotice()) sendNotice(client);
       return;
     }
@@ -636,19 +614,22 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
       const key = taskKey(name.slice("task/".length));
       return key ? answer(request, response, fail, { kind: "task", key }) : fail(404, "This task is not on the board.");
     }
-    if (name === "stats" || name.startsWith("stats?")) {
-      const query = new URLSearchParams(name.slice("stats?".length)), asked = query.get("project");
-      if ([...query.keys()].some(key => key !== "project") || query.getAll("project").length > 1) return fail(400, "Stats takes one project key, or none for all projects.");
-      if (!facts) return fail(503, READING);
-      if (!stats) return fail(503, "The board cannot read the logbooks now. It reads again when a logbook changes.");
-      const body = stats.get(asked);
-      if (!body) return fail(404, "This project is not on the board.");
-      response.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Content-Length": body.length });
-      return response.end(request.method === "HEAD" ? undefined : body);
+    if (name.startsWith("run/")) {
+      const [task, run, ...more] = name.slice("run/".length).split("/"), key = taskKey(task);
+      return key && RUN.test(run ?? "") && !more.length ? answer(request, response, fail, { kind: "run", key, run }) : fail(404, "This agent is not on the board.");
+    }
+    if (name.startsWith("find?")) {
+      const query = new URLSearchParams(name.slice("find?".length)), words = query.get("q");
+      if ([...query.keys()].join() !== "q" || words.length > FIND_MAX) return fail(400, `Find takes the words to find, at most ${FIND_MAX} letters.`);
+      return answer(request, response, fail, { kind: "find", words });
     }
     if (name.startsWith("gate/")) {
       const key = taskKey(name.slice("gate/".length));
       return key ? answer(request, response, fail, { kind: "gate", key }) : fail(404, "This question is not on the board.");
+    }
+    if (name === "guides" || name.startsWith("guides/")) {
+      const key = name === "guides" ? null : taskKey(name.slice("guides/".length));
+      return key === null && name !== "guides" ? fail(404, "This project is not on the board.") : answer(request, response, fail, { kind: "guides", key });
     }
     const body = name === "" ? Buffer.from(app.shell(access ? "on" : "off", access && pairCommand)) : app.files.get(name)?.body;
     if (!body) return fail(404, "This board page does not exist.");

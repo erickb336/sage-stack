@@ -82,7 +82,7 @@ test("npm run check fails on a flagged word in an agent file, a skill, the READM
 });
 
 test("R1534-3: npm run check refuses a test file outside scripts/, which no test command runs, and a new test file in scripts/ runs with no edit to package.json (T1308)", () => {
-  const c = copy(), sample = "import assert from \"node:assert/strict\";\nassert.ok(true);\n", pkg = c.read("package.json");
+  const c = copy(), sample = "import \"./test-env.mjs\";\nimport assert from \"node:assert/strict\";\nassert.ok(true);\n", pkg = c.read("package.json");
   c.write("scripts/fixtures/sample-browser.test.mjs", sample);
   const r = c.run("check");
   assert.equal(r.status, 1, r.stdout);
@@ -139,7 +139,7 @@ test("npm run check refuses a wall-clock or CPU time under a fixed number in a t
     "const { user, system } = process.cpuUsage();\nconst ms = (user + system) / 1000;\nassert.ok(200 > ms);",
     "const cpu = () => {\n  const usage = process.cpuUsage();\n  return usage.user + usage.system;\n};\nconst [small, big] = [cpu(), cpu()];\nassert.ok(big < 200_000);",
   ];
-  const sample = (name, body) => c.write(`scripts/${name}`, `${body}\n`);
+  const sample = (name, body) => c.write(`scripts/${name}`, `import "./test-env.mjs"; ${body}\n`);
   refused.forEach((body, k) => sample(`sample-${k}.test.mjs`, body));
   sample("sample-tests.mjs", "import assert from \"node:assert/strict\";\nconst t0 = Date.now();\nassert.ok(Date.now() - t0 < 3000);");
   sample("sample-import.test.mjs", "await import(\"./sample-tests.mjs\");");

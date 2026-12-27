@@ -12,7 +12,7 @@ import { boardCommandPort } from "./fixtures/board-port.mjs";
 
 const chromium = requireBrowser();
 
-test("task links reach arena-only, mixed and artifact-free arenas without changing ordinary or empty tasks", async t => {
+test("the panel of a task reaches the designs and the scores of arena-only, mixed and artifact-free arenas without changing ordinary or empty tasks", async t => {
   const root = tempDir("sage-arena-entry-"), fixture = writeArenaFixture(root);
   const previous = process.env.SAGE_WORKTREES;
   process.env.SAGE_WORKTREES = fixture.worktrees;
@@ -25,9 +25,8 @@ test("task links reach arena-only, mixed and artifact-free arenas without changi
     await board.ready();
     browser = await chromium.launch();
     const page = await browser.newPage();
-    const origin = `http://127.0.0.1:${port}`, task = `${origin}/app/#task?key=${encodeURIComponent(ARENA_KEY)}&tab=artifacts`;
-    const isTask = url => url.origin === origin && url.pathname === "/app/" && url.hash.startsWith("#task?")
-      && new URLSearchParams(url.hash.slice(6)).get("key") === ARENA_KEY;
+    const origin = `http://127.0.0.1:${port}`, task = `${origin}/app/#work?open=${encodeURIComponent(ARENA_KEY)}`;
+    const isTask = url => url.href === task;
     const shot = async name => {
       if (!artifacts) return;
       const path = join(artifacts, `${name}.png`);
@@ -49,17 +48,29 @@ test("task links reach arena-only, mixed and artifact-free arenas without changi
         await page.setViewportSize(viewport);
         await page.goto("about:blank");
         assert.equal((await page.goto(task)).status(), 200);
-        const entry = page.getByRole("link", { name: "Arena · candidates, scores and the judge's final", exact: true });
-        const design = page.getByRole("link", { name: "Design · 1 version", exact: true });
-        const none = page.getByText("No artifact is recorded for this task yet.", { exact: true });
-        for (const [link, shown] of [[entry, hasArena], [design, hasDesign], [none, state === "empty"]].sort((a, b) => b[1] - a[1])) await link.waitFor({ state: shown ? "visible" : "detached" });
+        await page.locator(".side .folds").waitFor();
+        const saved = hasDesign || ["arena-only", "versions-only"].includes(state), hasScores = hasArena && state !== "versions-only";
+        const designs = page.locator(".side").getByRole("link", { name: /^Designs?[ ,]/ }), entry = page.locator(".side").getByRole("link", { name: "The scores of the candidates" });
         await shot(`${state}-${name}-task`);
-        assert.equal(await entry.count(), Number(hasArena), `${state} ${name}: Arena entry`);
-        assert.equal(await design.count(), Number(hasDesign), `${state} ${name}: ordinary design entry`);
+        assert.equal(await designs.count(), Number(saved), `${state} ${name}: designs entry`);
+        if (saved) {
+          assert.equal(await designs.innerText(), hasDesign ? "Design, 1 version" : "Designs to compare, 3");
+          await designs.click();
+          await page.locator(".side .ver").first().waitFor();
+          assert.equal(await page.locator(".side .ver").count(), hasDesign ? 1 : 3, `${state} ${name}: versions side by side`);
+          assert.deepEqual(await page.locator(".side .pillopt").allInnerTexts(), { mixed: ["Side by side", "SAMPLE: ordinary design", "Final", "Candidate A", "Candidate B"], ordinary: [] }[state] ?? ["Side by side", "Final", "Candidate A", "Candidate B"]);
+          assert.equal(await page.getByRole("link", { name: "Open in its own tab" }).getAttribute("href"), readerUrl(ARENA_KEY, hasDesign ? "design" : "arena"));
+          await shot(`${state}-${name}-designs`);
+          await page.goBack();
+          await designs.waitFor();
+          assert.ok(isTask(new URL(page.url())), `browser Back destination: ${page.url()}`);
+        }
+        await page.locator(".side summary", { hasText: "All files and history" }).click();
+        assert.equal(await entry.count(), Number(hasScores), `${state} ${name}: the scores`);
         if (hasArena) {
           const arena = `${origin}${readerUrl(ARENA_KEY, "arena")}`;
-          await entry.click();
-          await page.waitForURL(arena);
+          if (hasScores) assert.equal(await entry.getAttribute("href"), readerUrl(ARENA_KEY, "arena"));
+          await page.goto(arena);
           assert.match(await page.locator("h1").innerText(), /Arena of T1/);
           if (state !== "versions-only") {
             assert.equal(await page.locator("section.card").count(), 3);
@@ -77,18 +88,10 @@ test("task links reach arena-only, mixed and artifact-free arenas without changi
             }
           }
           await shot(`${state}-${name}-arena`);
-          await page.goBack();
-          await shot(`${state}-${name}-back`);
-          assert.ok(isTask(new URL(page.url())), `browser Back destination: ${page.url()}`);
-          await entry.waitFor({ state: "visible" });
         }
         if (hasDesign) {
-          await design.click();
-          await page.waitForURL(`${origin}${readerUrl(ARENA_KEY, "design")}`);
+          await page.goto(`${origin}${readerUrl(ARENA_KEY, "design")}`);
           assert.match(await page.locator("body").innerText(), /SAMPLE: ordinary design/);
-          await page.goBack();
-          await page.waitForURL(isTask);
-          await design.waitFor({ state: "visible" });
         }
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
         t.diagnostic(`${state} ${name}: links and browser Back passed`);

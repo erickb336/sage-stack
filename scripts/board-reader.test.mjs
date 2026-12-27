@@ -1,13 +1,13 @@
+import "./test-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import fs, { appendFileSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, renameSync, symlinkSync, rmSync, truncateSync } from "node:fs";
-import { syncBuiltinESMExports } from "node:module";
+import { appendFileSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, symlinkSync, rmSync, statSync, truncateSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { READ_LIMIT, readActions, readBoardSources } from "../packages/sage-core/board-reader.mjs";
+import { READ_LIMIT, readBoardSources } from "../packages/sage-core/board-reader.mjs";
 import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
-import { boardOverview, taskPanel } from "../packages/sage-core/board-overview.mjs";
+import { taskPanel } from "../packages/sage-core/board-overview.mjs";
 import { renderBoardText } from "../packages/sage-core/board-render.mjs";
 import { copyDesign } from "../packages/sage-core/design-copy.mjs";
 import { readerPage, readerUrl } from "../packages/sage-board/reader.mjs";
@@ -269,7 +269,7 @@ test("T1634: with a decisions.tsv and a runs.tsv of 10 MB each, the board shows 
   const small = readerRoot(t), large = readerRoot(t), rows = 4000;
   longLogbook(small, rows, "sample");
   const dir = longLogbook(large, rows, "sample ".repeat(380).trim());
-  for (const name of ["decisions.tsv", "runs.tsv"]) assert.ok(fs.statSync(join(dir, name)).size >= 10 * 1024 * 1024, `${name} is at least 10 MB`);
+  for (const name of ["decisions.tsv", "runs.tsv"]) assert.ok(statSync(join(dir, name)).size >= 10 * 1024 * 1024, `${name} is at least 10 MB`);
   const facts = model => ({ diagnostics: model.diagnostics, needs: model.milestoneNeeds.map(need => need.title), tasks: model.tasks.map(task => ({ id: task.id, done: task.completedAt, runs: task.runs.length, decisions: taskPanel(model, task.key).log.map(entry => entry.text.split(" · ")[0]) })) });
   const expected = facts(longModel(small));
   assert.deepEqual([expected.diagnostics, expected.needs, expected.tasks.length], [[], [], LONG_TASKS]);
@@ -331,25 +331,6 @@ test("T233 C3: the milestones table: missing is no rows while no task names a mi
   }
   const cell = read([task("T1", "<img src=x>"), task("T2", "M1")], `${MILESTONES}M1\tA\tg\tT2\tG1\t\n`);
   assert.deepEqual(cell.tables.tasks.map(row => row.milestone), ["?", "M1"]);
-});
-
-test("T1100 F-T1100-3: readActions never reads through a logbook folder that is a link, also when the folder becomes a link during the read", t => {
-  const root = mkdtempSync(join(tmpdir(), "sage-board-actions-")), logbook = join(root, "project-abcdef"), outside = join(root, "outside");
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const action = target => `${JSON.stringify({ v: 1, at: "2026-11-14T12:00:00.000Z", run: "R1", tool: "Read", kind: "file", target, call: "00000001", mark: "ok" })}\n`;
-  for (const [dir, target] of [[logbook, "src/sample-inside.mjs"], [outside, "src/sample-outside.mjs"]]) { mkdirSync(join(dir, "actions"), { recursive: true }); writeFileSync(join(dir, "actions", "R1.jsonl"), action(target)); }
-  assert.equal(readActions(logbook, "R1").actions[0].target, "src/sample-inside.mjs");
-  const original = fs.lstatSync;
-  let swapped = false;
-  fs.lstatSync = (path, ...rest) => {
-    if (!swapped && path === join(logbook, "actions")) { swapped = true; renameSync(logbook, `${logbook}-moved`); symlinkSync(outside, logbook); }
-    return original(path, ...rest);
-  };
-  syncBuiltinESMExports();
-  try { assert.throws(() => readActions(logbook, "R1"), { code: "ELOOP" }, "a swap between the check of the logbook and the open is refused"); }
-  finally { fs.lstatSync = original; syncBuiltinESMExports(); }
-  assert.ok(swapped);
-  assert.throws(() => readActions(logbook, "R1"), { code: "ELOOP" }, "a logbook folder that is a link is refused");
 });
 
 test("T1223: the board reads the approved designs from their manifests only, and a damaged or linked copy is a warning, not a design", t => {

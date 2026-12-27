@@ -1,21 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { listLink, movedTo, pageOf, withOpen, workLink } from "./address.js";
+import { DESIGN, linkTo, listLink, movedTo, opened, pageOf, withOpen } from "./address.js";
 import { rowOf, selectRow } from "./keys.jsx";
+import { openedFrom } from "./panel.js";
 
 const note = more => history.replaceState({ ...history.state, ...more }, "");
 function pageHere() {
   const moved = movedTo(location.hash);
   if (moved) history.replaceState(history.state, "", moved);
-  const page = pageOf(location.hash);
-  return page.list ? page : { ...page, project: history.state?.project ?? null };
+  return pageOf(location.hash);
 }
 const PLACE = "board-place";
 const keepPlace = () => { try { sessionStorage.setItem(PLACE, JSON.stringify([location.hash, scrollY])); } catch {} };
 function placeBeforeReload() { try { const [hash, place] = JSON.parse(sessionStorage.getItem(PLACE)); return hash === location.hash ? place : undefined; } catch { return undefined; } }
-const baseOf = hash => { const { path, list, project, view } = pageOf(hash); return list ? listLink(path, project, view) : hash; };
+const baseOf = hash => { const { path, project, view } = pageOf(hash); return listLink(path, project, view); };
 const linksTo = href => [...document.querySelectorAll("a[href]")].filter(link => link.getAttribute("href") === href);
 const plainClick = event => !event.button && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
-const PANEL_LINK = 'a[href^="#work?open="]:not(.pillopt)', FILE_LINK = 'a[href^="#needs?"][href*="&file="]';
+const opensOver = (link, here) => { const to = pageOf(link.getAttribute("href")); return !!to.open && (link.matches(':is([href^="#work?open="], [href^="#agents?view=guides&open="]):not(.pillopt)') || to.path === "needs" && (here.path === "needs" || to.open !== DESIGN)); };
+const trail = () => history.state?.trail ?? [];
+export const openedBefore = () => trail().at(-1);
+const placeOf = open => { const { task, guide } = opened(open); return task ?? guide ?? open; }, samePlace = (one, other) => placeOf(one) === placeOf(other);
 
 const rowLeadingTo = from => rowOf([...document.querySelectorAll(".main [data-nav][href]")].filter(row => [from, from.split("&")[0]].includes(row.getAttribute("href"))).sort((a, b) => b.getAttribute("href").length - a.getAttribute("href").length)[0]);
 
@@ -28,17 +31,17 @@ function themeOfFile(event) {
 }
 
 export function usePage(ready) {
-  const [page, setPage] = useState(pageHere), places = useRef(new Map()), shown = useRef(null), last = useRef(null);
+  const [page, setPage] = useState(pageHere), places = useRef(new Map()), beforeJump = useRef(null), shown = useRef(null), last = useRef(null);
   const side = useMemo(() => {
     const go = (hash, state = history.state) => { history.replaceState(state, "", hash); setPage(pageHere); };
-    const over = hash => { history.pushState({ depth: (history.state?.depth ?? 0) + 1 }, "", hash); setPage(pageHere); };
-    return { over, open: key => over(withOpen(location.hash, key)), swap: key => go(withOpen(location.hash, key)), move: hash => go(hash, null), close: () => history.state?.depth ? history.go(-history.state.depth) : go(withOpen(location.hash)) };
+    const over = hash => { history.pushState({ trail: [...trail(), pageOf(location.hash).open] }, "", hash); setPage(pageHere); };
+    const swap = open => go(withOpen(location.hash, open), { ...history.state, panel: undefined });
+    return { over, open: key => over(withOpen(location.hash, key)), swap, up: key => openedBefore() === key ? history.back() : swap(key), move: hash => go(hash, null), close: () => trail().length ? history.go(-trail().length) : go(withOpen(location.hash)) };
   }, []);
   useEffect(() => {
     history.scrollRestoration = "manual";
     const changed = () => {
       const from = pageOf(shown.current ?? location.hash), next = pageOf(movedTo(location.hash) ?? location.hash);
-      if (!next.list && history.state?.project === undefined) note({ project: from.project });
       if (next.path !== from.path && typeof history.state?.focus !== "string") scrollTo(0, 0);
       setPage(pageHere);
     };
@@ -46,12 +49,15 @@ export function usePage(ready) {
     const follow = event => {
       const link = event.target.closest?.('a[href^="#"], a[href^="/read/"]');
       if (!link || !plainClick(event) || link.target === "_blank") return;
-      const href = link.getAttribute("href"), here = pageOf(location.hash), beside = !!link.closest("dialog");
-      note({ scroll: scrollY, ...!beside && { focus: href, nth: linksTo(href).indexOf(link) } });
-      if (here.path === "needs" && link.matches(FILE_LINK)) { event.preventDefault(); return side.over(href); }
-      if (!here.list || !link.matches(PANEL_LINK)) return;
+      const href = link.getAttribute("href"), here = pageOf(location.hash), panel = link.closest("dialog"), jumped = !!panel?.matches(".jump");
+      const from = jumped ? openedFrom() : link, under = from.closest("dialog"), focus = from.getAttribute("href"), place = { focus, nth: linksTo(focus).indexOf(from) };
+      note({ scroll: scrollY, ...under ? { panel: { scroll: under.scrollTop, ...place } } : { ...place, jumped } });
+      if (jumped && !under) beforeJump.current = from;
+      if (!opensOver(link, here)) return;
       event.preventDefault();
-      side[here.open && !beside ? "swap" : "open"](pageOf(href).open);
+      const { open, q } = pageOf(href);
+      if (open === here.open) return;
+      if (here.open && !panel) side.swap(open); else side.over(q && here.path === "needs" ? href : withOpen(location.hash, open));
     };
     const opens = ["click", "auxclick", "contextmenu"];
     addEventListener("hashchange", changed); addEventListener("scroll", placeOfShownPage, { passive: true }); addEventListener("pagehide", keepPlace); document.addEventListener("click", follow, true);
@@ -65,13 +71,14 @@ export function usePage(ready) {
     const kept = history.state, from = last.current, base = baseOf(location.hash), place = from ? kept?.scroll : placeBeforeReload() ?? kept?.scroll;
     shown.current = location.hash;
     if (!ready) return;
-    last.current = { base, hash: location.hash, open: page.open };
+    last.current = { base, hash: location.hash, open: trail()[1] ?? page.open };
     if (from?.base === base) {
       if (!from.open || page.open) return;
-      const href = workLink({ open: from.open }), links = linksTo(href);
-      ((kept?.focus === href && links[kept.nth]) || links.find(link => link.getClientRects().length))?.focus({ preventScroll: true });
-    } else if (page.path === "task") return;
-    else if (typeof kept?.focus === "string") {
+      const link = linksTo(kept?.focus)[kept?.nth];
+      if (kept?.jumped) return [beforeJump.current, link, document.getElementById("main")].find(place => place?.getClientRects().length).focus({ preventScroll: true });
+      const came = kept?.focus && pageOf(kept.focus).open, back = came && samePlace(came, from.open) && link;
+      (back || [from.open, opened(from.open).task].filter(Boolean).flatMap(open => linksTo(linkTo(open))).find(link => link.getClientRects().length))?.focus({ preventScroll: true });
+    } else if (typeof kept?.focus === "string") {
       scrollTo(0, place);
       if (page.open) return;
       const link = linksTo(kept.focus)[kept.nth];

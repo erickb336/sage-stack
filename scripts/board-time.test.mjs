@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
 import { boardOverview } from "../packages/sage-core/board-overview.mjs";
-import { boardFacts, modelDelta, modelParts, nowOf } from "../packages/sage-core/board-page.mjs";
+import { boardFacts, byLead, modelDelta, modelParts, nowOf } from "../packages/sage-core/board-page.mjs";
 import { readBoardSources } from "../packages/sage-core/board-reader.mjs";
 import { rangeWords } from "../packages/sage-core/state-words.mjs";
 import { writeNowState } from "./fixtures/board-now.mjs";
@@ -95,4 +95,12 @@ test("F-T1646-5, F-T1646-6: a task that may have stopped is not counted as movin
   const card = page.rows.find(({ task }) => task.name === "Alpha");
   assert.doesNotMatch(card.task.says, /at work/);
   assert.deepEqual([card.gap, card.bars], ["Stopped", [["Build", minutes(0.5), minutes(0.5)]]]);
+});
+
+test("T1640: a helper stands under the newest lead that was at work when it started, and an agent that no lead started stands alone", () => {
+  const at = hour => hour === null ? "" : new Date(Date.UTC(2026, 11, 26) + hour * 60 * MINUTE).toISOString(), run = (id, role, from, to) => ({ id, role, started: at(from), ended: at(to) });
+  const grouped = runs => byLead(runs).map(({ lead, runs }) => [lead?.id ?? null, runs.map(({ id }) => id).join(" ")]);
+  assert.deepEqual(grouped([run("R9", "qa", 9, null), run("R1", "pe", 1, 2), run("R2", "lead", 3, 6), run("R3", "implementer", 3, 4), run("R4", "lead", 5, 8), run("R5", "qa", 5, 6), run("R6", "qa", 7, 8), run("R7", "qa", 8.5, 9), run("R8", "lead", 9, null), run("R10", "qa", null, null)]),
+    [[null, "R1"], ["R2", "R2 R3"], ["R4", "R4 R5 R6"], [null, "R7"], ["R8", "R8 R9"], [null, "R10"]]);
+  assert.deepEqual([grouped([]), grouped([run("R1", "qa", null, null)])], [[], [[null, "R1"]]]);
 });

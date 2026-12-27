@@ -212,7 +212,7 @@ function handleEvent(input, state, slots) {
   if (event === "SubagentStop") {
     const helper = slots.helperFor(input.agent_id), { run, folder = input.cwd } = helper ?? slots.runOf(input.agent_id) ?? {}, text = input.last_assistant_message?.trim?.();
     if (ours) keepRunText(folder, "reports", run, text);
-    if (input.agent_type === "sage:lead" && typeof text === "string" && core.missingFields(REPORT_FIELDS, text).length) return void keepSpend(input, undefined, run);
+    if (input.agent_type === "sage:lead" && typeof text === "string" && core.missingFields(REPORT_FIELDS, text).length) return void keepRecord(input, undefined, run);
     const head = helper && headOf(helper.folder, helper.task);
     let changed = [];
     try { if (helper?.checkouts) changed = core.changedCheckouts(helper.checkouts); } catch {}
@@ -226,7 +226,7 @@ function handleEvent(input, state, slots) {
     } catch (error) { problem = `sage: the report of this ${input.agent_type} is not kept: ${error?.message ?? error}`; }
     if (stop) problem = stateTool.stopReport(stop.folder, { ...stop, text }, process.env, release);
     else release(problem);
-    if (ours) keepSpend(input, folder, run);
+    if (ours) keepRecord(input, folder, run);
     if (problem) slots.tell(stopText(input));
     return problem ? { systemMessage: problem } : undefined;
   }
@@ -471,12 +471,12 @@ function reportProblem(input, text) {
   const role = input.agent_type.slice("sage:".length).toLowerCase();
   return REVIEWERS.includes(role) && core.stopReason(text, { who: "the hook", proof: TEAM.slice(1).includes(role) });
 }
-function keepSpend(input, folder = input.cwd, run) {
-  if (stateTool.error || spendReader.error) return;
-  try {
-    const spend = typeof folder === "string" && run && spendReader.transcriptSpend(input.agent_transcript_path);
-    if (spend) stateTool.keepSpend(realpathSync.native(folder), { run, spend });
-  } catch {}
+function keepRecord(input, folder = input.cwd, run) {
+  if (stateTool.error || spendReader.error || typeof folder !== "string" || !run) return;
+  let record;
+  try { record = spendReader.readTranscript(input.agent_transcript_path); } catch {}
+  try { if (record) stateTool.keepSpend(realpathSync.native(folder), { run, spend: record.spend }); } catch {}
+  try { stateTool.keepGuides(realpathSync.native(folder), { run, role: input.agent_type.replace(OURS, "").toLowerCase(), root: ROOT, opened: record?.opened }); } catch {}
 }
 function keepRunText(cwd, kind, run, text, task) {
   if (!run || typeof text !== "string" || stateTool.error) return;

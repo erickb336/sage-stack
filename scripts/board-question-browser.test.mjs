@@ -100,7 +100,7 @@ async function openBoard(t, viewport = { width: 1440, height: 1000 }, { refuse, 
   return { page, origin, dir, writes, outside, shot, as, config, addProject, base, gate: id => claude.read(dir, "gates").find(row => row.id === id) };
 }
 
-const linkOf = (w, gate = "G1", file) => `${w.origin}/app/#needs?q=${encodeURIComponent(`shared/${basename(w.dir)}/${gate}`)}${file ? `&file=${encodeURIComponent(file)}` : ""}`;
+const linkOf = (w, gate = "G1", file) => `${w.origin}/app/#needs?q=${encodeURIComponent(`shared/${basename(w.dir)}/${gate}`)}${file ? `&open=${encodeURIComponent(`shared/${basename(w.dir)}/${file}`)}` : ""}`;
 const ask = page => page.locator("#ask"), panel = page => page.getByRole("dialog"), heading = page => panel(page).locator("h2").first();
 const choose = (place, name) => place.getByRole("button", { name: `Choose: ${name}`, exact: true });
 const material = (page, name) => page.locator(".mat").getByRole("link", { name });
@@ -113,7 +113,7 @@ test("T1121, T1639: Needs you shows the question with what each answer leads to 
   await choose(ask(page), "A: yes").waitFor();
   assert.deepEqual(await ask(page).locator(".opts li").allInnerTexts().then(all => all.map(text => text.split("\n").filter(Boolean).slice(0, 6))), [["A: yes", "the chief's pick", "Next", "The chief adds the copy action.", "Cost", "About 1 to 2 h of agent time."], ["B: no", "Next", "The chief builds view only.", "Cost", "No extra cost now.", "Choose"]]);
   assert.match(await ask(page).locator(".back").innerText(), /The task waits\./, "what happens with no answer");
-  assert.deepEqual(await page.locator(".mat li").allInnerTexts(), ["Design notes", "Design · 1 version", "v1 prototype", "hostile.md", "Report of R1", "Brief of R1", `The task: ${await page.locator("#ask .nh .muted").innerText().then(text => text.split(" · ")[1])}`]);
+  assert.deepEqual(await page.locator(".mat li").allInnerTexts(), ["Design notes", "Design · 1 version", "Version 1 prototype", "hostile.md", "Report of R1", "Brief of R1", `The task: ${await page.locator("#ask .nh .muted").innerText().then(text => text.split(" · ")[1])}`]);
   await w.shot("needs-view");
 
   await ask(page).getByRole("link", { name: "See it in Design notes" }).click();
@@ -146,7 +146,7 @@ test("T1222, T1639: a design question opens its design with the answers under it
     const w = await openBoard(t, viewport, { setup: askDesign }), { page } = w;
     await page.goto(linkOf(w, "G3"));
     await ask(page).getByRole("link", { name: "Open the design" }).click();
-    await panel(page).frameLocator("iframe").getByRole("link", { name: "Read the design notes" }).waitFor();
+    await panel(page).locator(".ver").getByRole("link", { name: "Read its notes" }).waitFor();
     const words = panel(page).getByRole("textbox"), send = panel(page).getByRole("button", { name: "Send" });
     assert.equal(await words.count(), 0, "no words field before that choice");
     await choose(panel(page), "Approve with your words").click();
@@ -167,7 +167,7 @@ test("T1222, T1639: a design question opens its design with the answers under it
 test("T1121 R5: a hostile prototype or Markdown page in the material cannot read the board, its storage or its cookie, call the API, or move the top page", async t => {
   const w = await openBoard(t), { page } = w;
   await page.goto(linkOf(w));
-  await material(page, "v1 prototype").click();
+  await material(page, "Version 1 prototype").click();
   assert.equal(await panel(page).locator("iframe").getAttribute("sandbox"), "allow-scripts");
   await panel(page).getByText(/^This page runs its own scripts in a sandbox\./).waitFor();
   const out = panel(page).frameLocator("iframe").locator("#out");
@@ -212,26 +212,28 @@ test("T1121 F-T1121-2, T1156 F-T1156-26, -50: in a framed page, a link to anothe
   assert.deepEqual(w.writes, []);
 });
 
-test("T1121 F-T1121-20, T1156 F-T1156-27, -30: in the design, the prototype opens in place, the pages index opens a new tab and the notes open in the frame; Back and a reload keep the open file", async t => {
-  const w = await openBoard(t), { page } = w, context = page.context(), design = panel(page).frameLocator("iframe"), at = linkOf(w, "G1", "T1/design");
+test("T1121 F-T1121-20, T1156 F-T1156-27, -30, T1645: in the design over a question, the notes open in the panel with the question under them, the prototype opens in its own tab, and Back and a reload keep the place", async t => {
+  const w = await openBoard(t), { page } = w, context = page.context(), at = linkOf(w, "G1", "T1/design"), notes = linkOf(w, "G1", "T1/designs/v1/notes.md");
   await page.goto(linkOf(w));
   await material(page, "Design · 1 version").click();
-  const [tab] = await Promise.all([context.waitForEvent("page"), design.getByRole("link", { name: "Open the pages index" }).click()]);
-  await tab.waitForLoadState();
-  assert.ok(tab.url().startsWith(`${w.origin}/pages/`) && tab.url().endsWith("/T1/"), `the pages index opens ${tab.url()} in a new tab`);
-  await tab.close();
-  await design.getByRole("link", { name: "Read the design notes" }).click();
-  await heading(page).filter({ hasText: "Notes of v1" }).waitFor();
+  await panel(page).locator(".ver").waitFor();
   assert.equal(page.url(), at);
+  const [tab] = await Promise.all([context.waitForEvent("page"), panel(page).getByRole("link", { name: "Open the prototype" }).click()]);
+  await tab.waitForLoadState();
+  assert.ok(tab.url().startsWith(`${w.origin}/pages/`) && tab.url().endsWith("/T1/designs/v1/index.html"), tab.url());
+  await tab.close();
+  await panel(page).getByRole("link", { name: "Read its notes" }).click();
+  await panel(page).frameLocator("iframe").getByRole("heading", { name: "Notes of v1" }).first().waitFor();
+  assert.deepEqual([page.url(), await choose(panel(page), "A: yes").count()], [notes, 1], "the question stays under the notes");
   await page.reload();
-  await design.getByRole("link", { name: "Open the prototype" }).click();
-  await panel(page).locator("iframe[sandbox='allow-scripts']").waitFor();
-  assert.deepEqual([page.url(), context.pages().length], [linkOf(w, "G1", "T1/designs/v1/index.html"), 1], "in place, with no new tab");
-  await page.goBack();
-  await heading(page).filter({ hasText: "Design · 1 version" }).waitFor();
-  assert.equal(page.url(), at, "Back returns to the file that was open before");
+  await panel(page).frameLocator("iframe").getByRole("heading", { name: "Notes of v1" }).first().waitFor();
+  await panel(page).getByRole("button", { name: "‹ The design" }).click();
+  await panel(page).locator(".ver").waitFor();
+  assert.equal(page.url(), at, "the name at the top leads back to the design");
   await panel(page).locator(".b:enabled[data-key='2']").waitFor();
-  assert.deepEqual(w.writes, [], "the prototype wrote nothing");
+  await page.keyboard.press("Escape");
+  await ask(page).getByRole("heading", { name: TITLE }).waitFor();
+  assert.deepEqual([page.url(), await panel(page).count(), w.writes.length], [linkOf(w), 0, 0]);
 });
 
 test("T1156 F-T1156-18, F-T1121-19: a PDF opens in its own tab and in no frame; a page of a task that the board does not have is named, with no link", async t => {

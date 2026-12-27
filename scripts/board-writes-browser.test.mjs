@@ -103,6 +103,7 @@ async function openBoard(t, { write, copy = false, path = "/app/#now" } = {}) {
 
 const choose = (page, name) => page.getByRole("button", { name: `Choose: ${name}`, exact: true });
 
+const moreOf = (page, id) => page.locator(".chiefs li").filter({ has: page.locator(`[data-chief$="/${id}"]`) }).getByRole("button", { name: /^More and rename: / });
 test("T1059: the owner pairs once, then answers with full context, undoes, renames a chief, and filters by chief, each within two clicks of its page", async t => {
   const w = await openBoard(t), { page } = w;
   let clicks = 0;
@@ -137,31 +138,31 @@ test("T1059: the owner pairs once, then answers with full context, undoes, renam
   assert.equal(w.gate("G1").answered, "", "the undo cleared the board answer before any pickup");
   await page.locator("[data-part=needs] .q", { hasText: MESSAGE.title }).waitFor();
 
-  await page.goto(`${w.origin}/app/#agents?project=${basename(w.dir)}`);
+  await page.goto(`${w.origin}/app/#agents?p=${basename(w.dir)}`);
   clicks = 0;
-  await click(page.getByRole("button", { name: "More about C2" }));
-  await page.getByLabel("Name").fill("Codex desk");
-  await click(page.getByRole("button", { name: "Rename" }));
+  await click(moreOf(page, "C2"));
+  await page.getByRole("textbox", { name: "Name" }).fill("Codex desk");
+  await click(page.getByRole("button", { name: "Rename", exact: true }));
   await page.getByText("C2 is named \"Codex desk\" now.").waitFor();
-  assert.equal(clicks, 2, "rename: the chip's menu, then Rename");
-  await page.locator(`.chip[data-chief$="/C2"]`).filter({ hasText: "Codex desk" }).waitFor();
+  assert.equal(clicks, 2, "rename: the chief's panel, then Rename");
+  await page.locator(`[data-chief$="/C2"]`).filter({ hasText: "Codex desk" }).waitFor();
   await w.shot("t1059-chief-menu");
 
   clicks = 0;
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Rename" }).waitFor({ state: "detached" });
-  await click(page.locator(`.chip[data-chief$="/C2"]`));
-  assert.equal(clicks, 1, "filter: one click on the chief's chip");
-  await page.waitForFunction(() => document.querySelectorAll(".chief-box").length === 1);
-  assert.deepEqual(await page.locator(".chief-box h2").allTextContents(), ["Codex · C2"]);
+  await page.getByRole("button", { name: "Rename", exact: true }).waitFor({ state: "detached" });
+  await click(page.locator(`[data-chief$="/C2"]`));
+  assert.equal(clicks, 1, "filter: one click on the chief");
+  const only = page.locator(".only", { hasText: "Only the tasks of Codex desk." });
+  await only.waitFor();
   await page.locator(".nav [data-bar=now]").click();
   await page.locator(".nav [data-bar=agents]").click();
-  await page.locator(".chief-box").first().waitFor();
-  assert.deepEqual(await page.locator(".chief-box h2").allTextContents(), ["Codex · C2"], "the filter holds when you come back to the page");
-  await page.getByRole("button", { name: "All chiefs" }).click();
-  const stopped = page.locator('.chief-box.stopped[data-chief$="/C3"]');
+  await only.waitFor();
+  await only.getByRole("button", { name: "Show all tasks" }).click();
+  await moreOf(page, "C3").click();
+  const stopped = page.getByRole("dialog");
   assert.match(await stopped.textContent(), /Any free session can take its tasks/);
-  assert.equal(await stopped.getByRole("button").count(), 0, "the owner gives no task by hand");
+  assert.deepEqual(await stopped.getByRole("button").evaluateAll(all => all.map(button => button.getAttribute("aria-label") ?? button.textContent)), ["Close", "Rename", "Show only its tasks"], "the owner gives no task by hand");
 
   assert.deepEqual(w.problems, [], "no page error and no CSP refusal");
   assert.deepEqual(w.requests.filter(line => !line.split(" ")[1].startsWith(`${w.origin}/`)), [], "no outside request");
@@ -205,31 +206,12 @@ test("F-T1059-17: board --pair names the menu item, the field and the button tha
   assert.deepEqual(w.problems, []);
 });
 
-test("F-T1059-19: each chief's chip says its state in words: live, waits for you, stopped or liveness unknown", async t => {
-  const w = await openBoard(t, { path: "/app/#agents" }), { page } = w;
-  await page.locator(".scope a", { hasText: "sample-app" }).click();
-  const chip = id => page.locator(`.chip[data-chief$="/${id}"] .state`);
-  await chip("C4").waitFor();
-  assert.deepEqual(await Promise.all(["C1", "C2", "C3", "C4"].map(id => chip(id).textContent())), ["in progress · autopilot on", "in progress · autopilot off", "stopped", "unknown"]);
-  const once = (text, id) => assert.equal(text.split(id).length - 1, 1, `${id} once: ${text}`);
-  for (const id of ["C1", "C2"]) {
-    assert.match(await page.locator(`.chip[data-chief$="/${id}"] b`).textContent(), new RegExp(`^(Claude|Codex) · ${id}$`), "F-T1096-11: the chip names the chief as 'Claude · C1'");
-    once(await page.locator(`button.chip[data-chief$="/${id}"]`).textContent(), id);
-  }
-  const stopped = await page.locator('.chief-box[data-chief$="/C3"] h2').textContent();
-  assert.match(stopped, /^(Claude|Codex) · C3\b/, "F-T1096-11: a stopped chief reads 'Claude · C3' too");
-  once(stopped, "C3");
+test("F-T1059-19: each chief says its state in words: live, waits for you, stopped or not known", async t => {
+  const w = await openBoard(t, { path: "/app/#agents" }), { page } = w, chief = id => page.locator(`[data-chief$="/${id}"]`);
+  await chief("C1").waitFor();
+  assert.deepEqual(await Promise.all(["C1", "C2", "C3", "C4"].map(async id => [await chief(id).locator(".lab").textContent(), /merges .+$/.exec(await chief(id).innerText())?.[0]])), [["● live", "merges by itself"], ["● live", "merges after your yes"], ["■ stopped", undefined], ["◌ not known", undefined]]);
+  for (const id of ["C1", "C2", "C3"]) assert.match(await chief(id).locator("b").textContent(), new RegExp(`^(Claude|Codex) · ${id}$`), "F-T1096-11");
   await w.shot("t1059-chips");
-});
-
-test("F-T1059-21: a chief's default name and its menu's Started row show the same local time", async t => {
-  const w = await openBoard(t, { path: "/app/#agents" }), { page } = w;
-  await page.locator(".scope a", { hasText: "sample-app" }).click();
-  const name = await page.locator('.chip[data-chief$="/C1"] .faint').first().textContent();
-  await page.getByRole("button", { name: "More about C1" }).click();
-  const started = await page.locator(".menu .facts dt", { hasText: "Started" }).locator("xpath=following-sibling::dd[1]").textContent();
-  assert.ok(!name.includes("UTC") && (name === started || name.endsWith(` · ${started}`)), `"${name}" ends with "${started}"`);
-  await w.shot("t1059-chief-started");
 });
 
 test("F-T1059-23: a double click on an answer sends one answer and shows no refusal", async t => {
@@ -370,9 +352,9 @@ test("F-T1059-26: a tab opened before the pairing picks up a pairing made in ano
   await other.getByRole("button", { name: "Pair", exact: true }).click();
   await other.getByText("This browser is paired.").waitFor();
   const token = await other.evaluate(() => localStorage.getItem("board-token"));
-  await page.getByRole("button", { name: "More about C2" }).click();
-  await page.getByLabel("Name").fill("Codex desk");
-  await page.getByRole("button", { name: "Rename" }).click();
+  await moreOf(page, "C2").click();
+  await page.getByRole("textbox", { name: "Name" }).fill("Codex desk");
+  await page.getByRole("button", { name: "Rename", exact: true }).click();
   await page.getByText("C2 is named \"Codex desk\" now.").waitFor();
   assert.equal(await page.evaluate(() => localStorage.getItem("board-token")), token, "the pairing of the other tab stays");
 });
@@ -384,9 +366,9 @@ test("F-T1059-46: a shadow cookie on /api does not refuse the paired browser, an
   const token = await page.evaluate(() => localStorage.getItem("board-token"));
   await w.context.addCookies([{ name: "sage_board", value: "B".repeat(43), domain: "127.0.0.1", path: "/api" }]);
   const rename = async name => {
-    await page.getByRole("button", { name: "More about C2" }).click();
-    await page.getByLabel("Name").fill(name);
-    await page.getByRole("button", { name: "Rename" }).click();
+    await moreOf(page, "C2").click();
+    await page.getByRole("textbox", { name: "Name" }).fill(name);
+    await page.getByRole("button", { name: "Rename", exact: true }).click();
   };
   await rename("Codex desk");
   await page.getByText("C2 is named \"Codex desk\" now.").waitFor();
@@ -402,10 +384,10 @@ test("F-T1059-44: the rename field of a chief whose name is shown with its id st
   await page.locator(".scope a", { hasText: "sample-app" }).click();
   for (const id of ["C1", "C2"]) claude.sage(["chief", "name", id, "Desk", "--project", w.project], w.env);
   await w.pair();
-  await page.locator(`.chip[data-chief$="/C2"]`).filter({ hasText: "Desk" }).waitFor();
-  await page.getByRole("button", { name: "More about C2" }).click();
-  assert.equal(await page.getByLabel("Name").inputValue(), "Desk");
-  await page.getByRole("button", { name: "Rename" }).click();
+  await page.locator(`[data-chief$="/C2"]`).filter({ hasText: "Desk" }).waitFor();
+  await moreOf(page, "C2").click();
+  assert.equal(await page.getByRole("textbox", { name: "Name" }).inputValue(), "Desk");
+  await page.getByRole("button", { name: "Rename", exact: true }).click();
   await page.getByText("C2 is named \"Desk\" now.").waitFor();
   assert.equal(JSON.parse(readFileSync(join(w.dir, "chief-names.json"), "utf8")).C2, "Desk");
 });
@@ -423,16 +405,18 @@ test("F-T1059-43: a write that the board stops waiting for says one thing: not c
 test("F-T1076-13: a write whose connection drops after the server got it says that it may have landed, not that nothing was written", async t => {
   const w = await openBoard(t), { page } = w;
   await w.pair();
-  let dropped;
-  await w.context.route(`${w.origin}/api/answer`, route => dropped = (async () => {
+  let lose;
+  const lost = new Promise(done => { lose = done; });
+  await w.context.route(`${w.origin}/api/answer`, async route => {
     await route.fetch({ headers: { ...await route.request().allHeaders(), "sec-fetch-site": "same-origin" } });
     await route.abort("connectionreset");
-  })());
+    lose();
+  });
   await page.locator(".nav [data-bar=needs]").click();
   await page.evaluate(() => { window.said = []; new MutationObserver(() => { for (const el of document.querySelectorAll(".unsent")) window.said.push(el.textContent); }).observe(document.body, { subtree: true, childList: true }); });
   await choose(page, "no").click();
+  await lost;
   await page.locator(".qlist .sent").getByText(/^Sent: no for /).waitFor();
-  await dropped;
   assert.deepEqual((await page.evaluate(() => window.said)).filter(text => !text.startsWith("Maybe not sent: no")), [], "no claim that the write did not land");
   assert.equal(JSON.parse(w.gate("G1").answered).answer, "no", "the write landed");
 });

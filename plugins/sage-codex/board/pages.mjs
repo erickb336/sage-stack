@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
-import { lstatSync, readFileSync, readdirSync } from "node:fs";
+import { lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { KEPT_FILE_MAX, PAGE_POLICY, PAGE_TYPES, REPORT_FIELDS, SCRIPT_PAGE_NOTE, SWITCH_SCRIPT, runFailure, fieldsOf, pageFile, pageTaskFolder, pageType } from "../core/index.mjs";
-import { readerUrl } from "./reader.mjs";
+import { readJson, readerUrl } from "./reader.mjs";
 
 const SCAN = 2000, LIST = 200;
 const SWITCH = `'sha256-${createHash("sha256").update(SWITCH_SCRIPT).digest("base64")}'`;
@@ -52,21 +52,28 @@ const switchOnly = (bytes) => {
   return text.includes(SWITCH_SCRIPT) && !/^(?:\xfe\xff|\xff\xfe)/.test(text) && !/http-equiv|srcdoc/i.test(text.replaceAll(OWN_TAG, ""));
 };
 
-export function listPages(folder) {
-  const pages = [];
+export const changedAt = dir => { try { return lstatSync(dir).mtimeMs; } catch { return null; } };
+export const isListed = ({ dirs }) => dirs.every(([dir, at]) => changedAt(dir) === at);
+export function listNames(folder) {
+  const names = [], dirs = [];
   let seen = 0, more = false;
-  for (const queue = [""]; queue.length && !more;) {
-    const dir = queue.shift();
+  for (const queue = folder ? [""] : []; queue.length && !more;) {
+    const dir = queue.shift(), path = join(folder, dir), at = changedAt(path);
+    dirs.push([path, at]);
     let entries;
-    try { entries = readdirSync(join(folder, dir), { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)); } catch { continue; }
+    try { entries = readdirSync(path, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)); } catch { continue; }
     for (const entry of entries) {
-      if (++seen > SCAN || pages.length === LIST) { more = true; break; }
+      if (++seen > SCAN || names.length === LIST) { more = true; break; }
       const name = dir ? `${dir}/${entry.name}` : entry.name;
       if (entry.isDirectory() && pageType(`${name}/x.txt`)) queue.push(name);
-      else if (entry.isFile()) { const page = pageFile(folder, name); if (page) pages.push({ name, size: page.size }); }
+      else if (entry.isFile() && pageType(name)) names.push({ name, at });
     }
   }
-  return { pages, more };
+  return { names, dirs, more };
+}
+export function listPages(folder) {
+  const { names, more } = listNames(folder);
+  return { pages: names.flatMap(({ name }) => { const page = pageFile(folder, name); return page ? [{ name, ...page }] : []; }), more };
 }
 
 const sizeText = (n) => n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`;
@@ -124,32 +131,9 @@ export function servePages(request, response, { onMac, facts, reader = true }) {
   return send(200, type, bytes, pagePolicy(html && switchOnly(bytes) && SWITCH, own));
 }
 
-const NAMES_MAX = 100;
-const realFolder = dir => { try { return lstatSync(dir).isDirectory(); } catch { return false; } };
-const folderNames = dir => { try { return realFolder(dir) ? readdirSync(dir) : []; } catch { return []; } };
-function keptReport(file) {
-  try { const stat = lstatSync(file); return stat.isFile() && stat.size <= KEPT_FILE_MAX ? JSON.parse(readFileSync(file, "utf8")) : null; } catch { return null; }
-}
-const RUN = /(?:^|[^a-z0-9])(r[1-9]\d*)(?![0-9])/gi;
 const resultOf = data => fieldsOf(data.text, REPORT_FIELDS).find(item => item.name === "RESULT")?.rest.slice(0, 300) || null;
 
 export const failureOf = ({ dir, task, run }) => runFailure(task, run, () => {
-  const data = dir && /^R[1-9]\d*$/.test(run.id) ? keptReport(join(dir, "kept", `${run.id}.json`)) : null;
+  const data = dir && /^R[1-9]\d*$/.test(run.id) ? readJson(dir, "kept", `${run.id}.json`, KEPT_FILE_MAX) : null;
   return data?.task === task.id && data.run === run.id && typeof data.text === "string" ? resultOf(data) : null;
 });
-
-export function taskFiles({ dir, logbook, task, runs }) {
-  const folder = pageTaskFolder(logbook, task), ids = new Set(runs.map(run => run.id));
-  const { pages, more } = folder ? listPages(folder) : { pages: [], more: false };
-  const kept = dir && realFolder(join(dir, "kept")) ? runs.flatMap(run => {
-    const data = /^R[1-9]\d*$/.test(run.id) ? keptReport(join(dir, "kept", `${run.id}.json`)) : null;
-    if (data?.task !== task || data.run !== run.id || typeof data.text !== "string") return [];
-    const fields = fieldsOf(data.text, REPORT_FIELDS), field = name => fields.find(item => item.name === name)?.rest.slice(0, 300) || null;
-    return [{ run: run.id, role: run.role, sha: /^[0-9a-f]{40}$/.test(data.sha) ? data.sha : null, at: typeof data.at === "string" ? data.at : null, status: field("STATUS"), result: field("RESULT") }];
-  }) : [];
-  const own = new RegExp(`(?:^|[^a-z0-9])${task}(?![0-9])`, "i");
-  const named = sub => dir ? folderNames(join(dir, sub)).filter(name => /\.(?:json|md)$/.test(name) && (own.test(name) || [...name.matchAll(RUN)].some(match => ids.has(match[1].toUpperCase())))).sort() : [];
-  const listed = names => names.slice(0, NAMES_MAX).map(name => ({ name, run: [...name.matchAll(RUN)].map(match => match[1].toUpperCase()).find(id => ids.has(id)) ?? null }));
-  const briefs = named("briefs"), reports = named("reports");
-  return { pages: folder ? pages : null, more, kept, briefs: listed(briefs), reports: listed(reports), unlisted: { briefs: Math.max(0, briefs.length - NAMES_MAX), reports: Math.max(0, reports.length - NAMES_MAX) } };
-}

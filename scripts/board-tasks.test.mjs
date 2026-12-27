@@ -57,7 +57,7 @@ test("T1061: the stream lists every task with its priority, kind, chief tag and 
 test("T1061: the panel gives the clean-cycle count, the log, the decisions and the artifacts", t => {
   const panel = taskPanel(modelOf(world(t).sources), KEY("T3"));
   assert.deepEqual(panel.cycles, { required: 1, clean: 0, reviews: true });
-  assert.deepEqual(panel.log.map(event => event.text), ["qa started", "review-clean · cycle 1 on bbbbbbb", "code-reviewer ended: done", "checks-pass · cycle 1 on bbbbbbb", "code-reviewer started", "implementer ended: done", "implementer started", "state reviewing · the PR is open", "task added · framed"], "newest first");
+  assert.deepEqual(panel.log.map(event => event.text), ["Tester started", "review-clean · cycle 1 on bbbbbbb", "Code reviewer ended: done", "checks-pass · cycle 1 on bbbbbbb", "Code reviewer started", "Builder ended: done", "Builder started", "state reviewing · the PR is open", "task added · framed"], "newest first");
   assert.deepEqual(panel.decisions, [{ id: "G6", question: "Keep one limit for both providers?", answer: "A: yes", pending: null, recommendation: "A: yes", waits: false, at: "2026-11-13T04:00:00.000Z" }]);
   assert.deepEqual(panel.artifacts.map(item => [item.label, item.run, item.url]), [["Limits design note", "R7", "https://github.com/sample-owner/sample-app/pull/12"]]);
   assert.equal(panel.prUrl, "https://github.com/sample-owner/sample-app/pull/12", "from the PR observation's repository");
@@ -74,7 +74,7 @@ test("T1061: unknown shows as unknown: no clean-cycle count without the PR's las
   assert.equal(boardOverview(model).tasks.find(task => task.id === "T4").chief.id, null, "a logbook with no chiefs names only the provider");
 });
 
-test("T1061: /app/task/<key> sends one task's panel with its pages, its own kept reports and briefs, and nothing of another task", async t => {
+test("T1061: /app/task/<key> sends one task's panel with its pages, and nothing of another task", async t => {
   const w = world(t), base = await serve(t, w.sources);
   const response = await fetch(`${base}/app/task/${b64(KEY("T3"))}`);
   assert.equal(response.status, 200);
@@ -83,10 +83,9 @@ test("T1061: /app/task/<key> sends one task's panel with its pages, its own kept
   const panel = await response.json();
   assert.equal(panel.id, "T3");
   assert.deepEqual(panel.files.pages.map(page => page.name), ["limits-design.html", "notes.md"]);
-  assert.deepEqual(panel.files.kept.map(item => [item.run, item.role, item.status, item.result]), [["R5", "code-reviewer", "done", "CLEAN. The limits change is correct."]], "R7's kept report names T2, so it is left out");
-  assert.deepEqual(panel.files.briefs, [{ name: "sage_qa_t3_r6.json", run: "R6" }], "T30's brief is not T3's");
+  assert.deepEqual(panel.runs.map(run => [run.id, run.report]), [["R5", true], ["R6", false], ["R7", false]], "R7's kept report names T2, so it is left out");
   const other = await (await fetch(`${base}/app/task/${b64(KEY("T40"))}`)).json();
-  assert.deepEqual([other.files.pages, other.files.kept, other.files.briefs], [null, [], []], "T40 has no pages folder and no files");
+  assert.deepEqual([other.files.pages, other.files.designs, other.files.recorded], [null, [], []], "T40 has no pages folder and no files");
 });
 
 test("T1061: the task route refuses a bad key, an unknown task, another site and a write, and follows no link in the logbook", async t => {
@@ -94,8 +93,8 @@ test("T1061: the task route refuses a bad key, an unknown task, another site and
   writeFileSync(outside, JSON.stringify({ task: "T3", run: "R6", role: "qa", sha: "", text: "STATUS done\nRESULT linked in from outside", at: NOW }));
   symlinkSync(outside, join(w.logbook, "kept", "R6.json"));
   const base = await serve(t, w.sources);
-  const panel = await (await fetch(`${base}/app/task/${b64(KEY("T3"))}`)).json();
-  assert.deepEqual(panel.files.kept.map(item => item.run), ["R5"], "a link is not read");
+  const linked = await (await fetch(`${base}/app/run/${b64(KEY("T3"))}/R6`)).text();
+  assert.doesNotMatch(linked, /linked in from outside/, "a link is not read");
   for (const path of [`/app/task/${b64(KEY("T999"))}`, "/app/task/not*base64", `/app/task/${b64(KEY("T3"))}=`, "/app/task/"]) assert.equal((await fetch(`${base}${path}`)).status, 404, path);
   assert.equal((await fetch(`${base}/app/task/${b64(KEY("T3"))}`, { method: "POST" })).status, 405);
   const status = headers => new Promise((accept, reject) => {
@@ -108,7 +107,7 @@ test("T1061: the task route refuses a bad key, an unknown task, another site and
   assert.equal(await status({ "X-Forwarded-For": "10.0.0.1" }), 403);
 });
 
-test("T1061 (F-T1061-4, F-T1061-5): the kept-report reader reads no run id that leaves kept/, and no kept/ that is a link", async t => {
+test("T1061 (F-T1061-4, F-T1061-5): an agent whose id is a path has no read, and a kept/ that is a link is not followed", async t => {
   const w = world(t), outside = join(w.dir, "outside");
   mkdirSync(outside);
   const report = run => JSON.stringify({ task: "T3", run, role: "qa", sha: "", text: "STATUS done\nRESULT read from outside the logbook", at: NOW });
@@ -116,13 +115,14 @@ test("T1061 (F-T1061-4, F-T1061-5): the kept-report reader reads no run id that 
   const runs = join(w.logbook, "runs.tsv"), columns = readFileSync(runs, "utf8").split("\n")[0].split("\t");
   const values = { id: "../../../outside/R9", task: "T3", role: "qa", round: "0", status: "done", chief: "C2" };
   appendFileSync(runs, `${columns.map(column => values[column] ?? "").join("\t")}\n`);
-  const base = await serve(t, w.sources), kept = async () => (await (await fetch(`${base}/app/task/${b64(KEY("T3"))}`)).json()).files.kept.map(item => item.run);
-  assert.deepEqual(await kept(), ["R5"], "a run id with a path in it is not read");
+  const base = await serve(t, w.sources), read = async path => { const reply = await fetch(`${base}${path}`); return [reply.status, /from outside/.test(await reply.text())]; };
+  assert.deepEqual(await read(`/app/task/${b64(KEY("T3"))}`), [200, false], "a run id with a path in it is not read");
+  assert.deepEqual(await read(`/app/run/${b64(KEY("T3"))}/${encodeURIComponent(values.id)}`), [404, false]);
 
   writeFileSync(join(outside, "R5.json"), report("R5"));
   renameSync(join(w.logbook, "kept"), join(w.dir, "kept-real"));
   symlinkSync(outside, join(w.logbook, "kept"));
-  assert.deepEqual(await kept(), [], "a kept/ that is a link is not followed");
+  assert.deepEqual(await read(`/app/run/${b64(KEY("T3"))}/R5`), [200, false]);
 });
 
 test("T1061 (F-T1061-29): a throw while the task route builds its answer is a 503 with the board's headers, and the board answers the next request (T1215: the threads run in this thread, so the fault reaches them)", async t => {
@@ -142,31 +142,27 @@ test("T1061 (F-T1061-29): a throw while the task route builds its answer is a 50
 test("T1062 F-T1062-5, F-T1062-6: a queued run shows once in the task's log, as queued with its place", t => {
   const { sources } = world(t, { agents: true });
   const model = modelOf(sources), panel = taskPanel(model, KEY("T41"));
-  assert.deepEqual(panel.log.filter(event => event.who === "R33").map(event => [event.at, event.text]), [[new Date(Date.parse(NOW) - 2 * 60_000).toISOString(), "implementer queued for an agent slot, place 3"]],
+  assert.deepEqual(panel.log.filter(event => event.who === "R33").map(event => [event.at, event.text]), [[new Date(Date.parse(NOW) - 2 * 60_000).toISOString(), "Builder queued for an agent slot, place 3"]],
     "one line, when it was queued: no 'started' and no 'ended' for a run that has not started");
-  assert.deepEqual(taskPanel(model, KEY("T2")).log.filter(event => event.who === "R24").map(event => event.text), ["qa queued for an agent slot, place 1"]);
+  assert.deepEqual(taskPanel(model, KEY("T2")).log.filter(event => event.who === "R24").map(event => event.text), ["Tester queued for an agent slot, place 1"]);
 });
 
-test("T1062, T1515: the stream's agents hold running and queued runs, recent failures, and the ended helpers of running leads only, with each chief's count against the root's one limit", t => {
+test("T1062, T1515, T1645: the stream's agents are the running and queued runs, and the failed runs that need a look; no ended run travels", t => {
   const { sources, logbook } = world(t, { agents: true, endedRuns: 1300 });
   assert.equal(boardOverview(modelOf(sources)).agents[0].limit, 40, "the sample logbook's own max_agents of 20 is an old key: the default holds");
   writeFileSync(join(logbook, "..", "config.json"), JSON.stringify({ max_agents: 20 }));
-  const model = modelOf(sources), [book] = boardOverview(model).agents;
-  assert.deepEqual([book.running, book.mac, book.limit, book.queued], [7, 7, 20, 3]);
-  assert.deepEqual(book.byChief, [{ chief: "C1", count: 4 }, { chief: "C2", count: 3 }]);
-  const byId = Object.fromEntries(book.runs.map(run => [run.id, run]));
-  assert.deepEqual(Object.keys(byId).sort(), ["R1", "R20", "R21", "R22", "R23", "R24", "R25", "R26", "R27", "R30", "R31", "R32", "R33", "R6"].sort(), "the 1,300 ended runs of no running lead stay out; a run that failed in the last 24 hours stays in");
-  assert.deepEqual([byId.R22.lead, byId.R24.lead, byId.R6.lead, byId.R31.lead, byId.R5], ["R20", "R20", "R30", null, undefined], "a helper belongs to its task's running lead when it started after the lead");
+  const [book] = boardOverview(modelOf(sources)).agents, byId = Object.fromEntries(book.runs.map(run => [run.id, run]));
+  assert.deepEqual([book.mac, book.limit], [7, 20]);
+  assert.deepEqual(Object.keys(byId).sort(), ["R1", "R20", "R22", "R23", "R24", "R25", "R27", "R30", "R31", "R32", "R33", "R6"].sort(), "the 1,300 ended runs stay out; a run that failed in the last 24 hours stays in");
   assert.deepEqual([byId.R24.status, byId.R24.place, byId.R32.place, byId.R33.place], ["queued", 1, 2, 3]);
-  assert.deepEqual([byId.R21.peak, byId.R21.model, byId.R20.model, byId.R6.model], [210000, "sonnet", "opus", null]);
-  assert.ok(JSON.stringify(book).length < 8000, "the agents part of the stream stays small");
+  assert.ok(JSON.stringify(book).length < 6000, `the agents part of the stream stays small: ${JSON.stringify(book).length} B`);
 });
 
-test("T1062 F-T1062-13: the Agents page's 'need a look' counts the same runs as the Overview's Stuck count, and each one is a row of the page", t => {
+test("T1062 F-T1062-13: each run that needs a look is a row of the Agents page", t => {
   const { sources } = world(t, { agents: true });
   const overview = boardOverview(modelOf(sources)), [book] = overview.agents;
-  assert.deepEqual(book.runs.filter(run => run.look).map(run => [run.id, run.status, run.lead, run.why]),
-    [["R1", "failed", null, null], ["R27", "failed", "R25", null]],
+  assert.deepEqual(book.runs.filter(run => run.look).map(run => [run.id, run.status, run.why]),
+    [["R1", "failed", null], ["R27", "failed", null]],
     "the failed run of the last 24 hours with no running lead and the lead's failed helper are rows");
   assert.deepEqual(book.runs.filter(run => ["R30", "R6"].includes(run.id)).map(run => [run.id, run.look, run.flag.text]), [["R30", false, "Codex: activity unknown"], ["R6", false, "Codex: activity unknown"]],
     "T1224: the Codex runs with no logbook write for 30 min are not flagged: Codex sends no activity notes, so the board cannot tell");
@@ -181,41 +177,26 @@ function addRuns(logbook, rows) {
   }).join(""));
 }
 
-test("T1062 F-T1062-32: failed runs travel as rows up to 20 for each lead and each chief, with how many more; the count stays the true total", t => {
+test("T1062 F-T1062-32, T1645: a failed run that ran again, or whose task ended, is no row; each other failed run of the last 24 hours is one", t => {
   const { sources, logbook } = world(t, { agents: true });
   const tasks = join(logbook, "tasks.tsv"), [head] = readFileSync(tasks, "utf8").split("\n"), columns = head.split("\t");
   appendFileSync(tasks, Array.from({ length: 25 }, (_, i) => `${columns.map(column => ({ id: `T${500 + i}`, title: `Sample open task ${i}`, size: "small", route: "build,code-review,qa", state: "building", round: "0", chief: "C2" })[column] ?? "").join("\t")}\n`).join(""));
+  const before = boardOverview(modelOf(sources)).agents[0].runs.map(run => run.id), again = Array.from({ length: 25 }, (_, i) => `R${4000 + i}`);
   addRuns(logbook, [
     ...Array.from({ length: 433 }, (_, i) => [`R${3000 + i}`, "T2", "qa", "C1", 60 - i * 0.1, 10]),
-    ...Array.from({ length: 25 }, (_, i) => [`R${4000 + i}`, `T${500 + i}`, "pe", "C2", 120 - i, 100]),
+    ...again.map((id, i) => [id, `T${500 + i}`, "pe", "C2", 120 - i, 100]),
     ...Array.from({ length: 5 }, (_, i) => [`R${4100 + i}`, "T21", "pe", "C2", 120 - i, 100]),
   ]);
-  const overview = boardOverview(modelOf(sources)), [book] = overview.agents;
-  assert.equal(book.runs.filter(run => run.lead === "R20" && run.look).length, 0, "T1120 S3: R20's 433 failed qa helpers each have a later qa run (R24), so none is a problem");
-  assert.equal(book.runs.filter(run => run.chief === "C2" && !run.lead && run.status === "failed").length, 20, "C2's newest 20 failed runs with no running lead");
-  assert.deepEqual(book.failedMore, [{ lead: null, chief: "C2", count: 5 }]);
-  assert.equal(book.look, 2 + 25, "the page counts every failed run of an open task that did not run again; T1120 S3: the failed runs of merged T21 do not count");
-  assert.ok(JSON.stringify(book).length < 23_500, `the agents part of the stream stays small: ${JSON.stringify(book).length} B (T1224: 1 kB more for the flag that each running row carries; T1257: 2 kB more for the name of each run's task)`);
+  assert.deepEqual(boardOverview(modelOf(sources)).agents[0].runs.map(run => run.id).sort(), [...before, ...again].sort(), "T1120 S3: T2's 433 failed tests each have a later one (R24), and T21 is merged");
 });
 
-test("T1062 F-T1062-22: a helper counts for the chief of its running lead, so the top bar's count of each chief is the number of running rows in its box", t => {
+test("T1062 F-T1062-11, F-T1062-14: a failed run shows its reason, and a lapsed admission never says started", t => {
   const { sources } = world(t, { agents: true, agentEdges: true, chiefCases: true });
-  const [book] = boardOverview(modelOf(sources)).agents;
-  assert.deepEqual(book.byChief, [{ chief: "C1", count: 7 }, { chief: "C2", count: 3 }], "R36 has no chief of its own and runs under C1's lead R20");
-  assert.equal(book.byChief.reduce((sum, item) => sum + item.count, 0), book.running, "the total stays the same");
-});
-
-test("T1062 F-T1062-9, F-T1062-11, F-T1062-14, F-T1062-18, F-T1062-19: helpers, lapsed admissions, failure reasons and the count of ended helpers", t => {
-  const { sources } = world(t, { agents: true, agentEdges: true, chiefCases: true });
-  const model = modelOf(sources), [book] = boardOverview(model).agents, byId = Object.fromEntries(book.runs.map(run => [run.id, run]));
-  assert.deepEqual([byId.R34.lead, byId.R35.lead], [null, null], "a pe run after the lead and a run admitted in the lead's second are not its helpers");
-  assert.deepEqual([byId.R36.lead, byId.R36.chief], ["R20", "C1"], "a running helper with no chief belongs to its task's lead, and shows and counts under the lead's chief");
-  assert.deepEqual([byId.R38.look, byId.R38.why], [true, "no agent started within 10 minutes of its admission"], "a failed run shows its reason from the logbook");
-  assert.equal(byId.R20.endedHelpers, 1300, "the lead knows how many ended helpers it has");
-  assert.equal(book.runs.filter(run => run.lead === "R20" && run.status === "done").length, 20, "only the last 20 ended helpers travel to the page");
+  const model = modelOf(sources), run = boardOverview(model).agents[0].runs.find(item => item.id === "R38");
+  assert.deepEqual([run.look, run.why], [true, "no agent started within 10 minutes of its admission"]);
   const log = taskPanel(model, KEY("T40")).log;
-  assert.deepEqual(log.filter(event => event.who === "R38").map(event => event.text), ["qa ended: stopped · failed", "qa admitted from the queue, but its agent did not start"], "a lapsed admission never says started");
-  assert.deepEqual(log.filter(event => event.who === "R39").map(event => event.text), ["code-reviewer ended: done", "code-reviewer started after its place in the queue"]);
+  assert.deepEqual(log.filter(event => event.who === "R38").map(event => event.text), ["Tester ended: stopped · failed", "Tester admitted from the queue, but its agent did not start"]);
+  assert.deepEqual(log.filter(event => event.who === "R39").map(event => event.text), ["Code reviewer ended: done", "Code reviewer started after its place in the queue"]);
 });
 
 const claudeSource = (tables, more = []) => ({ id: "claude", label: "claude", provider: null, config: {}, diagnostics: [], hooks: { present: false, slots: [], helpers: [], problem: null },
@@ -243,15 +224,13 @@ test("T1080 (F-T1080-11, F-T1080-16): a task of an old logbook is marked old and
   assert.deepEqual(taskPanel(model, "claude/sample-app-abc123/T10").decisions.find(gate => gate.id === "G4").waits, true, "an open gate of a live task waits for the owner");
 });
 
-test("T1080 (F-T1080-10, F-T1080-18): the panel lists a kept report of nearly 1 MiB of text, and says how many brief and report files it leaves out", async t => {
+test("T1080 (F-T1080-10, F-T1080-18): an agent shows the result of a kept report of nearly 1 MiB of text", async t => {
   const w = world(t), text = `STATUS        done\nRESULT        CLEAN. A long report.\nEVIDENCE      ${"\"quoted\" ".repeat(110_000)}\n`;
   assert.ok(Buffer.byteLength(text) < 1 << 20, "the state tool keeps text of at most 1 MiB");
   writeFileSync(join(w.logbook, "kept", "R6.json"), JSON.stringify({ task: "T3", run: "R6", role: "qa", sha: "", text, at: NOW }));
   assert.ok(readFileSync(join(w.logbook, "kept", "R6.json")).length > 1 << 20, "its JSON file is over 1 MiB");
-  for (let i = 0; i < 103; i++) writeFileSync(join(w.logbook, "briefs", `sage_qa_t3_r6_${String(i).padStart(3, "0")}.json`), "{}");
-  const panel = await (await fetch(`${await serve(t, w.sources)}/app/task/${b64(KEY("T3"))}`)).json();
-  assert.deepEqual(panel.files.kept.map(item => [item.run, item.result]), [["R5", "CLEAN. The limits change is correct."], ["R6", "CLEAN. A long report."]]);
-  assert.deepEqual([panel.files.briefs.length, panel.files.unlisted], [100, { briefs: 4, reports: 0 }], "104 brief files: 100 listed, 4 counted");
+  const about = await (await fetch(`${await serve(t, w.sources)}/app/run/${b64(KEY("T3"))}/R6`)).json();
+  assert.deepEqual([about.status, about.result], ["done", "CLEAN. A long report."]);
 });
 
 test("T1083: /app/task/<key> gives the task panel its parts: your request, the brief's goal, criteria and budget, and the cost", async t => {

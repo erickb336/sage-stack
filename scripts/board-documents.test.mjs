@@ -44,12 +44,12 @@ test("T1064: a brief shows its ten fields in order, GOAL and ACCEPTANCE open, a 
   assert.deepEqual(fieldsOpen(page.html), ["GOAL open", "SCOPE", "CONTEXT", "DECISIONS", "ACCEPTANCE open", "VERIFY", "BUDGET", "FORBIDDEN", "REPORT", "STANDING"]);
   assert.match(page.html, /<span class="fname">SCOPE<\/span><span class="first">Task T3 only\. Branch sage\/t3-limits, in your own worktree\. <span class="faint">\(\+2\)<\/span>/, "a closed field shows its first line and how many lines follow");
   assert.match(page.html, /<ul>\n<li>Change the limit reader\.<\/li>\n<li>Keep the old keys readable\.<\/li>/, "the field's list renders as a list, without the column indent");
-  assert.match(page.text, /Run R7 Role implementer Task T3 Chief Codex · C2 Model sonnet Started/);
+  assert.match(page.text, /Run R7 Role Builder Task T3 Chief Codex · C2 Model sonnet Started/);
   assert.match(page.html, /<li><span class="faint">No report<\/span><\/li>/, "T1126: R7 keeps no report, so the reader names none and links none");
-  assert.match(page.html, /<a class="back" href="\/app\/#task\?key=shared%2Fsample-app-abc123%2FT3&#38;tab=artifacts">&#8592; Back to T3<\/a>/, "T1083, T1126: the back link returns to the task's own page, on its Artifacts tab");
+  assert.match(page.html, /<a class="back" href="\/app\/#work\?open=shared%2Fsample-app-abc123%2FT3">&#8592; Back to T3<\/a>/, "T1083, T1645: the back link opens the task's panel");
   assert.ok(fieldsOpen(read(w, "T3", "brief", "R7", { open: "all" }).html).every(name => name.endsWith(" open")));
   assert.ok(fieldsOpen(read(w, "T3", "brief", "R7", { open: "none" }).html).every(name => !name.endsWith(" open")));
-  assert.match(read(w, "T3", "brief", "R7", { back: "pull-requests" }).html, /href="\/app\/#task\?key=shared%2Fsample-app-abc123%2FT3&#38;tab=artifacts">&#8592; Back to T3/, "T1083: a task has one page, so an old back value also returns to it");
+  assert.match(read(w, "T3", "brief", "R7", { back: "pull-requests" }).html, /href="\/app\/#work\?open=shared%2Fsample-app-abc123%2FT3">&#8592; Back to T3/, "T1083: a task has one place, so an old back value also returns to it");
 });
 
 test("T1064: a report shows the STATUS pill, RESULT first, each finding as a row with severity, key, summary and location, the logbook's rows with their states, then the other fields and the PR link", t => {
@@ -122,7 +122,7 @@ test("T1064: a report shows each finding that the hook reads, with the hook's se
 
 test("T1064: the reader states: a running run's report is not written yet, an older run's report or brief is not kept, a review's kept report is the fallback, a stale logbook names the copy's time", t => {
   const w = world(t);
-  assert.match(read(w, "T3", "report", "R6").text, /Not written yet\. qa R6 runs \(30 min\)\. The board shows the report when the run ends/);
+  assert.match(read(w, "T3", "report", "R6").text, /Not written yet\. Tester R6 runs \(30 min\)\. The board shows the report when the run ends/);
   assert.match(read(w, "T3", "report", "R7").text, /Not kept\. The logbook keeps no report of R7\./, "R7's kept report names another task, so it is not R7's");
   assert.match(read(w, "T3", "brief", "R5").text, /Not kept\. The logbook keeps no brief of R5\./);
   rmSync(join(w.logbook, "reports", "R5.md"));
@@ -382,7 +382,10 @@ test("T1064: the server serves the reader script-free under the sandbox policy, 
   }
   assert.equal((await get(base, readerUrl(KEY("T3"), "brief", "R7"), { "sec-fetch-site": "cross-site" })).status, 403, "another site cannot open the reader");
   const panel = JSON.parse((await get(base, `/app/task/${Buffer.from(KEY("T10")).toString("base64url")}`)).body);
-  assert.deepEqual(panel.files.designs, { versions: 2, arena: true });
+  assert.deepEqual(panel.files.designs.map(({ label, arena, newest, prototype, shots }) => [label, arena, newest, prototype, shots.length]), [
+    ["Version 2", false, true, "designs/v2/index.html", 2], ["Version 1", false, false, "designs/v1/index.html", 1],
+    ["Final", true, false, "designs/final/index.html", 1], ["Candidate A", true, false, "designs/A/index.html", 1], ["Candidate B", true, false, "designs/B/index.html", 1]], "T1645: the newest version first, then the arena with its final first");
+  assert.deepEqual(panel.files.designs[3].text, ["Precision: a count on each list", "Strong: People see which list holds unsent edits.", "Weak: Many badges when many lists have edits."]);
   const limits = JSON.parse((await get(base, `/app/task/${Buffer.from(KEY("T3")).toString("base64url")}`)).body);
   assert.deepEqual(limits.files.recorded.map(item => [item.file, item.state]), [["gone-plan.md", "gone"], ["notes.md", "changed"]]);
   const bare = quietBoard({ sources: w.sources, port: await boardCommandPort(), app: null, reader: false });
@@ -441,12 +444,12 @@ test("F-T1644-2, F-T1644-7: what changed for you never comes from a file outside
   for (const id of ["T1", "T21"]) assert.equal(JSON.parse((await get(`http://127.0.0.1:${port}`, `/app/task/${Buffer.from(KEY(id)).toString("base64url")}`)).body).change, null, id);
 });
 
-test("T1126 F-T1126-1, F-T1126-10: Back opens the task's Artifacts tab, as its crumb says; a side link leads only to a brief or report that the logbook keeps", t => {
+test("T1126 F-T1126-1, F-T1126-10: Back opens the task's panel, which lists its files, as its crumb says; a side link leads only to a brief or report that the logbook keeps", t => {
   const w = world(t), links = html => [.../<aside class="side">([\s\S]*?)<\/aside>/.exec(html)[1].matchAll(/<li>([\s\S]*?)<\/li>/g)].map(([, item]) => item.replace(/<a href="[^"]*">([^<]*)<\/a>/, "link: $1").replace(/<[^>]+>/g, ""));
   for (const [kind, run] of [["brief", "R7"], ["report", "R5"]]) {
     const html = read(w, "T3", kind, run).html, [, href, where] = /<a class="back" href="([^"]+)">&#8592; Back to T3<\/a><span>([^<]+)<\/span>/.exec(html);
-    assert.equal(href.replaceAll("&#38;", "&"), "/app/#task?key=shared%2Fsample-app-abc123%2FT3&tab=artifacts");
-    assert.match(where, / \/ Artifacts$/, "the crumb names the tab that Back opens");
+    assert.equal(href.replaceAll("&#38;", "&"), "/app/#work?open=shared%2Fsample-app-abc123%2FT3");
+    assert.match(where, / \/ Files$/, "the crumb names what Back opens");
   }
   assert.deepEqual(links(read(w, "T3", "brief", "R7").html), ["No report", "link: Task T3"], "R7 keeps no report");
   assert.deepEqual(links(read(w, "T3", "brief", "R6").html), ["Report when it ends", "link: Task T3"], "R6 runs");
@@ -483,7 +486,7 @@ test("T1075: each reader state says what it is: a missing run, question, design 
   for (const [task, kind, arg] of [["T3", "brief", "R7"], ["T10", "design", null], ["T10", "arena", null], ["T10", "question", "G4"]]) assert.equal(read(w, task, kind, arg).status, 200, `${kind} ${arg ?? ""}`);
   addFixtureRows(w, "runs", [{ id: "R13", task: "T3", role: "qa", round: "0", status: "queued", chief: "C1" }, { id: "R14", task: "T3", role: "security-reviewer", round: "0", status: "done", started: NOW, ended: NOW, chief: "C1" }]);
   writeFileSync(join(w.logbook, "kept", "R14.json"), "{ not json");
-  assert.match(read(w, "T3", "report", "R13").text, /Not written yet\. qa R13 waits for an agent slot\./);
+  assert.match(read(w, "T3", "report", "R13").text, /Not written yet\. Tester R13 waits for an agent slot\./);
   assert.match(read(w, "T3", "report", "R14").text, /The board cannot read this report\. Its kept file is not valid JSON\./);
   writeFileSync(join(w.pages, "T3", "binary.md"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0xff, 0xfe]));
   writeFileSync(join(w.pages, "T3", "empty.md"), "\n");

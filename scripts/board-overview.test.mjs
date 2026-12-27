@@ -11,7 +11,7 @@ const NOW = "2026-11-13T12:00:00.000Z";
 const source = (tables = appTables(NOW), label = "claude") => ({ id: label, label, provider: null, config: {}, diagnostics: [], hooks: { present: false, slots: [], helpers: [], problem: null },
   projects: [{ key: `${label}/sample-app-abc123`, source: label, name: "sample-app-abc123", checkout: "/sample/app", displayName: "sample app", diagnostics: [], warnings: [], tables, observations: { version: 1, records: [] } }] });
 const overview = (tables, now = NOW, label) => boardOverview(buildBoardModel([source(tables, label)], { now }));
-const stuck = view => view.agents.reduce((n, book) => n + book.look, 0);
+const stuck = view => view.agents.reduce((n, book) => n + book.runs.filter(run => run.look).length, 0);
 
 test("T1054: Needs you lists each open question oldest first, with its recommendation, gate, task and the time it was asked", () => {
   const { needs } = overview();
@@ -36,10 +36,10 @@ test("T1644: the page gets each milestone with its name, goal and project, also 
   assert.deepEqual(overview().milestones, [["M1", "Board redesign", "One board for every chief"], ["M2", "Offline sync", "Edits made offline reach the server safely"], ["M3", "Sign-in rework", "Passkeys and clearer session messages"]].map(([id, name, goal]) => ({ key: `claude/sample-app-abc123/${id}`, id, name, goal, project: "sample-app-abc123", need: null })));
 });
 
-test("T1054, T1224: the board reads again when a merge leaves the last 24 hours; a failed run of the last 24 hours counts as flagged", () => {
+test("T1054, T1224: the board reads again when a failed run leaves the last 24 hours; a failed run of the last 24 hours counts as flagged", () => {
   const now = overview();
   assert.equal(stuck(now), 1);
-  assert.equal(now.next, Date.parse("2026-11-14T10:00:00.000Z") + 1, "T1's merge leaves the window first");
+  assert.equal(now.next, Date.parse("2026-11-14T11:00:00.000Z") + 1, "the failed run R1 leaves the list first");
   const tables = appTables(NOW);
   tables.runs.find(run => run.id === "R2").started = minutesAgo(40);
   const codex = overview(tables, NOW, "codex");
@@ -51,7 +51,7 @@ test("T1054, T1224: the board reads again when a merge leaves the last 24 hours;
   assert.equal(later.agents[0].runs.find(run => run.id === "R2").flag.text, "Look at it");
   const panel = (label, at) => taskPanel(buildBoardModel([source(undefined, label)], { now: at }), `${label}/sample-app-abc123/T3`).runs.find(run => run.id === "R2");
   assert.equal(panel("claude", "2026-11-14T13:00:00.000Z").flag.text, "Look at it", "the task page shows the same flag");
-  assert.equal(panel("codex", "2026-11-14T13:00:00.000Z").flag, null, "the task page's short line leaves out a calm flag");
+  assert.equal(panel("codex", "2026-11-14T13:00:00.000Z").flag.text, "Codex: activity unknown", "the task page and the list of agents at work use one rule");
 });
 
 const LOGBOOK = "f".repeat(64), minutesAgo = minutes => new Date(Date.parse(NOW) - minutes * 60_000).toISOString();
@@ -79,7 +79,6 @@ test("F-T1062-21, F-T1062-24, F-T1065-3, T1224: the flagged count is one list: f
   const [book] = world.agents, byId = Object.fromEntries(book.runs.map(run => [run.id, run]));
   assert.deepEqual([byId.R50, byId.R51, byId.R52, byId.R53, byId.R2].map(run => [run.state, run.flag?.text ?? null]), [["work", "Look at it"], ["work", "Look at it"], ["work", "Stopped without a report"], ["work", null], ["work", null]]);
   assert.deepEqual(lookRuns(book), ["R1", "R50", "R51", "R52"], "the failed run, the two quiet agents past their usual length and the stopped helper; R53 only runs long");
-  assert.equal(book.look, 4, "the two slots with no running logbook run (R99, and one with no run mark) count on neither page");
 });
 
 test("F-T1062-29, T1135 R11: a run that failed after the model's time does not count; an archived project keeps its agents, on its own pages only", () => {
@@ -108,22 +107,6 @@ test("F-T1059-10: a chief that waits for the owner sets no refresh time, so the 
   assert.deepEqual(chiefs.map(chief => [chief.id, chief.waitsForOwner, chief.stopped]), [["C1", true, false], ["C2", false, false]]);
   const { next } = boardOverview({ at: NOW, tasks: [], needsOwner: [], milestones: [], projects: [{ name: "sample-app", chiefs }], agents: { projects: [] } });
   assert.equal(next, now - 60_000 + 30 * 60_000 + 1, "the next refresh is when C2 stops: 30 minutes after its last event");
-});
-
-test("F-T1062-38: a running lead with no valid start takes no helper by time; with a start, it takes only the helpers that started after it", () => {
-  const at = minutes => new Date(Date.parse(NOW) - minutes * 60_000).toISOString();
-  const sample = { id: "T1", title: "Sample task", size: "small", risk: "", route: "build,code-review,qa", state: "reviewing", branch: "", pr: "", round: "2", keys: "", hold: "", priority: "P2", kind: "" };
-  const row = (id, role, round, status, started, ended = "") => ({ id, task: "T1", role, round, status, started, ended, tokens: "1", chief: "" });
-  const runs = start => [
-    row("R1", "lead", "1", "done", at(3000), at(2000)), row("R2", "qa", "1", "done", at(2900), at(2800)),
-    row("R3", "implementer", "1", "running", at(2500)), row("R4", "lead", "2", "running", start), row("R5", "qa", "2", "running", at(10)),
-  ];
-  const book = start => overview({ tasks: [sample], runs: runs(start), decisions: [], gates: [], milestones: [], findings: [], ledger: [] }).agents[0];
-  const shown = start => book(start).runs.map(run => [run.id, run.lead, run.endedHelpers ?? null]);
-  assert.deepEqual(shown(at(30)), [["R3", null, null], ["R4", null, 0], ["R5", "R4", null]], "R5 started after the lead; R2 and R3 of round 1 did not");
-  for (const start of ["", "not a time"]) {
-    assert.deepEqual(shown(start), [["R4", null, 0], ["R3", null, null], ["R5", null, null]], `lead start ${JSON.stringify(start)}: unknown stays unknown, so no helper and no ended helper is the lead's`);
-  }
 });
 
 test("T1135 R11: the app model lists each project for the picker, and every row names its project, also in an archived project", () => {

@@ -52,6 +52,7 @@ function About({ all, now }) {
       <div><dt>Reads</dt><dd>The records that the chiefs keep on this Mac. It asks no other site.</dd></div>
       <div><dt>Last read</dt><dd>{clock(all.at, now)}</dd></div>
       {book && <div><dt>Agent places</dt><dd>{atLeast(book.mac, unseen(all.projects, "runs"))} of {book.limit} in use on this Mac</dd></div>}
+      {all.disk >= 0 && <div><dt>Space</dt><dd>{all.disk} MB in {plural(all.projects.length, "project")}</dd></div>}
     </dl>
   </>;
 }
