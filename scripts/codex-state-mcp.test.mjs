@@ -1303,7 +1303,7 @@ test("each tool writes the Codex logbook in CODEX_HOME/sage, and returns each re
   assert.match((await call("verdict", { task: "T1", kind: "checks-pass", sha: "abc" })).error, /^sage: "abc" is not a full commit SHA/);
   assert.equal(await call("verdict", { task: "T1", kind: "checks-pass", sha: SHA }), "T1 checks-pass · 1111111 · cycle 1");
   assert.match(readFileSync(join(logbook, "ledger.tsv"), "utf8"), new RegExp(`\\nT1\\t\\t${SHA}\\tchecks-pass\\t1\\t`));
-  assert.equal((await call("merge_check", { sha: SHA })).error, "sage: T1 has 2 gaps on this SHA:\n- T1 has open findings: F-T1-2. Triage each one, and repair each fix in a round (commit the repair of round 1, then run sage task T1 set state=reviewing, then run the next cycle on that commit, then sage round T1).\n- T1: 0 of 1 clean cycles on this SHA; never recorded: review-clean, qa-pass. Run the next cycle of its reviews on this SHA and record each verdict.");
+  assert.equal((await call("merge_check", { sha: SHA })).error, "sage: T1 has 2 gaps on this SHA:\n- T1 has open findings: F-T1-2. Triage each one, and repair each fix in a round (commit the repair of round 1, then wait for CI to pass on that commit, then run sage task T1 set state=reviewing, then run the next cycle on that commit, then sage round T1).\n- T1: 0 of 1 clean cycles on this SHA; never recorded: review-clean, qa-pass. Run the next cycle of its reviews on this SHA and record each verdict.");
 
   assert.equal(await call("log", { task: "T1", decision: "T1 kept", why: "a test" }), "logged");
   assert.match((await call("log", { task: "T1", decision: "the owner said: wait", why: "chat", owner: "yes" })).error, /^sage: --owner takes only yes, on a task of a shared logbook: .* Without --owner, the line is written and holds no merge\. Nothing changed\.$/, "F-T1581-78: a legacy logbook has no session that could answer");
@@ -1988,6 +1988,20 @@ test("T1663: in Codex too, a CI failure on a repair's commit joins the round tha
   assert.match(await lead("round", { task: "T1" }), /^T1 repairing · round 1 of 3 · fix F-T1-1,F-T1-2,F-T1-3 /);
   assert.equal(await ciFails("F-T1-4"), "T1 repairing · round 1 of 3 · the CI failure F-T1-4 joined round 1 · fix F-T1-4 · when CI passes on the repair's commit, close F-T1-4, then move T1 to reviewing: the next cycle, with code-reviewer, confirms F-T1-1,F-T1-2,F-T1-3");
   assert.match(await ciFails("F-T1-5"), /^T1 replan: round 1 did not fix F-T1-1,F-T1-2,F-T1-3,F-T1-4\./);
+});
+
+test("T1667 F-T1667-3: in Codex too, round refuses while no review has looked at the repair that is on the branch, and the task stays", async (t) => {
+  const w = await reviewBranch(t), { lead } = w;
+  const git = (...args) => execFileSync("git", ["-C", w.project, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" }).trim();
+  const run = (await lead("run_add", { task: "T1", role: "code-reviewer" })).split(" ")[0];
+  assert.match(await lead("verdict", { task: "T1", kind: "checks-fail", sha: w.head, pr: 5 }), /^T1 checks-fail/);
+  await lead("finding_add", { task: "T1", source: "code-reviewer", severity: "medium", summary: "a problem", run, class: "other" });
+  await w.call("finding_triage", { task: "T1", key: "F-T1-1", decision: "fix" });
+  assert.match(await lead("round", { task: "T1" }), /^T1 repairing · round 1 of 3 · fix F-T1-1 /);
+  git("commit", "-q", "--allow-empty", "-m", "the repair");
+  git("branch", "-f", "sage/t1-a");
+  await lead("task_set", { task: "T1", fields: { state: "reviewing" } });
+  for (const turn of ["first", "again: the task stayed at reviewing"]) assert.match((await lead("round", { task: "T1" })).error, /^sage: the repair of round 1 is on T1's branch \([0-9a-f]{7}\), and no review has looked at it for F-T1-1 yet, so it needs no new round\. Next: wait for CI to pass on this head, then run the cycle on this head, with code-reviewer in it\. Nothing changed\.$/, turn);
 });
 
 test("T1429: the stable tool reads for any caller; only the chief moves stable, never a role agent or a lead; with the setting off it does nothing", async (t) => {

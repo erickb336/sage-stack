@@ -12,8 +12,13 @@ const TEAM_TEXT = [...TEAM].join(", ");
 export const keysOf = (task) => String(task.keys ?? "").split(",").filter(Boolean);
 
 export const joinedRound = (task, f) => f.source === "checks" && keysOf(task).includes(f.key) && Number(f.round) === Number(task.round);
-export const takesCiFailure = (view, task) => task.state === "repairing" && keysOf(task).length > 0
-  && !view.findings(task.id).some((f) => keysOf(task).includes(f.key) && (f.source === "checks" || view.row(f.run)?.role === "lead"));
+export const isCiFailure = (view, f) => f.source === "checks" || view.row(f.run)?.role === "lead";
+const ciKeys = (view, task) => view.findings(task.id).filter((f) => keysOf(task).includes(f.key) && isCiFailure(view, f));
+export const takesCiFailure = (view, task) => task.state === "repairing" && keysOf(task).length > 0 && !ciKeys(view, task).length;
+export function roundHasFailure(view, task, { sha, at }) {
+  const repairRan = view.runs(task.id).some((r) => r.role === "implementer" && String(r.round) === String(task.round) && r.started < at);
+  return ciKeys(view, task).some((f) => (view.failedHeads(f.key).length ? view.failedHeads(f.key).includes(sha) : joinedRound(task, f) || !repairRan));
+}
 
 export function leadRequest(cmd, pos, opt) {
   const sub = /^[a-z]+$/.test(pos[0] ?? "") ? [pos[0]] : [];

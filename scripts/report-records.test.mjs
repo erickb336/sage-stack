@@ -2,13 +2,13 @@ import { tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, afterEach } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chiefFor, keepReport, recordReport, stopReport, storeDir } from "../plugins/sage/skills/sage/sage.mjs";
 import { readReport } from "../packages/sage-core/report-reader.mjs";
-import { QUESTION } from "./fixtures/question-message.mjs";
+import { HOLD_QUESTION, QUESTION } from "./fixtures/question-message.mjs";
 import { fixClock } from "./fixed-clock.mjs";
 import { splitTest } from "./test-split.mjs";
 
@@ -229,6 +229,89 @@ test("T1663: after a CI failure joined, a cycle that confirms no finding of the 
     ciFails(s, s.commit("the repair of round 2"));
     assert.match(s.asLead("round", "T1"), /^T1 repairing · round 2 of 3 · the CI failure F-T1-5 joined round 2 /);
   }
+});
+
+const logbookOf = (s) => readdirSync(s.dir).filter((name) => name.endsWith(".tsv")).map((name) => [name, readFileSync(join(s.dir, name), "utf8")]);
+function refusesRound(s, sha, keys, next, as = s.leadNo) {
+  const before = logbookOf(s), said = as("round", "T1");
+  assert.ok(said.includes(`the repair of round 1 is on T1's branch (${sha.slice(0, 7)}), and no review has looked at it for ${keys} yet, so it needs no new round. Next: wait for CI to pass on this head, then ${next}. Nothing changed.`), said);
+  assert.deepEqual(logbookOf(s), before, "the refusal changes no logbook file");
+}
+const CYCLE = "run the cycle on this head, with code-reviewer in it";
+
+test("T1667 F-T1667-3: round refuses while no review has looked at the round's repair, changes nothing and names the cycle, on each path into the round, also in the last round; a cycle that confirms no key is still a replan", () => {
+  const ALL = KEYS.join(","), toReviewing = (s) => s.asLead("task", "T1", "set", "state=reviewing");
+  const cases = {
+    "the lead moved it to reviewing": (s) => { const h2 = s.commit("the repair"); toReviewing(s); refusesRound(s, h2, ALL, CYCLE); return h2; },
+    "the chief moved it, and runs round": (s) => { const h2 = s.commit("the repair"); s.ok("task", "T1", "set", "state=reviewing"); refusesRound(s, h2, ALL, CYCLE, s.no); return h2; },
+    "still at repairing": (s) => { const h2 = s.commit("the repair"); refusesRound(s, h2, ALL, `sage task T1 set state=reviewing, then ${CYCLE}`); toReviewing(s); return h2; },
+    "after the round's CI failure, closed": (s) => { ciFails(s, s.commit("the repair")); s.asLead("round", "T1"); const h3 = s.commit("the CI repair"); s.asLead("finding", "close", "T1", "F-T1-4"); toReviewing(s); refusesRound(s, h3, ALL, CYCLE); return h3; },
+    "after the round's CI failure, not closed": (s) => { ciFails(s, s.commit("the repair")); s.asLead("round", "T1"); const h3 = s.commit("the CI repair"); toReviewing(s); refusesRound(s, h3, `${ALL},F-T1-4`, `sage finding close T1 F-T1-4, then ${CYCLE}`); s.asLead("finding", "close", "T1", "F-T1-4"); return h3; },
+    "QA passed, and the code review did not run yet": (s) => { const h2 = s.commit("the repair"); toReviewing(s); s.stop("qa", report({ result: "PASS", sha: h2 }), h2); refusesRound(s, h2, ALL, CYCLE); return h2; },
+  };
+  const again = KEYS.map((k) => `\n- ${k} medium src/app.js:12 it still fails\n  proof: \`node test.mjs\`\n  saw: \`not ok 1\``).join("");
+  for (const [name, reach] of Object.entries(cases)) for (const limit of name === "the lead moved it to reviewing" ? [3, 1] : [3]) {
+    const s = inRound1({ limit }), head = reach(s);
+    s.stop("code-reviewer", report({ result: "FINDINGS", findings: again, sha: head }), head);
+    assert.match(s.asLead("round", "T1"), limit === 1 ? /^T1 held: 1 repair round did not make it clean/ : /^T1 replan: round 1 did not fix F-T1-1,F-T1-2,F-T1-3\./, name);
+  }
+});
+
+test("T1667 F-T1667-3: with no repair on the branch, after a CI failure at reviewing and after a QA fail of the repair, round is a replan as before", () => {
+  const cases = {
+    "round run twice": () => {},
+    "the chief moved it to reviewing with no new commit": (s) => s.ok("task", "T1", "set", "state=reviewing"),
+    "CI fails at reviewing": (s) => { const h2 = s.commit("the repair"); s.asLead("task", "T1", "set", "state=reviewing"); ciFails(s, h2); },
+    "QA fails the repair": (s) => { const h2 = s.commit("the repair"); s.asLead("task", "T1", "set", "state=reviewing"); s.stop("qa", report({ result: "FAIL", findings: MEDIUM, sha: h2 }), h2); s.ok("finding", "triage", "T1", "F-T1-4", "fix"); },
+  };
+  for (const [name, reach] of Object.entries(cases)) {
+    const s = inRound1();
+    reach(s);
+    assert.match(s.asLead("round", "T1"), /^T1 replan: round 1 did not fix F-T1-1,F-T1-2,F-T1-3\./, name);
+    assert.equal(taskRow(s).state, "replan", name);
+  }
+});
+
+test("T1667 F-T1667-5: a CI failure joins a round only at repairing, and only when its finding is of that round", () => {
+  const s = inRound1(), h2 = s.commit("the repair");
+  s.asLead("task", "T1", "set", "state=reviewing");
+  ciFails(s, h2);
+  assert.match(s.asLead("round", "T1"), /^T1 replan: /, "at reviewing");
+  const old = setup();
+  old.asLead("finding", "add", "T1", "--source", "checks", "--severity", "medium", "--summary", "an-early-ci-note");
+  old.stop("code-reviewer", report({ result: "FINDINGS", findings: MEDIUM, sha: old.h1 }), old.h1);
+  old.ok("finding", "triage", "T1", "F-T1-2", "fix");
+  assert.match(old.asLead("round", "T1"), /^T1 repairing · round 1 of 3 · fix F-T1-2 /);
+  old.asLead("verdict", "T1", "--sha", old.commit("the repair"), "--kind", "checks-fail", "--pr", "7");
+  old.asLead("finding", "triage", "T1", "F-T1-1", "fix");
+  assert.match(old.asLead("round", "T1"), /^T1 replan: round 1 did not fix F-T1-2\./, "a finding from before the round");
+});
+
+test("T1667 F-T1667-7, F-T1667-9: a second CI failure's replan names no key that is closed, and after its hold the owner's one more round starts that round", () => {
+  for (const limit of [3, 1]) {
+    const s = inRound1({ limit });
+    ciFails(s, s.commit("the repair"));
+    s.asLead("round", "T1");
+    s.commit("the CI repair");
+    s.asLead("finding", "close", "T1", "F-T1-4");
+    ciFails(s, s.commit("a commit that CI fails too"));
+    const said = s.asLead("round", "T1");
+    if (limit === 3) {
+      assert.match(said, /^T1 replan: round 1 did not fix F-T1-1,F-T1-2,F-T1-3\. /, "F-T1-4 is fixed and closed");
+      continue;
+    }
+    assert.match(said, /^T1 held: 1 repair round did not make it clean/);
+    const gate = s.ok("gate", "add", "T1", "--hold", "--recommend", "1", "--message", HOLD_QUESTION).split(" ")[0];
+    s.ok("gate", "answer", gate, "--option", "2");
+    s.ok("task", "T1", "set", "state=building", `approval=${gate}`);
+    s.ok("task", "T1", "set", "state=reviewing");
+    assert.match(s.ok("round", "T1"), /^T1 repairing · round 2 of 2 · fix F-T1-1,F-T1-2,F-T1-3,F-T1-5 · /);
+  }
+});
+
+test("T1667 F-T1667-4: at repairing, the merge check names the CI wait before the move to reviewing", () => {
+  const s = inRound1();
+  assert.match(s.no("merge-check", "--sha", s.h1), /this round \(commit the repair of round 1, then wait for CI to pass on that commit, then run sage task T1 set state=reviewing, then run the next cycle on that commit\)/);
 });
 
 test("T1411 cut 1: after a round, a findings verdict closes a fix key only when its report marks it fixed", () => {
