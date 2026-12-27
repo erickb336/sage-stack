@@ -739,17 +739,37 @@ test("T1212: in the lead policy, a lead records checks-fail only on the head of 
   assert.match(ask("finding", ["triage", "T1", "F-T1-2", "fix"]), /^F-T1-2 is medium: in a cycle, a lead triages it fix only with --proof R<n>/, "a qa finding");
 });
 
-test("T1663: the lead's CI wait sends a CI repair from reviewing, and from repairing while the round has none; in a round that has one, a CI fail ends the lead blocked", () => {
+const CI_FAILED = (key) => ["$ sage verdict T1 --sha <sha> --kind checks-fail --pr 12", "$ sage finding add T1 --source checks --severity medium --summary=ci", `→ ${key} open`, `$ sage finding triage T1 ${key} fix`, "$ sage round T1"];
+const NEXT_LEAD = (run) => ["! sage run add T1 --role lead", `→ ${run} running · lead on T1`, "! start lead-T1", ...FRESH];
+
+test("T1663: at a CI fail, the lead's wait names the step that fits: a repair, go on with the repair that the round has already, or, after a second failure, the round that ends in replan", () => {
   const p = project({ env: { SAGE_WAIT_MS: "4000" } });
-  play([...BUILT.slice(0, 6)], p);
   const wait = () => (p.checks("fail"), p.run("wait", ["T1", "--ci"]).stdout.trim().split("\n").at(-1));
-  const REPAIR_IT = /record checks-fail on this head.*At repairing, the failure joins the round that runs\./;
-  const BLOCKED = /^CI failed on this head, and no CI repair starts here: the round that runs had its one CI repair, or this task is at another state than reviewing and repairing\. End blocked, with the failed checks in EVIDENCE and Left: the checks\.$/;
+  const REPAIR_IT = /record checks-fail on this head.*and run round .*At repairing, the failure joins the round that runs\. When round prints replan or held \(a second CI failure in the round\), end blocked\./;
+  const GO_ON = /^CI failed on this head, and the round that runs has this failure already: .*Record nothing again, and do not run round\. Do the repair now \(step 5 of the CI repair\), then run this command again\.$/;
+  play(REPAIRED(), p);
+  assert.match(wait(), REPAIR_IT, "the first failure on the repair's commit");
+  assert.match(play(CI_FAILED("F-T1-2"), p).printed, /the CI failure F-T1-2 joined round 1/);
+  play(["! sage run done R1 --status failed --why stopped", ...NEXT_LEAD("R7")], p);
+  assert.match(wait(), GO_ON, "a fresh lead, before the CI repair's commit");
+  play(["$ sage run add T1 --role implementer --branch sage/t1-example", "→ R8 running · implementer on T1", "> R8 sage:implementer", "< R8 done: none", "$ sage run done R8 --status done"], p);
+  assert.match(wait(), REPAIR_IT, "a second failure, on the CI repair's commit");
+  play(["$ sage verdict T1 --sha <sha> --kind checks-fail --pr 12"], p);
+  play(["$ sage finding add T1 --source checks --severity medium --summary=ci-again"], p);
+  assert.match(wait(), REPAIR_IT, "a lead that stopped before round: the new finding is not in the round");
+  assert.match(play(["$ sage finding triage T1 F-T1-3 fix", "$ sage round T1"], p).printed, /^T1 replan: round 1 did not fix F-T1-1,F-T1-2\./);
+  p.setState("reviewing");
   assert.match(wait(), REPAIR_IT, "reviewing");
-  play(["$ sage verdict T1 --sha <sha> --kind checks-fail --pr 12", "$ sage finding add T1 --source checks --severity medium --summary=ci", "$ sage finding triage T1 F-T1-1 fix", "$ sage round T1"], p);
-  assert.match(wait(), BLOCKED, "a round that repairs a CI failure");
-  p.setState("building");
-  assert.match(wait(), BLOCKED, "building");
+  p.setState("verifying");
+  assert.match(wait(), /^CI failed on this head, and a CI repair starts only from reviewing or repairing \(this task is at another state\): end blocked, with the failed checks in EVIDENCE and Left: the checks\.$/, "another state");
+});
+
+test("T1663: after a lead that ended blocked at repairing while CI ran, and then a CI failure, the chief records nothing, and the fresh lead's failure joins the round", () => {
+  const p = project({ env: { SAGE_WAIT_MS: "4000" } });
+  play([...REPAIRED(), "< lead-T1 blocked: none", "! sage run done R1 --status blocked --tokens 1"], p);
+  assert.match(BLOCKED_STEP, /^- They failed: when the task is at repairing, record nothing, and start the fresh lead,/m);
+  p.checks("fail");
+  assert.match(play([...NEXT_LEAD("R7"), "$ wait T1 --ci", "→ CI fail", ...CI_FAILED("F-T1-2")], p).printed, /the CI failure F-T1-2 joined round 1/);
 });
 
 test("T1663: the CI repair page's example of a failure on a repair's commit runs from round 1 to the cycle that confirms the finding", () => {

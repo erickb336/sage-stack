@@ -9,7 +9,7 @@ const LEAD_MOVES = { framed: ["briefed"], briefed: ["building"], building: ["rev
 const WORDS = { "run add": 2, "run done": 2, "finding add": 2, "finding close": 3, "finding triage": 4, evidence: 1, verdict: 1, lint: 1, round: 1 };
 const LIST = `A lead records only its own task, with ${LEAD_COMMANDS.slice(0, -1).filter((c) => c !== "task set").join(", ")}, pages, and task set of ${LEAD_FIELDS.join(", ")}. Put what else the logbook needs in your report.`;
 const TEAM_TEXT = [...TEAM].join(", ");
-const keysOf = (task) => String(task.keys ?? "").split(",").filter(Boolean);
+export const keysOf = (task) => String(task.keys ?? "").split(",").filter(Boolean);
 
 export const joinedRound = (task, f) => f.source === "checks" && keysOf(task).includes(f.key) && Number(f.round) === Number(task.round);
 export const takesCiFailure = (view, task) => task.state === "repairing" && keysOf(task).length > 0
