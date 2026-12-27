@@ -281,7 +281,7 @@ test("F-T1168-8: a board that only reads says so once on Now", async t => {
   assert.equal(count(/Pair/g), 0, "no pairing advice on a board that cannot pair");
 });
 
-test("F-T1186-3, F-T1186-5, F-T1186-4: the Agents page says at a chief what it picked up, with the lost runs, and with a date for an older pick-up", async t => {
+test("T1589: with the pick-up row of an older sage, the Agents page shows each chief's own facts with no empty part, and leaves out a stopped chief whose tasks all moved", async t => {
   const dir = tempDir("sage-board-app-pickups-", t), shared = join(dir, "shared"), checkout = join(dir, "app"), now = Date.now(), at = h => new Date(now - h * 3_600_000).toISOString();
   mkdirSync(join(checkout, ".git"), { recursive: true });
   const project = writeAppLogbook(shared, new Date(now).toISOString()), picked = at(30);
@@ -299,7 +299,9 @@ test("F-T1186-3, F-T1186-5, F-T1186-4: the Agents page says at a chief what it p
   const page = await context.newPage();
   await page.goto(`http://127.0.0.1:${port}/app/#agents`);
   await page.locator(".chiefs li").first().waitFor();
-  const text = async id => page.locator(".chiefs li").filter({ hasText: id }).first().textContent();
-  assert.match(await text("C3"), /[Pp]icked up 2 tasks and 1 question at [^·]*[A-Z][a-z]{2}[^·]*\d{2}:\d{2}, 1 run lost/);
+  assert.match(await page.locator(".chiefs li button.chf").textContent(), /^Claude · C3[^]*\d+ tasks?$/);
+  assert.deepEqual(await page.locator(".chiefs li button.chf > span").evaluateAll(parts => parts.map(part => part.textContent.trim() !== "")), [true, true]);
+  await page.getByRole("button", { name: /^More and rename/ }).click();
+  assert.deepEqual(await page.locator(".kv > div").evaluateAll(rows => rows.map(row => [row.children[0].textContent, row.children[1].textContent.trim() !== ""])), ["State", "Started", "Last act", "Tasks"].map(label => [label, true]));
   assert.deepEqual(await page.locator(".chiefs b").allTextContents(), ["Claude · C3"], "a stopped chief whose tasks all moved is not in the list");
 });

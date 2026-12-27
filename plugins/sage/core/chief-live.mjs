@@ -60,8 +60,8 @@ export function chiefBeat({ last, mode, now, project, native, provider, tool, en
       if (file) {
         const prior = readLive(file), off = last?.sageMode === true && mode.sageMode === false;
         const ended = off ? endOf("off", now) : mode.sageMode ? undefined : prior.ended;
-        const at = new Date(now).toISOString(), onAt = mode.sageMode ? at : prior.onAt;
-        writeLive(file, { provider, checkout: row.root, ...mode, at, ...(onAt ? { onAt } : {}), ...programOf(pid, tool.sessionProbe?.(dir), prior, now), ...(ended ? { ended } : {}) });
+        const at = new Date(now).toISOString();
+        writeLive(file, { provider, checkout: row.root, ...mode, at, ...programOf(pid, tool.sessionProbe?.(dir), prior, now), ...(ended ? { ended } : {}) });
       }
     }
   } catch {}
@@ -88,7 +88,7 @@ export function chiefResume({ project, native, pid, now, tool, env }) {
     if (prior.sageMode !== true) return false;
     const { ended, pid: _pid, pidStart, machine, boot, seen, confirmed, ...rest } = prior;
     const at = new Date(now).toISOString();
-    writeLive(file, { ...rest, at, onAt: at, ...programOf(pid, tool.sessionProbe?.(dir), {}, now) });
+    writeLive(file, { ...rest, at, ...programOf(pid, tool.sessionProbe?.(dir), {}, now) });
     return true;
   } catch { return false; }
 }
@@ -142,8 +142,7 @@ export function liveRecord(data) {
   const checkout = typeof data.checkout === "string" && data.checkout.length <= 4096 && isAbsolute(data.checkout) && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(data.checkout) ? data.checkout : null;
   const number = (value) => (Number.isFinite(value) ? value : null), ended = data.ended && typeof data.ended === "object" && END_REASONS.includes(data.ended.reason) ? data.ended.reason : null;
   const endedAt = ended && typeof data.ended.at === "string" && Number.isFinite(Date.parse(data.ended.at)) ? Date.parse(data.ended.at) : null;
-  const onAt = typeof data.onAt === "string" ? Date.parse(data.onAt) : NaN;
-  return { checkout, sageMode: flag(data.sageMode), autopilot: flag(data.autopilot), at: Number.isFinite(at) ? at : null, onAt: Number.isFinite(onAt) ? onAt : null,
+  return { checkout, sageMode: flag(data.sageMode), autopilot: flag(data.autopilot), at: Number.isFinite(at) ? at : null,
     pid: Number.isSafeInteger(data.pid) ? data.pid : null, pidStart: number(data.pidStart), machine: typeof data.machine === "string" ? data.machine : null, boot: number(data.boot), confirmed: data.confirmed === true, ended, endedAt };
 }
 export function readLiveRecord(dir, chief) {
@@ -172,10 +171,8 @@ export function defaultChiefName(row, live) {
 }
 
 const iso = (ms) => (ms === null || !Number.isFinite(ms) ? null : new Date(ms).toISOString());
-export function boardChiefs({ rows, live = {}, names = {}, runs = [], waits = [], owners = [], pickups = [], now }) {
-  const last = (keep) => pickups.filter(keep).reduce((a, b) => (a && Date.parse(a.at) > Date.parse(b.at) ? a : b), null);
+export function boardChiefs({ rows, live = {}, names = {}, runs = [], waits = [], owners = [], now }) {
   const chiefs = rows.map((row) => {
-    const picked = last((p) => p.to === row.id), passed = last((p) => p.sources.some((s) => s.from === row.id && s.passedOn));
     const record = live[row.id] ?? null, beat = record && ahead(record, now) ? null : record, heartbeat = beat?.at ?? null;
     const running = runningRuns(runs, row.id).length, gates = waits.filter((chief) => chief === row.id).length;
     const found = sessionState(record ?? { at: null }, { running, gates }, now, null);
@@ -187,7 +184,6 @@ export function boardChiefs({ rows, live = {}, names = {}, runs = [], waits = []
       session: state, reason, endedAt: iso(record?.endedAt ?? null), confirmed: !!record?.confirmed, lost: stopped ? running : 0,
       passOnAt: state === "quiet" && !gates && heartbeat !== null ? iso(heartbeat + PASS_ON_MS) : null, quietAt: state === "live" && !running && heartbeat !== null ? iso(heartbeat + STOPPED_MS + 1) : null,
       waitsForOwner: state === "quiet" && gates > 0, stopped,
-      pickedUp: picked && { at: picked.at, tasks: picked.tasks, gates: picked.gates, queued: picked.queued, lost: picked.lost.length }, passedOn: passed && !(Date.parse(passed.at) < beat?.onAt) ? { at: passed.at, to: passed.to } : null,
     };
   });
   const fold = (name) => name.normalize("NFKC").toLowerCase();

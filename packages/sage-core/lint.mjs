@@ -47,7 +47,7 @@ export const skippedText = (reason, name) => `ast-grep skipped this file (${reas
 const fault = (message, fix) => Object.assign(new Error(message), { fix });
 const mainFix = (name) => `Fix ${LINT_CONFIG} and the rules on ${name}, then lint again.`;
 
-export function lintBase(project) {
+export function lintBase(project, mergedInto) {
   const read = (folder, args) => {
     try {
       return readLocalGit(folder, args).toString();
@@ -59,8 +59,9 @@ export function lintBase(project) {
   const top = read(project, ["rev-parse", "--show-toplevel"])?.replace(/\n$/, "") ?? project;
   const branch = defaultBranch(top);
   if (!branch) return { top, main: null, config: null, local: lstatSync(join(top, LINT_CONFIG), { throwIfNoEntry: false }) !== undefined };
-  const [entry] = readLocalGit(top, ["ls-tree", "-z", branch.sha, "--", LINT_CONFIG]).toString().split("\0").filter(Boolean);
-  return { top, main: branch.sha, name: branch.name, config: entry ? entry.split(/[ \t]/)[0] : null };
+  const main = mergedInto ?? branch.sha;
+  const [entry] = readLocalGit(top, ["ls-tree", "-z", main, "--", LINT_CONFIG]).toString().split("\0").filter(Boolean);
+  return { top, main, name: branch.name, config: entry ? entry.split(/[ \t]/)[0] : null };
 }
 
 export function lintChange(project, sha, binary, at = lintBase(project)) {

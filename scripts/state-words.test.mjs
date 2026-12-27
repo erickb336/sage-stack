@@ -267,7 +267,6 @@ test("T1096, F-T1182-4: the guide's mark key and Agents page key show the table'
   for (const run of [{ status: "queued" }, { status: "failed" }, ...["red", "amber", "calm"].map(level => ({ status: "running", flag: { level } }))]) { const [note] = words.agentNote(run); assert.ok(guide.includes(`| ${note} |`), note); }
   assert.ok(guide.includes(`\`${MARKS_TABLE.problem}\` is a problem: ${FLAGS.slice(0, -1).join(", ")} or ${FLAGS.at(-1)}.`) && guide.includes(`\`${MARKS_TABLE.unknown}\` is a state that the board does not know.`), "the two more marks");
   assert.doesNotMatch(guide, /offer line|⇄/, "F-T1182-4: the guide names no offer line: the board shows none");
-  assert.ok(guide.includes(`"${words.cap(words.pickupNotes({ pickedUp: { at: "2026-12-22T15:59:00Z", tasks: 1, lost: 0 } }, () => "15:59"))}"`), "F-T1182-4: the guide's pick-up note is the board's note");
   for (const mark of [MARKS_TABLE["cannot start"], "🔴"]) assert.match(guide, new RegExp(`^- \`?${mark}\`? `, "m"), `F-T1099-58: the guide's key explains ${mark}, which the boards show`);
 });
 

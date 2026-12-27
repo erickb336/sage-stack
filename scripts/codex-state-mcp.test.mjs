@@ -235,9 +235,11 @@ test("a shared logbook through the server: the root's session is one chief, a le
   await s.call("gate_answer", { gate: "G1", option: 2 });
   assert.match(await s.call("pickup", { task: "T1", why: "take it, but not before Friday" }, { sessionId: other }), /^T1 taken by C2 \(codex\) from C1 \(codex\); R1, R2 ended as failed; the owner said: take it, but not before Friday\.\nT1 [^\n]*\nThe owner's words on T1 before this take still hold, and a later word counts before an earlier one\. Read them before you go on:\n- G1: the owner answered "no, wait for Friday" from [^\n]* at \S+Z, to "Merge it now\?"\nRead sage log T1 too: /, "F-T1581-32");
   assert.match(await s.call("pickup", { task: "T1", why: "go on" }), /\n- G1: [^\n]*\n- The owner said "take it, but not before Friday" in the chat of C2 at \S+Z\nRead sage log T1 too: /, "F-T1581-46");
-  assert.equal(await s.call("log", { task: "T1", decision: "the owner said: do not merge it", why: "chat", owner: "yes" }), "logged. The merge of T1 now waits until the session that has it answers this note (chief C1 (codex)).");
-  assert.match(await s.call("pickup", { task: "T1", why: "take it back" }, { sessionId: other }), /\nBefore T1 merges, answer each open note on T1\. C1 wrote "the owner said: do not merge it" \(chat\) at \S+\. Read it, /, "F-T1581-78");
-  assert.match(await s.call("log", { task: "T1", decision: "the owner said: go on", why: "chat" }, { sessionId: other }), /^logged\. It counts as your answer to this: C1 wrote /);
+  assert.equal(await s.call("log", { task: "T1", decision: "the owner said: do not merge it", why: "chat", owner: "yes" }), "logged. The merge of T1 now waits, and no other session takes it without the owner's words, until the session that has it (chief C1 (codex)) ends the wait: sage log T1 \"<why the wait ends>\" --why \"<reason>\" --owner done.");
+  assert.match(await s.call("pickup", { task: "T1", why: "take it back" }, { sessionId: other }), /\nBefore T1 merges, end the owner's "wait" on T1\. C1 wrote "the owner said: do not merge it" \(chat\) at \S+\. Do this only when /, "F-T1581-78");
+  assert.match(await s.call("log", { task: "T1", decision: "next: run QA", why: "chat" }, { sessionId: other }), /^logged\. The owner's "wait" on T1 stays\. /);
+  assert.match((await s.call("log", { task: "T1", decision: "go on", why: "chat", owner: "done" })).error, /^sage: T1 belongs to chief C2 \(codex\), not to C1\. Nothing changed\. Only the session that has T1 ends /);
+  assert.match(await s.call("log", { task: "T1", decision: "the owner said: go on", why: "chat", owner: "done" }, { sessionId: other }), /^logged\. The owner's "wait" on T1 ends: C1 wrote /);
   await s.call("task_set", { task: "T1", fields: { offer: "claude" } }, { sessionId: other });
   assert.match((await s.call("pickup", { task: "T1" })).error, /the owner gave it to Claude/);
   writeFileSync(join(dir, "chiefs.tsv"), "id\tother\n");
@@ -320,7 +322,7 @@ test("T552: a lead records its own task's cycle through the state server, from a
   const proof = await proofCheck(w, { "F-T1-1": "reproduced" });
   assert.match(await lead("verdict", { task: "T1", kind: "findings", sha: SHA, pr: 5, run: found }), /^T1 findings · 1111111/);
   assert.equal(await lead("finding_triage", { task: "T1", key: "F-T1-1", decision: "fix", proof }), "F-T1-1 open · fix");
-  assert.equal(await lead("round", { task: "T1" }), "T1 repairing · round 1 of 3 · fix F-T1-1 · after the repair's commit, move T1 to reviewing: the next cycle confirms each fix, with code-reviewer in it");
+  assert.equal(await lead("round", { task: "T1" }), "T1 repairing · round 1 of 3 · fix F-T1-1 · after the repair's commit and its CI, move T1 to reviewing: the next cycle confirms each fix, with code-reviewer in it");
   assert.equal((await lead("task_set", { task: "T1", fields: { state: "reviewing" } })).denied, "sage: the head of T1's branch cannot be read, so T1 stays at repairing", "a head that cannot be read stays at repairing");
   assert.match(await w.call("task_set", { task: "T1", fields: { state: "reviewing" } }), /^T1 reviewing/);
   assert.equal(await lead("finding_add", { task: "T1", source: "qa", severity: "low", summary: "d.js:4 slow", run: found, class: "speed" }), "F-T1-2 open · low · T1");
@@ -1116,7 +1118,7 @@ test("T804: the round tool takes why: with autopilot on in the root's mode file,
   onPhrase(true, undefined, "019a0000-0000-7000-8000-0000000000bb");
   assert.match((await s.call("round", { task: "T1", why: "close" })).error, /T1 stays held: autopilot is off/, "F-T1356-2: a start mark that names another session gives no extra round, also when the record and its on are this session's");
   onPhrase(true);
-  assert.equal(await s.call("round", { task: "T1", why: "close" }), "T1 repairing · round 4 of 4 · fix F-T1-4 · after the repair's commit, move T1 to reviewing: the next cycle confirms each fix, with qa in it");
+  assert.equal(await s.call("round", { task: "T1", why: "close" }), "T1 repairing · round 4 of 4 · fix F-T1-4 · after the repair's commit and its CI, move T1 to reviewing: the next cycle confirms each fix, with qa in it");
 });
 
 test("T594: the link tool starts a shared logbook or joins one, with the CLI's refusals, and the server finds both roots", async (t) => {
@@ -1286,7 +1288,7 @@ test("each tool writes the Codex logbook in CODEX_HOME/sage, and returns each re
   assert.match(readFileSync(join(logbook, "findings.tsv"), "utf8"), /\nT1\tF-T1-1\t0\tcode-reviewer\tmedium\ta\.js:1 bad\t\t\topen\tR2\tstate-edge\n/);
   assert.equal((await call("finding_triage", { task: "T1", key: "F-T1-1", decision: "dismiss" })).error, "sage: missing --reason for a dismissal");
   assert.equal(await call("finding_triage", { task: "T1", key: "F-T1-1", decision: "fix" }), "F-T1-1 open · fix");
-  assert.equal(await call("round", { task: "T1" }), "T1 repairing · round 1 of 3 · fix F-T1-1 · after the repair's commit, move T1 to reviewing: the next cycle confirms each fix, with code-reviewer in it");
+  assert.equal(await call("round", { task: "T1" }), "T1 repairing · round 1 of 3 · fix F-T1-1 · after the repair's commit and its CI, move T1 to reviewing: the next cycle confirms each fix, with code-reviewer in it");
   assert.match((await call("round", { task: "T9" })).error, /^sage: no task T9/);
   assert.equal((await call("finding_close", { task: "T1", key: "F-T1-9" })).error, "sage: no finding F-T1-9 on T1. The latest: F-T1-1.");
   assert.equal(await call("finding_close", { task: "T1", key: "F-T1-1" }), "F-T1-1 closed · fix");
@@ -1306,7 +1308,7 @@ test("each tool writes the Codex logbook in CODEX_HOME/sage, and returns each re
   assert.equal((await call("merge_check", { sha: SHA })).error, "sage: T1 has 2 gaps on this SHA:\n- T1 has open findings: F-T1-2. Triage each one, and repair each fix in a round (commit the repair of round 1, then run sage task T1 set state=reviewing, then run the next cycle on that commit, then sage round T1).\n- T1: 0 of 1 clean cycles on this SHA; never recorded: review-clean, qa-pass. Run the next cycle of its reviews on this SHA and record each verdict.");
 
   assert.equal(await call("log", { task: "T1", decision: "T1 kept", why: "a test" }), "logged");
-  assert.match((await call("log", { task: "T1", decision: "the owner said: wait", why: "chat", owner: "yes" })).error, /^sage: --owner takes only yes, on a task of a shared logbook: .* Without --owner, the line is written and holds no merge\. Nothing changed\.$/, "F-T1581-78: a legacy logbook has no session that could answer");
+  assert.match((await call("log", { task: "T1", decision: "the owner said: wait", why: "chat", owner: "yes" })).error, /^sage: --owner takes only yes or done, on a task of a shared logbook\. Use yes only when the owner says to wait: .* Leave --owner out for each other line: it starts no wait\. Nothing changed\.$/, "F-T1581-78: a legacy logbook has no session that could answer");
   assert.match((await call("log", { task: "T1", decision: "x", why: "y", owner: "no" })).error, /^Input validation error: /);
   assert.match((await call("log", { task: "T1", decision: "--why=x", why: "y" })).error, /^Input validation error: .*does not start with --/);
   assert.match(await call("standing"), /^# Standing orders\n/);
@@ -1964,6 +1966,30 @@ test("T1212: a Codex lead records checks-fail on its own head and PR, never chec
   assert.match(await lead("verdict", fail), new RegExp(`^T1 checks-fail · ${head.slice(0, 7)} · cycle 1`), "its own head and PR, with no run");
   assert.equal((await lead("finding_triage", { task: "T1", key: "F-T1-1", decision: "fix" })).denied, undefined, "the checks-fail on the head backs the fix");
   assert.match(await lead("run_add", { task: "T1", role: "qa" }).then((r) => String(r.error)), /^sage: T1's head [0-9a-f]{7} has checks-fail in the ledger/, "T980: no QA on the failed head");
+});
+
+test("T1663: in Codex too, a CI failure on a repair's commit joins the round that runs, once; a second one in it is a replan", async (t) => {
+  const w = await reviewBranch(t), { lead } = w;
+  const commit = () => {
+    const git = (...args) => execFileSync("git", ["-C", w.project, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" }).trim();
+    git("commit", "-q", "--allow-empty", "-m", "a repair");
+    git("branch", "-f", "sage/t1-a");
+    return git("rev-parse", "sage/t1-a");
+  };
+  const ciFails = async (key) => {
+    assert.match(await lead("verdict", { task: "T1", kind: "checks-fail", sha: commit(), pr: 5 }), /^T1 checks-fail/);
+    assert.match(await lead("finding_add", { task: "T1", source: "checks", severity: "medium", summary: "the build fails in CI" }), new RegExp(`^${key} open`));
+    assert.equal(await lead("finding_triage", { task: "T1", key, decision: "fix" }), `${key} open · fix`);
+    return lead("round", { task: "T1" });
+  };
+  const run = (await lead("run_add", { task: "T1", role: "code-reviewer" })).split(" ")[0];
+  for (const n of [1, 2, 3]) {
+    await lead("finding_add", { task: "T1", source: "code-reviewer", severity: "medium", summary: `problem ${n}`, run, class: "other" });
+    assert.equal(await w.call("finding_triage", { task: "T1", key: `F-T1-${n}`, decision: "fix" }), `F-T1-${n} open · fix`);
+  }
+  assert.match(await lead("round", { task: "T1" }), /^T1 repairing · round 1 of 3 · fix F-T1-1,F-T1-2,F-T1-3 /);
+  assert.equal(await ciFails("F-T1-4"), "T1 repairing · round 1 of 3 · the CI failure F-T1-4 joined round 1 · fix F-T1-4 · when CI passes on the repair's commit, close F-T1-4, then move T1 to reviewing: the next cycle, with code-reviewer, confirms F-T1-1,F-T1-2,F-T1-3");
+  assert.match(await ciFails("F-T1-5"), /^T1 replan: round 1 did not fix F-T1-1,F-T1-2,F-T1-3,F-T1-4\./);
 });
 
 test("T1429: the stable tool reads for any caller; only the chief moves stable, never a role agent or a lead; with the setting off it does nothing", async (t) => {

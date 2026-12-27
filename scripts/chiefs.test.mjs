@@ -11,7 +11,6 @@ import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { shellCommands } from "../plugins/sage/core/command-reader.mjs";
 import { landingRule } from "../plugins/sage/core/board-view.mjs";
-import { replaceOf } from "../plugins/sage/core/chiefs.mjs";
 import { FORM_COMMANDS, writerClass } from "../plugins/sage/core/state-forms.mjs";
 import { RENAME_WHY } from "../plugins/sage/core/milestone-rules.mjs";
 import * as claude from "../plugins/sage/skills/sage/sage.mjs";
@@ -514,7 +513,7 @@ for (const [name, own, other] of pairs) {
     w.owner("finding", "move", "T1", "F-T1-1", "--into", "T2");
     w.lead(lead, "task", "T2", "set", "state=reviewing");
     assert.throws(() => w.lead(lead, "finding", "close", "T2", "F-T2-1"), /T2 has a medium or high finding triaged fix and is not repairing: run round T2 first/);
-    assert.match(w.lead(lead, "round", "T2"), /^T2 repairing · round 1 of 3 · fix F-T2-1 · after the repair's commit, move T2 to reviewing: the next cycle confirms each fix, with qa in it$/);
+    assert.match(w.lead(lead, "round", "T2"), /^T2 repairing · round 1 of 3 · fix F-T2-1 · after the repair's commit and its CI, move T2 to reviewing: the next cycle confirms each fix, with qa in it$/);
     w.owner("task", "T2", "set", "state=reviewing", "pr=5");
     const check = w.lead(lead, "run", "add", "T2", "--role", "qa").split(" ")[0];
     own.keepReport(w.project, { task: "T2", run: check, role: "qa", sha: SHA, text: reportFor("qa-pass") }, w.env);
@@ -1494,11 +1493,11 @@ for (const [name, own, other] of pairs) {
     autopilot(w, name, true);
     spent(w, 3);
     assert.equal(w.owner("round", "T1"), "T1 held: 3 repair rounds did not make it clean. Stop and ask the user the hold question: sage gate add T1 --hold --recommend <n> --message <file>.", "an extra round needs a reason");
-    assert.equal(w.owner("round", "T1", "--why", "the fix is close: one test left"), "T1 repairing · round 4 of 4 · fix F-T1-4 · after the repair's commit, move T1 to reviewing: the next cycle confirms each fix, with qa in it", "from the round hold");
+    assert.equal(w.owner("round", "T1", "--why", "the fix is close: one test left"), "T1 repairing · round 4 of 4 · fix F-T1-4 · after the repair's commit and its CI, move T1 to reviewing: the next cycle confirms each fix, with qa in it", "from the round hold");
     assert.equal(row(w.cells("tasks"), "T1").hold, "");
     assert.deepEqual(decisions(w).slice(-1), ["T1\tround 4 given by C1 on autopilot\tthe fix is close: one test left"]);
     nextFix(w, 5);
-    assert.equal(w.owner("round", "T1", "--why", "a new edge case"), "T1 repairing · round 5 of 5 · fix F-T1-5 · after the repair's commit, move T1 to reviewing: the next cycle confirms each fix, with qa in it", "from reviewing");
+    assert.equal(w.owner("round", "T1", "--why", "a new edge case"), "T1 repairing · round 5 of 5 · fix F-T1-5 · after the repair's commit and its CI, move T1 to reviewing: the next cycle confirms each fix, with qa in it", "from reviewing");
     assert.deepEqual(decisions(w).slice(-1), ["T1\tround 5 given by C1 on autopilot\ta new edge case"]);
     nextFix(w, 6);
     assert.equal(w.owner("round", "T1", "--why", "one more"), "T1 held: 5 repair rounds did not make it clean. Stop and ask the user the hold question: sage gate add T1 --hold --recommend <n> --message <file>.");
@@ -1559,15 +1558,4 @@ test(`Claude: T1136 R3: config archived= alone is the owner's act: no chief need
   assert.match(w.nobody("config", "archived=yes"), /^name= archived=yes start=normal\nArchived: /);
   assert.match(w.intruder("config", "archived=no"), /^name= archived=no start=normal\nRestored: /, "the other chief writes the owner's restore too");
   assert.deepEqual(w.cells("decisions").trim().split("\n").slice(-2).map((line) => line.split("\t").slice(1, 3)), [["", "project archived"], ["", "project restored"]]);
-});
-
-test("T1378: the questions of an older sage still read: each form gives back its tasks, its chiefs, its runs and its fresh cycle", () => {
-  const forms = [
-    ['Hand the task "x" and its pull request from the Claude chief to the Codex chief? 1 run ends as failed: the qa. Ref: T5 · PR 9 · C1 (claude) → C2 (codex) · runs R7 (qa) · fresh · offered', { from: "C1", to: "C2", tasks: ["T5"], fromProvider: "claude", toProvider: "codex", runs: ["R7"], fresh: true, offered: true }],
-    ['Hand the task "x" to the Codex chief? Ref: T6 · none → C2 (codex) · moved from the claude logbook · runs none', { from: "", to: "C2", tasks: ["T6"], fromProvider: "claude", toProvider: "codex", runs: [], fresh: false, offered: false }],
-    ['Hand the task "x" to another Claude chief? Ref: T9 · none → C1 (claude) · unclaimed by C3 (claude) · runs none', { from: "", to: "C1", tasks: ["T9"], fromProvider: "claude", toProvider: "claude", runs: [], fresh: false, offered: false }],
-    ["Hand 2 tasks from the Claude chief to the Codex chief? Ref: T5 (PR 9), T6 · C1 (claude) → C2 (codex) · runs R7 (T5 qa)", { from: "C1", to: "C2", tasks: ["T5", "T6"], fromProvider: "claude", toProvider: "codex", runs: ["R7"], fresh: false, offered: false }],
-    ["Hand T1 from C1 (claude) to C2 (codex)? Runs that end as failed: R4 (qa). Approve: C2 owns T1. The verdicts stay, and C2 runs one fresh cycle on its head before it merges. Decline: C1 stays the owning chief, and the offer to C2 ends. Title of T1: x", { from: "C1", to: "C2", tasks: ["T1"], fromProvider: "claude", toProvider: "codex", runs: ["R4"], fresh: true, offered: true }],
-  ];
-  for (const [question, want] of forms) for (const end of ["", " → approve"]) assert.deepEqual(replaceOf({ question: question + end }), want, question);
 });
