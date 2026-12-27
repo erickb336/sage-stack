@@ -25,7 +25,7 @@ Edit only the sources. The build makes everything else, and `npm run check` fail
 | `scripts/graphics.mjs` (draws the README's graphics) | `docs/assets/*.svg` (drawn by the script) |
 | `scripts/board-shots.mjs` (takes the board screenshots) | `docs/assets/board-*.png` and `learn-*.png` (taken by the script) |
 | `scripts/board-tour.mjs` (records the tour of the board) | `docs/assets/board-tour.mp4` (recorded by the script) |
-| `scripts/board-clip.mjs` (films the board clip of the README) | `docs/assets/board-story-*.avif` and `board-still-*.png` (filmed by the script) |
+| `scripts/board-clip.mjs` (films the two board clips of the README) | `docs/assets/board-story-*.avif`, `board-still-*.png` and `board-tabs-*` (filmed by the script) |
 
 To add a principle, add `principles/<name>.md`. A principle adapted from pstack has `source: pstack principle-<name>`, with the credit and the pstack version and commit that it was checked against (see [Credit](#credit)).
 
@@ -135,20 +135,22 @@ node scripts/board-shots.mjs
 
 `npm run check` fails when a PNG is missing, or when the sample data changed after the last screenshots. It does not compare pixels.
 
-## The board clip
+## The board clips
 
-The README shows the real board in motion: an animated AVIF, in dark and in light. Film it again after a visible change of the board, not after each one: a new recording adds about 4 MB to the history. One command writes the four files:
+The README shows the real board in motion: two clips, each an animated AVIF, in dark and in light. Film a clip again after a visible change of the board, not after each one: a new recording adds about 4 MB to the history. One command writes every file. With a name, it writes only the files of that clip, and `--help` lists the names and the files:
 
 ```sh
 npm run clip
+npm run clip -- tabs
 ```
 
-- **What it shows:** one request goes from a card to "Merged", with one answer from you. The scenes are in `scripts/board-clip-films.mjs`, and the look around the board is in `scripts/board-clip-stage.mjs`. The first frame equals the last, so that the loop has no visible cut.
-- **The still** is for a person who turned motion off, and for a browser with no AVIF.
-- **What it reads:** its own sample logbooks (`scripts/fixtures/board-clip-data.mjs`), in a temporary folder. The answer goes to a stand-in for the state tool.
+- **What they show:** in `story`, one request goes from a card to "Merged", with one answer from you (`scripts/board-clip-films.mjs`). In `tabs`, the pages Now, Needs you, Agents and Results each answer one question (`scripts/board-tabs-films.mjs`). The look around the board is in `scripts/board-clip-stage.mjs`. The first frame equals the last, so that the loop has no visible cut.
+- **To add a clip,** add it to `CLIPS` in `scripts/board-clip.mjs`: its first page, its sample data, and its files. An `.avif` file holds the whole film, and a `.png` file holds its last frame. A clip with no `now` films today.
+- **A still** is for a person who turned motion off, and for a browser with no AVIF.
+- **What it reads:** its own sample logbooks (`scripts/fixtures/board-clip-data.mjs` and `board-tabs-data.mjs`), in a temporary folder. The answer goes to a stand-in for the state tool.
 - **It stops** when a frame shows the temporary folder, the home folder or the user name.
-- **It needs** ffmpeg 6 or later with the encoder `libsvtav1`, on PATH or in `FFMPEG`, and stops before it films when that is missing. It uses Playwright's Chromium, or the browser in `BOARD_BROWSER_PATH`. CI does not film it.
-- **Before you commit,** watch both clips. Keep each at 2.5 MB or less.
+- **It needs** ffmpeg 6 or later with the encoder `libsvtav1`, on PATH or in `FFMPEG`, and stops before it films when that is missing. It uses Playwright's Chromium, or the browser in `BOARD_BROWSER_PATH`. CI films it only at a few frames a second, and writes no file.
+- **Before you commit,** watch each clip that you filmed. Keep each at 2.5 MB or less.
 
 ## The board tour
 
