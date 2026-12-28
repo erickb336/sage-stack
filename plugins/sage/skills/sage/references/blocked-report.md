@@ -14,8 +14,8 @@ The state tool never moves a high finding to a follow-up task, and moves a mediu
 
 **The checks** (`Left: the checks`):
 - The full tests run on the Mac, there are no checks (no CI), or a job never started, for any cause (and no job that started failed): follow `core/references/checks-without-ci.md`, because GitHub's checks do not decide then.
-- They failed: when the task is at repairing, record nothing, and start the fresh lead, which repairs the failure in the round, or ends at replan or held. At another state, record `checks-fail`, add a finding for the failure with `sage finding add <T> --source qa --severity medium --summary "<words>" --run <R> --class other`, where `<R>` is the task's lead run, and triage it fix (`sage finding triage <T> <K> fix`), so that the fresh lead's `round` names QA for the next cycle on the repair's head. Then start the fresh lead.
-- They still run: wait, and run `gh pr checks <n>` again. When they pass, make the move from reviewing to verifying above.
+- They failed: when the task is at repairing, record nothing, and start the fresh lead, which repairs the failure in the round. A second CI failure in the round leaves the task at replan, or at held when the rounds are spent: start no lead there. At replan, attack the premise, then move the task to briefed with a new brief. At held, ask the hold question (`core/references/round-hold.md`). At another state, record `checks-fail`, add a finding for the failure with `sage finding add <T> --source qa --severity medium --summary "<words>" --run <R> --class other`, where `<R>` is the task's lead run, and triage it fix (`sage finding triage <T> <K> fix`), so that the fresh lead's `round` names QA for the next cycle on the repair's head. Then start the fresh lead.
+- They still run: at repairing, start the fresh lead, which goes on with the wait. At reviewing, wait, and run `gh pr checks <n>` again. When they pass, make the move from reviewing to verifying above.
 
 ## A ready report on a moved head
 

@@ -756,12 +756,90 @@ test("T1663: at a CI fail, the lead's wait names the step that fits: a repair, g
   assert.match(wait(), REPAIR_IT, "a second failure, on the CI repair's commit");
   play(["$ sage verdict T1 --sha <sha> --kind checks-fail --pr 12"], p);
   play(["$ sage finding add T1 --source checks --severity medium --summary=ci-again"], p);
-  assert.match(wait(), REPAIR_IT, "a lead that stopped before round: the new finding is not in the round");
+  assert.match(wait(), /do only these: triage F-T1-3 fix and run round .*At repairing, the failure joins the round that runs\. When round prints replan or held \(a second CI failure in the round\), end blocked\./, "a lead that stopped before round: the new finding is not in the round");
   assert.match(play(["$ sage finding triage T1 F-T1-3 fix", "$ sage round T1"], p).printed, /^T1 replan: round 1 did not fix F-T1-1,F-T1-2\./);
   p.setState("reviewing");
-  assert.match(wait(), REPAIR_IT, "reviewing");
+  assert.match(wait(), /do only these: run round /, "reviewing, with the whole failure on record");
+  p.commit();
+  assert.match(wait(), REPAIR_IT, "reviewing, on a new head");
   p.setState("verifying");
   assert.match(wait(), /^CI failed on this head, and a CI repair starts only from reviewing or repairing \(this task is at another state\): end blocked, with the failed checks in EVIDENCE and Left: the checks\.$/, "another state");
+});
+
+const IMPLEMENTS = (run) => ["$ sage run add T1 --role implementer --branch sage/t1-example", `→ ${run} running · implementer on T1`, `> ${run} sage:implementer`, `< ${run} done: none`, `$ sage run done ${run} --status done`];
+const LEFT = (steps) => new RegExp(`Then repair it: the logbook has the other steps of this failure, so do only these: ${steps} \\(the CI repair of your lead steps\\)\\. `);
+const IN_THE_ROUND = /^CI failed on this head, and the round that runs has this failure already: /;
+
+test("T1667 F-T1667-1, F-T1667-6: after a stop at each step of a repair with two CI failures, the wait names only the steps that are left, and no failure is without a finding", () => {
+  const p = project({ env: { SAGE_WAIT_MS: "4000" } });
+  const wait = (state = "fail") => (p.checks(state), p.run("wait", ["T1", "--ci"]).stdout.trim().split("\n").at(-1));
+  const failsAt = (key, end) => {
+    assert.match(wait(), /Then repair it: record checks-fail on this head, add a finding with source checks, triage it fix and run round /, `${key}: nothing is on record`);
+    play(["$ sage verdict T1 --sha <sha> --kind checks-fail --pr 12"], p);
+    assert.match(wait(), LEFT("add a finding with source checks, triage it fix and run round"), `${key}: after the verdict`);
+    play(["$ sage finding add T1 --source checks --severity medium --summary=ci", `→ ${key} open`], p);
+    assert.match(wait(), LEFT(`triage ${key} fix and run round`), `${key}: after the finding`);
+    play([`$ sage finding triage T1 ${key} fix`], p);
+    assert.match(wait(), LEFT("run round"), `${key}: after the triage`);
+    assert.match(play(["$ sage round T1"], p).printed, end);
+  };
+  play(REPAIRED().slice(0, REPAIRED().indexOf("$ sage round T1") + 1), p);
+  assert.match(wait("pass"), /^The repair of the round is not on the branch yet: /, "right after round, on the reviewed head");
+  play(IMPLEMENTS("R6"), p);
+  assert.match(wait("pass"), /^First move T1 to reviewing\. CI passed on this head: start the reviews and QA on it\./, "the repair's commit, with no CI failure");
+  failsAt("F-T1-2", /the CI failure F-T1-2 joined round 1/);
+  assert.match(wait(), IN_THE_ROUND);
+  play(IMPLEMENTS("R7"), p);
+  assert.match(wait("pass"), /^First close F-T1-2 \(finding close\): this head has its repair, then move T1 to reviewing\. CI passed on this head: /, "the CI repair's commit");
+  failsAt("F-T1-3", /^T1 replan: round 1 did not fix F-T1-1,F-T1-2\./);
+  assert.deepEqual(readFileSync(join(p.chief("logbook"), "ledger.tsv"), "utf8").match(/checks-fail/g).length, 2, "each failure has one verdict");
+});
+
+test("T1667 F-T1667-1: in a round that started from a CI failure, also one that the chief recorded, the wait knows that failure and does not take a new one for it", () => {
+  for (const byChief of [false, true]) {
+    const p = project({ env: { SAGE_WAIT_MS: "4000" } });
+    const wait = () => (p.checks("fail"), p.run("wait", ["T1", "--ci"]).stdout.trim().split("\n").at(-1));
+    play(BUILT.slice(0, BUILT.findIndex((line) => line.includes("state=reviewing")) + 1), p);
+    play(byChief ? ["! sage verdict T1 --sha <sha> --kind checks-fail --cycle 1 --pr 12", "! sage finding add T1 --source qa --severity medium --summary ci --run R1 --class other", "→ F-T1-1 open", "! sage finding triage T1 F-T1-1 fix", "$ sage round T1"] : CI_FAILED("F-T1-1"), p);
+    assert.match(wait(), IN_THE_ROUND, `by the chief: ${byChief}: the round's own failure`);
+    play(IMPLEMENTS("R3"), p);
+    play(["$ sage verdict T1 --sha <sha> --kind checks-fail --pr 12"], p);
+    assert.match(wait(), LEFT("add a finding with source checks, triage it fix and run round"), `by the chief: ${byChief}: a new failure with no finding`);
+  }
+});
+
+test("T1667 F-T1667-6: a fresh lead that finds the CI repair committed and CI passed gets the close of the CI finding from the wait, then the move, at repairing and at reviewing", () => {
+  const p = project({ env: { SAGE_WAIT_MS: "4000" } });
+  const wait = () => (p.checks("pass"), p.run("wait", ["T1", "--ci"]).stdout.trim().split("\n").at(-1));
+  play([...REPAIRED(), ...CI_FAILED("F-T1-2"), ...IMPLEMENTS("R7"), "! sage run done R1 --status failed --why stopped", ...NEXT_LEAD("R8")], p);
+  assert.match(wait(), /^First close F-T1-2 \(finding close\): this head has its repair, then move T1 to reviewing\. CI passed on this head: /);
+  play(["$ sage task T1 set state=reviewing"], p);
+  assert.match(wait(), /^First close F-T1-2 \(finding close\): this head has its repair\. CI passed on this head: /, "a lead that moved it first");
+  play(["$ sage finding close T1 F-T1-2"], p);
+  assert.match(wait(), /^CI passed on this head: start the reviews and QA on it\./);
+});
+
+const pluginText = (file) => readFileSync(at(`../plugins/${file}`), "utf8");
+test("T1667 F-T1667-2: while CI runs, the lead of each plugin waits again, and the chief has a step for a task at repairing", () => {
+  for (const lead of [TEXT, pluginText("sage-codex/skills/sage/references/lead-steps.md")]) {
+    assert.match(lead, /After `CI runs`, run (?:the wait|it) again, until your brief's stop time\. After another answer, or at the stop time, (?:end|report) blocked, with `Left: the checks`\./);
+    assert.doesNotMatch(lead, /After any other answer, leave the task at repairing/);
+  }
+  assert.match(BLOCKED_STEP, /^- They still run: at repairing, start the fresh lead, which goes on with the wait\./m);
+  assert.match(pluginText("sage-codex/skills/sage/references/roles.md"), /When a check still runs and the task is at repairing, start a fresh lead, which goes on with the wait\./);
+});
+
+test("T1667 F-T1667-4: no text moves a repair to reviewing before CI passed on its commit", () => {
+  for (const plugin of ["sage", "sage-codex"]) {
+    assert.match(pluginText(`${plugin}/core/references/cycles-and-merges.md`), /After a round, the task moves to reviewing once CI passed on the repair's commit/);
+    assert.match(pluginText(`${plugin}/core/roles/chief-of-staff.md`), /Once the repair passes CI, move the task to reviewing/);
+  }
+});
+
+test("T1667 F-T1667-8: the chief's page of each plugin names the state after a second CI failure in a round, and its next step", () => {
+  for (const chief of [BLOCKED_STEP, pluginText("sage-codex/skills/sage/references/roles.md")]) {
+    assert.match(chief, /A second CI failure in the round leaves the task at replan, or at held when the rounds are spent: start no lead there\. At replan, attack the premise, then move the task to briefed with a new brief\./);
+  }
 });
 
 test("T1663: after a lead that ended blocked at repairing while CI ran, and then a CI failure, the chief records nothing, and the fresh lead's failure joins the round", () => {
