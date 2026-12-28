@@ -93,7 +93,7 @@ This was step 1 of a next test, on 28 December 2026. It tried one clear rule for
 | Other problems above low, in all 12 versions: at most 4 | **6** | **No** |
 
 - **The 4 misses:** 2 problems were found and rated low, and 2 were not found.
-- **All 6 others look real,** so they were not false alarms. Their versions had passed their own checks. For 3 of the 6, the second look had found no real problem in the version, but it had seen one of them and rated it low. For the other 3, it had found other real problems there. The reader of the count ran 1 of the 6 and read the code or texts for 5. Tasks T1673 and T1675 record the repairs, not yet in sage on 28 December 2026.
+- **All 6 others look real,** so they were not false alarms. Each was in a version that had passed its own checks. The second look had already reported at least 4 of the 6, some only in part, and had rated them low. The reader of the count ran 1 of the 6 and read the code or texts for 5. Tasks T1673 and T1675 record the repairs, not yet in sage on 28 December 2026.
 - **Four earlier looks did not count:** their agent type could only read. The version that one of them had finished got a fresh checker.
 
 **Step 2,** 8 new tasks with one builder, does not start. That was decided for a miss before the test.
