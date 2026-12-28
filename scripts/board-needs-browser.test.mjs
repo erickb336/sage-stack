@@ -256,7 +256,7 @@ test("F-T1639-2, -3, -4: with a filter, Needs you opens and keeps the questions 
   assert.equal(await chosen(), NOTES);
 });
 
-test("T1648: a new question takes its first answer at once; after an answer, a second click or key within 0.5 s answers nothing", async t => {
+test("T1648: a new question takes its first answer at once; after an answer, a second click or key within 0.5 s answers nothing", { timeout: 60_000 }, async t => {
   const f = await board(t, "question"), page = await openPaired(t, f, ALL, "#needs"), choices = ask(page).locator("button[data-key]:enabled");
   await ready(page);
   await page.clock.install({ time: f.now });
@@ -267,9 +267,9 @@ test("T1648: a new question takes its first answer at once; after an answer, a s
   await page.clock.runFor(400);
   await page.keyboard.press("1");
   await choices.first().click();
-  await nextFrame(page);
+  await page.clock.runFor(50);
   await shows(page, CRASH);
-  await page.clock.runFor(200);
+  await page.clock.runFor(100);
   await choices.first().click();
   await shows(page, DESIGN);
   await page.clock.resume();

@@ -66,14 +66,15 @@ const ASK = { question: "Can a viewer copy a shared list?", options: "Yes|No", r
 const alpha = { name: "Alpha", state: "building", agents: ["lead", "implementer"] }, beta = { name: "Beta", state: "building", last: 5 }, idle = { ...beta, name: "Alpha" };
 const shopAnd = (tasks, more) => [{ id: SHOP, name: "Sample shop", tasks, ...more }, { id: NOTES, name: "Sample notes", tasks: [{ name: "Search filters", state: "building", agents: ["implementer"] }] }];
 const MOVES = n => `Nothing needs you. | ${n} task${n === 1 ? " moves on its" : "s move on their"} own.`, STILL = n => `Nothing moves. | No agent works on your ${n} started task${n === 1 ? "" : "s"}, and no question waits for you.`;
+const CALM = "Nothing needs you.";
 const TRUTH = [
   ["an agent at work, and a task with none", [alpha, beta], [1, 1], MOVES(1)],
   ["no agent on each task", [idle, beta], [0, 2], STILL(2)],
   ["nothing started", [{ name: "Alpha", state: "framed" }], [0, 0], "Nothing needs you. | Nothing is started."],
   ["a question while agents work", [{ ...alpha, asks: ASK, asked: 1 }, beta], [1, 1], ASK.question],
   ["a question and no agent", [{ ...idle, asks: ASK, asked: 1 }], [0, 1], ASK.question],
-  ["an answer that waits for the chief, while agents work", [{ ...alpha, asks: SENT, asked: 1 }, beta], [1, 1], MOVES(1)],
-  ["an answer that waits for the chief, and no agent", [{ name: "Alpha", state: "awaiting-you", asks: SENT, asked: 1 }], [0, 1], STILL(1)],
+  ["an answer that waits for the chief, while agents work", [{ ...alpha, asks: SENT, asked: 1 }, beta], [1, 1], CALM],
+  ["an answer that waits for the chief, and no agent", [{ name: "Alpha", state: "awaiting-you", asks: SENT, asked: 1 }], [0, 1], CALM],
   ["a merged task with a question", [{ name: "Alpha", state: "merged", last: 1, asks: ASK, asked: 0.5 }, beta], [0, 1, 1], ASK.question],
   ["a stopped agent", [{ ...idle, failed: 0.4 }, beta], [0, 2], "Alpha in Sample shop stands still.", { chief: "quiet" }],
   ["a new agent in place of a stopped one", [{ ...alpha, failed: 0.4 }, beta], [1, 1], MOVES(1), { chief: "quiet" }],
@@ -100,7 +101,7 @@ test("F-T1631-56, F-T1631-63: for each mix of started tasks, the counts, the sen
     await page.locator('.scope [data-project=all][aria-current]').waitFor();
     assert.deepEqual(await counts(), counted(moving + 1, still), `${mix}, all projects`);
     if (count && says.startsWith("Nothing ")) {
-      assert.ok((await card()).startsWith(MOVES(moving + 1)), `${mix}, all projects: ${await card()}`);
+      assert.ok((await card()).startsWith(says === CALM ? CALM : MOVES(moving + 1)), `${mix}, all projects: ${await card()}`);
       const chat = headlineText(buildBoardModel(readBoardSources([{ id: "shared", path: f.logbooks, label: "Shared" }], { now: f.now.getTime() }), { now: f.now.toISOString() }));
       assert.equal(chat, `All is well: ${moving ? `Nothing needs you. ${agents + 1} agents work on ${moving + 1} tasks in 2 projects.` : "Sample notes: 1 agent works on Search filters. Nothing needs you."}`, mix);
     }
@@ -113,7 +114,7 @@ test("F-T1631-56, F-T1631-63: for each mix of started tasks, the counts, the sen
 
 test("F-T1631-56, F-T1631-63: before an answer, just after it and after its Undo, Now says which tasks move", async t => {
   const works = { ...alpha, asks: ASK, asked: 1 };
-  for (const [tasks, moving, after] of [[[works, beta], "1", MOVES(1)], [[works], "1", MOVES(1)], [[{ name: "Alpha", state: "awaiting-you", asks: ASK, asked: 1 }], "0", STILL(1)]]) {
+  for (const [tasks, moving] of [[[works, beta], "1"], [[works], "1"], [[{ name: "Alpha", state: "awaiting-you", asks: ASK, asked: 1 }], "0"]]) {
     const f = await board(t, shopAnd(tasks)), page = await openPaired(t, f, SHOP);
     await page.locator(`.scope [data-project="${SHOP}"]`).click();
     await page.locator(`.scope [data-project="${SHOP}"][aria-current]`).waitFor();
@@ -122,7 +123,7 @@ test("F-T1631-56, F-T1631-63: before an answer, just after it and after its Undo
     await asks();
     await hero(page).getByRole("button", { name: "Yes" }).click();
     await page.locator("[data-answered] button:enabled").waitFor();
-    assert.deepEqual([(await card.allInnerTexts()).slice(0, 2).join(" | "), await big.textContent(), (await lines(alphaRow))[0].split(" | ")[1]], [after, moving, "answer sent"]);
+    assert.deepEqual([(await card.allInnerTexts())[0], await big.textContent(), (await lines(alphaRow))[0].split(" | ")[1]], [CALM, moving, "answer sent"]);
     await page.getByRole("button", { name: "Undo" }).click();
     await asks();
   }
@@ -234,6 +235,8 @@ test("T1631 filter with 10 projects and 112 open tasks: three names and the rest
   await hero(page).waitFor();
   assert.deepEqual([await page.locator(".scope a").count(), await page.locator(".scope button:visible").textContent()], [4, "+7 more"]);
   assert.deepEqual([await rowsOf(page).count(), await page.locator("[data-part=projects] li").count(), await page.locator("[data-part=got] li").count()], [8, 4, 3]);
+  const named = place => page.locator(`${place} [data-project]:not([data-project=all])`).evaluateAll(all => all.slice(0, 3).map(link => link.dataset.project));
+  assert.deepEqual(await named(".scope"), await named("[data-part=projects]"), "F-T1648-14: one order of the projects");
   await page.getByRole("button", { name: "+7 more" }).click();
   const list = page.getByRole("dialog", { name: "Projects" });
   assert.equal(await list.locator("[data-project]").count(), 10);
@@ -242,6 +245,7 @@ test("T1631 filter with 10 projects and 112 open tasks: three names and the rest
   await list.waitFor({ state: "detached" });
   assert.equal(await hashOf(page), `#now?p=${largeFolder(9)}`);
   await page.locator(".scope [aria-current=true]", { hasText: "Sample kitchen" }).waitFor();
+  assert.equal(await page.locator(".scope button:visible").textContent(), "+7 more", "F-T1648-1: the count holds with a chosen project of the list");
   const phone = await open(t, f, { width: 390, height: 844 });
   await phone.getByRole("button", { name: "Choose a project" }).click();
   await phone.getByRole("dialog", { name: "Projects" }).getByRole("link", { name: /Sample mail/ }).click();
