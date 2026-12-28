@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { CopyCommand, CopyRequest, PairNote, Stopped, useStopped } from "./actions.jsx";
+import { CopyButton, CopyRequest, PairNote, Stopped, useStopped } from "./actions.jsx";
 import { BAR, isGuide, isWide, listLink, nowLink } from "./address.js";
 import { Agents } from "./agents.jsx";
 import { useAnswers } from "./answers.jsx";
@@ -57,7 +57,7 @@ function Banner({ read, project, now }) {
     : !model ? null
     : model.oldRead && <><b>Not updated since {time(model.at)}.</b> {oldReadWords(model.oldRead)}</>;
   const missing = model ? missingOf(model, project) : [];
-  return text || missing.length > 0 ? <div className="banner fail" role="alert"><AlertIcon /><div>{text}{link === "lost" && !notice && <CopyCommand text="show board" />}{missing.map(({ head, text, copy }) => <div className="miss" key={head}><p><b>{controlsShown(head)}</b> {controlsShown(text)}</p>{copy && <CopyRequest text={copy} />}</div>)}</div></div> : null;
+  return text || missing.length > 0 ? <div className="banner fail" role="alert"><AlertIcon /><div>{text}{link === "lost" && !notice && <> <CopyButton text="show board" /></>}{missing.map(({ head, text, copy }) => <div className="miss" key={head}><p><b>{controlsShown(head)}</b> {controlsShown(text)}</p>{copy && <CopyRequest text={copy} />}</div>)}</div></div> : null;
 }
 
 function useHeld(waiting) {

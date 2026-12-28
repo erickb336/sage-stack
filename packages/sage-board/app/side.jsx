@@ -48,7 +48,7 @@ function AtWork({ card, all, projectName, blind, now }) {
   const { task, quiet, kind } = card, runs = all.agents.flatMap(book => book.runs).filter(run => run.task.key === task.key && (["running", "queued"].includes(run.status) || run.look && kind !== "problem"));
   const still = kind === "still" && !runs.some(run => run.status === "queued");
   if (!runs.length && !blind && !still) return null;
-  return <Section label="At work now">
+  return <Section label={kind === "problem" && !task.agents && runs.length ? "Stopped agents" : "At work now"}>
     {blind ? <p>{CANNOT_TELL}</p> : still && <p>{cap(NO_AGENT)}.{quiet && ` The ${quiet.replace("activity", "activity was")}.`}</p>}
     {runs.length > 0 && <ul>{runs.map(run => <RunLine key={run.id} run={run} now={now} />)}</ul>}
     {!blind && still && <CopyRequest text={goOnRequest({ project: projectName, task, quiet })} />}
@@ -163,7 +163,7 @@ function saying({ task, end, kind, text, question, says }, answered) {
 
 function TaskPanel({ card, facts, all, side, now }) {
   const { task } = card, release = facts.releaseOf(task), project = all.projects.find(item => item.key === task.project), hidden = (...tables) => unseen([project], ...tables), mine = item => item.task?.key === task.key;
-  const marks = { done: " ✓", now: " · now", failed: " · failed" };
+  const marks = { done: " ✓", now: " · now", failed: " · failed", stopped: " · stopped" };
   return (
     <Frame open={task.key} side={side} name={task.name} crumb={<>{controlsShown(project.name)}{release && <> › <a href={releaseLink(release.key)}>{MARKS.release} {controlsShown(release.name)}</a></>}{task.milestone && <> › <a href={milestoneLink(task.milestone.key)}>{controlsShown(task.milestone.name)}</a></>}</>}>
       <p>{saying(card, all.answered.findLast(mine))}</p>

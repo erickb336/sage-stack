@@ -76,7 +76,7 @@ function sameFileAs(task, rows) {
 }
 function cardProps(card, { names, rows }) {
   const { task, tag, tone, text, quiet, question } = card;
-  return { task, place: placeText(task, names.get(task.project)), look: looks(card), tag, tone, ask: question && questionText(question.need, question.task), same: sameFileAs(task, rows), text, askedAt: question?.need.askedAt, quiet };
+  return { task, place: placeText(task, names.get(task.project)), look: looks(card) || (tone === "gd" ? "good" : ""), tag, tone, ask: question && questionText(question.need, question.task), same: sameFileAs(task, rows), text, askedAt: question?.need.askedAt, quiet };
 }
 
 function useMoved(cards) {
@@ -167,7 +167,7 @@ const STEP_GROUPS = [
   ["Stopped or cannot start", "rd", card => card.rank === PROBLEM],
   ["On hold", "", card => card.task.act.case === "held"],
   ["Ready to merge", "", card => card.task.act.case === "merges"],
-  ["Fixing a problem", "rd", card => card.task.state === "repairing"],
+  ["Fixing a problem", "", card => card.task.state === "repairing"],
   ["No agent works on it now", "", card => card.kind === "still"],
   ["In review", "", card => card.step === "Review"],
   ["Building", "", card => card.step === "Build"],

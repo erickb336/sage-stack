@@ -7,7 +7,7 @@ import { controlsShown, inWords } from "./task.jsx";
 import { ago, atLeast, plural } from "./time.js";
 import { Timeline, useAxis } from "./timeline.jsx";
 import { Asked, Timed } from "./use-model.js";
-import { unseen } from "../../sage-core/board-page.mjs";
+import { stoppedFor, unseen } from "../../sage-core/board-page.mjs";
 import { CANNOT_TELL, FINISH_FROM, START_PHRASE, UP_NEXT, andOf, finishWords, isDesign, prName, questionText, rangeOf, rangeWords } from "../../sage-core/state-words.mjs";
 
 const ROWS = 8, PROJECTS = 4, LATEST = 3, SOON = 2;
@@ -86,11 +86,11 @@ function Problem({ problem, count, rows }) {
 const GO_ON = "No agent works on the started tasks. Go on with them, or tell me what stops them.";
 export const isStill = ({ questions, problems, answered, blind, moving, still }) => !questions.length && !problems.length && !answered && !blind && !moving && still > 0;
 export function Calm({ page, project }) {
-  const { moving, still, blind, rows, answered } = page;
+  const { moving, still, blind, rows, answered } = page, waiting = page.projects.filter(item => item.still);
   if (isStill(page)) return <>
     <p className="q">Nothing moves.</p>
     <p>No agent works on your {plural(still, "started task")}, and no question waits for you.</p>
-    <p className="muted">Paste the request in the chat of the chief.</p>
+    <p className="muted">Paste the request in {waiting.length === 1 ? `the chat of the chief of ${controlsShown(waiting[0].name)}` : "the chat of each chief"}.</p>
     <div className="btns"><CopyRequest text={GO_ON} /><a className="lnk" href={listLink("work", project, "list")}>See the {still === 1 ? "task" : `${still} tasks`}</a></div>
   </>;
   return <>
@@ -101,14 +101,14 @@ export function Calm({ page, project }) {
 
 function Hero({ page, all, rows, project }) {
   const { questions, problems } = page, sent = all.answered.filter(item => !project || item.project === project);
-  const kind = questions.length ? "need" : problems.length || isStill(page) ? "bad" : "calm";
+  const kind = questions.length ? "need" : problems.length || isStill(page) ? "bad" : "calm", stop = questions.length && stoppedFor(all, questions[0].need), also = kind === "need" && problems.find(item => item.key !== stop?.key);
   return (
     <section className={`nc hero ${kind}`} tabIndex={-1} data-home="" aria-label={kind === "bad" ? "A problem" : "Needs you"} data-part="needs">
       {kind === "need" ? <Question key={questions[0].need.key} item={questions[0]} all={all} count={questions.length} rows={rows} />
         : problems.length ? <Problem problem={problems[0]} count={problems.length} rows={rows} /> : <>{kind === "calm" && <h2>Needs you</h2>}<Calm page={page} project={project} /></>}
       <Unsent all={all} answers={unsentOf(all, questions.slice(0, 1).map(({ key }) => key))} />
       {sent.map(item => <SentLine key={item.key} item={item} all={all} />)}
-      {kind === "need" && problems.length > 0 && <p className="rd then">Also: {controlsShown(problems[0].say)}</p>}
+      {also && <p className="rd then">Also: {controlsShown(also.say)}</p>}
     </section>
   );
 }

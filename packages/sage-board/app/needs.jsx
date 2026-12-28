@@ -53,7 +53,7 @@ function Answered({ gate, archived, all }) {
 const Head = ({ from, pill }) => <div className="nh"><span className="muted">{controlsShown(from.filter(Boolean).join(" · "))}</span>{pill && <span className="pill">{pill}</span>}</div>;
 
 function Question({ item, gate, problem, all, task, archived, full, told }) {
-  const { need } = item, blocks = gate?.message?.blocks ?? [], design = gate && designOf(gate), link = useNeedsLink();
+  const { need } = item, blocks = (gate?.message?.blocks ?? []).filter(block => block.label !== "Due"), design = gate && designOf(gate), link = useNeedsLink();
   return <>
     <Head from={[item.name, item.task && subjectOf(all, need)]} pill={archived ? "project archived" : need.askedAt && <Asked at={need.askedAt} />} />
     <h2 className="q">{inWords(questionText(need, item.task))}</h2>
@@ -125,7 +125,7 @@ export function Needs({ page, facts, all, project, q, open: asked, elsewhere, th
     {items.length + sent.length > 0 && <section className="nc qlist" aria-label="What needs you" data-home="#ask">
       <Group name="Questions">{questions.map(item => row(item, questionText(item.need, item.task), "am"))}</Group>
       <Group name="Problems">{problems.map(item => row(item, item.short ?? item.say, "rd"))}</Group>
-      <Group name="Answered, the chief picks it up">{sent.filter(item => item !== under).map(item => <li key={item.key}><SentLine item={item} all={all} /></li>)}</Group>
+      <Group name="Answered">{sent.filter(item => item !== under).map(item => <li key={item.key}><SentLine item={item} all={all} /></li>)}</Group>
     </section>}
     {(about || gate?.material.items.length > 0) && !reading && <Material gate={gate} q={key} about={about} isTask={!!task} subject={task ? controlsShown(task.name) : item && subjectOf(all, need ?? item.need ?? {})}>{gate?.material.items.length ? "To read first" : "Look closer"}</Material>}
     {open && (!q || key === q) && <Side open={open} facts={facts} all={all} side={side} now={now} theme={theme} question={waitsForIt ? <>

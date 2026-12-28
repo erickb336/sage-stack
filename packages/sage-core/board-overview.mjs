@@ -3,7 +3,7 @@ import { ENDED, milestoneName } from "./milestone-rules.mjs";
 import { basename } from "node:path";
 import { failedNow, isOpen, rowState } from "./board-model.mjs";
 import { isSilent, needsLook } from "./agent-flag.mjs";
-import { agentWord, cap, isKnown, milestoneSentence, runWord, taskSentence, waitText } from "./state-words.mjs";
+import { agentWord, cap, hasStopped, isKnown, milestoneSentence, runWord, taskSentence, waitText } from "./state-words.mjs";
 import { measureTotals, runMeasure } from "./usage.mjs";
 import { plainName } from "./shared-root.mjs";
 import { DAY, time } from "./board-page.mjs";
@@ -87,10 +87,10 @@ const named = task => ({ key: task.key, id: task.id, title: task.title, name: ta
 const nameIn = (task, names) => id => names.get(`${task.project}/${id}`) ?? id;
 
 const PART_MARK = { __proto__: null, done: "done", fail: "failed", run: "now", stale: "now", lost: "now", need: "now" };
-function partsOf({ loop: { steps } }) {
+function partsOf({ loop: { steps }, act }) {
   const plan = steps.find(step => step.key === "plan")?.parts.slice(1, -1) ?? [], reviews = steps.filter(step => step.key !== "plan" && step.parts);
   const review = (reviews.find(step => step.status !== "done") ?? reviews.at(-1))?.parts ?? [];
-  return [...plan.map(part => ["Plan", ...part]), ...review.map(part => ["Review", ...part])].map(([step, name, status]) => [step, cap(name), PART_MARK[status] ?? ""]);
+  return [...plan.map(part => ["Plan", ...part]), ...review.map(part => ["Review", ...part])].map(([step, name, status]) => { const mark = PART_MARK[status] ?? ""; return [step, cap(name), mark === "now" && hasStopped(act) ? "stopped" : mark]; });
 }
 
 const atWork = task => task.agents.filter(({ id }) => !isSilent(task.runs.find(run => run.id === id)));

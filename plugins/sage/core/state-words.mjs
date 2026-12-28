@@ -90,7 +90,7 @@ export function waitText({ waits = [] }, nameOf, before = "after") {
   return `${before} ${andOf(waits.map(wait => wait.breakdown ? wait.breakdown.state === "changing" ? "the new breakdown" : "your approval of the breakdown" : nameOf(wait.id)))}`;
 }
 export function taskSentence(card, nameOf = id => id) {
-  const { word } = taskWord(card), ended = ENDS[card.state], still = STILL.includes(card.act?.case), agents = ended || still ? 0 : (card.agents ?? []).length;
+  const { word } = taskWord(card), ended = ENDS[card.state], still = hasStopped(card.act), agents = ended || still ? 0 : (card.agents ?? []).length;
   const waiting = !!word && !ended && !!card.waitLine && ["framed", "briefed"].includes(card.state), never = waiting && !!card.waitLine.never;
   const said = !ended && caseOf(card).says?.(card, {}) || (!word ? `the board cannot read the state "${card.state}"` : waiting ? `${never ? "cannot start, " : ""}${waitText(card.waitLine, nameOf, "waits for")}` : phraseOf(card));
   const mark = card.problems?.length || still ? "problem" : never ? "cannot start" : !word ? "unknown" : ended ?? (agents ? "in progress" : card.state === "framed" && !waiting ? "not started" : "waiting");
@@ -210,7 +210,8 @@ export const FINISH_FROM = "From finished tasks of the same size in the same pro
 const DOES = { __proto__: null, repairing: task => task.agents ? "fixing a problem" : "a problem to fix", held: task => task.agents ? null : "on hold by the chief" };
 export const doesMore = task => DOES[task.state]?.(task) ?? null;
 export const doesNow = task => doesMore(task) ?? `in ${stepOf(task)}`;
-export const heldWords = act => `on hold: you said “${act.words}”`;
+const yourWords = act => `you said “${act.words.replace(/[.\s]+$/, "")}”`;
+export const heldWords = act => `on hold: ${yourWords(act)}`;
 export const stoppedHead = ({ name, chief, at }, clock) => chief ? `The chief of ${name} stopped at ${clock(at)}.` : `${name} has no chief.`;
 const chatOf = provider => `a ${provider.charAt(0).toUpperCase()}${provider.slice(1)} chat`;
 const why = ({ act: { chief } }, { at, name }) => chief === "none" ? "because no chat works as its chief" : chief === "stopped" ? `because ${name ? `the chief of ${name}` : "its chief"} stopped`
@@ -224,7 +225,7 @@ const CASES = {
   merge: { tag: YOURS, row: waitsForYou, says: () => "ready to merge. Autopilot is off, so the merge waits for you" },
   unsure: { tag: YOURS, row: waitsForYou, says: () => "ready to merge. The board cannot tell if autopilot is on, so the merge waits for you" },
   odd: { tag: ["A problem", "rd"], row: () => "state not known" },
-  held: { tag: ["On hold", ""], row: ({ act }) => `you said “${act.words}”`, says: ({ act }) => heldWords(act) },
+  held: { tag: ["On hold", ""], row: ({ act }) => yourWords(act), says: ({ act }) => heldWords(act) },
   never: { tag: ["Cannot start", "rd"], row: task => task.waits },
   waits: { row: task => task.waits },
   offered: { row: ({ act }) => `waits for ${chatOf(act.to)}`, says: ({ act }) => `waits for ${chatOf(act.to)}` },
@@ -235,13 +236,14 @@ const CASES = {
   merges: { tag: ["Ready to merge", "gd"], row: byItself, says: task => `ready to merge. ${byItself(task).replace("Merges", "It merges").replace(", its", ", but its")}` },
   checks: { tag: ["Checks run", ""], row: () => "the board reads the merge check", says: () => "the checks before the merge run" },
 };
-const STILL = ["left", "stuck"];
+const STOPPED = ["left", "stuck"];
+export const hasStopped = act => STOPPED.includes(act?.case);
 const caseOf = task => CASES[task.act?.case] ?? {};
 export const caseRow = (task, facts) => caseOf(task).row?.(task, facts) ?? null;
-export const caseSays = (task, facts) => STILL.includes(task.act.case) && caseOf(task).says?.(task, facts) || task.says;
+export const caseSays = (task, facts) => hasStopped(task.act) && caseOf(task).says?.(task, facts) || task.says;
 export function cardTag(task) {
   const more = doesMore(task);
-  return caseOf(task).tag ?? (more ? [cap(more), task.state === "repairing" ? "rd" : ""] : [null, ""]);
+  return caseOf(task).tag ?? [more ? cap(more) : null, ""];
 }
 export const goOnRequest = ({ project, task, quiet }) => `No agent works on task ${task.id} "${task.name}" in ${project}.${quiet ? ` The ${quiet.replace("activity", "activity was")}.` : ""} Go on with it, or tell me what stops it.`;
 export const START_PHRASE = "sage mode";

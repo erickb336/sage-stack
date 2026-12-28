@@ -118,7 +118,7 @@ export function UndoButton({ logbook, gate, disabled = false, onDone }) {
 }
 
 export function Due({ need, instead }) {
-  return need.due ? <p className="due">Due: {inWords(need.due)}{instead && <> Without your answer: {inWords(instead)}</>}</p> : null;
+  return need.due ? <p className="due">Due: {inWords(need.due)}{/[.…]$/.test(need.due) ? "" : "."}{instead && <> Without your answer: “{bare(instead)}”.</>}</p> : null;
 }
 export function ChiefStopped({ need, all }) {
   const stop = stoppedFor(all, need);

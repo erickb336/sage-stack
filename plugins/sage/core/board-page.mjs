@@ -1,4 +1,4 @@
-import { FREE, HEADLINE, NO_AGENT, PRIORITIES, answerState, cardTag, caseRow, caseSays, doesMore, endOf, finishWords, missingWords, needRow, problemWords, stepOf, stoppedAt } from "./state-words.mjs";
+import { FREE, HEADLINE, NO_AGENT, PRIORITIES, answerState, cardTag, caseRow, caseSays, doesMore, endOf, finishWords, hasStopped, missingWords, needRow, problemWords, stepOf, stoppedAt } from "./state-words.mjs";
 
 const NO_BARS = [], UNKNOWN_FINISH = { unknown: true };
 export const DAY = 86_400_000, DONE_MS = 7 * DAY;
@@ -22,19 +22,18 @@ const RULES = [
   ["quiet", () => true],
 ];
 
-const STOPS = ["left", "stuck"], bookOf = key => key.slice(0, key.lastIndexOf("/"));
+const bookOf = key => key.slice(0, key.lastIndexOf("/"));
 export function chiefOf(model, book, id) {
   const chief = id ? (model.chiefs ?? []).find(item => item.key === `${book}/${id}`) ?? null : null;
   return { chief, at: chief?.stopped ? stoppedAt(chief) : null };
 }
 export function stoppedFor(model, need) {
-  const task = need.task && model.tasks.find(item => item.key === need.task.key), project = model.projects.find(item => item.key === (need.project ?? task?.project)), id = need.owner ?? task?.chief?.id;
-  const { chief, at } = chiefOf(model, need.logbook ?? bookOf(need.task?.key ?? need.key), id);
-  return project && (at || !id && task?.act.chief === "none") ? { name: project.name, chief, at, folder: chief?.folder ?? project.folder } : null;
+  const task = need.task && model.tasks.find(item => item.key === need.task.key), project = model.projects.find(item => item.key === (need.project ?? task?.project)), id = need.owner ?? task?.chief?.id, book = need.logbook ?? bookOf(need.task?.key ?? need.key), { chief, at } = chiefOf(model, book, id);
+  return project && (at || !id && task?.act.chief === "none") ? { key: `${book}/${id ?? "none"}`, name: project.name, chief, at, folder: chief?.folder ?? project.folder } : null;
 }
 function stoppedWork(model, live) {
   const found = new Map();
-  for (const task of model.tasks) if (live.has(task.project) && STOPS.includes(task.act.case)) {
+  for (const task of model.tasks) if (live.has(task.project) && hasStopped(task.act)) {
     const book = bookOf(task.key), key = `${book}/${task.chief?.id ?? "none"}`, run = (model.agents ?? []).find(item => item.key === book)?.runs.findLast(run => run.task.key === task.key && stopped(run)) ?? null;
     (found.get(key) ?? found.set(key, []).get(key)).push({ task, run, quiet: run ? null : quietFor(task, time(model.at)) });
   }
