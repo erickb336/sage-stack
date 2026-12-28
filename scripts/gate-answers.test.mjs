@@ -392,12 +392,15 @@ for (const owning of ["claude", "codex"]) {
   });
 }
 
-async function runAgainWhenBusy(result, run, unchanged) {
-  for (let n = 0; n < 3 && /^sage: the logbook is busy: .*\. Nothing changed\. Run the command again/.test(result.out); n++) {
-    unchanged();
-    result = await run();
-  }
-  return result;
+function busyRetries() {
+  let left = 3;
+  return async (result, run, unchanged) => {
+    for (; left > 0 && /^sage: the logbook is busy: .*\. Nothing changed\. Run the command again/.test(result.out); left--) {
+      unchanged();
+      result = await run();
+    }
+    return result;
+  };
 }
 
 test("a board answer and a card answer race under the logbook lock, from both providers: the first one wins, and the other names it", async (t) => {
@@ -412,6 +415,7 @@ test("a board answer and a card answer race under the logbook lock, from both pr
     child.stderr.on("data", (d) => (out += d));
     child.on("close", (code) => done({ code, out: out.trim(), via }));
   });
+  const runAgainWhenBusy = busyRetries();
   for (let i = 0; i < gates; i++) {
     const card = i % 2 ? ["codex", "codex-card"] : ["claude", "claude-card"], id = `G${i + 1}`;
     const sides = [() => answer("claude", id, "1", "board"), () => answer(card[0], id, "2", card[1])], results = await Promise.all(sides.map((run) => run()));
@@ -454,6 +458,7 @@ test("Undo and the pickup race under the same lock: for each gate exactly one of
     child.on("close", (code) => done({ code, out }));
     child.stdin.end(input ?? "");
   });
+  const runAgainWhenBusy = busyRetries();
   for (let i = 1; i <= gates; i++) {
     const id = `G${i}`;
     w.owner("codex", "gate", "answer", id, "--option", "2", "--via", "board");
