@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { CHIEF } from "./chiefs.mjs";
 import { ENDED, unmetWaits } from "./milestone-rules.mjs";
 import { STOPPED_MS, runningRuns, sessionState } from "./chief-live.mjs";
@@ -20,11 +21,22 @@ export function stoppedState({ id, rows, record, nowMs, probe }) {
 export const SIDES = ["claude", "codex"];
 const lastMove = (id, { runs, ledger, decisions, gates }) => [...runs, ...ledger, ...gates, ...decisions].filter((r) => r.task === id && !CHIEF.test(r.by ?? ""))
   .flatMap((r) => [r.started, r.ended, r.at, boardAnswer(r)?.at]).reduce((last, at) => Math.max(last, Date.parse(at) || 0), 0);
-export const OWNER_NOTE = JSON.stringify({ owner: "yes" }), OWNER_DONE = JSON.stringify({ owner: "done" });
-export const toldTo = (id, decisions) => {
-  const rows = decisions.filter((d) => d.task === id);
-  return rows.slice(rows.findLastIndex((d) => d.handover === OWNER_DONE) + 1).filter((d) => d.handover === OWNER_NOTE);
-};
+export const OWNER_NOTE = JSON.stringify({ owner: "yes" }), ownerDone = (wait) => JSON.stringify({ owner: "done", wait });
+export function toldTo(task, decisions) {
+  if (ENDED.includes(task.state)) return [];
+  const codes = new Set();
+  let open = [];
+  for (const d of decisions) {
+    if (d.task !== task.id || !d.handover) continue;
+    if (d.handover === OWNER_NOTE) {
+      let code, twin = 0;
+      do code = createHash("sha256").update(JSON.stringify([d.at, d.by, d.decision, d.why, twin++])).digest("hex").slice(0, 8); while (codes.has(code));
+      codes.add(code);
+      open.push({ ...d, code });
+    } else open = d.handover === ownerDone() ? [] : open.filter((w) => d.handover !== ownerDone(w.code));
+  }
+  return open;
+}
 const WORDS_SHOWN = 300, quoted = (words, chars = [...words]) => `"${chars.slice(0, WORDS_SHOWN).join("")}${chars.length > WORDS_SHOWN ? "…" : ""}"`;
 const saidTo = (g) => g?.answer || boardAnswer(g)?.answer;
 
@@ -39,7 +51,7 @@ const HELD = [
 ];
 export function factsOf(task, { rows, session, provider, nowMs }) {
   const { record, stop } = task.chief ? session(task.chief) : { stop: {} }, mine = (r) => r.task === task.id;
-  const facts = { task, record, stop, hold: rows.gates.findLast((g) => asksHold(g, task) && saidTo(g)), provider, nowMs, moved: lastMove(task.id, rows), told: toldTo(task.id, rows.decisions), runs: rows.runs.filter((r) => mine(r) && (r.status === "queued" || mayRun(r))), asked: rows.gates.filter((g) => mine(g) && openGate(g, task)) };
+  const facts = { task, record, stop, hold: rows.gates.findLast((g) => asksHold(g, task) && saidTo(g)), provider, nowMs, moved: lastMove(task.id, rows), told: toldTo(task, rows.decisions), runs: rows.runs.filter((r) => mine(r) && (r.status === "queued" || mayRun(r))), asked: rows.gates.filter((g) => mine(g) && openGate(g, task)) };
   return { ...facts, busy: !stop && facts.runs.length > 0, held: HELD.filter((row) => !(row.live && stop)).map((row) => row.why(facts)).filter(Boolean).join("; ") };
 }
 

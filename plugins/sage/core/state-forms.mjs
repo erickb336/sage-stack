@@ -53,7 +53,7 @@ export const FORMS = [
   { form: "release add", when: ([sub]) => sub === "add", need: ANY },
   { form: "gate add [<T>]", when: ([sub]) => sub === "add", need: ([, id]) => (id === undefined ? ANY : onTask(id)) },
   { form: "gate answer|undo", when: ([sub]) => ["answer", "undo"].includes(sub), need: OWNER },
-  { form: "log <T> <decision> --why <why> [--owner yes|done]", when: () => true, need: ANY },
+  { form: "log <T> <decision> --why <why> [--owner yes|done|done:<code>]", when: () => true, need: ANY },
   { form: "observe <T>", when: () => true, need: ([id]) => ({ ...ANY, task: id }) },
   { form: "config archived=<yes|no>", when: (pos) => one(pos) && pos[0].startsWith("archived="), need: OWNER },
   { form: "config <key=value>", when: () => true, need: ANY },
