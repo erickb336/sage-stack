@@ -832,7 +832,7 @@ test("T1667 F-T1667-2: while CI runs, the lead of each plugin waits again, and t
 test("T1667 F-T1667-4: no text moves a repair to reviewing before CI passed on its commit", () => {
   for (const plugin of ["sage", "sage-codex"]) {
     assert.match(pluginText(`${plugin}/core/references/cycles-and-merges.md`), /After a round, the task moves to reviewing once CI passed on the repair's commit/);
-    assert.match(pluginText(`${plugin}/core/roles/chief-of-staff.md`), /When CI passes on the repair's commit, move the task to reviewing/);
+    assert.match(pluginText(`${plugin}/core/roles/chief-of-staff.md`), /Once the repair passes CI, move the task to reviewing/);
   }
 });
 

@@ -19,7 +19,7 @@ Record the owner's answer with `sage gate answer G1 --option <n> --project <fold
 | Answer | What the state tool does | Your next step |
 | --- | --- | --- |
 | merge as it is | The answer moves the task out of the hold, with no repair round: to verifying when no medium or high finding is open and the branch tip has one clean cycle (the merge check still needs all the clean cycles of the task), else to reviewing. | Move or dismiss each open fix finding as the owner said (a medium fix of the round moves only after the owner answers move to a question that names it, and the move names that question: `--gate G<n>`). Then the lead runs the clean cycles. A later `round` holds the task again and needs a new hold question. |
-| one more round | Nothing yet. | Run `sage task T1 set state=building approval=G1`, or `state=briefed` when a new brief is needed. The next `round` starts that round, also when the last one fixed none of its findings. |
+| one more round | Nothing yet. | Run `sage task T1 set state=building approval=G1`, or `state=briefed` when a new brief is needed. After a hold from a second CI failure in a round, the next `round` starts that round. |
 | keep held | Nothing: the task stays held. | Wait for the owner. Ask the hold question again only when something changed. |
 
 ## One more round

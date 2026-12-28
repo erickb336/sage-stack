@@ -4404,8 +4404,8 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       if (!keys) refuse(`${task.id} has no open findings marked fix that a round takes: a round takes only medium and high findings. ${POLISH}`);
       const round = Number(task.round) + 1, view = logbookView(project, env);
       let limit = config(env, dir).max_rounds + extraOf(task), given;
-      const owed = extraOf(task) > 0 && round === limit;
       const added = fix.filter((f) => !last.includes(f.key)), head = () => (task.branch ? branchTip(project, task.branch, env) : "");
+      const owed = extraOf(task) > 0 && round === limit && added.some((f) => isCiFailure(view, f));
       if (added.length && takesCiFailure(view, task) && added.every((f) => Number(f.round) === Number(task.round) && proofOf(dir, f, "fix", undefined, head))) {
         const joins = added.map((f) => f.key).join(","), roles = [...new Set(all.filter((f) => last.includes(f.key)).map((f) => f.source))].sort().join(",");
         task.keys = [...last, ...added.map((f) => f.key)].sort().join(",");
