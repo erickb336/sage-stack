@@ -144,10 +144,14 @@ test("T1639, F-T1639-6, -7, -8: an answer is on its way until the server has it,
   } }), page = await openPaired(t, f, SHOP, "#needs"), task = `#work?open=${q(key(SHOP, "T5"))}`, milestone = `#work?open=${q(`m.${key(SHOP, "M2")}`)}`;
   const release = await holdAnswers(page), said = place => place.locator("[data-answered]").allInnerTexts().then(all => all.map(text => text.replace(/\s*\n\s*/g, " ")));
   await shows(page, "Approve milestone M2?");
-  for (let i = 0; i < 2; i++) await page.keyboard.press("j");
+  await page.keyboard.press("j");
+  await shows(page, LISTS);
+  await page.keyboard.press("j");
   await ask(page).getByText("Merge it in the chief's chat.").waitFor();
   assert.equal(await ask(page).locator("button[data-key]").count(), 0, "the board does not merge, and its question comes after each question with answers");
-  for (let i = 0; i < 2; i++) await page.keyboard.press("k");
+  await page.keyboard.press("k");
+  await shows(page, LISTS);
+  await page.keyboard.press("k");
   await shows(page, "Approve milestone M2?");
   await ready(page);
   await page.keyboard.press("1");
