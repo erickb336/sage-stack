@@ -287,26 +287,29 @@ test("T1667 F-T1667-5: a CI failure joins a round only at repairing, and only wh
   assert.match(old.asLead("round", "T1"), /^T1 replan: round 1 did not fix F-T1-2\./, "a finding from before the round");
 });
 
-test("T1667 F-T1667-7, F-T1667-9: a second CI failure's replan names no key that is closed, and after its hold the owner's one more round starts that round", () => {
-  for (const limit of [3, 1]) {
-    const s = inRound1({ limit });
-    ciFails(s, s.commit("the repair"));
-    s.asLead("round", "T1");
-    s.commit("the CI repair");
-    s.asLead("finding", "close", "T1", "F-T1-4");
-    ciFails(s, s.commit("a commit that CI fails too"));
-    const said = s.asLead("round", "T1");
-    if (limit === 3) {
-      assert.match(said, /^T1 replan: round 1 did not fix F-T1-1,F-T1-2,F-T1-3\. /, "F-T1-4 is fixed and closed");
-      continue;
-    }
-    assert.match(said, /^T1 held: 1 repair round did not make it clean/);
-    const gate = s.ok("gate", "add", "T1", "--hold", "--recommend", "1", "--message", HOLD_QUESTION).split(" ")[0];
-    s.ok("gate", "answer", gate, "--option", "2");
-    s.ok("task", "T1", "set", "state=building", `approval=${gate}`);
-    s.ok("task", "T1", "set", "state=reviewing");
-    assert.match(s.ok("round", "T1"), /^T1 repairing · round 2 of 2 · fix F-T1-1,F-T1-2,F-T1-3,F-T1-5 · /);
-  }
+function secondCiFailure(limit) {
+  const s = inRound1({ limit });
+  ciFails(s, s.commit("the repair"));
+  s.asLead("round", "T1");
+  s.commit("the CI repair");
+  s.asLead("finding", "close", "T1", "F-T1-4");
+  ciFails(s, s.commit("a commit that CI fails too"));
+  return s;
+}
+
+test("T1667 F-T1667-9: a replan names no key that is closed", () => {
+  assert.match(secondCiFailure(3).asLead("round", "T1"), /^T1 replan: round 1 did not fix F-T1-1,F-T1-2,F-T1-3\. /, "F-T1-4 is fixed and closed");
+});
+
+test("T1667 F-T1667-7: after a second CI failure in the last round, the owner's one more round starts that round, and the round after it holds again", () => {
+  const s = secondCiFailure(1);
+  assert.match(s.asLead("round", "T1"), /^T1 held: 1 repair round did not make it clean/);
+  const gate = s.ok("gate", "add", "T1", "--hold", "--recommend", "1", "--message", HOLD_QUESTION).split(" ")[0];
+  s.ok("gate", "answer", gate, "--option", "2");
+  s.ok("task", "T1", "set", "state=building", `approval=${gate}`);
+  s.ok("task", "T1", "set", "state=reviewing");
+  assert.match(s.ok("round", "T1"), /^T1 repairing · round 2 of 2 · fix F-T1-1,F-T1-2,F-T1-3,F-T1-5 · /);
+  assert.match(s.ok("round", "T1"), /^T1 held: 2 repair rounds did not make it clean/);
 });
 
 test("T1667 F-T1667-4: at repairing, the merge check names the CI wait before the move to reviewing", () => {
@@ -1208,7 +1211,7 @@ const follow = (s, who, text, head) => {
   checksPass(s, head);
   return mergeCheck(s, head, "ok");
 };
-const THIS_ROUND = "this round (commit the repair of round 1, then run sage task T1 set state=reviewing, then run the next cycle on that commit)";
+const THIS_ROUND = "this round (commit the repair of round 1, then wait for CI to pass on that commit, then run sage task T1 set state=reviewing, then run the next cycle on that commit)";
 const ROUND = "a round (sage round T1)";
 for (const [state, way] of Object.entries({ reviewing: ROUND, repairing: THIS_ROUND, verifying: ROUND, verified: "a round (the chief runs sage task T1 set state=reviewing, then sage round T1)" }))
   for (const who of ["lead", "chief"]) test(`T1628 next step: in ${state}, the ${who} does what each text prints, and the task merges`, () => {
@@ -1247,7 +1250,7 @@ test("T1628 next step: with a repair that waits for its cycle, the text names th
     const head = committed ? s.commit("the repair") : s.h1;
     if (committed) s.asLead("task", "T1", "set", "state=reviewing");
     checksPass(s, head);
-    const text = mergeCheck(s, head, "no"), steps = committed ? "commit the repair of round 1 if the branch does not have it" : "commit the repair of round 1, then run sage task T1 set state=reviewing";
+    const text = mergeCheck(s, head, "no"), steps = committed ? "commit the repair of round 1 if the branch does not have it" : "commit the repair of round 1, then wait for CI to pass on that commit, then run sage task T1 set state=reviewing";
     assert.ok(text.includes(`repair each fix in a round (${steps}, then run the next cycle on that commit, then sage round T1).`), text);
     assert.equal(follow(s, "lead", text.split("\n").find((line) => line.includes("open findings")), head), MERGES);
     assert.deepEqual(s.table("findings").map((f) => f.status), ["closed", "closed"]);

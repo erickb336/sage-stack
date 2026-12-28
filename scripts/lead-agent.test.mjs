@@ -808,19 +808,37 @@ test("T1667 F-T1667-1: in a round that started from a CI failure, also one that 
   }
 });
 
-test("T1667 F-T1667-2, F-T1667-4, F-T1667-8: while CI runs, the lead of each plugin waits again; the texts name the CI wait before reviewing, and the state after a second CI failure", () => {
-  const text = (file) => readFileSync(at(`../plugins/${file}`), "utf8");
-  for (const lead of [TEXT, text("sage-codex/skills/sage/references/lead-steps.md")]) {
+test("T1667 F-T1667-6: a fresh lead that finds the CI repair committed and CI passed gets the close of the CI finding from the wait, then the move, at repairing and at reviewing", () => {
+  const p = project({ env: { SAGE_WAIT_MS: "4000" } });
+  const wait = () => (p.checks("pass"), p.run("wait", ["T1", "--ci"]).stdout.trim().split("\n").at(-1));
+  play([...REPAIRED(), ...CI_FAILED("F-T1-2"), ...IMPLEMENTS("R7"), "! sage run done R1 --status failed --why stopped", ...NEXT_LEAD("R8")], p);
+  assert.match(wait(), /^First close F-T1-2 \(finding close\): this head has its repair, then move T1 to reviewing\. CI passed on this head: /);
+  play(["$ sage task T1 set state=reviewing"], p);
+  assert.match(wait(), /^First close F-T1-2 \(finding close\): this head has its repair\. CI passed on this head: /, "a lead that moved it first");
+  play(["$ sage finding close T1 F-T1-2"], p);
+  assert.match(wait(), /^CI passed on this head: start the reviews and QA on it\./);
+});
+
+const pluginText = (file) => readFileSync(at(`../plugins/${file}`), "utf8");
+test("T1667 F-T1667-2: while CI runs, the lead of each plugin waits again, and the chief has a step for a task at repairing", () => {
+  for (const lead of [TEXT, pluginText("sage-codex/skills/sage/references/lead-steps.md")]) {
     assert.match(lead, /After `CI runs`, run (?:the wait|it) again, until your brief's stop time\. After another answer, or at the stop time, (?:end|report) blocked, with `Left: the checks`\./);
     assert.doesNotMatch(lead, /After any other answer, leave the task at repairing/);
   }
   assert.match(BLOCKED_STEP, /^- They still run: at repairing, start the fresh lead, which goes on with the wait\./m);
-  for (const chief of [BLOCKED_STEP, text("sage-codex/skills/sage/references/roles.md")]) {
-    assert.match(chief, /A second CI failure in the round leaves the task at replan, or at held when the rounds are spent: start no lead there\. At replan, attack the premise, then move the task to briefed with a new brief\./);
-  }
+  assert.match(pluginText("sage-codex/skills/sage/references/roles.md"), /When a check still runs and the task is at repairing, start a fresh lead, which goes on with the wait\./);
+});
+
+test("T1667 F-T1667-4: no text moves a repair to reviewing before CI passed on its commit", () => {
   for (const plugin of ["sage", "sage-codex"]) {
-    assert.match(text(`${plugin}/core/references/cycles-and-merges.md`), /After a round, the task moves to reviewing once CI passed on the repair's commit/);
-    assert.match(text(`${plugin}/core/roles/chief-of-staff.md`), /When CI passes on the repair's commit, move the task to reviewing/);
+    assert.match(pluginText(`${plugin}/core/references/cycles-and-merges.md`), /After a round, the task moves to reviewing once CI passed on the repair's commit/);
+    assert.match(pluginText(`${plugin}/core/roles/chief-of-staff.md`), /When CI passes on the repair's commit, move the task to reviewing/);
+  }
+});
+
+test("T1667 F-T1667-8: the chief's page of each plugin names the state after a second CI failure in a round, and its next step", () => {
+  for (const chief of [BLOCKED_STEP, pluginText("sage-codex/skills/sage/references/roles.md")]) {
+    assert.match(chief, /A second CI failure in the round leaves the task at replan, or at held when the rounds are spent: start no lead there\. At replan, attack the premise, then move the task to briefed with a new brief\./);
   }
 });
 

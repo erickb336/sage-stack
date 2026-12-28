@@ -13,7 +13,7 @@ function checkout(origin) {
   if (origin) spawnSync("git", ["-C", dir, "remote", "add", "origin", origin]);
   return dir;
 }
-const tool = { logbookView: () => ({ task: (id) => (id === "T1" ? { id, state: "reviewing", pr: "12", branch: "sage/t1-example" } : undefined) }), branchTip: () => SHA };
+const tool = { logbookView: () => ({ task: (id) => (id === "T1" ? { id, state: "reviewing", pr: "12", branch: "sage/t1-example" } : undefined), verdicts: () => [], findings: () => [] }), branchTip: () => SHA };
 const actions = (name, bucket, id, repo = "https://github.com/o/r") => [name, bucket, "1m", `${repo}/actions/runs/1/job/${id}`, ""];
 function fakeGh(reads, log = () => ({ status: 0, stdout: "not ok 1 - an empty name is refused\n", stderr: "" })) {
   const calls = [], left = [...reads];
