@@ -110,9 +110,9 @@ test("R1077: the same invariants hold with autopilot on, off and unknown, and on
 });
 
 const LATE = { id: "T1", title: "Sample", size: "small", risk: "", route: "design,pe,build,code-review,qa", state: "briefed", branch: "", pr: "", round: "0", keys: "", hold: "" };
-const late = ({ route, rows = [], runs = [], gates = [], state = "briefed" } = {}) => {
-  const decisions = [["added design,pe at briefed", "a screen"], ...rows].map(([decision, why = "r"]) => ({ at: old, task: "T1", decision, why }));
-  const tables = { tasks: [{ ...LATE, state, ...(route && { route }) }], runs: runs.map((run, i) => ({ id: `R${i + 1}`, task: "T1", round: "0", started: recent, ended: "", ...run })), ledger: [], decisions, gates: gates.map((gate, i) => ({ id: `G${i + 1}`, task: "T1", question: "Q?", options: "Approve|Approve with your words|New version", recommendation: "Approve", answer: "", at: old, ...gate })) };
+const late = ({ route, added = ["added design,pe at briefed"], rows = [], runs = [], gates = [], state = "briefed", adoption = "" } = {}) => {
+  const decisions = [...added.map((row) => [row, "a screen"]), ...rows].map(([decision, why = "r"]) => ({ at: old, task: "T1", decision, why }));
+  const tables = { tasks: [{ ...LATE, state, adoption, ...(route && { route }) }], runs: runs.map((run, i) => ({ id: `R${i + 1}`, task: "T1", round: "0", started: recent, ended: "", ...run })), ledger: [], decisions, gates: gates.map((gate, i) => ({ id: `G${i + 1}`, task: "T1", question: "Q?", options: "Approve|Approve with your words|New version", recommendation: "Approve", answer: "", at: old, ...gate })) };
   const model = buildBoardModel([{ id: "claude", label: "claude", diagnostics: [], projects: [{ key: "claude/sample-abcdef", name: "sample-abcdef", diagnostics: [], tables, observations: { version: 1, records: [] } }] }], { now, landing: passes });
   const [task] = model.tasks, [plan, build] = task.loop.steps;
   return { task, plan, build, parts: Object.fromEntries(plan.parts), text: renderBoardText(model) };
@@ -136,4 +136,15 @@ test("T1673: a design and a PE check that joined at briefed are open, and the de
   const ran = { gates: [{ kind: "design", answer: "Approve" }], runs: [{ role: "pe", status: "done", ended: recent }] };
   assert.deepEqual(late(ran).parts, { framed: "done", design: "done", "PE check": "done", briefed: "done" });
   assert.equal(late({ state: "building", rows: [["skipped the design step"]] }).parts["PE check"], "wait", "the build started, and the PE check never ran");
+});
+
+test("T1673: a PE check is done only after its run, whenever it joined the route, and an adoption shows that the planning is over", () => {
+  const part = (added, more = {}) => late({ added, route: "pe,build,code-review,qa", ...more }).parts["PE check"];
+  for (const added of [[], ["added pe at framed"], ["added pe"], ["added pe at briefed"]]) {
+    assert.equal(part(added), "wait", `${added}`);
+    assert.equal(part(added, { runs: [{ role: "pe", status: "failed", ended: recent }] }), "wait", `${added}: the run failed`);
+    assert.equal(part(added, { runs: [{ role: "pe", status: "done", ended: recent }] }), "done", `${added}: the run is done`);
+  }
+  const adoption = JSON.stringify({ version: 1, provider: "codex", task: "T9" });
+  assert.deepEqual([part([], { adoption }), part(["added pe at briefed"], { adoption })], ["done", "wait"]);
 });
