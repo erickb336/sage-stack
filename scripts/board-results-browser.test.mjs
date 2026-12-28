@@ -75,11 +75,12 @@ test("F-T1645-14: a token sum without the count of each run says or more, for th
 });
 
 test("T1645: with too little data the page says so, with no empty chart; what the board cannot read is not a 0", async t => {
-  const few = (await results(t, "question")).page;
+  const inOneWeek = state => NOW_STATES[state].map(item => ({ ...item, tasks: item.tasks.map(task => task.last > 24 ? { ...task, last: 4 } : task) }));
+  const few = (await results(t, inOneWeek("question"))).page;
   assert.match(await few.locator("main").innerText(), /Not enough weeks yet\.\s+3 tasks done, and \d+ h of agent time, so far\./);
   assert.equal(await few.locator(".wbars").count(), 0);
   assert.match((await lines(costs(few)))[0], /not counted$/);
-  const damaged = (await results(t, "damaged")).page;
+  const damaged = (await results(t, inOneWeek("damaged"))).page;
   assert.match((await lines(costs(damaged))).find(row => row.startsWith("Sample notes")), /^Sample notes\D+1\D+\?\D+\?$/);
   assert.equal(await damaged.locator(".wbars").count(), 0);
   const calm = (await results(t, NOW_STATES.calm.map(item => ({ ...item, tasks: item.tasks.filter(task => task.state !== "merged") })))).page;

@@ -239,6 +239,10 @@ test("a shared logbook through the server: the root's session is one chief, a le
   assert.match(await s.call("pickup", { task: "T1", why: "take it back" }, { sessionId: other }), /\nBefore T1 merges, end the owner's "wait" on T1\. C1 wrote "the owner said: do not merge it" \(chat\) at \S+\. Do this only when /, "F-T1581-78");
   assert.match(await s.call("log", { task: "T1", decision: "next: run QA", why: "chat" }, { sessionId: other }), /^logged\. The owner's "wait" on T1 stays\. /);
   assert.match((await s.call("log", { task: "T1", decision: "go on", why: "chat", owner: "done" })).error, /^sage: T1 belongs to chief C2 \(codex\), not to C1\. Nothing changed\. Only the session that has T1 ends /);
+  await s.call("log", { task: "T1", decision: "the owner said: wait for the lawyer", why: "chat", owner: "yes" });
+  const [, code] = /C1 wrote "the owner said: wait for the lawyer" [^;]* --owner done:([0-9a-f]{8})/.exec((await s.call("log", { task: "T1", decision: "go on", why: "chat", owner: "done" }, { sessionId: other })).error);
+  assert.match((await s.call("log", { task: "T1", decision: "go on", why: "chat", owner: "done:2" }, { sessionId: other })).error, /^Input validation error: .*owner is yes, done, or done:<code>/s);
+  assert.match(await s.call("log", { task: "T1", decision: "the lawyer read it", why: "chat", owner: `done:${code}` }, { sessionId: other }), /^logged\. The owner's "wait" on T1 ends: C1 wrote "the owner said: wait for the lawyer" [^;]*\. T1 still waits for other words of the owner\. [^;]*C1 wrote "the owner said: do not merge it"/, "F-T1668-1");
   assert.match(await s.call("log", { task: "T1", decision: "the owner said: go on", why: "chat", owner: "done" }, { sessionId: other }), /^logged\. The owner's "wait" on T1 ends: C1 wrote /);
   await s.call("task_set", { task: "T1", fields: { offer: "claude" } }, { sessionId: other });
   assert.match((await s.call("pickup", { task: "T1" })).error, /the owner gave it to Claude/);

@@ -392,6 +392,17 @@ for (const owning of ["claude", "codex"]) {
   });
 }
 
+function busyRetries() {
+  let left = 3;
+  return async (result, run, unchanged) => {
+    for (; left > 0 && /^sage: the logbook is busy: .*\. Nothing changed\. Run the command again/.test(result.out); left--) {
+      unchanged();
+      result = await run();
+    }
+    return result;
+  };
+}
+
 test("a board answer and a card answer race under the logbook lock, from both providers: the first one wins, and the other names it", async (t) => {
   const w = shared(t);
   w.as("claude", "task", "add", "--name", tname(), "--title", "a", ...ADD);
@@ -404,13 +415,16 @@ test("a board answer and a card answer race under the logbook lock, from both pr
     child.stderr.on("data", (d) => (out += d));
     child.on("close", (code) => done({ code, out: out.trim(), via }));
   });
+  const runAgainWhenBusy = busyRetries();
   for (let i = 0; i < gates; i++) {
     const card = i % 2 ? ["codex", "codex-card"] : ["claude", "claude-card"], id = `G${i + 1}`;
-    const results = await Promise.all([answer("claude", id, "1", "board"), answer(card[0], id, "2", card[1])]);
+    const sides = [() => answer("claude", id, "1", "board"), () => answer(card[0], id, "2", card[1])], results = await Promise.all(sides.map((run) => run()));
+    for (const [k, { via }] of results.entries()) results[k] = await runAgainWhenBusy(results[k], sides[k], () => assert.notEqual(w.gate(id).answered.via, via, `${id}: a busy answer changed nothing`));
     const won = results.filter((r) => r.code === 0), lost = results.filter((r) => r.code !== 0);
     assert.equal(won.length, 1, `${id}: exactly one answer wins: ${JSON.stringify(results)}`);
     const g = w.gate(id), place = { board: "the board", "claude-card": "a Claude card", "codex-card": "a Codex card" }[won[0].via];
     assert.equal(g.answered.via, won[0].via);
+    assert.deepEqual(w.decisions().filter((d) => d.startsWith(`Q${i}? →`)), won[0].via === "board" ? [] : [`Q${i}? → b`], `${id}: the loser wrote no decision`);
     assert.match(lost[0].out, new RegExp(`^sage: ${id} has the answer "${won[0].via === "board" ? "a" : "b"}" already, from ${place} at ${STAMP}: the first answer wins`), `${id}: the loser names the winner`);
   }
 });
@@ -444,13 +458,16 @@ test("Undo and the pickup race under the same lock: for each gate exactly one of
     child.on("close", (code) => done({ code, out }));
     child.stdin.end(input ?? "");
   });
+  const runAgainWhenBusy = busyRetries();
   for (let i = 1; i <= gates; i++) {
     const id = `G${i}`;
     w.owner("codex", "gate", "answer", id, "--option", "2", "--via", "board");
-    const [undo, hook] = await Promise.all([
-      run([TOOLS.codex, "gate", "undo", id, "--project", w.project]),
+    const undoIt = () => run([TOOLS.codex, "gate", "undo", id, "--project", w.project]);
+    const [first, hook] = await Promise.all([
+      undoIt(),
       run([CLAUDE_HOOK], JSON.stringify({ session_id: "claude-1", cwd: w.project, hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: "ls" }, tool_response: {} })),
     ]);
+    const undo = await runAgainWhenBusy(first, undoIt, () => assert.equal(w.gate(id).answered.answer ?? w.gate(id).answer, "b", `${id}: a busy undo changed nothing`));
     const g = w.gate(id), picked = new RegExp(`- ${id} \\(T1\\): the owner answered "b"`).test(contextOf(JSON.parse(hook.out || "null")));
     if (undo.code === 0) {
       assert.match(undo.out, new RegExp(`^${id} undone`));
