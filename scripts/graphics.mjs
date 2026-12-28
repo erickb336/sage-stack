@@ -2,698 +2,143 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
-import { NEXT, SIZES } from "../packages/sage-core/routes.mjs";
+import { NEXT } from "../packages/sage-core/routes.mjs";
 
 const OUT = join(dirname(fileURLToPath(import.meta.url)), "../docs/assets");
 
 const THEMES = {
-  light: { dark: false, bg: "#FAF6F0", hill: "#8C7867", hillOp: 0.2, mistC: "#FFFFFF", mistOp: 0.7, moonOp: 0.4, moonDisc: 0.3, tile: "#FFFFFF", panel: "#FFF3E6", chip: "#F5EBDD", ink: "#1A0E07", muted: "#6B5242", line: "#A88B75", edge: "#E5600B", bad: "#C7361F", loop: "#B4470C", glowOp: 0.25, border: "#E8D9C6" },
-  dark: { dark: true, bg: "#0C0806", hill: "#3A2B21", hillOp: 0.45, mistC: "#E9D6BC", mistOp: 0.08, moonOp: 0.3, moonDisc: 0.22, tile: "#17100C", panel: "#120C08", chip: "#241A13", ink: "#FFF3E6", muted: "#CDB6A0", line: "#8A705C", edge: "#FF6A0F", bad: "#FF6A55", loop: "#FFC93C", glowOp: 0.5, border: "#3A2414" },
+  dark: { panel: "#08090c", card: "#15181e", line: "#2b2e36", line2: "#6e7482", text: "#f2f3f7", muted: "#a3a7b4", plan: "#8d95a7", build: "#5a9cf0", review: "#e8749f", you: "#f3c25b", done: "#6fe0c8", back: "#ff8d8d" },
+  light: { panel: "#f4f5f8", card: "#ffffff", line: "#d9dce4", line2: "#7f8596", text: "#14161d", muted: "#565c6b", plan: "#5d6577", build: "#2368bd", review: "#b53570", you: "#f3c25b", done: "#0b6e5c", back: "#b3261e" },
 };
-const SANS = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif";
-const MONO = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
-const SMALL = 24;
+const ON_YOU = "#1b1404", SANS = "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif";
+const W = 830, L = 26, R = W - L, SIZE = 18, BOX = 38;
 
-const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-const attrs = (o) => Object.entries(o).filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => `${k}="${v}"`).join(" ");
+const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+const text = (x, y, s, fill, { weight = 400, anchor = "start" } = {}) => `<text x="${x}" y="${y}" fill="${fill}" font-size="${SIZE}"${weight === 400 ? "" : ` font-weight="${weight}"`}${anchor === "start" ? "" : ` text-anchor="${anchor}"`}>${esc(s)}</text>`;
+const mid = (x, y, s, fill, weight) => text(x, y, s, fill, { weight, anchor: "middle" });
+const rect = (x, y, w, h, { rx = 8, fill = "none", stroke, op } = {}) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="${fill}"${stroke ? ` stroke="${stroke}"` : ""}${op ? ` opacity="${op}"` : ""}/>`;
+const line = (d, stroke, { sw = 1.5, head } = {}) => `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"${head ? ` marker-end="url(#${stroke.slice(1)})"` : ""}/>`;
+const dot = (x, y, r, fill) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}"/>`;
+const moon = (x, y, r, t) => `<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="${t.muted}"/><path d="M${x} ${y - r} A${r} ${r} 0 0 1 ${x} ${y + r} A${r * 1.35} ${r * 1.35} 0 0 0 ${x} ${y - r}" fill="${t.text}"/>`;
+const step = (t, x, y, w, s, c) => rect(x, y, w, BOX, { rx: 7, fill: t.card, stroke: t.line2 }) + rect(x + 8, y + BOX - 5, w - 16, 2.5, { rx: 1.25, fill: c }) + mid(x + w / 2, y + 23.5, s, t.text, 500);
+const yours = (t, x, y, w, s) => rect(x, y, w, BOX, { rx: BOX / 2, fill: t.you }) + mid(x + w / 2, y + 25, s, ON_YOU, 600);
+const card = (t, x, y, w, h, s, sub, c) => rect(x, y, w, h, { fill: t.card, stroke: t.line2 }) + (c ? rect(x + 12, y + h - 6, w - 24, 2.5, { rx: 1.25, fill: c }) : "") + mid(x + w / 2, y + 28, s, t.text, 600) + [].concat(sub).map((l, i) => mid(x + w / 2, y + 51 + i * 22, l, t.muted)).join("");
 
-function text(x, y, lines, { size = 16, weight = 400, fill, anchor = "start", mono = false, lh = 1.35, opacity, ls } = {}) {
-  const ts = [].concat(lines).map((l, i) => `<tspan x="${x}" dy="${i === 0 ? 0 : size * lh}">${esc(l)}</tspan>`).join("");
-  return `<text ${attrs({ x, y, "font-family": mono ? MONO : SANS, "font-size": size, "font-weight": weight, fill, "text-anchor": anchor, opacity, "letter-spacing": ls })}>${ts}</text>`;
-}
-const tw = (s, size, bold) => Math.round(s.length * size * (bold ? 0.58 : 0.48));
-const rect = (x, y, w, h, o = {}) => `<rect ${attrs({ x, y, width: w, height: h, rx: o.rx ?? 12, fill: o.fill ?? "none", stroke: o.stroke, "stroke-width": o.sw, "stroke-dasharray": o.dash, opacity: o.opacity })}/>`;
-const path = (d, o = {}) => `<path ${attrs({ d, fill: o.fill ?? "none", stroke: o.stroke, "stroke-width": o.sw ?? 2, "stroke-dasharray": o.dash, "stroke-linecap": "round", opacity: o.opacity })}/>`;
-const circle = (cx, cy, r, o = {}) => `<circle ${attrs({ cx, cy, r, fill: o.fill ?? "none", stroke: o.stroke, "stroke-width": o.sw, opacity: o.opacity })}/>`;
-const ellipse = (cx, cy, rx, ry, o = {}) => `<ellipse ${attrs({ cx, cy, rx, ry, fill: o.fill ?? "none", stroke: o.stroke, "stroke-width": o.sw, opacity: o.opacity })}/>`;
-
-
-const f1 = (n) => +(+n).toFixed(1);
-const seeded = (seed) => () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
-const tp = (d, ox, oy, s, flip = 1) => { let i = 0; return d.replace(/-?\d*\.?\d+/g, (n) => String(f1(i++ % 2 === 0 ? ox + +n * s * flip : oy + +n * s))); };
-const EMBER = { orange: "#FF6A0F", hot: "#FF8A2A", gold: "#FFC93C", pale: "#F4E6CC", deep: "#C2410C", void: "#050302", ink: "#FFF3E4", muted: "#D6C0A8", wood: "#C9A27A" };
-const pulseCss = `<style>.pulse{animation:pulse 5s ease-in-out infinite}@keyframes pulse{50%{opacity:.55}}@media (prefers-reduced-motion:reduce){.pulse{animation:none}}</style>`;
-
-function worldDefs(id) {
-  const markStops = `<stop offset="0" stop-color="#B83A0A"/><stop offset="0.55" stop-color="${EMBER.orange}"/><stop offset="1" stop-color="#FFB050"/>`;
-  return `<linearGradient id="${id}-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#080605"/><stop offset="0.45" stop-color="#1B120C"/><stop offset="0.72" stop-color="#22160E"/><stop offset="1" stop-color="#0A0706"/></linearGradient>
-<radialGradient id="${id}-haze"><stop offset="0" stop-color="${EMBER.hot}" stop-opacity="0.6"/><stop offset="0.5" stop-color="${EMBER.orange}" stop-opacity="0.2"/><stop offset="1" stop-color="${EMBER.orange}" stop-opacity="0"/></radialGradient>
-<radialGradient id="${id}-moonglow"><stop offset="0.55" stop-color="#F2CD96" stop-opacity="0.5"/><stop offset="1" stop-color="#F2CD96" stop-opacity="0"/></radialGradient>
-<radialGradient id="${id}-moon" cx="0.4" cy="0.36" r="0.72"><stop offset="0" stop-color="#F8E7C6"/><stop offset="0.6" stop-color="#E4BC88"/><stop offset="1" stop-color="#B8844F"/></radialGradient>
-<radialGradient id="${id}-iris" cx="0.51" cy="0.52" r="0.56"><stop offset="0" stop-color="#FFF4C2"/><stop offset="0.16" stop-color="#FFD54A"/><stop offset="0.4" stop-color="#FDB022"/><stop offset="0.66" stop-color="#EE7A0C"/><stop offset="0.86" stop-color="#A83E08"/><stop offset="1" stop-color="#4A1803"/></radialGradient>
-<linearGradient id="${id}-lid" x1="0" y1="0.34" x2="0" y2="0.96"><stop offset="0" stop-color="#000" stop-opacity="0.85"/><stop offset="1" stop-color="#000" stop-opacity="0"/></linearGradient>
-<linearGradient id="${id}-markR" x1="0" y1="0.5" x2="1" y2="0.3">${markStops}</linearGradient>
-<linearGradient id="${id}-markL" x1="1" y1="0.5" x2="0" y2="0.3">${markStops}</linearGradient>
-<linearGradient id="${id}-skin" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#040202"/><stop offset="0.32" stop-color="#1A110B"/><stop offset="0.6" stop-color="#33231A"/><stop offset="0.86" stop-color="#2C1E14"/><stop offset="1" stop-color="#3A2618"/></linearGradient>
-<linearGradient id="${id}-robe" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2B2018"/><stop offset="1" stop-color="#100B08"/></linearGradient>
-<linearGradient id="${id}-bust" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2B2018"/><stop offset="1" stop-color="#0A0604"/></linearGradient>
-<linearGradient id="${id}-hood" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#382A1F"/><stop offset="1" stop-color="#18120D"/></linearGradient>
-<linearGradient id="${id}-rock" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#33271D"/><stop offset="1" stop-color="#0D0907"/></linearGradient>
-<radialGradient id="${id}-disc" cx="0.5" cy="0.42" r="0.62"><stop offset="0" stop-color="#3B2B1E"/><stop offset="1" stop-color="#100B08"/></radialGradient>
-<radialGradient id="${id}-orb" cx="0.4" cy="0.38" r="0.65"><stop offset="0" stop-color="#FFF6D0"/><stop offset="0.45" stop-color="${EMBER.gold}"/><stop offset="1" stop-color="${EMBER.orange}"/></radialGradient>
-<linearGradient id="${id}-fall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${EMBER.pale}" stop-opacity="0.95"/><stop offset="1" stop-color="${EMBER.pale}" stop-opacity="0"/></linearGradient>
-<linearGradient id="${id}-word" x1="0" y1="0" x2="0" y2="1"><stop offset="0.2" stop-color="#FFF8EC"/><stop offset="0.5" stop-color="#FFD27A"/><stop offset="0.72" stop-color="${EMBER.hot}"/><stop offset="0.9" stop-color="#E2470A"/></linearGradient>
-<linearGradient id="${id}-chief" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFA040"/><stop offset="1" stop-color="#F05A0A"/></linearGradient>
-<filter id="${id}-wordglow" x="-10%" y="-20%" width="120%" height="140%"><feGaussianBlur in="SourceAlpha" stdDeviation="10" result="b"/><feFlood flood-color="${EMBER.orange}" flood-opacity="0.7"/><feComposite in2="b" operator="in" result="g"/><feMerge><feMergeNode in="g"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-<filter id="${id}-glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur in="SourceGraphic" stdDeviation="2.6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-<filter id="${id}-blur" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="14"/></filter>
-<filter id="${id}-mist" x="-30%" y="-200%" width="160%" height="500%"><feGaussianBlur stdDeviation="20"/></filter>`;
-}
-
-function ridge(r, W, H, base, hMin, hMax, wMin, wMax) {
-  let x = -60, y = base, d = `M-60 ${H} L-60 ${base}`;
-  const tops = [];
-  while (x < W + 60) {
-    const w = wMin + r() * (wMax - wMin), top = base - hMin - r() * (hMax - hMin), y1 = base - r() * 40;
-    d += ` C${f1(x + w * 0.2)} ${f1(y - (y - top) * 0.55)} ${f1(x + w * 0.25)} ${f1(top)} ${f1(x + w * 0.5)} ${f1(top)}`;
-    d += ` C${f1(x + w * 0.75)} ${f1(top)} ${f1(x + w * 0.8)} ${f1(y1 - (y1 - top) * 0.55)} ${f1(x + w)} ${f1(y1)}`;
-    tops.push([f1(x + w * 0.5), f1(top)]);
-    x += w;
-    y = y1;
-  }
-  return { d: d + ` L${f1(x)} ${H} Z`, tops };
-}
-
-const pine = (x, y, s, fill, op) => [[0, -14, 9, 3.2], [0, -8, 12, 3.6], [0, -2, 15, 4]].map(([dx, dy, rx, ry]) => ellipse(f1(x + dx * s), f1(y + dy * s), f1(rx * s), f1(ry * s), { fill, opacity: op })).join("") + path(`M${x} ${y} L ${x} ${f1(y + 8 * s)}`, { stroke: fill, sw: f1(2 * s), opacity: op });
-
-function pagoda(x, base, s, fill, op, id) {
-  const P = (d) => tp(d, x, base, s);
-  const parts = [`<path d="${P("M-30 0 L30 0 L26 -6 L-26 -6 Z")}" fill="${fill}" opacity="${op}"/>`];
-  [[-6, 34, 20], [-30, 28, 15], [-52, 22, 11]].forEach(([y0, rw, bw]) => {
-    parts.push(`<path d="${P(`M${-bw} ${y0} L${bw} ${y0} L${bw} ${y0 - 14} L${-bw} ${y0 - 14} Z`)}" fill="${fill}" opacity="${op}"/>`);
-    parts.push(`<path d="${P(`M${-rw} ${y0 - 18} Q${-rw * 0.55} ${y0 - 15} ${-rw * 0.32} ${y0 - 21} L0 ${y0 - 27} L${rw * 0.32} ${y0 - 21} Q${rw * 0.55} ${y0 - 15} ${rw} ${y0 - 18} Q${rw * 0.5} ${y0 - 11} 0 ${y0 - 12} Q${-rw * 0.5} ${y0 - 11} ${-rw} ${y0 - 18} Z`)}" fill="${fill}" opacity="${op}"/>`);
-    parts.push(`<path d="${P(`M-4 ${y0 - 3} L4 ${y0 - 3} L4 ${y0 - 10} L-4 ${y0 - 10} Z`)}" fill="${EMBER.hot}" opacity="0.48" filter="url(#${id}-glow)"/>`);
-  });
-  parts.push(path(P("M0 -79 L0 -94"), { stroke: fill, sw: f1(2.4 * s), opacity: op }));
-  return parts.join("");
-}
-
-const waterfall = (x, y0, y1, w, id) =>
-  rect(x - w / 2, y0, w, y1 - y0, { rx: w / 2, fill: `url(#${id}-fall)`, opacity: 0.42 }) +
-  path(`M${x - w / 4} ${y0 + 4} L ${x - w / 4} ${y1 - 30} M${x + w / 5} ${y0 + 10} L ${x + w / 5} ${y1 - 50}`, { stroke: "#FFFFFF", sw: 1, opacity: 0.25 }) +
-  `<ellipse cx="${x}" cy="${y1}" rx="${w * 3.5}" ry="${w * 1.2}" fill="${EMBER.pale}" opacity="0.16" filter="url(#${id}-mist)"/>`;
-
-const mist = (y, id, r, op = 0.12, W = 1280) => Array.from({ length: 5 }, (_, i) => `<ellipse cx="${f1((i + r() * 0.6) * (W / 4.4))}" cy="${f1(y + (r() - 0.5) * 30)}" rx="${f1(160 + r() * 140)}" ry="${f1(18 + r() * 16)}" fill="#E9D6BC" opacity="${f1(op * (0.6 + r() * 0.6))}" filter="url(#${id}-mist)"/>`).join("");
-
-const embers = (r, n, W, y0, y1) => Array.from({ length: n }, () => circle(f1(20 + r() * (W - 40)), f1(y0 + r() * (y1 - y0)), f1(0.8 + r() * 2.2), { fill: r() > 0.45 ? EMBER.gold : EMBER.hot, opacity: f1(0.18 + r() * 0.3) })).join("");
-
-const XIAN = ["M35 22 C32 31 27 40 20 49", "M28 40 L28 79", "M61 21 L61 79", "M44 42 L44 79", "M78 42 L78 79", "M43 79 L79 79"];
-const xian = (cx, cy, size, color) => path(XIAN.map((d) => tp(d, cx - size / 2, cy - size / 2, size / 100)).join(" "), { stroke: color, sw: f1(size * 0.085) });
-
-function banner(x, y, w, h, r, glyph) {
-  const c = x + w / 2;
-  const marks = [];
-  for (let my = y + (glyph ? 120 : 60); my < y + h - 110; my += 46 + r() * 30) {
-    const dx = (r() - 0.5) * 14, len = 22 + r() * 26;
-    marks.push(path(`M${f1(c - 10 + dx)} ${f1(my)} C${f1(c - 2 + dx)} ${f1(my + len * 0.3)} ${f1(c + 6 + dx)} ${f1(my + len * 0.6)} ${f1(c + 12 + dx)} ${f1(my + len)}`, { stroke: r() > 0.7 ? EMBER.deep : "#8C7058", sw: f1(2.5 + r() * 3.5), opacity: 0.75 }));
-    if (r() > 0.5) marks.push(path(`M${f1(c - 14)} ${f1(my + len + 10)} L ${f1(c + 12)} ${f1(my + len + 6)}`, { stroke: "#8C7058", sw: 2.4, opacity: 0.6 }));
-  }
-  return [
-    path(`M${x + 8} ${y - 4} L ${c} ${y - 40} L ${x + w - 8} ${y - 4}`, { stroke: "#7A604B", sw: 1.6 }),
-    circle(c, y - 40, 3.5, { fill: "#7A604B" }),
-    rect(x, y, w, h, { rx: 2, fill: "#251B15" }),
-    rect(x + 6, y + 12, w - 12, h - 24, { rx: 1, stroke: "#5C4535", sw: 1.2 }),
-    glyph ? xian(c, y + 62, 50, EMBER.orange) : "",
-    ...marks,
-    rect(c - 9, y + h - 66, 18, 18, { rx: 2, fill: EMBER.deep, opacity: 0.85 }),
-    rect(x - 9, y - 7, w + 18, 13, { rx: 6, fill: "#3D2D21", stroke: "#120C08", sw: 1 }),
-    rect(x - 7, y + h - 5, w + 14, 13, { rx: 6, fill: "#3D2D21", stroke: "#120C08", sw: 1 }),
-  ].join("");
-}
-
-const EYE = "M-150 22 C-104 -44 40 -86 152 -18 C116 60 -46 96 -150 22 Z";
-function sageEye(cx, cy, s, side, id, n) {
-  const P = (d) => tp(d, cx, cy, s, side);
-  const box = (x, y, w, h, o) => rect(f1(side > 0 ? cx + x * s : cx - (x + w) * s), f1(cy + y * s), f1(w * s), f1(h * s), { ...o, rx: f1((o.rx ?? 0) * s) });
-  const mark = (d) => `<path d="${P(d)}" fill="url(#${id}-mark${side > 0 ? "R" : "L"})" filter="url(#${id}-glow)"/>`;
-  const veins = Array.from({ length: 24 }, (_, i) => { const a = (i / 24) * 2 * Math.PI + 0.05; return `M${f1(4 + Math.cos(a) * 34)} ${f1(8 + Math.sin(a) * 18)} L${f1(4 + Math.cos(a) * 130)} ${f1(8 + Math.sin(a) * 90)}`; }).join(" ");
-  return [
-    `<defs><clipPath id="${id}-eye${n}"><path d="${P(EYE)}"/></clipPath></defs>`,
-    mark("M-136 -58 C-56 -110 84 -146 248 -152 C104 -124 -16 -92 -136 -58 Z"),
-    mark("M-158 18 C-108 -62 40 -110 162 -40 L242 -90 L188 -2 C60 40 -60 40 -150 22 Z"),
-    mark("M-24 94 C72 98 162 68 244 28 C172 58 84 80 -24 94 Z"),
-    `<path d="${P(EYE)}" fill="url(#${id}-iris)"/>`,
-    `<g clip-path="url(#${id}-eye${n})">`,
-    `<path d="${P(veins)}" fill="none" stroke="#7A3203" stroke-width="${f1(2 * s)}" opacity="0.3"/>`,
-    `<g class="pulse">${box(-82, -19, 172, 54, { rx: 27, fill: "#FFF1A8", opacity: 0.5 })}</g>`,
-    box(-68, -7, 144, 30, { rx: 15, fill: EMBER.void }),
-    box(-160, -100, 330, 100, { fill: `url(#${id}-lid)` }),
-    `</g>`,
-    `<path d="${P(EYE)}" fill="none" stroke="${EMBER.void}" stroke-width="${f1(7 * s)}"/>`,
-    `<path d="${P("M-146 2 C-96 -62 40 -106 160 -40")}" fill="none" stroke="${EMBER.void}" stroke-width="${f1(6 * s)}" stroke-linecap="round"/>`,
-    ellipse(f1(cx - side * 30 * s), f1(cy - 20 * s), f1(11 * s), f1(5.5 * s), { fill: "#FFFFFF", opacity: 0.92 }),
-    circle(f1(cx - side * 8 * s), f1(cy - 27 * s), f1(2.8 * s), { fill: "#FFFFFF", opacity: 0.8 }),
-  ].join("");
-}
-
-const SAGE = {
-  robe: "M-132 92 C-168 100 -206 118 -222 170 C-236 222 -242 300 -256 364 C-262 396 -246 414 -206 420 C-110 432 110 432 206 420 C246 414 262 396 256 364 C242 300 236 222 222 170 C206 118 168 100 132 92 Z",
-  bust: "M-132 92 C-168 100 -206 118 -222 170 L-230 236 L230 236 L222 170 C206 118 168 100 132 92 Z",
-  lap: "M-282 384 C-266 338 -150 324 0 336 C150 324 266 338 282 384 C290 414 258 432 216 434 L-216 434 C-258 432 -290 414 -282 384 Z",
-  hood: "M0 -178 C26 -168 94 -142 124 -64 C142 -18 148 40 154 98 C122 116 70 124 0 124 C-70 124 -122 116 -154 98 C-148 40 -142 -18 -124 -64 C-94 -142 -26 -168 0 -178 Z",
-  hoodRim: "M-150 70 C-146 20 -140 -20 -124 -64 C-94 -142 -26 -168 0 -178 C26 -168 94 -142 124 -64 C140 -20 146 20 150 70",
-  opening: "M0 -102 C58 -102 98 -62 106 -12 C112 34 108 84 98 112 C70 128 -70 128 -98 112 C-108 84 -112 34 -106 -12 C-98 -62 -58 -102 0 -102 Z",
-  openingRim: "M-98 112 C-108 84 -112 34 -106 -12 C-98 -62 -58 -102 0 -102 C58 -102 98 -62 106 -12 C112 34 108 84 98 112",
-  face: "M-100 -28 C-108 10 -106 52 -90 82 C-68 112 -30 122 0 122 C30 122 68 112 90 82 C106 52 108 10 100 -28 C80 -66 -80 -66 -100 -28 Z",
-  brow: "M-108 -40 C-84 -46 -48 -36 -6 -8 C-40 -20 -76 -26 -108 -24 Z",
-  browLight: "M-104 -43 C-80 -47 -48 -38 -12 -14",
-  mouth: "M-102 72 C-72 58 -34 56 0 58 C34 56 72 58 102 72",
-  lip: "M-90 77 C-64 67 -32 65 0 67 C32 65 64 67 90 77",
-  corner: "M-102 72 C-105 78 -104 86 -99 93",
-  sleeve: "M-214 172 C-242 236 -242 304 -208 326 C-170 344 -118 312 -80 284 L-80 222 C-112 232 -146 238 -168 224 C-184 212 -190 194 -188 172 Z",
-  sleeveLight: "M-212 176 C-238 238 -238 300 -206 320",
-  cuff: "M-80 284 C-96 272 -96 236 -80 222 C-64 232 -64 270 -80 284 Z",
-  foot: [["M-70 418 C-84 424 -98 428 -110 430", -110, 430, 6], ["M-66 422 C-74 430 -82 436 -88 440", -88, 440, 6], ["M-58 424 C-60 432 -62 438 -64 444", -64, 444, 5.5]],
-  palm: "M-68 254 C-74 228 -62 200 -42 192 C-28 196 -20 212 -18 230 C-24 248 -44 260 -68 254 Z",
-  fingers: [["M-58 222 C-58 210 -56 200 -52 190", -52, 190, 5], ["M-52 212 C-48 198 -44 186 -38 174", -38, 174, 5.6], ["M-46 204 C-40 186 -32 170 -22 155", -22, 155, 6], ["M-40 198 C-30 176 -18 156 -6 140", -6, 140, 6.5]],
-  thumb: ["M-28 232 C-20 230 -12 228 -4 226", -4, 226, 6],
-};
-
-function toadSage(cx, cy, s, id, { bust = false } = {}) {
-  const P = (d, flip = 1) => tp(d, cx, cy, s, flip);
-  const X = (x) => f1(cx + x * s), Y = (y) => f1(cy + y * s), R = (n) => f1(n * s);
-  const both = (d, attrs) => [-1, 1].map((fl) => `<path d="${P(d, -fl)}" ${attrs}/>`).join("");
-  const r = seeded(11);
-  const out = [];
-  out.push(`<g class="pulse"><ellipse cx="${X(0)}" cy="${Y(bust ? 20 : 90)}" rx="${R(bust ? 210 : 300)}" ry="${R(bust ? 160 : 280)}" fill="url(#${id}-haze)" opacity="0.48"/></g>`);
-  if (!bust) {
-    const strands = [];
-    for (let i = 0; i < 16; i++) {
-      const u = i / 15, x = -230 + 460 * u + (r() - 0.5) * 30, ax = Math.abs(x), y0 = 8 + (ax <= 124 ? -178 + 114 * (ax / 124) ** 2 : ax <= 154 ? -64 + (ax - 124) * 5.4 : 98 + (ax - 154) * 0.9), h = 70 + r() * 120, w = 10 + r() * 18;
-      strands.push(`<path d="M${X(x)} ${Y(y0)} C${X(x - w)} ${Y(y0 - h * 0.35)} ${X(x + w)} ${Y(y0 - h * 0.65)} ${X(x + (r() - 0.5) * 16)} ${Y(y0 - h)}" fill="none" stroke="${i % 3 ? EMBER.orange : EMBER.gold}" stroke-width="${R(1.4 + r() * 2.2)}" stroke-linecap="round" opacity="${f1(0.18 + r() * 0.26)}"/>`);
-    }
-    out.push(`<g class="pulse" filter="url(#${id}-glow)">${strands.join("")}</g>`);
-  }
-  if (bust) out.push(`<path d="${P(SAGE.bust)}" fill="url(#${id}-bust)"/>`);
-  else {
-    out.push(`<path d="${P(SAGE.robe)}" fill="url(#${id}-robe)"/>`);
-    out.push(both("M-200 206 C-212 262 -216 322 -228 374", `fill="none" stroke="#3A2C21" stroke-width="${R(3)}" stroke-linecap="round"`));
-    out.push(`<path d="${P(SAGE.lap)}" fill="url(#${id}-robe)" stroke="#0A0705" stroke-width="${R(1.5)}"/>`);
-    out.push(both("M-262 398 C-200 372 -120 366 -40 380", `fill="none" stroke="#3A2C21" stroke-width="${R(3)}" stroke-linecap="round"`));
-    out.push(path(P("M-36 392 C-14 406 14 406 36 392"), { stroke: "#3A2C21", sw: R(2.5) }));
-  }
-  out.push(both("M-150 96 C-178 104 -208 122 -222 172", `fill="none" stroke="#F2C88C" stroke-width="${R(2.2)}" opacity="0.45" stroke-linecap="round"`));
-  out.push(both("M-120 104 C-92 132 -60 170 -26 226", `fill="none" stroke="${EMBER.deep}" stroke-width="${R(3.2)}" opacity="0.8" stroke-linecap="round"`));
-  if (!bust) for (let i = 0; i <= 14; i++) {
-    const u = i / 14, bx = -86 + 172 * u, by = 112 + 38 * Math.sin(Math.PI * u);
-    out.push(circle(X(bx), Y(by), R(6.4), { fill: i === 7 ? EMBER.deep : "#3B2B1F", stroke: "#0A0705", sw: R(1) }) + circle(X(bx - 2), Y(by - 2), R(2), { fill: "#9A7A5C", opacity: 0.45 }));
-  }
-  out.push(`<path d="${P(SAGE.hood)}" fill="url(#${id}-hood)"/>`);
-  out.push(both("M-62 -148 C-92 -112 -114 -62 -124 0", `fill="none" stroke="#4A392B" stroke-width="${R(2.5)}" opacity="0.8" stroke-linecap="round"`));
-  out.push(path(P("M0 -178 C3 -152 2 -128 0 -106"), { stroke: "#4A392B", sw: R(2.5), opacity: 0.8 }));
-  out.push(`<path d="${P(SAGE.hoodRim)}" fill="none" stroke="#F2C88C" stroke-width="${R(2.6)}" opacity="0.6" filter="url(#${id}-glow)"/>`);
-  out.push(`<path d="${P(SAGE.opening)}" fill="#040202"/>`, `<path d="${P(SAGE.openingRim)}" fill="none" stroke="#3E2F23" stroke-width="${R(7)}"/>`);
-  out.push(`<path d="${P(SAGE.face)}" fill="url(#${id}-skin)"/>`);
-  out.push([-1, 1].map((sd) => ellipse(X(sd * 88), Y(38), R(14), R(26), { fill: "#3A291C", opacity: 0.85 }) + path(P(`M${sd * 76} 16 C${sd * 72} 34 ${sd * 74} 54 ${sd * 82} 64`), { stroke: "#120C08", sw: R(1.6), opacity: 0.7 }) + [[0, 26], [-5, 40], [4, 50], [-2, 56]].map(([dx, dy]) => circle(X(sd * (88 + dx)), Y(dy + 4), R(2.6), { fill: "#1D130C" })).join("")).join(""));
-  const mouthY = (x) => 58 + 12 * (x / 98) ** 2;
-  for (let i = 0; i < 90; i++) {
-    const x = (r() * 2 - 1) * 100, y = 6 + r() * 112, rr = 1.5 + r() * 2.8;
-    const inFace = (x / 100) ** 2 + ((y - 44) / 76) ** 2 < 0.9;
-    if (!inFace || (Math.abs(Math.abs(x) - 46) < 36 && y < 26) || Math.abs(y - mouthY(x)) < 8 || (Math.abs(x) < 22 && Math.abs(y - 34) < 9)) continue;
-    out.push(circle(X(x), Y(y), R(rr), { fill: "#1D130C", opacity: 0.85 }) + circle(X(x - rr * 0.3), Y(y - rr * 0.35), R(rr * 0.45), { fill: "#9A7050", opacity: 0.5 }));
-  }
-  out.push(both(SAGE.brow, `fill="#120B07"`));
-  out.push(both(SAGE.browLight, `fill="none" stroke="${EMBER.hot}" stroke-width="${R(1.6)}" opacity="0.6" stroke-linecap="round"`));
-  out.push(`<g class="pulse">${[-1, 1].map((sd) => `<ellipse cx="${X(sd * 50)}" cy="${Y(2)}" rx="${R(46)}" ry="${R(22)}" fill="${EMBER.orange}" opacity="0.45" filter="url(#${id}-blur)"/>`).join("")}</g>`);
-  out.push(sageEye(X(-46), Y(2), 0.17 * s, -1, id, 1), sageEye(X(46), Y(2), 0.17 * s, 1, id, 2));
-  out.push([-1, 1].map((sd) => ellipse(X(sd * 11), Y(34), R(3.6), R(2.2), { fill: "#070403" })).join(""));
-  out.push(path(P(SAGE.lip), { stroke: "#8A6242", sw: R(1.6), opacity: 0.55 }));
-  out.push(path(P(SAGE.mouth), { stroke: EMBER.void, sw: R(4.5) }));
-  out.push(both(SAGE.corner, `fill="none" stroke="${EMBER.void}" stroke-width="${R(3.2)}" stroke-linecap="round"`));
-  if (bust) return out.join("");
-  out.push(both(SAGE.sleeve, `fill="url(#${id}-hood)" stroke="#080504" stroke-width="${R(2)}"`));
-  out.push(both(SAGE.sleeveLight, `fill="none" stroke="#F2C88C" stroke-width="${R(2)}" opacity="0.35" stroke-linecap="round"`));
-  out.push(both("M-200 304 C-166 306 -124 290 -92 270 M-178 250 C-150 256 -120 250 -96 240", `fill="none" stroke="#120C08" stroke-width="${R(2.5)}" opacity="0.8" stroke-linecap="round"`));
-  out.push(both(SAGE.cuff, `fill="#070504" stroke="#4A392B" stroke-width="${R(1.5)}"`));
-  out.push(`<g class="pulse"><ellipse cx="${X(0)}" cy="${Y(190)}" rx="${R(36)}" ry="${R(48)}" fill="${EMBER.hot}" opacity="0.48" filter="url(#${id}-blur)"/></g>`);
-  out.push(circle(X(0), Y(194), R(6), { fill: "#FFE3A6", opacity: 0.9 }), circle(X(0), Y(194), R(13), { fill: EMBER.gold, opacity: 0.3 }));
-  const k = 1.2 * s, hy = cy + 196 * s * (1 - 1.2);
-  const HX = (x) => f1(cx + x * k), HY = (y) => f1(hy + y * k), HR = (n) => f1(n * k);
-  const digit = (Q, sd) => ([d, tx, ty, pr]) =>
-    `<path d="${Q(d)}" fill="none" stroke="#0E0906" stroke-width="${HR(12)}" stroke-linecap="round"/><path d="${Q(d)}" fill="none" stroke="#6A4A31" stroke-width="${HR(8)}" stroke-linecap="round"/>` +
-    circle(HX(sd * tx), HY(ty), HR(pr), { fill: "#9A7048", stroke: "#0E0906", sw: HR(1.5) }) + circle(HX(sd * (tx - 1.4)), HY(ty - 1.8), HR(pr * 0.42), { fill: "#E2B888", opacity: 0.75 });
-  for (const sd of [-1, 1]) {
-    const Q = (d) => tp(d, cx, hy, k, sd);
-    out.push(SAGE.fingers.map(digit(Q, sd)).join(""));
-    out.push(`<path d="${Q(SAGE.palm)}" fill="#5A3F29" stroke="#0E0906" stroke-width="${HR(1.6)}"/>`);
-    out.push(path(Q("M-62 222 C-56 208 -48 199 -38 195"), { stroke: "#B08458", sw: HR(1.8), opacity: 0.7 }));
-    out.push(digit(Q, sd)(SAGE.thumb));
-    out.push([[-50, 236, 2.4], [-38, 214, 2], [-58, 244, 1.8], [-30, 226, 1.6]].map(([wx, wy, wr]) => circle(HX(sd * wx), HY(wy), HR(wr), { fill: "#2A1C12", opacity: 0.8 })).join(""));
-  }
-  for (const sd of [-1, 1]) out.push(SAGE.foot.map(([d, tx, ty, pr]) =>
-    `<path d="${P(d, sd)}" fill="none" stroke="#0E0906" stroke-width="${R(11)}" stroke-linecap="round"/><path d="${P(d, sd)}" fill="none" stroke="#6A4A31" stroke-width="${R(7.5)}" stroke-linecap="round"/>` +
-    circle(X(sd * tx), Y(ty), R(pr), { fill: "#9A7048", stroke: "#0E0906", sw: R(1.4) })).join(""));
-  return out.join("");
-}
-
-const RING = [["Designer", true, "scroll"], ["PE", false, "square"], ["Implementer", true, "anvil"], ["Arena judge", true, "scales"], ["Code reviewer", false, "lens"], ["Security reviewer", false, "shield"], ["UX reviewer", false, "mirror"], ["QA", false, "orb"]];
-const HANDS = { scroll: [10, 6], square: [13, 6], anvil: [8, 2], scales: [12, 10], lens: [9, 7], shield: [12, 6], mirror: [19, 16], orb: [18, 11] };
-
-function spirit(cx, cy, s, tool, id) {
-  const P = (d) => tp(d, cx, cy, s);
-  const X = (x) => f1(cx + x * s), Y = (y) => f1(cy + y * s), R = (n) => f1(n * s);
-  const pale = EMBER.pale, dark = "#2E2016";
-  const st = (d, w, c = pale, op) => path(P(d), { stroke: c, sw: R(w), opacity: op });
-  const fl = (d, c = pale, op) => `<path d="${P(d)}" fill="${c}"${op ? ` opacity="${op}"` : ""}/>`;
-  const [hx, hy] = HANDS[tool];
-  const toad = [
-    st("M-29 16 C-40 12 -43 2 -37 -4 C-33 -8 -28 -5 -31 -1", 2.4, pale, 0.55),
-    ellipse(X(-25), Y(28), R(12), R(7.5), { fill: pale, opacity: 0.9 }),
-    ellipse(X(5), Y(28), R(12), R(7.5), { fill: pale, opacity: 0.9 }),
-    ellipse(X(-10), Y(14), R(21), R(16), { fill: pale, opacity: 0.9 }),
-    ellipse(X(-10), Y(-5), R(19.5), R(12.5), { fill: pale }),
-    circle(X(-20), Y(-14), R(6.4), { fill: pale }),
-    circle(X(0), Y(-14), R(6.4), { fill: pale }),
-    ellipse(X(-20), Y(-13), R(3.8), R(1.9), { fill: EMBER.orange }),
-    ellipse(X(0), Y(-13), R(3.8), R(1.9), { fill: EMBER.orange }),
-    rect(X(-22.4), Y(-13.6), R(4.8), R(1.2), { rx: 0, fill: dark }),
-    rect(X(-2.4), Y(-13.6), R(4.8), R(1.2), { rx: 0, fill: dark }),
-    st("M-27 -19 L-14 -16 M7 -19 L-6 -16", 1.8, dark),
-    st("M-27 0 C-16 1 -4 1 7 0 M-27 0 L-28 3 M7 0 L8 3", 1.4, dark),
-    st("M-22 -24 L-17 -21 M2 -24 L-3 -21", 1.2, EMBER.deep),
-    st("M-26 10 C-30 16 -30 22 -26 28", 1.3, dark, 0.5),
-    st(`M2 6 C6 8 ${hx - 4} ${hy} ${hx} ${hy}`, 5.2),
-    circle(X(hx + 2), Y(hy - 2), R(1.9), { fill: pale }),
-    circle(X(hx + 2.6), Y(hy + 1.2), R(1.9), { fill: pale }),
-  ];
-  const tools = {
-    scroll: [st("M14 -25 L42 -25", 3.6, EMBER.wood), fl("M17 -25 L39 -25 L39 17 L17 17 Z", pale, 0.92), st("M23 -16 C26 -12 25 -6 22 -1", 2.4, EMBER.deep), st("M31 -15 L31 4", 2, "#5A3E2A"), st("M23 7 C27 5 31 7 34 11", 2.2, EMBER.orange), st("M14 17 L42 17", 3.6, EMBER.wood), st("M4 12 L16 -4", 2.6, EMBER.wood), fl("M15 -2 C16 -7 19 -10 21 -12 C21 -8 19 -4 17 -1 Z", "#1A120C")],
-    square: [`<path d="${P("M14 26 L44 26 L14 -20 Z")}" fill="${pale}" fill-opacity="0.18" stroke="${pale}" stroke-width="${R(3.2)}" stroke-linejoin="round"/>`, `<path d="${P("M19 21 L32 21 L19 1 Z")}" fill="none" stroke="${pale}" stroke-width="${R(1.6)}" stroke-linejoin="round"/>`, st("M22 26 L22 23 M28 26 L28 23.5 M34 26 L34 23 M40 26 L40 23.5", 1.1, dark), st("M14 -10 L17 -10 M14 -2 L17 -2 M14 6 L17 6", 1.1, dark)],
-    anvil: [fl("M12 10 L36 10 C40 10 44 9 46 7 C44 13 40 16 34 16 L30 16 L30 22 L36 28 L14 28 L20 22 L20 16 L16 16 C13 16 12 13 12 10 Z", pale, 0.92), st("M6 2 L18 -14", 2.8, EMBER.wood), st("M12 -19 L24 -10", 6.5), `<g filter="url(#${id}-glow)">${st("M28 6 L34 -4", 1.6, EMBER.gold)}${st("M24 5 L21 -6", 1.6, EMBER.gold)}${st("M32 7 L42 0", 1.6, EMBER.hot)}${st("M30 5 L38 -9", 1.2, EMBER.orange)}${circle(X(36), Y(-9), R(1.4), { fill: EMBER.gold })}${circle(X(43), Y(-3), R(1.2), { fill: EMBER.gold })}${circle(X(19), Y(-5), R(1.2), { fill: EMBER.hot })}</g>`],
-    scales: [st("M25 -27 L25 24", 2.6), st("M17 26 L33 26", 3.6), circle(X(25), Y(-28), R(2.8), { fill: pale }), st("M11 -18 L39 -18", 2.4), st("M11 -18 L5 0 M11 -18 L17 0 M39 -18 L33 0 M39 -18 L45 0", 1.1), fl("M3 0 L19 0 C17 6 5 6 3 0 Z"), fl("M31 0 L47 0 C45 6 33 6 31 0 Z"), circle(X(39), Y(-3), R(2.2), { fill: EMBER.gold })],
-    lens: [st("M9 7 L18 -2", 3.8, EMBER.wood), circle(X(25), Y(-10), R(10.5), { fill: pale, opacity: 0.2 }), circle(X(25), Y(-10), R(10.5), { stroke: pale, sw: R(3) }), st("M19 -14 C20 -16 23 -17 25 -17", 1.4, "#FFFFFF")],
-    shield: [fl("M28 -24 C34 -20 40 -20 44 -20 C44 -2 40 14 28 24 C16 14 12 -2 12 -20 C16 -20 22 -20 28 -24 Z", pale, 0.92), `<path d="${P("M28 -18 C32 -15 36 -15 39 -15 C39 -2 36 10 28 17 C20 10 17 -2 17 -15 C20 -15 24 -15 28 -18 Z")}" fill="none" stroke="${dark}" stroke-width="${R(1)}" opacity="0.5"/>`, circle(X(28), Y(-5), R(3.6), { fill: EMBER.orange }), fl("M26.4 -3 L29.6 -3 L31 7 L25 7 Z", EMBER.orange)],
-    mirror: [st("M27 5 L22 21", 4, EMBER.wood), circle(X(21.6), Y(23), R(2.6), { fill: EMBER.gold }), `<ellipse cx="${X(28)}" cy="${Y(-10)}" rx="${R(11)}" ry="${R(14)}" fill="#3A4650" stroke="${EMBER.gold}" stroke-width="${R(3.4)}"/>`, circle(X(28), Y(-25.5), R(2.4), { fill: EMBER.gold }), st("M22 -16 L31 -3", 2, "#FFFFFF", 0.75), st("M27 -19 L33 -11", 1.3, "#FFFFFF", 0.55), ellipse(X(31), Y(-6), R(3), R(2), { fill: EMBER.orange, opacity: 0.8 })],
-    orb: [`<circle cx="${X(25)}" cy="${Y(0)}" r="${R(16)}" fill="${EMBER.orange}" opacity="0.4" filter="url(#${id}-glow)"/>`, circle(X(25), Y(0), R(9.5), { fill: `url(#${id}-orb)` }), circle(X(22), Y(-3), R(2.6), { fill: "#FFFFFF", opacity: 0.8 })],
-  };
-  return toad.join("") + tools[tool].join("");
-}
-
-function medallion(x, y, r, tool, writes, id) {
-  return [
-    `<g class="pulse"><circle cx="${x}" cy="${y}" r="${f1(r + Math.min(16, r * 0.4))}" fill="${writes ? EMBER.orange : "#E8C9A0"}" opacity="${writes ? 0.34 : 0.14}" filter="url(#${id}-blur)"/></g>`,
-    circle(x, y, r + 8, { stroke: writes ? EMBER.gold : "#CDB89A", sw: 1, opacity: 0.45 }),
-    circle(x, y, r, { fill: `url(#${id}-disc)`, stroke: writes ? EMBER.gold : "#D9C3A3", sw: writes ? 3.6 : 1.8 }),
-    circle(x, y, r - 6, { stroke: writes ? EMBER.orange : "#6E5844", sw: 1.2, opacity: 0.75 }),
-    `<g filter="url(#${id}-glow)">${spirit(x, y + 2, r / 50, tool, id)}</g>`,
-  ].join("");
-}
-
-const plaqueW = (label, size = 28) => Math.round(label.length * size * 0.55 + 36);
-function plaque(x, y, label, writes, anchor = "middle", o = {}) {
-  const size = o.size ?? 28, w = plaqueW(label, size), h = o.h ?? 44;
-  const x0 = anchor === "start" ? x : anchor === "end" ? x - w : x - w / 2;
-  return rect(f1(x0), f1(y - h / 2), w, h, { rx: 8, fill: o.fill ?? "#110B08", stroke: writes ? EMBER.gold : "#8E7560", sw: writes ? 2.2 : 1.4 }) +
-    text(f1(x0 + w / 2), f1(y + size * 0.35), label, { size, weight: o.weight ?? 700, fill: o.ink ?? EMBER.ink, anchor: "middle", ls: o.ls });
-}
-
-function ringHalf(cx, cy, rx, ry, front, id) {
-  const [x0, x1] = front ? [cx + rx, cx - rx] : [cx - rx, cx + rx];
-  const d = `M${x0} ${cy} A${rx} ${ry} 0 0 1 ${x1} ${cy}`;
-  const arrows = (front ? [135, 180, 225] : [270, 315, 0, 45, 90]).map((deg) => {
-    const a = (deg * Math.PI) / 180, px = cx + rx * Math.sin(a), py = cy - ry * Math.cos(a);
-    let dx = rx * Math.cos(a), dy = ry * Math.sin(a);
-    const n = Math.hypot(dx, dy);
-    dx /= n; dy /= n;
-    return `<path d="M${f1(px + dx * 11)} ${f1(py + dy * 11)} L${f1(px - dx * 7 - dy * 8)} ${f1(py - dy * 7 + dx * 8)} L${f1(px - dx * 3)} ${f1(py - dy * 3)} L${f1(px - dx * 7 + dy * 8)} ${f1(py - dy * 7 - dx * 8)} Z" fill="${EMBER.gold}"/>`;
-  });
-  return `<path d="${d}" fill="none" stroke="${EMBER.orange}" stroke-width="7" opacity="0.3" filter="url(#${id}-glow)"/>` + path(d, { stroke: "#F3DDB0", sw: 2.2, opacity: 0.85 }) + arrows.join("");
-}
-
-function worldSvg(w, h, id, defs, body, label, o = {}) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="${esc(label)}">
-${pulseCss}
-<defs>
-${defs}
-<clipPath id="${id}-frame"><rect width="${w}" height="${h}" rx="${o.rx ?? 28}"/></clipPath>
-</defs>
-<g clip-path="url(#${id}-frame)">
-<rect width="${w}" height="${h}" rx="${o.rx ?? 28}" fill="${o.bg ?? `url(#${id}-sky)`}"/>
+function draw(t, h, parts, label) {
+  const body = parts.flat(3).join("\n");
+  const heads = [...new Set([...body.matchAll(/url\(#([0-9a-f]{6})\)/g)].map((m) => m[1]))];
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${h}" width="${W}" height="${h}" role="img" aria-label="${esc(label)}" font-family="${SANS}">
+<title>${esc(label)}</title>
+<defs>${heads.map((c) => `<marker id="${c}" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M1.5 1.5 L8.5 5 L1.5 8.5" fill="none" stroke="#${c}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></marker>`).join("")}</defs>
+${rect(0.5, 0.5, W - 1, h - 1, { rx: 12, fill: t.panel, stroke: t.line })}
 ${body}
-</g>
-${o.border ? `<rect x="0.75" y="0.75" width="${w - 1.5}" height="${h - 1.5}" rx="${(o.rx ?? 28) - 0.75}" fill="none" stroke="${o.border}" stroke-width="1.5"/>` : ""}
 </svg>
 `;
 }
 
-const markers = (id, t) => [["hot", t.edge], ["muted", t.line], ["bad", t.bad], ["loop", t.loop]].map(([name, color]) => `<marker id="${id}-${name}" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0 L12 6 L0 12 L3 6 z" fill="${color}"/></marker>`).join("\n");
-
-const flow = (id, d, color, marker, o = {}) => `<path d="${d}" fill="none" stroke="${color}" stroke-width="${o.sw ?? 2.5}"${o.dash ? ` stroke-dasharray="${o.dash}"` : ""} stroke-linecap="round" stroke-linejoin="round"${marker ? ` marker-end="url(#${id}-${marker})"` : ""}/>`;
-
-function tile(t, id, x, y, w, h, title, sub, hot, { titleY = 40, size = 26, subSize = SMALL, gap = 34, fill = t.tile, ink = t.ink, subInk = t.muted } = {}) {
-  return (hot ? `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="8" fill="none" stroke="${t.edge}" stroke-width="4" opacity="${t.glowOp}" filter="url(#${id}-glow)"/>` : "") +
-    rect(x, y, w, h, { rx: 8, fill, stroke: hot ? t.edge : t.line, sw: hot ? 2 : 1.5 }) +
-    text(x + w / 2, y + titleY, title, { size, weight: 800, fill: ink, anchor: "middle" }) +
-    text(x + w / 2, y + titleY + gap, sub, { size: subSize, fill: subInk, anchor: "middle", lh: 1.25 });
-}
-const chiefTile = (id) => ({ fill: `url(#${id}-chief)`, ink: "#160902", subInk: "#3A1806" });
-
-function pill(t, id, x, y, w, h, label, kind = "plain", size = SMALL) {
-  const box = kind === "you" ? `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="8" fill="url(#${id}-chief)"/>`
-    : rect(x, y, w, h, { rx: 8, fill: t.tile, stroke: { hot: t.edge, bad: t.bad }[kind] ?? t.line, sw: kind === "hot" || kind === "bad" ? 2 : 1.5, dash: kind === "wait" ? "6 5" : undefined });
-  return box + text(f1(x + w / 2), f1(y + h / 2 + size * 0.35), label, { size, weight: 700, fill: kind === "you" ? "#160902" : t.ink, anchor: "middle" });
-}
-
-const heading = (t, x, y, s) => text(x, y, s, { size: SMALL, weight: 800, fill: t.loop, ls: 2 });
-
-function backdrop(t, id, W, H, { moon: [mx, my, mr], seeds: [s1, s2, s3], far, near, pagodas = [], falls = [], mist: [x0, step, y], mistK = 1, embersTo = H }) {
-  const r = seeded(s3);
-  return [
-    `<circle cx="${mx}" cy="${my}" r="${f1((mr * 250) / 186)}" fill="url(#${id}-moonglow)" opacity="${t.moonOp}"/>`,
-    `<circle cx="${mx}" cy="${my}" r="${mr}" fill="url(#${id}-moon)" opacity="${t.moonDisc}"/>`,
-    `<path d="${ridge(seeded(s1), W, H, ...far).d}" fill="${t.hill}" opacity="${f1(t.hillOp * 0.7)}"/>`,
-    ...pagodas.map(([x, base, s, k]) => pagoda(x, base, s, t.hill, f1(t.hillOp * k), id)),
-    ...falls.map(([x, y0, y1, w]) => waterfall(x, y0, y1, w, id)),
-    `<path d="${ridge(seeded(s2), W, H, ...near).d}" fill="${t.hill}" opacity="${t.hillOp}"/>`,
-    Array.from({ length: 4 }, (_, i) => `<ellipse cx="${f1(x0 + i * step + r() * 60)}" cy="${f1(y + r() * 60)}" rx="${f1(200 + r() * 80)}" ry="26" fill="${t.mistC}" opacity="${f1(t.mistOp * mistK * (0.7 + r() * 0.4))}" filter="url(#${id}-mist)"/>`).join(""),
-    t.dark ? embers(r, 40, W, 20, embersTo) : "",
-  ].join("\n");
+function loop(t) {
+  const you = 20, chief = 92, lead = 164, more = 268, log = 372, under = lead + BOX;
+  const hair = (y) => line(`M${L} ${y} H${R}`, t.line, { sw: 1 }), go = (d) => line(d, t.line2, { head: 1 });
+  const name = (y, s, sub = [], dx = 0) => [text(L + dx, y + 25, s, t.text, { weight: 600 }), ...sub.map((l, i) => text(L, y + 48 + i * 22, l, t.muted))];
+  const steps = [[354, 62, "Build", t.build], [422, 77, "Review", t.review], [505, 44, "Fix", t.build], [555, 77, "Review", t.review], [638, 44, "QA", t.review], [688, 116, "Pull request", t.done]];
+  const others = [[322, 100, t.build], [428, 62, t.review], [496, 36, t.review], [590, 124, t.build], [720, 64, t.review]];
+  const kept = [[232, 1], [279, 0], [337, 1], [385, 0], [460, 0], [527, 0], [593, 0], [660, 0], [746, 0], [784, 1]];
+  return draw(t, 454, [
+    [74, 146, 252, 354].map(hair),
+    name(you, "You"), moon(L + 8, chief + 19, 8, t), name(chief, "Chief of staff", [], 25), name(lead, "Lead", ["one for each", "pull request"]), name(more - 4, "More leads", ["other tasks,", "in parallel"]), name(log, "Logbook"),
+    go(`M232 ${you + BOX + 3} V${chief - 4}`), go(`M314 ${chief - 3} V${you + BOX + 4}`), go(`M368 ${you + BOX + 3} V${lead - 4}`), go(`M784 ${lead - 3} V${you + BOX + 4}`),
+    yours(t, 190, you, 98, "Request"), step(t, 206, chief, 148, "Plan and design", t.plan), yours(t, 294, you, 90, "Answer"), text(396, you + 25, "product questions and the design", t.muted), yours(t, 722, you, 82, "Merge"), text(772, chief + 25, "or autopilot", t.muted, { anchor: "end" }),
+    steps.map(([x, w, s, c]) => step(t, x, lead, w, s, c)),
+    line(`M460 ${under + 7} C460 ${under + 27}, 527 ${under + 27}, 527 ${under + 7}`, t.back, { head: 1 }), text(546, under + 28, "a finding goes back", t.back),
+    others.map(([x, w, c]) => rect(x, more + 24, w, 16, { rx: 4, fill: t.card, stroke: t.line2, op: 0.6 }) + rect(x + 6, more + 35, w - 12, 2, { rx: 1, fill: c, op: 0.8 })),
+    line(`M190 ${log + 19} H${R}`, t.line2, { sw: 1 }), kept.map(([x, me]) => dot(x, log + 19, 5, me ? t.you : t.line2)), text(190, log + 54, "Every step of every task, kept on your computer", t.muted),
+  ], "How sage works: you send a request to the chief of staff. The chief plans and designs it, asks you only product questions, and waits for your yes to the design of a large task. One lead for each pull request runs the build, the reviews and QA, and a finding goes back to the build. You merge the pull request, or autopilot does. More leads work on other tasks in parallel. The chief keeps the logbook. It holds every step of every task, on your computer.");
 }
 
-function emblem(cx, cy, r, id) {
-  return [
-    `<g class="pulse"><circle cx="${cx}" cy="${cy}" r="${f1(r + 14)}" fill="${EMBER.orange}" opacity="0.34" filter="url(#${id}-blur)"/></g>`,
-    circle(cx, cy, r + 8, { stroke: EMBER.gold, sw: 1, opacity: 0.45 }),
-    `<defs><clipPath id="${id}-emblem"><circle cx="${cx}" cy="${cy}" r="${r}"/></clipPath></defs>`,
-    circle(cx, cy, r, { fill: "#0A0604" }),
-    `<g clip-path="url(#${id}-emblem)">${toadSage(cx, f1(cy - r * 0.08), r / 190, id, { bust: true })}</g>`,
-    circle(cx, cy, r, { stroke: EMBER.gold, sw: 3.2 }),
-    circle(cx, cy, r - 6, { stroke: EMBER.orange, sw: 1.2, opacity: 0.75 }),
-  ].join("");
-}
-
-function hero(t, id) {
-  const W = 1280, H = 1120;
-  const cx = 640, cy = 640, rx = 470, ry = 330, mr = 58, eyeY = 520;
-  const r = seeded(5);
-  const far = ridge(seeded(21), W, H, 650, 110, 270, 70, 150);
-  const mid = ridge(seeded(34), W, H, 790, 90, 250, 90, 170);
-  const near = ridge(seeded(55), W, H, 930, 60, 200, 110, 200);
-  const at = (k) => { const a = ((22.5 + k * 45) * Math.PI) / 180; return [f1(cx + rx * Math.sin(a)), f1(cy - ry * Math.cos(a))]; };
-  const meds = RING.map(([name, writes, tool], k) => ({ name, writes, tool, xy: at(k) }));
-  const clear = (x, name) => Math.min(Math.max(x, 106 + plaqueW(name) / 2), W - 106 - plaqueW(name) / 2);
-  const plaqueOf = ({ name, writes, xy: [x, y] }, k) => {
-    const off = mr + (k === 3 || k === 4 ? 34 : 12);
-    return k === 0 || k === 3 ? plaque(x + off, y, name, writes, "start") :
-      k === 4 || k === 7 ? plaque(x - off, y, name, writes, "end") :
-      plaque(clear(x, name), y + mr + 32, name, writes);
-  };
-  const body = [
-    embers(r, 70, W, 20, 640),
-    `<circle cx="${cx}" cy="470" r="300" fill="url(#${id}-moonglow)" opacity="0.4"/>`,
-    `<circle cx="${cx}" cy="470" r="212" fill="url(#${id}-moon)" opacity="0.46"/>`,
-    [[-70, -60, 30], [60, 40, 22], [-20, 90, 16], [95, -80, 14], [-110, 40, 12]].map(([dx, dy, cr]) => circle(cx + dx, 470 + dy, cr, { fill: "#8A6444", opacity: 0.18 })).join(""),
-    `<path d="${far.d}" fill="#7A5E48" opacity="0.36"/>`,
-    far.tops.filter((_, i) => i % 2).map(([x, y]) => pine(x, y + 2, 1.3, "#6A5040", 0.4)).join(""),
-    mist(600, id, r, 0.22),
-    pagoda(330, 612, 1.5, "#1E1611", 0.48, id), pagoda(960, 652, 1.7, "#1E1611", 0.48, id),
-    waterfall(376, 622, 800, 9, id), waterfall(906, 662, 830, 11, id), waterfall(1140, 560, 770, 7, id), waterfall(142, 600, 760, 6, id),
-    `<path d="${mid.d}" fill="#4A382A" opacity="0.44"/>`,
-    mid.tops.filter((_, i) => i % 3 === 1).map(([x, y]) => pine(x, y + 2, 1.6, "#3A2C21", 0.45)).join(""),
-    mist(760, id, r, 0.24),
-    `<path d="${near.d}" fill="#17110D" opacity="0.48"/>`,
-    mist(900, id, r, 0.24),
-    banner(26, 268, 72, 620, seeded(3), true), banner(1182, 268, 72, 620, seeded(9), false),
-    path(`M${cx} 226 L ${cx} 292`, { stroke: "#F3DDB0", sw: 1.2, opacity: 0.4 }), circle(cx, 248, 7, { stroke: EMBER.gold, sw: 1.6, opacity: 0.8 }),
-    `<ellipse cx="${cx}" cy="${cy}" rx="${rx + 34}" ry="${ry + 30}" fill="none" stroke="#C9A27A" stroke-width="1.2" stroke-dasharray="2 10" opacity="0.28"/>`,
-    ringHalf(cx, cy, rx, ry, false, id),
-    toadSage(cx, eyeY, 1, id),
-    `<path d="M380 1060 L402 1004 C410 978 420 958 452 952 L828 952 C860 958 870 978 878 1004 L900 1060 Z" fill="url(#${id}-rock)"/>`,
-    path("M452 952 L828 952", { stroke: EMBER.deep, sw: 2, opacity: 0.6 }),
-    path("M470 980 L500 1010 L488 1040 M780 976 L800 1006 M620 1046 L650 1040", { stroke: "#0A0705", sw: 2, opacity: 0.6 }),
-    ringHalf(cx, cy, rx, ry, true, id),
-    ...meds.map((m) => medallion(m.xy[0], m.xy[1], mr, m.tool, m.writes, id)),
-    mist(1048, id, r, 0.14),
-    rect(0, 1060, W, 60, { rx: 0, fill: "#0A0706" }),
-    path(`M0 1060 L ${W} 1060`, { stroke: EMBER.deep, sw: 1.5, opacity: 0.7 }),
-    `<text x="64" y="176" font-family="${SANS}" font-size="152" font-weight="900" letter-spacing="-6" fill="url(#${id}-word)" filter="url(#${id}-wordglow)">sage</text>`,
-    text(452, 90, ["Your chief of staff", "for Claude Code and Codex."], { size: 46, weight: 800, fill: EMBER.ink, lh: 1.12, ls: -0.5 }),
-    `<text x="454" y="190" font-family="${SANS}" font-size="28" fill="${EMBER.muted}"><tspan>Send </tspan><tspan font-weight="800" fill="${EMBER.hot}">“sage mode”</tspan><tspan> as a message of its own.</tspan></text>`,
-    ...meds.map(plaqueOf),
-    `<rect x="${cx - 128}" y="990" width="256" height="48" rx="8" fill="url(#${id}-chief)" filter="url(#${id}-glow)"/>`,
-    text(cx, 1023, "Chief of staff", { size: 28, weight: 800, fill: "#160902", anchor: "middle" }),
-    rect(40, 1068, 440, 44, { rx: 8, stroke: EMBER.orange, sw: 1.5 }),
-    text(260, 1099, "Claude Code · Codex · MIT", { size: 28, weight: 700, fill: EMBER.hot, anchor: "middle" }),
-    text(W - 40, 1099, "Built on pstack and poteto mode, by Lauren Tan", { size: 28, fill: EMBER.muted, anchor: "end" }),
-  ].join("\n");
-  return worldSvg(W, H, id, worldDefs(id), body, "sage: your chief of staff for Claude Code and Codex. Send sage mode as a message of its own. A hooded toad sage, the chief of staff, meditates on a rock in a misty mountain world, with glowing gold toad eyes. Around it, its team on a loop: designer, PE, implementer, arena judge, code reviewer, security reviewer, UX reviewer and QA. A Claude Code and Codex plugin, MIT. Built on pstack and poteto mode, by Lauren Tan.", { border: t.dark ? "#3A2414" : undefined });
-}
-
-function loop(t, id) {
-  const W = 1100, H = 830;
-  const defs = [worldDefs(id), markers(id, t), `<clipPath id="${id}-chiefclip"><rect x="402" y="26" width="296" height="246" rx="7"/></clipPath>`].join("\n");
-  const line = (d, color, marker, o) => flow(id, d, color, marker, o);
-  const label = (x, y, s, o = {}) => text(x, y, s, { size: SMALL, fill: o.fill ?? t.muted, anchor: o.anchor ?? "middle", weight: o.weight, lh: 1.2, ls: o.ls });
-
-  let sx = 60;
-  const S = [["Design", ["designer", "PE"], 140, "scroll"], ["Build", ["implementer", "tests · CI"], 160, "anvil"], ["Review", ["code", "security · UX"], 180, "lens"], ["QA", "the real app", 160, "orb"]].map(([title, sub, w, tool]) => {
-    const st = { title, sub, w, tool, x: sx, c: sx + w / 2 };
-    sx += w + 30;
-    return st;
-  });
-  const [, build, review, qa] = S;
-  const ty = 484, th = 140, mr = 25, panelR = qa.x + qa.w + 20;
-  const body = [
-    backdrop(t, id, W, H, { moon: [550, 164, 186], seeds: [12, 77, 8], far: [700, 60, 200, 70, 140], near: [864, 90, 260, 80, 170], pagodas: [[964, 774, 0.95, 1.8], [100, 840, 0.8, 1.6]], mist: [140, 280, 700], embersTo: 800 }),
-    tile(t, id, 40, 100, 200, 112, "You", "phone · desktop", false, { titleY: 46 }),
-    line("M248 128 L 390 128", t.edge, "hot"), label(318, 114, "request"),
-    line("M390 176 L 248 176", t.line, "muted"), label(318, 206, ["questions,", "results"]),
-    `<rect x="402" y="26" width="296" height="246" rx="8" fill="${t.edge}" opacity="${t.glowOp}" filter="url(#${id}-glow)"/>`,
-    rect(402, 26, 296, 246, { rx: 8, fill: "#0A0604", stroke: t.edge, sw: 2 }),
-    `<g clip-path="url(#${id}-chiefclip)">${toadSage(550, 96, 0.34, id, { bust: true })}</g>`,
-    text(550, 206, "Chief of staff", { size: 32, weight: 800, fill: EMBER.ink, anchor: "middle" }),
-    text(550, 238, ["frames · briefs", "product questions"], { size: SMALL, fill: "#CDB6A0", anchor: "middle", lh: 1.2 }),
-    line("M706 164 L 758 164", t.line, "muted"),
-    `<path d="M766 104 L766 216 A148 18 0 0 0 1062 216 L1062 104" fill="${t.tile}" stroke="${t.line}" stroke-width="1.5"/>`,
-    ellipse(914, 104, 148, 18, { fill: t.tile, stroke: t.line, sw: 1.5 }),
-    text(914, 166, "Logbook", { size: 26, weight: 800, fill: t.ink, anchor: "middle" }),
-    label(914, 200, "tasks · verdicts · trail"),
-    line("M520 280 L 520 326", t.edge, "hot"), label(506, 312, "brief", { anchor: "end" }),
-    line("M580 326 L 580 280", t.line, "muted"), label(594, 312, "report + evidence", { anchor: "start" }),
-    rect(40, 332, panelR - 40, 386, { rx: 10, fill: t.panel, stroke: t.edge, sw: 1.5, opacity: 0.92 }),
-    label(64, 370, "THE TEAM", { anchor: "start", fill: t.edge, weight: 800, ls: 2 }),
-    label(qa.x + qa.w, 370, "ONE LEAD PER PULL REQUEST", { anchor: "end", fill: t.edge, weight: 800, ls: 2 }),
-    rect(build.x - 14, 384, qa.x + qa.w - build.x + 28, 322, { rx: 10, stroke: t.edge, sw: 1.5, dash: "8 6" }),
-    line(`M${review.c} ${ty - mr - 4} C ${review.c} ${ty - mr - 44}, ${build.c} ${ty - mr - 44}, ${build.c} ${ty - mr - 6}`, t.bad, "bad"),
-    label((review.c + build.c) / 2, ty - mr - 46, "findings", { fill: t.bad }),
-    ...S.map((st, i) => tile(t, id, st.x, ty, st.w, th, st.title, st.sub, true, { titleY: 64 }) + (i < S.length - 1 ? line(`M${st.x + st.w + 5} ${ty + th / 2} L ${st.x + st.w + 28} ${ty + th / 2}`, t.edge, "hot") : "")),
-    ...S.map((st) => medallion(st.c, ty, mr, st.tool, false, id)),
-    line(`M${qa.c} ${ty + th + 4} C ${qa.c} ${ty + th + 48}, ${build.c} ${ty + th + 48}, ${build.c} ${ty + th + 6}`, t.bad, "bad"),
-    label((qa.c + build.c) / 2, ty + th + 62, "QA fail", { fill: t.bad }),
-    line(`M${qa.x + qa.w + 5} ${ty + th / 2} L ${panelR + 30} ${ty + th / 2}`, t.edge, "hot"),
-    tile(t, id, panelR + 36, ty - 20, W - 40 - panelR - 36, th + 40, "Pull request", ["you merge, or", "autopilot after", "its clean cycles", "(docs only: CI)"], true),
-    line(`M1064 160 L 1072 160 Q 1080 160 1080 170 L 1080 740 Q 1080 750 1070 750 L 340 750 Q 330 750 330 740 L 330 726`, t.loop, "loop", { dash: "8 8", sw: 2.5 }),
-    label(W / 2, 798, "a mistake that comes back twice → seal the lesson", { fill: t.loop, weight: 700 }),
-  ].join("\n");
-  return worldSvg(W, H, id, defs, body, "How sage works: you send a request to the chief of staff, the hooded toad sage, which briefs the team and keeps the logbook. The chief runs the design and the PE check. For each pull request, one lead runs the build with its tests and CI, the reviews and QA, and findings and QA failures go back to the build. A clean result becomes a pull request, which you merge, or autopilot merges after its clean cycles; a docs-only pull request needs only CI. In the outer loop, the chief seals the lesson: a mistake that comes back twice gets a lasting fix at the highest level that works, from the architecture down to a test, and a written rule last.", { rx: 24, bg: t.bg, border: t.border });
-}
-
-const panel = (t, id, W, H, body, label) => worldSvg(W, H, id, [worldDefs(id), markers(id, t)].join("\n"), body, label, { rx: 24, bg: t.bg, border: t.border });
-
-const STEP = { design: "Design", pe: "PE check", build: "Build", "code-review": "Code review", "security-review": "Security review", "ux-review": "UX review", qa: "QA", investigate: "Gather evidence", "evidence-review": "Evidence review" };
-const YOU_AFTER = { pe: "You approve", "evidence-review": "A proposal to you" };
-const SIZE_NOTE = { tiny: ["one obvious edit"], small: ["one bounded change"], fix: ["it worked, and", "now it fails"], large: ["new screens,", "flows or data"], investigate: ["an open question"] };
-const drawn = (table, key, what) => table[key] ?? (() => { throw new Error(`scripts/graphics.mjs draws no ${what} "${key}" of packages/sage-core/routes.mjs: add it to the graphic`); })();
-
-function routes(t, id) {
-  const W = 1100, size = SMALL, ph = 48, gap = 26, x0 = 260, lineH = 70;
-  const out = [heading(t, 36, 62, "THE LEAST ROUTE FOR EACH SIZE")];
-  let y = 100;
-  for (const [name, steps] of Object.entries(SIZES)) {
-    const sub = drawn(SIZE_NOTE, name, "size");
-    const pills = steps.flatMap((k) => [[drawn(STEP, k, "step"), "plain"], ...(YOU_AFTER[k] ? [[YOU_AFTER[k], "you"]] : [])]);
-    out.push(text(36, y + 32, name, { size: 30, weight: 800, fill: t.ink }), text(36, y + 64, sub, { size, fill: t.muted, lh: 1.25 }));
-    let x = x0, ly = y, prev = null;
-    for (const [label, kind] of pills) {
-      const w = tw(label, size, true) + 28;
-      if (x + w > W - 36) {
-        out.push(flow(id, `M${prev.cx} ${ly + ph + 4} L ${prev.cx} ${ly + ph + 14} L ${x0 + w / 2} ${ly + ph + 14} L ${x0 + w / 2} ${ly + lineH - 6}`, t.edge, "hot", { sw: 2 }));
-        x = x0; ly += lineH;
-      } else if (prev) out.push(flow(id, `M${prev.x + prev.w + 4} ${ly + ph / 2} L ${x - 6} ${ly + ph / 2}`, t.edge, "hot", { sw: 2 }));
-      out.push(pill(t, id, x, ly, w, ph, label, kind, size));
-      prev = { x, w, cx: x + w / 2 };
-      x += w + gap;
-    }
-    y = Math.max(ly + ph, y + 40 + sub.length * size * 1.25) + 34;
-  }
-  const extras = [
-    ["+ Security review", "a risk flag adds it, on every size but investigate"],
-    ["+ Code review", "an arena on a tiny task adds it"],
-    ["Checks only", "a docs-only pull request: no review and no QA"],
-    ["− UX review", "a large task that is not a screen or a design may drop it"],
+const SPINE = ["framed", "briefed", "building", "reviewing", "verifying", "verified", "merged"];
+const BACK = ["awaiting you>designing", "held>briefed", "verifying>reviewing", "verified>reviewing", "pr-ready>reviewing"];
+function lifecycle(t) {
+  const top = 24, y = 120, low = 216;
+  const S = { framed: [26, 78, t.plan], briefed: [135, 80, t.plan], building: [246, 84, t.build], reviewing: [361, 102, t.review], verifying: [490, 92, t.review], verified: [610, 86, t.done], merged: [718, 86, t.done],
+    designing: [26, 98, t.plan], "awaiting you": [150, 132, 0], "pr-ready": [710, 94, 0], replan: [135, 80, t.plan], held: [252, 72, 0], repairing: [434, 98, t.build], concluded: [694, 110, t.done] };
+  const row = { designing: top, "awaiting you": top, "pr-ready": top, replan: low, held: low, repairing: low, concluded: low };
+  const at = (n) => row[n] ?? y, c = (n) => S[n][0] + S[n][1] / 2, end = (n) => S[n][0] + S[n][1], go = (d, k = t.line2) => line(d, k, { head: 1 });
+  const moves = [], move = (a, b, d, k) => { moves.push(`${a}>${b}`); return go(d, k); };
+  const across = (a, b) => move(a, b, `M${end(a) + 4} ${at(a) + BOX / 2} H${S[b][0] - 5}`), up = (a, b, x) => move(a, b, `M${x} ${low - 4} V${y + BOX + 5}`), down = (a, b, x) => move(a, b, `M${x} ${at(a) + BOX + 4} V${at(b) - 5}`);
+  const parts = [
+    SPINE.slice(1).map((n, i) => across(SPINE[i], n)), across("designing", "awaiting you"),
+    move("framed", "designing", `M${c("framed")} ${y - 4} V${top + BOX + 5}`), down("awaiting you", "briefed", c("briefed")), up("replan", "briefed", c("replan")), down("building", "held", c("building") - 10), up("held", "building", c("building") + 10),
+    move("verified", "pr-ready", `M${c("verified")} ${y - 4} V${top + BOX / 2} H${S["pr-ready"][0] - 5}`), down("pr-ready", "merged", c("merged")),
+    move("reviewing", "repairing", `M${c("reviewing") - 14} ${y + BOX + 4} V${low + BOX / 2} H${S.repairing[0] - 5}`, t.back), move("verifying", "repairing", `M${c("verifying") + 12} ${y + BOX + 4} V${low + BOX / 2} H${end("repairing") + 5}`, t.back),
+    move("repairing", "reviewing", `M${c("repairing")} ${low - 4} V${low - 28} H${c("reviewing") + 14} V${y + BOX + 5}`), move("verifying", "concluded", `M${c("verifying") + 32} ${y + BOX + 4} V${low + BOX / 2} H${S.concluded[0] - 5}`),
+    Object.entries(S).map(([n, [x, w, k]]) => (k ? step(t, x, at(n), w, n, k) : yours(t, x, at(n), w, n))),
+    text(c("verified") - 14, top + 25, "autopilot is off", t.muted, { anchor: "end" }),
+    mid(c("held"), low + BOX + 28, "a product question", t.muted), mid(c("repairing") + 6, low + BOX + 28, "a finding, up to 3 rounds", t.back), text(R, low + BOX + 28, "nothing to merge", t.muted, { anchor: "end" }),
+    dot(L + 6, 323, 5, t.you), text(L + 19, 329, "waits for you", t.muted), text(R, 329, "not drawn: abandoned, and the moves back", t.muted, { anchor: "end" }),
   ];
-  const ny = y + 6, rowH = 50, nh = extras.length * rowH + 26, H = Math.round(ny + nh + 30);
-  out.push(rect(36, ny, W - 72, nh, { rx: 8, fill: t.tile, stroke: t.line, sw: 1.5 }));
-  extras.forEach(([label, note], i) => {
-    const ry = ny + 18 + i * rowH;
-    out.push(pill(t, id, 60, ry, 256, 38, label, i === 2 ? "hot" : "plain", size), text(340, ry + 27, note, { size, fill: t.ink }));
-  });
-  out.unshift(backdrop(t, id, W, H, { moon: [930, 150, 120], seeds: [23, 41, 6], far: [H - 120, 60, 200, 70, 140], near: [H + 20, 90, 240, 80, 170], mist: [140, 280, H - 160], mistK: 0.6 }));
-  const said = Object.entries(SIZES).map(([name, steps]) => `${name[0].toUpperCase()}${name.slice(1)}: ${steps.flatMap((k) => [STEP[k], YOU_AFTER[k]]).filter(Boolean).join(", ").toLowerCase().replace("pe check", "PE check").replace("ux review", "UX review").replace("qa", "QA")}.`).join(" ");
-  return panel(t, id, W, H, out.join("\n"), `Routes by size. ${said} A risk flag adds the security review to every size except investigate. An arena on a tiny task adds the code review. A docs-only pull request needs only its checks. The chief may drop the UX review of a large task that is not a screen or a design, with a reason.`);
-}
-
-const MAIN = ["framed", "briefed", "building", "reviewing", "verifying", "verified", "merged"];
-const BACK = ["awaiting-you>designing", "held>briefed", "verifying>reviewing", "verified>reviewing", "pr-ready>reviewing"];
-const word = (state) => state === "awaiting-you" ? "awaiting you" : state;
-
-function lifecycle(t, id) {
-  const W = 1100, size = SMALL, ph = 50, uy = 96, y = 214, ly = 336;
-  const box = (n, x, row, kind = "plain") => ({ n, x: f1(x), y: row, w: tw(word(n), size, true) + 20, kind });
-  const ws = MAIN.map((n) => tw(n, size, true) + 20), gap = (W - 72 - ws.reduce((a, b) => a + b)) / (MAIN.length - 1);
-  const S = {};
-  let x = 36;
-  MAIN.forEach((n, i) => { S[n] = box(n, x, y, n === "verified" || n === "merged" ? "hot" : "plain"); x += ws[i] + gap; });
-  const cx = (n) => f1(S[n].x + S[n].w / 2), right = (n) => f1(S[n].x + S[n].w);
-  S.designing = box("designing", 36, uy);
-  S["awaiting-you"] = box("awaiting-you", right("designing") + 34, uy, "wait");
-  S["pr-ready"] = box("pr-ready", 0, uy, "wait");
-  S["pr-ready"].x = f1(W - 36 - S["pr-ready"].w);
-  S.held = box("held", 0, ly, "wait");
-  S.held.x = f1(cx("building") - S.held.w / 2);
-  S.replan = box("replan", 0, ly);
-  S.replan.x = f1(Math.min(cx("briefed") - S.replan.w / 2, S.held.x - S.replan.w - 24));
-  S.repairing = box("repairing", 0, ly, "bad");
-  S.repairing.x = f1((cx("reviewing") + cx("verifying")) / 2 - S.repairing.w / 2);
-  S.concluded = box("concluded", 0, ly, "hot");
-  S.concluded.x = f1(W - 36 - S.concluded.w);
-  const edges = [], line = (from, to, d, color = t.edge, marker = "hot") => { edges.push(`${from}>${to}`); return flow(id, d, color, marker, { sw: 2 }); };
-  const mid = (n) => y + ph / 2, top = (n) => S[n].y, bottom = (n) => S[n].y + ph;
-  const body = [
-    heading(t, 36, 56, "THE STATES OF A TASK"),
-    ...MAIN.slice(0, -1).map((n, i) => line(n, MAIN[i + 1], `M${right(n) + 4} ${mid(n)} L ${f1(S[MAIN[i + 1]].x - 6)} ${mid(n)}`)),
-    line("framed", "designing", `M${cx("framed")} ${top("framed") - 4} L ${cx("framed")} ${bottom("designing") + 6}`),
-    line("designing", "awaiting-you", `M${right("designing") + 4} ${uy + ph / 2} L ${f1(S["awaiting-you"].x - 6)} ${uy + ph / 2}`),
-    line("awaiting-you", "briefed", `M${cx("briefed")} ${bottom("awaiting-you") + 4} L ${cx("briefed")} ${top("briefed") - 6}`),
-    text(f1(cx("briefed") + 14), uy + ph + 34, "your design answer", { size, fill: t.muted }),
-    line("verified", "pr-ready", `M${cx("verified")} ${top("verified") - 4} L ${cx("verified")} ${uy + ph / 2} L ${f1(S["pr-ready"].x - 6)} ${uy + ph / 2}`),
-    line("pr-ready", "merged", `M${cx("merged")} ${bottom("pr-ready") + 4} L ${cx("merged")} ${top("merged") - 6}`),
-    text(f1(cx("merged") - 14), uy + ph + 34, "your merge", { size, fill: t.muted, anchor: "end" }),
-    line("building", "held", `M${cx("building") - 12} ${bottom("building") + 4} L ${cx("building") - 12} ${ly - 6}`, t.line, "muted"),
-    line("held", "building", `M${cx("building") + 12} ${ly - 4} L ${cx("building") + 12} ${bottom("building") + 6}`, t.line, "muted"),
-    line("replan", "briefed", `M${cx("replan")} ${ly - 4} L ${cx("replan")} ${f1(bottom("briefed") + 20)} L ${cx("briefed")} ${f1(bottom("briefed") + 20)} L ${cx("briefed")} ${bottom("briefed") + 6}`, t.line, "muted"),
-    line("reviewing", "repairing", `M${cx("reviewing")} ${bottom("reviewing") + 4} L ${cx("reviewing")} ${ly + ph / 2} L ${f1(S.repairing.x - 6)} ${ly + ph / 2}`, t.bad, "bad"),
-    line("verifying", "repairing", `M${cx("verifying")} ${bottom("verifying") + 4} L ${cx("verifying")} ${ly + ph / 2} L ${f1(right("repairing") + 6)} ${ly + ph / 2}`, t.bad, "bad"),
-    line("repairing", "reviewing", `M${f1(cx("repairing"))} ${ly - 4} L ${f1(cx("repairing"))} ${f1(bottom("reviewing") + 22)} L ${f1(cx("reviewing") + 20)} ${f1(bottom("reviewing") + 22)} L ${f1(cx("reviewing") + 20)} ${bottom("reviewing") + 6}`, t.line, "muted"),
-    line("verifying", "concluded", `M${right("verifying") - 10} ${bottom("verifying") + 4} C ${right("verifying") + 20} ${ly + ph / 2}, ${f1(S.concluded.x - 60)} ${ly + ph / 2}, ${f1(S.concluded.x - 6)} ${ly + ph / 2}`),
-    ...Object.values(S).map((b) => pill(t, id, b.x, b.y, b.w, ph, word(b.n), b.kind, size)),
-    text(f1(S.held.x + S.held.w / 2), ly + ph + 30, "a product question", { size, fill: t.muted, anchor: "middle" }),
-    text(f1(cx("reviewing") - 14), ly + ph + 30, "findings · QA fail", { size, fill: t.bad, anchor: "start" }),
-    text(f1(cx("reviewing") - 14), ly + ph + 58, "3 rounds, then held", { size, fill: t.muted, anchor: "start" }),
-    text(W - 36, ly + ph + 30, ["an investigation,", "or a fix with no change"], { size, fill: t.muted, anchor: "end", lh: 28 / size }),
-  ];
-  const states = Object.keys(S).concat("abandoned").sort(), table = Object.entries(NEXT).flatMap(([from, tos]) => tos.map((to) => `${from}>${to}`));
-  if (states.join() !== Object.keys(NEXT).sort().join()) throw new Error(`scripts/graphics.mjs draws the states ${states.join(", ")}, but packages/sage-core/routes.mjs has ${Object.keys(NEXT).sort().join(", ")}: draw each state`);
-  const missed = table.filter((e) => !edges.includes(e) && !BACK.includes(e)), extra = edges.filter((e) => !table.includes(e) && !e.endsWith(">repairing"));
+  const states = [...Object.keys(S), "abandoned"].map((n) => n.replace(" ", "-")).sort().join(", "), wanted = Object.keys(NEXT).sort().join(", ");
+  if (states !== wanted) throw new Error(`scripts/graphics.mjs draws the states ${states}, but packages/sage-core/routes.mjs has ${wanted}: draw each state`);
+  const table = Object.entries(NEXT).flatMap(([from, to]) => to.map((n) => `${from}>${n}`.replace("awaiting-you", "awaiting you")));
+  const missed = table.filter((m) => !moves.includes(m) && !BACK.includes(m)), extra = moves.filter((m) => !table.includes(m) && !m.endsWith(">repairing"));
   if (missed.length || extra.length) throw new Error(`scripts/graphics.mjs and the table of moves in packages/sage-core/routes.mjs differ: not drawn ${missed.join(", ") || "none"}; drawn but not in the table ${extra.join(", ") || "none"}`);
-  const fy = ly + ph + 86, fh = 4 * size * 1.4 + 30, H = Math.round(fy + fh + 30);
-  body.unshift(backdrop(t, id, W, H, { moon: [110, 420, 60], seeds: [17, 52, 4], far: [H - 60, 60, 180, 70, 140], near: [H + 60, 90, 220, 80, 170], mist: [140, 280, H - 130], mistK: 0.6 }));
-  body.push(
-    rect(36, fy, W - 72, fh, { rx: 8, fill: t.tile, stroke: t.edge, sw: 1.5 }),
-    text(60, fy + 40, ["Verified: 1 clean cycle on the head.", "Autopilot merges after 1 (tiny, small, fix) or 2 (large, risk flag)."], { size, weight: 700, fill: t.ink, lh: 1.4 }),
-    text(60, f1(fy + 40 + 2 * size * 1.4), ["Checks only: a tiny task or a docs-only pull request.", "A new commit voids the verdicts. Not drawn: moves back, abandoned."], { size, fill: t.muted, lh: 1.4 }),
-  );
-  return panel(t, id, W, H, body.join("\n"), "A task's states: framed, briefed, building, reviewing, verifying, verified, merged. A task with a design goes from framed to designing, then awaiting you, until your design answer, then briefed. A product question moves a building task to held until your answer; replan goes back to briefed. Findings or a QA fail move it to repairing, then back to reviewing: 3 rounds, then the task is held. An investigation, or a fix with no change, ends concluded. A verified task can wait in pr-ready for your merge. Verified needs 1 clean cycle; autopilot merges after 1 for a tiny, small or fix task, 2 for a large task or a task with a risk flag. A tiny task or a docs-only pull request needs only its checks. Any task can be abandoned.");
+  return draw(t, 352, parts, "The states of a task: framed, briefed, building, reviewing, verifying, verified, merged. A task with a design goes to designing, then awaiting you, then briefed. A product question moves a building task to held until your answer. Replan goes back to briefed. A finding moves the task to repairing, then back to reviewing: after 3 rounds by default, the task is held. An investigation, or a fix with no change, ends concluded. With autopilot off, a verified task waits in pr-ready for your merge.");
 }
 
-function arena(t, id) {
-  const W = 1100, H = 740, size = SMALL, my = 236, mr = 44, jx = 550, jy = 506, jr = 56;
-  const cands = [["Candidate 1", "angle: fewest taps", 190], ["Candidate 2", "angle: most control", 550], ["Candidate 3", "angle: reuse screens", 910]];
-  const body = [
-    backdrop(t, id, W, H, { moon: [jx, jy, 150], seeds: [29, 58, 7], far: [H - 110, 60, 200, 70, 140], near: [H + 30, 90, 240, 80, 170], pagodas: [[1040, H - 130, 0.85, 1.6], [92, H - 120, 0.75, 1.6]], mist: [140, 280, H - 160], mistK: 0.6 }),
-    tile(t, id, 330, 36, 440, 100, "One brief", "+ a rubric the candidates don't see", true, { titleY: 42, ...chiefTile(id) }),
-    ...cands.map(([, , cx], i) => flow(id, `M${550 + (i - 1) * 110} 140 C ${550 + (i - 1) * 110} 168, ${cx} 150, ${cx} ${my - mr - 14}`, t.edge, "hot", { sw: 2 })),
-    ...cands.map(([name, sub, cx]) => medallion(cx, my, mr, "scroll", true, id) + tile(t, id, cx - 150, 300, 300, 92, name, sub, false, { titleY: 36, size: 24 })),
-    ...cands.map(([, , cx], i) => flow(id, `M${cx} 396 C ${cx} 424, ${jx + (i - 1) * 36} 410, ${jx + (i - 1) * 36} ${jy - jr - 14}`, t.edge, "hot", { sw: 2 })),
-    medallion(jx, jy, jr, "scales", true, id),
-    tile(t, id, 156, jy - 50, 300, 116, "Arena judge", ["scores, picks a base,", "grafts the best parts"], false, { titleY: 38, size: 24 }),
-    flow(id, `M${jx + jr + 12} ${jy} L 660 ${jy}`, t.edge, "hot", { sw: 2 }),
-    tile(t, id, 666, jy - 46, 220, 92, "Final version", "one design", true, { titleY: 36, size: 24 }),
-    flow(id, `M892 ${jy} L 936 ${jy}`, t.edge, "hot", { sw: 2 }),
-    text(942, jy - 14, ["design:", "PE, you"], { size, fill: t.muted, lh: 1.2 }),
-    text(942, jy + 48, ["build:", "reviews, QA"], { size, fill: t.muted, lh: 1.2 }),
-    rect(36, 616, W - 72, 2 * size * 1.4 + 34, { rx: 8, fill: t.tile, stroke: t.line, sw: 1.5 }),
-    text(W / 2, 656, ["All converge → keep the shared shape.", "Diverge on the product → the judge gives you both choices."], { size, fill: t.ink, anchor: "middle", lh: 1.4 }),
-  ].join("\n");
-  return panel(t, id, W, H, body, "The arena: one brief and a hidden rubric go to three candidates, each with a different angle. The arena judge scores them, picks a base and grafts the best parts into one final version. A final design goes to the PE check, then to you; a final build goes through the reviews and QA.");
+function arena(t) {
+  const m = 131, go = (d) => line(d, t.line2, { head: 1 }), rows = [["Candidate 1", "angle: fewest taps", 24], ["Candidate 2", "angle: most control", 100], ["Candidate 3", "angle: same screens", 176]];
+  const fan = (x, y, to, end) => go(y === end ? `M${x} ${y} H${to}` : `M${x} ${y} C${x + 28} ${y}, ${to - 30} ${end}, ${to} ${end}`);
+  return draw(t, 302, [
+    rows.map(([, , y]) => [fan(150, m, 202, y + 31), fan(404, y + 31, 450, m)]), go(`M645 ${m} H670`),
+    card(t, L, m - 38, 120, 76, "One brief", "same for all", t.plan), rows.map(([n, a, y]) => card(t, 208, y, 192, 62, n, a)),
+    card(t, 456, m - 49, 185, 98, "Arena judge", ["scores all three,", "joins the best parts"], t.review), card(t, 676, m - 38, 128, 76, "Final version", "only one", t.done),
+    line(`M${L} 254 H${R}`, t.line, { sw: 1 }), text(L, 284, "A design goes to the PE check, then to you. A build goes to the reviews and QA.", t.muted),
+  ], "The arena: one brief goes to three candidates, each with a different angle. The arena judge scores them against a rubric that they do not see, and joins the best parts into one final version. A final design goes to the PE check, then to you. A final build goes through the reviews and QA.");
 }
 
-function shared(t, id) {
-  const W = 1100, H = 640, size = SMALL, aw = 480, ay = 96, ah = 92, cy = 280, ch = 150, ly = 500, lh = 100;
-  const adapters = [["Claude Code", "plugin: hooks, agents, skills", 36], ["Codex", "plugin: hooks, MCP tools, skills", W - 36 - aw]];
-  const body = [
-    backdrop(t, id, W, H, { moon: [W / 2, 360, 130], seeds: [37, 61, 8], far: [H - 100, 60, 190, 70, 140], near: [H + 40, 90, 230, 80, 170], mist: [140, 280, H - 150], mistK: 0.6 }),
-    heading(t, 36, 62, "ONE SHARED CORE, TWO THIN ADAPTERS"),
-    ...adapters.map(([name, sub, x]) => tile(t, id, x, ay, aw, ah, name, sub, false, { titleY: 38, gap: 32 }) + flow(id, `M${x + aw / 2} ${ay + ah + 4} L ${x + aw / 2} ${cy - 18}`, t.edge, "hot", { sw: 2.5 })),
-    rect(36, cy - 10, W - 72, ch + 20, { rx: 12, fill: t.panel, stroke: t.edge, sw: 1.5, dash: "8 6" }),
-    text(W / 2, cy + 22, "shared code, the same in both plugins", { size, weight: 700, fill: t.loop, anchor: "middle" }),
-    tile(t, id, 60, cy + 40, 600, 92, "sage-core", "routes, roles, rules, merge check", true, { titleY: 36, gap: 32 }),
-    tile(t, id, 690, cy + 40, 350, 92, "the board", "one view for both", true, { titleY: 36, gap: 32 }),
-    flow(id, `M${W / 2} ${cy + ch + 14} L ${W / 2} ${ly - 8}`, t.edge, "hot", { sw: 2.5 }),
-    tile(t, id, 220, ly, W - 440, lh, "One shared logbook for each project", "tasks, runs, verdicts, questions", true, { titleY: 40, gap: 34, ...chiefTile(id) }),
-  ].join("\n");
-  return panel(t, id, W, H, body, "One shared core, two thin adapters: the Claude Code plugin adds its hooks, agents and skills, and the Codex plugin its hooks, MCP tools and skills. Both use the same shared code, sage-core (the routes, the roles, the shared rules and the merge check) and the board. After a link or a move, both write one shared logbook for each project, so either chief and the board see the same tasks, runs, verdicts and questions.");
+function shared(t) {
+  const go = (d) => line(d, t.line2, { head: 1 });
+  return draw(t, 300, [
+    go("M218 94 V113"), go("M612 94 V113"), go("M415 188 V207"),
+    card(t, L, 24, 384, 66, "Claude Code", "plugin: hooks, agents, skills"), card(t, 420, 24, 384, 66, "Codex", "plugin: hooks, tools, skills"),
+    card(t, L, 118, R - L, 66, "One shared core", "routes, rules, merge check and the board"), card(t, 220, 212, 390, 66, "One logbook for each project", "when you share it between the two"),
+  ], "One shared core, two thin adapters: the Claude Code plugin and the Codex plugin use the same routes, rules, merge check and board. When you share a project's logbook, both write to that one logbook.");
 }
 
-const tip = (lines, label) => (t, id) => {
-  const W = 1100, H = 230 + Math.max(0, lines.length - 3) * 34, size = 24, lh = 1.4;
-  const sx = 222, sy = 32, sw = W - 36 - sx, sh = H - 64;
-  const ty = f1(sy + (sh - (34 + (lines.length - 1) * size * lh + size)) / 2 + 22);
-  const body = [
-    backdrop(t, id, W, H, { moon: [120, H / 2, 96], seeds: [31, 47, 5], far: [H - 30, 30, 90, 60, 120], near: [H + 50, 40, 110, 80, 150], mist: [80, 280, H - 80], mistK: 0.6, embersTo: H - 20 }),
-    emblem(120, H / 2, 74, id),
-    `<rect x="${sx}" y="${sy}" width="${sw}" height="${sh}" rx="4" fill="${t.edge}" opacity="${t.glowOp}" filter="url(#${id}-glow)"/>`,
-    rect(sx, sy, sw, sh, { rx: 4, fill: t.tile, stroke: t.edge, sw: 1.5 }),
-    rect(sx + 9, sy + 9, sw - 18, sh - 18, { rx: 2, stroke: t.line, sw: 1, opacity: 0.6 }),
-    rect(sx - 9, sy - 10, 14, sh + 20, { rx: 7, fill: "#3D2D21", stroke: "#120C08", sw: 1 }),
-    rect(sx + sw - 5, sy - 10, 14, sh + 20, { rx: 7, fill: "#3D2D21", stroke: "#120C08", sw: 1 }),
-    rect(sx + sw - 50, sy + sh - 48, 20, 20, { rx: 2, fill: EMBER.deep, opacity: 0.85 }),
-    text(sx + 40, ty, "TIP", { size: SMALL, weight: 800, fill: t.loop, ls: 2 }),
-    text(sx + 40, ty + 36, lines, { size, weight: 600, fill: t.ink, lh }),
-  ].join("\n");
-  return panel(t, id, W, H, body, label);
-};
-
-const evalBarChart = ({ title, rows, max, notes, label, goal }) => (t, id) => {
-  const W = 1100, size = SMALL, x0 = 36, x1 = 860, rowH = goal ? 112 : 80, top = goal ? 140 : 96;
-  const w = (v) => f1(Math.max(2, ((x1 - x0) * v) / max));
-  const body = [heading(t, 36, 56, title)];
-  if (goal) body.push(rect(36, 78, 28, 20, { rx: 4, fill: t.edge }), text(74, 96, "today, measured", { size, fill: t.ink }), rect(320, 78, 28, 20, { rx: 4, fill: t.tile, stroke: t.line, sw: 2, dash: "6 4" }), text(358, 96, goal, { size, fill: t.ink }));
-  rows.forEach(([name, v, vText, g, gText], i) => {
-    const y = top + i * rowH;
-    body.push(text(x0, y, name, { size, weight: 700, fill: t.ink }), rect(x0, y + 12, w(v), 30, { rx: 4, fill: t.edge }), text(f1(x0 + w(v) + 12), y + 36, vText, { size, weight: 700, fill: t.ink }));
-    if (goal) body.push(rect(x0, y + 50, w(g), 26, { rx: 4, fill: t.tile, stroke: t.line, sw: 2, dash: "6 4" }), text(f1(x0 + w(g) + 12), y + 72, gText, { size, fill: t.muted }));
-  });
-  const ny = top + rows.length * rowH + 10, H = Math.round(ny + notes.length * size * 1.4 + 20);
-  body.push(text(36, ny, notes, { size, fill: t.muted, lh: 1.4 }));
-  return worldSvg(W, H, id, "", body.join("\n"), label, { rx: 24, bg: t.bg, border: t.border });
+const evalBarChart = ({ title, rows, max, notes, label, goal }) => (t) => {
+  const rowH = goal ? 86 : 62, top = goal ? 108 : 76, w = (v) => +Math.max(2, (622 * v) / max).toFixed(1), aim = { rx: 3, fill: t.card, stroke: t.line2 };
+  const ny = top + rows.length * rowH + 6;
+  return draw(t, ny + notes.length * 25 + 8, [
+    text(L, 44, title, t.text, { weight: 600 }), goal ? [rect(L, 60, 20, 14, { rx: 3, fill: t.build }), text(54, 73, "today, measured", t.muted), rect(240, 60, 20, 14, aim), text(268, 73, goal, t.muted)] : [],
+    rows.map(([name, v, said, g, gSaid], i) => { const y = top + i * rowH; return [text(L, y, name, t.text), rect(L, y + 9, w(v), 22, { rx: 3, fill: t.build }), text(L + w(v) + 10, y + 27, said, t.text, { weight: 600 }), goal ? [rect(L, y + 37, w(g), 18, aim), text(L + w(g) + 10, y + 53, gSaid, t.muted)] : []]; }),
+    notes.map((n, i) => text(L, ny + 6 + i * 25, n, t.muted)),
+  ], label);
 };
 
 const GRAPHICS = {
-  hero, loop, routes, lifecycle, arena, shared,
+  loop, lifecycle, arena, shared,
   "eval-baseline-time": evalBarChart({
-    title: "WHERE THE TIME TO MERGE GOES",
+    title: "Where the time to merge goes",
     max: 70,
     rows: [["No agent runs", 60.5, "60.5%"], ["Review runs", 10.4, "10.4%"], ["Only the lead runs", 10.0, "10.0%"], ["Build runs", 8.4, "8.4%"], ["A question to the owner is open", 5.6, "5.6%"], ["Repair runs", 4.5, "4.5%"], ["Design runs", 0.5, "0.5%"]],
     notes: ["Measured: 246 merged pull requests, 2,586 elapsed hours,", "the 30 days to 11 Dec 2026, from the first run to the merge."],
     label: "Where the time to merge goes, measured over 246 merged pull requests and 2,586 elapsed hours in the 30 days to 11 December 2026: no agent runs 60.5%, review runs 10.4%, only the lead runs 10.0%, build runs 8.4%, a question to the owner is open 5.6%, repair runs 4.5%, design runs 0.5%.",
   }),
   "eval-debloat-tokens": evalBarChart({
-    title: "WHERE THE AGENT TOKENS GO",
+    title: "Where the agent tokens go",
     max: 50,
     rows: [["Reviews and QA", 42.7, "42.7%"], ["Build", 38.4, "38.4%"], ["Lead", 11.2, "11.2%"], ["Investigate", 4.3, "4.3%"], ["Design and PE check", 3.4, "3.4%"]],
     notes: ["Measured: share of weighted tokens, 1,500 Claude runs,", "1,026 million weighted tokens in all."],
     label: "Where the agent tokens go, measured as the share of weighted tokens of 1,500 Claude runs, 1,026 million in all: reviews and QA 42.7%, build 38.4%, lead 11.2%, investigate 4.3%, design and PE check 3.4%.",
   }),
   "eval-judges-fixes": evalBarChart({
-    title: "REVIEW RUNS THAT LED TO A BLOCKING FIX",
+    title: "Review runs that led to a blocking fix",
     max: 20,
     rows: [["Code review", 83 / 6.36, "83 of 636 (13%)"], ["UX review", 18 / 1.86, "18 of 186 (10%)"], ["Security review", 30 / 3.49, "30 of 349 (9%)"], ["QA", 41 / 6.16, "41 of 616 (7%)"]],
     notes: ["Measured: 8 Nov to 10 Dec 2026. A blocking fix is a fixed", "medium or high finding of the run."],
     label: "Review runs that led to a blocking fix, measured from 8 November to 10 December 2026: code review 83 of 636 (13%), UX review 18 of 186 (10%), security review 30 of 349 (9%), QA 41 of 616 (7%).",
   }),
   "eval-speed-steps": evalBarChart({
-    title: "A SMALL PULL REQUEST: MINUTES BY STEP",
+    title: "A small pull request: minutes by step",
     max: 24,
     goal: "5-minute budget, a goal",
     rows: [["Build to the first push", 22.0, "22.0 min", 2.0, "2.0"], ["Review, after CI", 7.6, "7.6 min", 1.5, "1.5, beside CI"], ["CI", 6.7, "6.7 min", 1.5, "1.5, beside the review"], ["The lead waits for CI before the review", 6.0, "6.0 min", 0, "0"], ["CI and reviews done to the merge", 1.2, "1.2 min", 0.3, "0.3"], ["Start: the lead's turn", 0.8, "0.8 min", 0.3, "0.3"]],
@@ -701,25 +146,22 @@ const GRAPHICS = {
     label: "A small pull request, minutes by step. Measured medians from 30 November 2026, then the 5-minute budget, a goal: build to the first push 22.0, budget 2.0; review after CI 7.6, budget 1.5 beside CI; CI 6.7, budget 1.5 beside the review; the lead waits for CI before the review 6.0, budget 0; CI and reviews done to the merge 1.2, budget 0.3; start, the lead's turn, 0.8, budget 0.3. Step medians do not add up to the median path of 53 minutes.",
   }),
   "eval-check-classes": evalBarChart({
-    title: "WHAT COULD HAVE CAUGHT EACH REVIEW CATCH",
+    title: "What could have caught each review catch",
     max: 80,
     rows: [["Only judgment", 69, "69%"], ["A contract test from the acceptance lines", 23, "23%"], ["A generic check (lint, replay, size)", 5, "5%"], ["A check that exists", 2, "2%"]],
     notes: ["Measured: a hand sort of 98 review catches (fixed medium or", "high findings). Checkable in all: 31%."],
     label: "What could have caught each review catch, measured by a hand sort of 98 review catches, which are fixed medium or high findings: only judgment 69%, a contract test from the acceptance lines 23%, a generic check such as a lint, a replay or a size check 5%, a check that exists 2%. Checkable in all: 31%.",
   }),
   "eval-replay-rates": evalBarChart({
-    title: "THE CODE REVIEWER ON 25 PAST HEADS",
+    title: "The code reviewer on 25 past heads",
     max: 100,
     rows: [["Known problem named at medium or high", 7 / 0.34, "7 of 34 (21%; range 10 to 37%)"], ["Known problem named at any severity", 12 / 0.34, "12 of 34 (35%; range 21 to 52%)"], ["Clean head: a medium or high finding", 25, "2 of 8 (25%; range 7 to 59%)"], ["Heads whose two reviews differ", 40, "8 of 20 (40%; range 22 to 61%)"]],
     notes: ["Measured: 42 reviews with a report, 11 Dec 2026. Range: 95% Wilson.", "Differ: one review has a medium or high finding, the other has none."],
     label: "The code reviewer on 25 past heads, measured over 42 reviews with a report on 11 December 2026, with 95% Wilson ranges: known problem named at medium or high 7 of 34 (21%, range 10 to 37%); known problem named at any severity 12 of 34 (35%, range 21 to 52%); clean head with a medium or high finding 2 of 8 (25%, range 7 to 59%); heads whose two reviews differ on any medium or high finding 8 of 20 (40%, range 22 to 61%).",
   }),
-  "tip-start": tip(["Send “sage mode” alone to switch it on,", "and “sage mode off” alone to switch it off.", "With any other words, it does nothing."], "The toad sage's tip: send sage mode alone to switch it on, and sage mode off alone to switch it off. With any other words, it does nothing."),
-  "tip-try": tip(["Try it on one small, real bug, from your phone.", "Then look at the result, not the code."], "The toad sage's tip: try it on one small, real bug from your phone, then look at the result, not the code."),
-  "tip-seal": tip(["Seal the lesson: give a mistake that comes back twice", "a lasting fix, at the highest level that works: the", "architecture, a type, a check whose error names the fix,", "a test, and a written rule last. Prove that each new", "check fails on the past mistake. That's how the dojo", "gets stronger."], "The toad sage's tip: seal the lesson. Give a mistake that comes back twice a lasting fix, at the highest level that works: the architecture, a type, a check whose error names the fix, a test, and a written rule last. Prove that each new check fails on the past mistake. That is how the dojo gets stronger."),
 };
 
-export const files = () => Object.entries(GRAPHICS).flatMap(([name, draw]) => Object.entries(THEMES).map(([theme, t]) => [`${name}-${theme}.svg`, draw(t, `${name}-${theme[0]}`)]));
+export const files = () => Object.entries(GRAPHICS).flatMap(([name, picture]) => Object.entries(THEMES).map(([theme, t]) => [`${name}-${theme}.svg`, picture(t)]));
 
 if (isMain(import.meta.url)) {
   const all = files();

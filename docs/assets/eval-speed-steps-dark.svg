@@ -1,47 +1,42 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 909" width="1100" height="909" role="img" aria-label="A small pull request, minutes by step. Measured medians from 30 November 2026, then the 5-minute budget, a goal: build to the first push 22.0, budget 2.0; review after CI 7.6, budget 1.5 beside CI; CI 6.7, budget 1.5 beside the review; the lead waits for CI before the review 6.0, budget 0; CI and reviews done to the merge 1.2, budget 0.3; start, the lead's turn, 0.8, budget 0.3. Step medians do not add up to the median path of 53 minutes.">
-<style>.pulse{animation:pulse 5s ease-in-out infinite}@keyframes pulse{50%{opacity:.55}}@media (prefers-reduced-motion:reduce){.pulse{animation:none}}</style>
-<defs>
-
-<clipPath id="eval-speed-steps-d-frame"><rect width="1100" height="909" rx="24"/></clipPath>
-</defs>
-<g clip-path="url(#eval-speed-steps-d-frame)">
-<rect width="1100" height="909" rx="24" fill="#0C0806"/>
-<text x="36" y="56" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="800" fill="#FFC93C" text-anchor="start" letter-spacing="2"><tspan x="36" dy="0">A SMALL PULL REQUEST: MINUTES BY STEP</tspan></text>
-<rect x="36" y="78" width="28" height="20" rx="4" fill="#FF6A0F"/>
-<text x="74" y="96" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="400" fill="#FFF3E6" text-anchor="start"><tspan x="74" dy="0">today, measured</tspan></text>
-<rect x="320" y="78" width="28" height="20" rx="4" fill="#17100C" stroke="#8A705C" stroke-width="2" stroke-dasharray="6 4"/>
-<text x="358" y="96" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="400" fill="#FFF3E6" text-anchor="start"><tspan x="358" dy="0">5-minute budget, a goal</tspan></text>
-<text x="36" y="140" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#FFF3E6" text-anchor="start"><tspan x="36" dy="0">Build to the first push</tspan></text>
-<rect x="36" y="152" width="755.3" height="30" rx="4" fill="#FF6A0F"/>
-<text x="803.3" y="176" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#FFF3E6" text-anchor="start"><tspan x="803.3" dy="0">22.0 min</tspan></text>
-<rect x="36" y="190" width="68.7" height="26" rx="4" fill="#17100C" stroke="#8A705C" stroke-width="2" stroke-dasharray="6 4"/>
-<text x="116.7" y="212" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="400" fill="#CDB6A0" text-anchor="start"><tspan x="116.7" dy="0">2.0</tspan></text>
-<text x="36" y="252" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#FFF3E6" text-anchor="start"><tspan x="36" dy="0">Review, after CI</tspan></text>
-<rect x="36" y="264" width="260.9" height="30" rx="4" fill="#FF6A0F"/>
-<text x="308.9" y="288" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#FFF3E6" text-anchor="start"><tspan x="308.9" dy="0">7.6 min</tspan></text>
-<rect x="36" y="302" width="51.5" height="26" rx="4" fill="#17100C" stroke="#8A705C" stroke-width="2" stroke-dasharray="6 4"/>
-<text x="99.5" y="324" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="400" fill="#CDB6A0" text-anchor="start"><tspan x="99.5" dy="0">1.5, beside CI</tspan></text>
-<text x="36" y="364" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#FFF3E6" text-anchor="start"><tspan x="36" dy="0">CI</tspan></text>
-<rect x="36" y="376" width="230" height="30" rx="4" fill="#FF6A0F"/>
-<text x="278" y="400" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#FFF3E6" text-anchor="start"><tspan x="278" dy="0">6.7 min</tspan></text>
-<rect x="36" y="414" width="51.5" height="26" rx="4" fill="#17100C" stroke="#8A705C" stroke-width="2" stroke-dasharray="6 4"/>
-<text x="99.5" y="436" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="400" fill="#CDB6A0" text-anchor="start"><tspan x="99.5" dy="0">1.5, beside the review</tspan></text>
-<text x="36" y="476" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#FFF3E6" text-anchor="start"><tspan x="36" dy="0">The lead waits for CI before the review</tspan></text>
-<rect x="36" y="488" width="206" height="30" rx="4" fill="#FF6A0F"/>
-<text x="254" y="512" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#FFF3E6" text-anchor="start"><tspan x="254" dy="0">6.0 min</tspan></text>
-<rect x="36" y="526" width="2" height="26" rx="4" fill="#17100C" stroke="#8A705C" stroke-width="2" stroke-dasharray="6 4"/>
-<text x="50" y="548" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="400" fill="#CDB6A0" text-anchor="start"><tspan x="50" dy="0">0</tspan></text>
-<text x="36" y="588" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#FFF3E6" text-anchor="start"><tspan x="36" dy="0">CI and reviews done to the merge</tspan></text>
-<rect x="36" y="600" width="41.2" height="30" rx="4" fill="#FF6A0F"/>
-<text x="89.2" y="624" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#FFF3E6" text-anchor="start"><tspan x="89.2" dy="0">1.2 min</tspan></text>
-<rect x="36" y="638" width="10.3" height="26" rx="4" fill="#17100C" stroke="#8A705C" stroke-width="2" stroke-dasharray="6 4"/>
-<text x="58.3" y="660" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="400" fill="#CDB6A0" text-anchor="start"><tspan x="58.3" dy="0">0.3</tspan></text>
-<text x="36" y="700" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#FFF3E6" text-anchor="start"><tspan x="36" dy="0">Start: the lead's turn</tspan></text>
-<rect x="36" y="712" width="27.5" height="30" rx="4" fill="#FF6A0F"/>
-<text x="75.5" y="736" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#FFF3E6" text-anchor="start"><tspan x="75.5" dy="0">0.8 min</tspan></text>
-<rect x="36" y="750" width="10.3" height="26" rx="4" fill="#17100C" stroke="#8A705C" stroke-width="2" stroke-dasharray="6 4"/>
-<text x="58.3" y="772" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="400" fill="#CDB6A0" text-anchor="start"><tspan x="58.3" dy="0">0.3</tspan></text>
-<text x="36" y="822" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="400" fill="#CDB6A0" text-anchor="start"><tspan x="36" dy="0">Measured medians from 30 Nov 2026. Step medians do not add</tspan><tspan x="36" dy="33.599999999999994">up to the median path of 53 minutes.</tspan></text>
-</g>
-<rect x="0.75" y="0.75" width="1098.5" height="907.5" rx="23.25" fill="none" stroke="#3A2414" stroke-width="1.5"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 830 688" width="830" height="688" role="img" aria-label="A small pull request, minutes by step. Measured medians from 30 November 2026, then the 5-minute budget, a goal: build to the first push 22.0, budget 2.0; review after CI 7.6, budget 1.5 beside CI; CI 6.7, budget 1.5 beside the review; the lead waits for CI before the review 6.0, budget 0; CI and reviews done to the merge 1.2, budget 0.3; start, the lead's turn, 0.8, budget 0.3. Step medians do not add up to the median path of 53 minutes." font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+<title>A small pull request, minutes by step. Measured medians from 30 November 2026, then the 5-minute budget, a goal: build to the first push 22.0, budget 2.0; review after CI 7.6, budget 1.5 beside CI; CI 6.7, budget 1.5 beside the review; the lead waits for CI before the review 6.0, budget 0; CI and reviews done to the merge 1.2, budget 0.3; start, the lead's turn, 0.8, budget 0.3. Step medians do not add up to the median path of 53 minutes.</title>
+<defs></defs>
+<rect x="0.5" y="0.5" width="829" height="687" rx="12" fill="#08090c" stroke="#2b2e36"/>
+<text x="26" y="44" fill="#f2f3f7" font-size="18" font-weight="600">A small pull request: minutes by step</text>
+<rect x="26" y="60" width="20" height="14" rx="3" fill="#5a9cf0"/>
+<text x="54" y="73" fill="#a3a7b4" font-size="18">today, measured</text>
+<rect x="240" y="60" width="20" height="14" rx="3" fill="#15181e" stroke="#6e7482"/>
+<text x="268" y="73" fill="#a3a7b4" font-size="18">5-minute budget, a goal</text>
+<text x="26" y="108" fill="#f2f3f7" font-size="18">Build to the first push</text>
+<rect x="26" y="117" width="570.2" height="22" rx="3" fill="#5a9cf0"/>
+<text x="606.2" y="135" fill="#f2f3f7" font-size="18" font-weight="600">22.0 min</text>
+<rect x="26" y="145" width="51.8" height="18" rx="3" fill="#15181e" stroke="#6e7482"/>
+<text x="87.8" y="161" fill="#a3a7b4" font-size="18">2.0</text>
+<text x="26" y="194" fill="#f2f3f7" font-size="18">Review, after CI</text>
+<rect x="26" y="203" width="197" height="22" rx="3" fill="#5a9cf0"/>
+<text x="233" y="221" fill="#f2f3f7" font-size="18" font-weight="600">7.6 min</text>
+<rect x="26" y="231" width="38.9" height="18" rx="3" fill="#15181e" stroke="#6e7482"/>
+<text x="74.9" y="247" fill="#a3a7b4" font-size="18">1.5, beside CI</text>
+<text x="26" y="280" fill="#f2f3f7" font-size="18">CI</text>
+<rect x="26" y="289" width="173.6" height="22" rx="3" fill="#5a9cf0"/>
+<text x="209.6" y="307" fill="#f2f3f7" font-size="18" font-weight="600">6.7 min</text>
+<rect x="26" y="317" width="38.9" height="18" rx="3" fill="#15181e" stroke="#6e7482"/>
+<text x="74.9" y="333" fill="#a3a7b4" font-size="18">1.5, beside the review</text>
+<text x="26" y="366" fill="#f2f3f7" font-size="18">The lead waits for CI before the review</text>
+<rect x="26" y="375" width="155.5" height="22" rx="3" fill="#5a9cf0"/>
+<text x="191.5" y="393" fill="#f2f3f7" font-size="18" font-weight="600">6.0 min</text>
+<rect x="26" y="403" width="2" height="18" rx="3" fill="#15181e" stroke="#6e7482"/>
+<text x="38" y="419" fill="#a3a7b4" font-size="18">0</text>
+<text x="26" y="452" fill="#f2f3f7" font-size="18">CI and reviews done to the merge</text>
+<rect x="26" y="461" width="31.1" height="22" rx="3" fill="#5a9cf0"/>
+<text x="67.1" y="479" fill="#f2f3f7" font-size="18" font-weight="600">1.2 min</text>
+<rect x="26" y="489" width="7.8" height="18" rx="3" fill="#15181e" stroke="#6e7482"/>
+<text x="43.8" y="505" fill="#a3a7b4" font-size="18">0.3</text>
+<text x="26" y="538" fill="#f2f3f7" font-size="18">Start: the lead's turn</text>
+<rect x="26" y="547" width="20.7" height="22" rx="3" fill="#5a9cf0"/>
+<text x="56.7" y="565" fill="#f2f3f7" font-size="18" font-weight="600">0.8 min</text>
+<rect x="26" y="575" width="7.8" height="18" rx="3" fill="#15181e" stroke="#6e7482"/>
+<text x="43.8" y="591" fill="#a3a7b4" font-size="18">0.3</text>
+<text x="26" y="636" fill="#a3a7b4" font-size="18">Measured medians from 30 Nov 2026. Step medians do not add</text>
+<text x="26" y="661" fill="#a3a7b4" font-size="18">up to the median path of 53 minutes.</text>
 </svg>

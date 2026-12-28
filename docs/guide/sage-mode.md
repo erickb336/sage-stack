@@ -37,13 +37,6 @@ These words work inside a request, and switch nothing:
 - `arena` or `arena <n>`: the chief runs an [arena](how-it-works.md#the-arena) for the design, with 3 candidates or the number that you give. A large task of kind ui or design gets an arena by default; `no arena` drops it.
 - "Archive this project", or "restore it": the chief sets `config archived=yes` (or `no`). An archived project keeps its logbook, takes no new task and merges nothing ([Archive a project](board.md#archive-a-project)).
 
-<a href="../assets/tip-start-light.svg">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../assets/tip-start-dark.svg">
-  <img alt="The toad sage's tip: to switch sage mode on, send the words sage mode alone, with no quote marks. To switch it off, send the words sage mode off alone. With any other words, the message switches nothing." src="../assets/tip-start-light.svg" width="100%">
-</picture>
-</a>
-
 ## The exact phrase
 
 A switch needs the exact phrase as the whole message. The hook removes the spaces at the ends, ignores the letter case and allows one full stop at the end. Nothing else counts: no other words, no question mark, no quote mark and no look-alike letter.
