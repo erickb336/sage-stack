@@ -4,8 +4,6 @@ import { TABLES } from "../../packages/sage-core/logbook-fields.mjs";
 import { USERS_FOLDER } from "../../packages/sage-core/pull-request.mjs";
 
 const HOUR = 3_600_000, DAY = 24;
-const today = new Date();
-export const SUNDAY_NOON = new Date(today.getFullYear(), today.getMonth(), today.getDate() + (7 - today.getDay()) % 7, 12);
 const EXTRA = { tasks: ["name", "chief"], runs: ["chief", "spend_weighted"], gates: ["kind", "answered"] };
 const LIVE = { live: 0.02, quiet: 2, stopped: 3, none: null };
 const DONE = ["merged", "concluded", "abandoned"];

@@ -6,9 +6,9 @@ import { boardOverview } from "../packages/sage-core/board-overview.mjs";
 import { boardFacts, byLead, modelDelta, modelParts, nowOf } from "../packages/sage-core/board-page.mjs";
 import { readBoardSources } from "../packages/sage-core/board-reader.mjs";
 import { rangeWords } from "../packages/sage-core/state-words.mjs";
-import { SUNDAY_NOON, writeNowState } from "./fixtures/board-now.mjs";
+import { writeNowState } from "./fixtures/board-now.mjs";
 
-const NOW = SUNDAY_NOON, MINUTE = 60_000, minutes = hours => Math.round(NOW.getTime() / MINUTE - hours * 60);
+const NOW = new Date(new Date().setHours(12, 0, 0, 0)), MINUTE = 60_000, minutes = hours => Math.round(NOW.getTime() / MINUTE - hours * 60);
 function read(t, tasks, { edit = () => {}, at = NOW, more = [] } = {}) {
   const root = tempDir("sage-board-time-", t);
   writeNowState(root, NOW.toISOString(), [{ id: "sample-shop-5a0b1c", name: "Sample shop", tasks }, ...more]);
