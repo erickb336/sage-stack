@@ -331,7 +331,21 @@ test("T1673: a step that the chief added still holds a docs-only head after the 
   assert.match(readFileSync(join(w.cli("logbook"), "decisions.tsv"), "utf8"), /\tT2\tadded security-review at reviewing\tthe page of T2 shows a token/);
 });
 
-for (const [name, row] of [["", "added security-review"], [" in the row of a newer sage", "added security-review at framed"]]) test(`T1673: a review that the chief added when it framed the task holds a docs-only head too, also after the move${name}`, (t) => {
+for (const spelling of ["security-review, ux-review", " , security-review ,ux-review,, security-review,"]) test(`T1673: the row of --add "${spelling}" names each step once, and a docs-only head waits for both reviews`, (t) => {
+  const w = world(t, { size: "small", risk: ["--add", spelling, "--why", "the page shows a token"] }), head = w.work({ "docs/guide.md": "how\n" });
+  assert.match(readFileSync(join(w.cli("logbook"), "decisions.tsv"), "utf8"), /\tT1\tadded security-review,ux-review\tthe page shows a token/);
+  w.checked(head);
+  assert.match(w.refused(head), /never recorded: security-clean, ux-clean\. /);
+});
+
+test("T1673: a sentence of the chief that starts with the word added is no added step", (t) => {
+  const w = world(t, { size: "small", risk: [] }), head = w.work({ "docs/guide.md": "how\n" });
+  w.ok("log", "T1", "added qa, code-review and a note for the lead", "--why", "r");
+  w.checked(head);
+  assert.match(w.check(head), DOCS);
+});
+
+for (const [name, row] of [["", "added security-review"], [" in the row of a newer sage", "added security-review at framed"], [" in an old row with a space after the comma", "added build, security-review"], [" in an old row with an empty part and a repeated step", "added , security-review ,, security-review,"]]) test(`T1673: a review that the chief added when it framed the task holds a docs-only head too, also after the move${name}`, (t) => {
   const w = world(t, { size: "small", risk: ["--add", "build,security-review", "--why", "the page shows a token"], envOf: homeEnv }), head = w.work({ "docs/guide.md": "how\n" });
   const file = join(w.cli("logbook"), "decisions.tsv");
   writeFileSync(file, readFileSync(file, "utf8").replace("added build,security-review", row));
@@ -387,7 +401,7 @@ test("T1673: a design that the chief added at briefed holds the build after the 
   assert.match(as("task", done, "set", "state=building"), new RegExp(`^${done} building`));
 });
 
-test("T1673: a step that the chief added still holds a docs-only head after an adoption, with its reason, and a planning step of the old task does not", (t) => {
+for (const row of ["added design,security-review at briefed", "added design, security-review at briefed"]) test(`T1673: a step that the chief added still holds a docs-only head after an adoption, with its reason, and a planning step of the old task does not: ${row}`, (t) => {
   const w = world(t, { size: "small", risk: [] }), head = w.work({ "docs/guide.md": "how\n" }), bin = join(w.dir, "bin");
   w.ok("task", "T1", "set", "add=security-review", "--why", "the page shows a token");
   mkdirSync(bin);
@@ -396,7 +410,7 @@ test("T1673: a step that the chief added still holds a docs-only head after an a
   const cli = (...args) => { const r = spawnSync(process.execPath, [TOOL, ...args, "--project", w.project], { encoding: "utf8", env, timeout: 60_000 }); if (r.status) throw Error(r.stderr); return r.stdout.trim(); };
   const as = (...args) => cli(...backed(args, { cli, keep: (fields) => keepReport(w.project, fields, env) }));
   const file = join(source, "decisions.tsv"), rows = readFileSync(file, "utf8");
-  writeFileSync(file, rows.replace("added security-review at reviewing", "added design,security-review at briefed"));
+  writeFileSync(file, rows.replace("added security-review at reviewing", row));
   as("init");
   as("task", "add", "--name", tname(), "--priority", "P2", "--title", "t", "--size", "small");
   as("task-adopt", "T1", "--source-logbook", source, "--source-provider", "claude", "--source-task", "T1", "--pr", "41", "--branch", "sage/t1");

@@ -2877,11 +2877,14 @@ function judge(dir, task, findings, decisions, id, rows, cycles, { repaired, cfg
 }
 
 const cleanKinds = (steps) => steps.map((b) => VERDICT[b]).filter((k) => k && k !== "checks-pass");
-const ADDED_STEP = /^added (\S+)(?: at \S+)?$/;
-const addedIn = (d) => list(ADDED_STEP.exec(d.decision)?.[1]).filter((b) => BLOCKS.includes(b));
+const ADDED_STEP = /^added (.*?)( at \S+)?$/;
+const addedIn = (d) => {
+  const steps = list(ADDED_STEP.exec(d.decision)?.[1]);
+  return steps.some((step) => /\s/.test(step)) ? [] : steps.filter((b) => BLOCKS.includes(b));
+};
 const addedRow = (d, keeps) => {
   const kept = addedIn(d).filter(keeps);
-  return kept.length ? [{ ...d, decision: d.decision.replace(/^added \S+/, `added ${kept.join(",")}`) }] : [];
+  return kept.length ? [{ ...d, decision: d.decision.replace(ADDED_STEP, (row, steps, at = "") => `added ${kept.join(",")}${at}`) }] : [];
 };
 const addedSteps = (task, decisions) => list(task.route).filter((b) => decisions.some((d) => d.task === task.id && addedIn(d).includes(b)));
 const kindsOf = (task, docs, decisions) => cleanKinds(docs?.only ? addedSteps(task, decisions) : list(task.route));
@@ -4344,7 +4347,8 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         const arena = byDefault && noArena === undefined;
         const task = frame(dir, need(opt.title, "--title"), size, risk, [...list(opt.add), ...(arena ? ["arena"] : [])], tags);
         const at = now(), joined = milestoneDecision(task, "", at, "task add", graph), count = config(env, dir).arena;
-        const decided = [...(opt.add ? [{ at, task: task.id, decision: `added ${opt.add}`, why }] : []),
+        const steps = [...new Set(list(opt.add))];
+        const decided = [...(steps.length ? [{ at, task: task.id, decision: `added ${steps.join(",")}`, why }] : []),
           ...(arena ? [arenaRow(at, task, count)] : []),
           ...(noArena ? [{ at, task: task.id, decision: "no arena", why: noArena }] : []),
           ...waitsDecision(task, "", at, "task add"), ...joined.rows];
