@@ -6987,6 +6987,170 @@ test("T1175 F-T1175-8: the brief's run line binds a helper only to the slot of t
   for (const { run } of kids) assert.match(keptQa(s, run), /has no kept report/, `${run}: a run line of another task binds no slot`);
 });
 
+const headed = (result, sha) => report(result).replace("BRANCH none", `BRANCH claude/t1, head ${sha}`);
+const used = (id, name = "Glob") => [["assistant", [{ type: "tool_use", id, name, input: {} }], { stop_reason: "tool_use" }], ["user", [{ type: "tool_result", tool_use_id: id, content: "ok" }]]];
+function lostStart(s, { run, role, id = `lost-${run}`, by = LEAD.agent_id, name = run, task = "T1", more = {} }) {
+  const main = join(tempDir("sage-lost-start-"), "s1.jsonl"), path = join(dirname(main), `s1/subagents/agent-${id}.jsonl`), agent = { agent_id: id, agent_type: `sage:${role}`, transcript_path: main, cwd: s.dir };
+  const brief = `${firstLine(run, task)}\n${BRIEF}`, write = (records = []) => writeFileSync(path, transcriptOf(id, brief, records));
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path.replace(/jsonl$/, "meta.json"), JSON.stringify({ agentType: agent.agent_type, description: `${name} check`, name, toolUseId: `call-${id}`, spawnDepth: by ? 2 : 1, ...(by && { parentAgentId: by }), ...more }));
+  write();
+  const stop = (text = LOWS) => s.send(ended(id, agent.agent_type, { ...agent, stop_hook_active: false, agent_transcript_path: path, last_assistant_message: text }));
+  return { run, brief, path, agent, write, stop, starts: () => s.send({ ...agent, hook_event_name: "SubagentStart" }), reads: (callId) => s.send(tool("Read", { file_path: join(s.dir, "a.txt") }, { ...agent, tool_use_id: callId })),
+    result: () => s.send(resultOf(`call-${id}`, id, by ? { agent_id: by, agent_type: "sage:lead" } : {}, "completed")) };
+}
+function killedStart(s, { agent, brief }, place, { name, ...actor }) {
+  s.vars.NODE_OPTIONS = cutAt(place);
+  assert.equal(s.send(tool("Agent", { subagent_type: agent.agent_type, prompt: brief, name, description: `${name} check` }, { tool_use_id: `call-${agent.agent_id}`, cwd: s.dir, ...actor })), undefined);
+  delete s.vars.NODE_OPTIONS;
+}
+const tiedTo = (s, { agent }) => slotsOf(s).runOf(agent.agent_id)?.run;
+const chiefAdd = (s, role, ...more) => s.sage("run", "add", "T1", "--role", role, ...more).split(" ")[0];
+const keptBrief = (s, run) => { try { return readFileSync(join(s.sage("logbook"), "briefs", `${run}.md`), "utf8"); } catch { return undefined; } };
+const slotMarks = (s, run) => {
+  const dir = join(s.vars.SAGE_HOOKS_STATE, "slots"), slot = readdirSync(dir).find((name) => existsSync(join(dir, name, `run-${run}`)));
+  return slot && readdirSync(join(dir, slot)).filter((m) => !/^(?:run|call|tool|input|prompt|bound|agent|helper)-/.test(m)).sort();
+};
+
+for (const [who, by] of [["a helper of a lead", LEAD.agent_id], ["a direct agent of the chief", null]]) for (const when of ["at its start event", "at its first tool call"]) test(`T1671: ${who} whose start the hook missed gets its slot ${when}: its report is kept, and its verdict is recorded on the head that it saw`, () => {
+  const { s, recorded, whole } = reviewing(), run = by ? leadAdd(s, "code-reviewer") : chiefAdd(s, "code-reviewer"), helper = lostStart(s, { run, role: "code-reviewer", by }), twin = by ? leadAdd(s, "code-reviewer") : chiefAdd(s, "code-reviewer");
+  const call = tool("Agent", { subagent_type: "sage:code-reviewer", prompt: `${firstLine(twin)}\n${BRIEF}`, name: twin }, { tool_use_id: "seen", cwd: s.dir, ...(by ? LEAD : {}) });
+  assert.equal(s.send(call), undefined);
+  s.send(resultOf("seen", "seen-a", by ? LEAD : {}));
+  if (when === "at its start event") helper.starts();
+  else (helper.write(used("first", "Read")), helper.reads("first"));
+  assert.equal(tiedTo(s, helper), run);
+  assert.equal(keptBrief(s, run), helper.brief, "the brief copy");
+  assert.deepEqual(slotMarks(s, run), slotMarks(s, twin), "the same marks as a start that the hook saw");
+  assert.equal(helper.stop(), undefined);
+  helper.result();
+  assert.deepEqual(recorded(run), whole("review-clean"));
+  assert.equal(slotMarks(s, run), undefined, "its slot is free");
+});
+
+for (const [how, place] of [["the hook missed"], ["was killed before its slot was whole", "/ok"]]) test(`T1671: a lead whose start ${how} gets its slot before its first run add, and then its helper with a missed start, the lead itself and a designer of the chief keep their reports`, () => {
+  const { s, recorded, whole } = reviewing();
+  chiefRunDone(s, "R1");
+  const run = chiefAdd(s, "lead"), lead = lostStart(s, { run, role: "lead", by: null, name: "lead-T1" }), actor = lead.agent;
+  if (place) killedStart(s, lead, place, { name: "lead-T1", cwd: s.dir });
+  const review = leadAdd(s, "code-reviewer", actor), helper = lostStart(s, { run: review, role: "code-reviewer", by: actor.agent_id });
+  assert.deepEqual([slotsOf(s).leadOf(actor.agent_id)?.run, keptBrief(s, run)], [run, lead.brief]);
+  helper.starts();
+  assert.match(lead.stop(report("ready"))?.reason ?? "", new RegExp(`^sage: your helper ${review} still runs`));
+  assert.equal(helper.stop(), undefined);
+  assert.deepEqual(recorded(review), whole("review-clean"));
+  assert.match(waitOut(s), new RegExp(`^${review} stopped .* recorded: .* verdict review-clean, cycle 1$`, "m"));
+  assert.match(denied(s.send(leadSpawn("second", 1, { cwd: s.dir }))) ?? "", /a lead named lead-T1 already holds a slot/);
+  assert.equal(lead.stop(report("ready")), undefined);
+  const design = chiefAdd(s, "designer", "--branch", "claude/t1-design"), designer = lostStart(s, { run: design, role: "designer", by: null });
+  designer.starts();
+  designer.stop(report("done"));
+  assert.deepEqual([run, design].map((id) => readFileSync(join(s.sage("logbook"), "reports", `${id}.md`), "utf8")), [report("ready"), report("done")]);
+});
+
+test("T1671: three helpers whose starts the hook missed at the same time are each tied to their own run", async () => {
+  const { s, recorded } = reviewing(), roles = [["code-reviewer", "review-clean"], ["security-reviewer", "security-clean"], ["qa", "qa-pass"], ["qa", "qa-pass"]];
+  const helpers = roles.map(([role]) => lostStart(s, { run: leadAdd(s, role), role }));
+  await Promise.all(helpers.map(({ agent }) => s.sendAsync({ ...agent, hook_event_name: "SubagentStart" })));
+  assert.deepEqual(helpers.map((helper) => tiedTo(s, helper)), helpers.map(({ run }) => run));
+  helpers.forEach((helper, k) => assert.equal(helper.stop(cleanOf(roles[k][0])), undefined));
+  helpers.forEach(({ run }, k) => assert.deepEqual(recorded(run), ["done", [], [[roles[k][1], s.head()]]], run));
+});
+
+for (const [name, place, by = LEAD.agent_id] of [["for a direct agent of the chief", "/ok", null], ["before its slot has a call", "/scope-"], ["before its slot is whole", "/ok"], ["before the note of its helper", "/started-"], ["before the brief copy", "/briefs"]]) test(`T1671: a start step that was killed ${name} leaves no second slot and no lock, and the helper keeps its brief, its report and its verdict`, () => {
+  const { s, recorded, whole } = reviewing(), run = by ? leadAdd(s, "code-reviewer") : chiefAdd(s, "code-reviewer"), helper = lostStart(s, { run, role: "code-reviewer", by }), before = held(s);
+  killedStart(s, helper, place, by ? { name: run, ...LEAD } : { name: run });
+  assert.deepEqual([held(s), lockFolders(s).length, keptBrief(s, run)], [before + 1, place === "/briefs" ? 0 : 1, undefined], "what the killed step left");
+  helper.starts();
+  assert.deepEqual([held(s), lockFolders(s), tiedTo(s, helper), keptBrief(s, run)], [before + 1, [], run, helper.brief]);
+  assert.equal(helper.stop(), undefined);
+  assert.deepEqual([recorded(run), held(s)], [whole("review-clean"), before]);
+});
+
+const LATE_LINE = "the hook missed its start, so it saw no commit and recorded nothing: the verdict goes on the commit that the report names";
+const LATE_FORMS = [
+  ["after a tool that the hook does not see", (h) => (h.write([...used("glob"), ...used("second", "Read")]), h.reads("second"))],
+  ["when one message holds two calls", (h) => (h.write([["assistant", [{ type: "tool_use", id: "one", name: "Read", input: {} }]], ["assistant", [{ type: "tool_use", id: "two", name: "Glob", input: {} }]]]), h.reads("one"))],
+  ["when the transcript does not show the call yet", (h) => h.reads("not-written-yet")],
+  ["at its stop", (h) => h.write(used("glob"))],
+];
+for (const [name, act] of LATE_FORMS) for (const by of [LEAD.agent_id, null]) test(`T1671: a ${by ? "helper" : "direct agent"} tied ${name} keeps its report and gets no verdict by itself, also when its report names a head; its starter then records it without a new check`, () => {
+  const { s, recorded } = reviewing(), run = by ? leadAdd(s, "code-reviewer") : chiefAdd(s, "code-reviewer"), helper = lostStart(s, { run, role: "code-reviewer", by }), head = s.head(), text = headed("CLEAN", head);
+  act(helper);
+  const said = helper.stop(text)?.systemMessage;
+  assert.deepEqual([recorded(run), JSON.parse(readFileSync(keptReport(s, run), "utf8")).text], [["running", [], []], text]);
+  if (by) assert.equal(waitOut(s), `${run} stopped · code-reviewer · CLEAN · sha none · ${LATE_LINE}\nEnd each of these runs (run done), with its findings and its verdict, then go on.`);
+  assert.equal(said, `sage: ${run}'s report is kept: ${LATE_LINE}. End ${run} (run done), with its findings and its verdict.`);
+  s.sage("run", "done", run, "--status", "done", "--tokens", "1");
+  assert.equal(toolVerdict(s, "review-clean", run), undefined, "the kept report backs the verdict");
+});
+
+const TIES_NOTHING = [
+  ...[["", leadAdd, LEAD.agent_id], [" of the chief", (...args) => chiefAdd(...args), null]].flatMap(([of, add, by]) => [
+    [`names an ended run${of}`, (s) => { const run = add(s, "qa"); s.sage("run", "done", run, "--status", "failed", "--why", "stopped"); return { run, role: "qa", by }; }],
+    [`names a run${of} with another role`, (s) => ({ run: add(s, "code-reviewer"), role: "qa", by })],
+    [`names another task than that of its run${of}`, (s) => ({ run: add(s, "qa"), role: "qa", task: "T2", by })],
+  ]),
+  ["names a run whose agent runs", (s) => ({ run: startHelper(s, "qa"), role: "qa" })],
+  ["names a run whose agent stopped", (s) => { const run = startHelper(s, "implementer", "--branch", "claude/t1"); s.send(ended(`child-${run}`, "sage:implementer", { last_assistant_message: report("done") })); return { run, role: "implementer" }; }],
+  ["names a run of the chief whose agent runs", (s) => ({ run: directRun(s), role: "code-reviewer", by: null })],
+  ["names a run of the chief whose agent stopped", (s) => { const run = directRun(s); s.send(ended(`direct-${run}`, "sage:code-reviewer", { cwd: s.dir, last_assistant_message: "I found nothing." })); return { run, role: "code-reviewer", by: null }; }],
+  ["names a lead run whose lead stopped", (s) => { leadStop(s); return { run: "R1", role: "lead", by: null, name: "lead-T1" }; }],
+  ["names a run that a lead added, for an agent of the main session", (s) => ({ run: leadAdd(s, "qa"), role: "qa", by: null })],
+  ["names a run that the chief added, for an agent of a lead", (s) => ({ run: chiefAdd(s, "qa"), role: "qa" })],
+];
+const directRun = (s) => {
+  const run = chiefAdd(s, "code-reviewer");
+  assert.equal(s.send(spawnAgent("sage:code-reviewer", `${firstLine(run)}\n${BRIEF}`, `direct-${run}`, { cwd: s.dir })), undefined);
+  s.send(resultOf(`direct-${run}`, `direct-${run}`));
+  return run;
+};
+for (const [name, make] of TIES_NOTHING) test(`T1671: a missed start whose brief ${name} ties nothing, and it changes no text of that run`, () => {
+  const { s } = reviewing(), one = make(s), helper = lostStart(s, { ...one, id: "stranger" });
+  const texts = () => ["briefs", "reports", "kept"].map((kind) => { try { return readFileSync(join(s.sage("logbook"), kind, `${one.run}.${kind === "kept" ? "json" : "md"}`), "utf8"); } catch { return undefined; } });
+  const before = [held(s), texts()];
+  helper.starts();
+  helper.write(used("first", "Read"));
+  helper.reads("first");
+  helper.stop(one.role === "qa" ? CLEAN_QA : LOWS);
+  assert.deepEqual([tiedTo(s, helper), held(s), texts()], [undefined, ...before]);
+});
+
+for (const [name, more] of [["is not there", undefined], ["has another shape", { toolUseId: 7 }]]) for (const role of ["qa", "implementer"]) test(`T1671: when the app's file of a helper (${role}) with a missed start ${name}, its report is lost, and the lead's wait says so at once, while another helper runs`, () => {
+  const { s, recorded, whole } = reviewing(), other = startHelper(s, "ux-reviewer"), run = leadAdd(s, role, LEAD, ...(role === "implementer" ? ["--branch", "claude/t1"] : [])), helper = lostStart(s, { run, role, more });
+  if (!more) rmSync(helper.path.replace(/jsonl$/, "meta.json"));
+  helper.starts();
+  const said = helper.stop(role === "qa" ? CLEAN_QA : report("done"))?.systemMessage;
+  assert.equal(said, role === "qa" ? NO_SLOT("qa", run) : undefined);
+  assert.equal(waitOut(s), `${run} stopped · ${role} · no report · sha none · ${said ?? "the hook has no start of its agent, so it kept no report"}\nEnd each of these runs (run done), with its findings and its verdict, then go on.`);
+  assert.deepEqual(slotsOf(s).running(sha256(`${sha256(s.sage("logbook"))}:R1`)), [other]);
+  if (role !== "qa") return;
+  const again = lostStart(s, { run, role, id: "again" });
+  again.starts();
+  assert.deepEqual(slotsOf(s).running(sha256(`${sha256(s.sage("logbook"))}:R1`)), [other, run].sort((a, b) => a.slice(1) - b.slice(1)), "a second agent of the run is live again");
+  again.stop();
+  assert.deepEqual(recorded(run), whole("qa-pass"));
+});
+
+test("T1671: a start that the hook saw reads the agent's transcript once, at its tie, and never the app's file of the agent", () => {
+  const { s, recorded, whole } = reviewing(), run = leadAdd(s, "code-reviewer"), helper = lostStart(s, { run, role: "code-reviewer" }), log = join(s.dir, "opened.txt");
+  s.vars.NODE_OPTIONS = `--import=data:text/javascript,${encodeURIComponent(`import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+for (const name of ["openSync", "readFileSync"]) {
+  const open = fs[name];
+  fs[name] = (...args) => (String(args[0]).includes("/subagents/") && fs.appendFileSync(${JSON.stringify(log)}, "x"), open(...args));
+}
+syncBuiltinESMExports();`)}`;
+  const seen = (step) => { writeFileSync(log, ""); step(); return readFileSync(log, "utf8").length; };
+  assert.deepEqual([
+    () => s.send(tool("Agent", { subagent_type: "sage:code-reviewer", prompt: helper.brief, name: run, description: `${run} check` }, { tool_use_id: `call-${helper.agent.agent_id}`, cwd: s.dir, ...LEAD })),
+    helper.starts, () => helper.reads("first"),
+  ].map(seen), [0, 1, 0]);
+  delete s.vars.NODE_OPTIONS;
+  assert.equal(helper.stop(), undefined);
+  assert.deepEqual(recorded(run), whole("review-clean"));
+});
+
 test("T1212: a lead records checks-fail on its own head and PR, never checks-pass; its checks finding takes fix with no --proof and closes only on a new head", () => {
   const s = leadSession();
   setState(s, "T1", "reviewing");
