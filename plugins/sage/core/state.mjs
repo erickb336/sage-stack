@@ -3513,14 +3513,16 @@ function sageCommand(argv, env) {
   if (cmd === "sandbox") {
     if (pos.length > 1 || (pos.length && pos[0] !== "entries")) refuse("sandbox takes no words, or the word entries. sandbox prints one line for Claude Code and one for Codex: the sandbox state, the folders that a command may write, the network and what is missing. sandbox entries prints the lines to paste for this machine: Claude Code's excludedCommands and denyWrite lists, and Codex's [permissions.sage.filesystem] rows. Both read only and change nothing.");
     if (!sandboxPlaces) refuse("this plugin names no settings files for the sandbox, so sandbox cannot read them. Update the sage plugin.");
-    const { lines: paths, none } = placeLines(sandboxRows(env), env);
-    if (!pos.length) return sandboxStatus({ env, cwd: project, places: sandboxPlaces(env), plugin: sandboxPlugin, lines: paths });
-    const lines = paths.map(showHome(env)), json = (list) => list.map((line) => `  ${JSON.stringify(line)}`).join(",\n");
+    const { linked, ...found } = placeLines(sandboxRows(env), env), { none, unread } = found;
+    if (!pos.length) return sandboxStatus({ env, cwd: project, places: sandboxPlaces(env), plugin: sandboxPlugin, ...found });
+    const lines = found.lines.map(showHome(env)), json = (list) => list.map((line) => `  ${JSON.stringify(line)}`).join(",\n");
     const excluded = !sandboxPlugin ? [] : ["Claude Code, sandbox.excludedCommands:", ...(namesPlugin(sandboxPlugin)
       ? [json(["gh *", `node ${join(sandboxPlugin, "skills/sage/sage.mjs")} *`, `node ${join(sandboxPlugin, "board/cli.mjs")} board *`])]
       : [json(["gh *"]), "", "No line for the state tool and the board start: the path of the plugin's folder has a space or a special character, so no line can name it exactly. With the sandbox on, both then run inside it and cannot write the logbook. For these two lines, install the plugin in a folder with a plain path."]), ""];
     return [...excluded, `Claude Code, sandbox.filesystem (${lines.length} lines):`, `"denyWrite": [\n${json(lines)}\n]`, "", "Codex, [permissions.sage.filesystem]:", ...lines.map((line) => `${JSON.stringify(line)} = "read"`),
-      ...(none.length ? ["", `No line for ${none.join(", ")}: it is the home folder or a folder above it, or a link to one, so a line would close the whole home folder. A command may change this place when the sandbox lets it write there. Point the link or the setting at a folder of its own, then run sage sandbox entries again.`] : [])].join("\n");
+      ...(linked ? ["", `From links inside a protected folder: the last ${linked === 1 ? "line" : `${linked} lines`}. This also closes the real files that the links lead to, so in a session in their folder, edit them by hand or outside the sandbox.`] : []),
+      ...(unread.length ? ["", `Not read: ${unread.map(showHome(env)).join(", ")}. A link there can need a line that is not in this list. Run sage sandbox entries outside the sandbox.`] : []),
+      ...(none.length ? ["", `No line for ${none.map(([label]) => label).join(", ")}: it is the home folder or a folder above it, or a link to one, so a line would close the whole home folder. A command may change this place when the sandbox lets it write there. Point the link or the setting at a folder of its own, then run sage sandbox entries again.`] : [])].join("\n");
   }
   if (cmd === "misses") {
     if (pos.length) refuse("misses takes no words. It counts, by reason, the messages to the owner that the message check caught, from the hook folders of each sage root. It reads only the reason names and changes nothing.");
