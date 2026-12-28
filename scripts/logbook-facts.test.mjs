@@ -141,7 +141,8 @@ test("T1124 R11: a merged task keeps its PR's \"What changes for users\" part fr
   w.body(8, "The part went away after the move to verified.");
   assert.match(w.ok("task", "T2", "set", "state=merged"), / · PR 8 has no "What changes for users" part \(at most 64 KiB\), so the board has no text for this change/);
   assert.equal(keptUsersText(w.logbook, "T2"), null);
-  assert.deepEqual(w.ghCalls(), ["7", "8", "7", "8"].map((pr) => `pr view ${pr} --repo example/sample --json body`), "one gh call at verified and one at the merge, with the repository named");
+  const body = (pr) => `pr view ${pr} --repo example/sample --json body`, merge = (pr) => `api repos/example/sample/pulls/${pr}`;
+  assert.deepEqual(w.ghCalls().map((call) => call.split(" --jq ")[0]), [body(7), body(8), merge(7), body(7), merge(8), body(8)], "one read of the text at verified, and one of the merge and one of the text at the merge, with the repository named");
   assert.equal(keptUsersText(w.logbook, "../T1"), null, "a task id that is not one reads nothing");
 });
 

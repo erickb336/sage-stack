@@ -306,7 +306,7 @@ else if (path.includes("/pulls?state=closed")) console.log("[]");
 else if (path.includes("/commits/")) console.log(JSON.stringify({ date: "2020-01-01T00:00:00Z", author: "sample-writer", committer: "sample-writer" }));
 else console.log(${JSON.stringify(JSON.stringify({ base: "main", main: "main", changed: 1, ref: "sage/t1", state: "closed", merged: "2099-01-01T10:00:00Z", by: "sample-owner", commit: "c".repeat(40), ...view }))});
 `, { mode: 0o755 });
-  w.env.PATH = `${bin}:${w.env.PATH}`;
+  Object.assign(w.env, { PATH: `${bin}:${w.env.PATH}`, SAGE_GH_READ_MS: "60000" });
   w.git("remote", "add", "origin", "https://github.com/example/sample.git");
 }
 const secure = (as, id, head) => {
@@ -392,7 +392,7 @@ test("T1673: a step that the chief added still holds a docs-only head after an a
   w.ok("task", "T1", "set", "add=security-review", "--why", "the page shows a token");
   mkdirSync(bin);
   writeFileSync(join(bin, "gh"), `#!${process.execPath}\nconsole.log(JSON.stringify({ headRefName: "sage/t1", isCrossRepository: false }));\n`, { mode: 0o755 });
-  const env = { ...w.env, SAGE_HOME: join(w.dir, "other"), PATH: `${bin}:${w.env.PATH}` }, source = w.cli("logbook");
+  const env = { ...w.env, SAGE_HOME: join(w.dir, "other"), PATH: `${bin}:${w.env.PATH}`, SAGE_GH_READ_MS: "60000" }, source = w.cli("logbook");
   const cli = (...args) => { const r = spawnSync(process.execPath, [TOOL, ...args, "--project", w.project], { encoding: "utf8", env, timeout: 60_000 }); if (r.status) throw Error(r.stderr); return r.stdout.trim(); };
   const as = (...args) => cli(...backed(args, { cli, keep: (fields) => keepReport(w.project, fields, env) }));
   const file = join(source, "decisions.tsv"), rows = readFileSync(file, "utf8");
