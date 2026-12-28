@@ -72,6 +72,8 @@ test("row 7: with autopilot off, the merge is one question with a live, a quiet 
 
 test("row 8: with autopilot on, nobody asks for the merge; a quiet chat is named, and a stopped chief takes the task into its problem", () => {
   assert.deepEqual(says(one("T1", checked())), ["merges", "Ready to merge", "gd", "Merges by itself", 0, 0]);
+  const blind = one("T1", checked(), { landing: null });
+  assert.deepEqual([blind.tag, blind.tone, blind.text, blind.says], [null, "gd", "Merges by itself", "not checked by the board. It merges by itself"], "a check that the board cannot run is not ready to merge");
   assert.deepEqual(says(one("T1", { ...checked(), chiefs: { C1: quiet() } })), ["merges", "Ready to merge", "gd", "Merges by itself, its chat is quiet", 0, 0]);
   assert.deepEqual(says(one("T1", { ...checked(), chiefs: { C1: ended() } })), ["left", "Stopped", "rd", "chief stopped 08:00", 0, 1]);
 });
@@ -159,4 +161,17 @@ test("the projects are in one order: questions, problems, work that moves, the r
   const project = (name, rest) => ({ ...book({ ...rest, key: `shared/${name}-abc123`, name: `${name}-abc123` }), displayName: name, checkout: `/sample/${name}` });
   const { page } = board([project("a-rest", { tasks: [] }), project("b-moves", { tasks: [task("T1", "building")], runs: [run("R1", "T1")] }), project("c-stops", { tasks: [task("T1", "building")], chiefs: { C1: ended() } }), project("d-asks", { tasks: [task("T1", "building")], gates: [gate("G1", "T1")] })]);
   assert.deepEqual(page.projects.map(({ name }) => name), ["d-asks", "c-stops", "b-moves", "a-rest"]);
+});
+
+test("failed checks or a failed test are the live chief's, and a problem with a chief that is quiet or that the board cannot see", () => {
+  for (const kind of ["checks-fail", "qa-fail"]) {
+    const { ledger } = verified("T1"), rest = { tasks: [task("T1", "reviewing", { pr: "30" })], ledger: ledger.map(row => row.kind === kind.replace("fail", "pass") ? { ...row, kind } : row) };
+    assert.deepEqual([live(), quiet(), null].map(record => one("T1", { ...rest, chiefs: { C1: record } }).task.act.case), ["idle", "stuck", "stuck"], kind);
+  }
+});
+
+test("the due time of an open question shows with the question, and never after the answer", () => {
+  const read = answer => one("T1", { tasks: [task("T1", "building")], gates: [gate("G1", "T1", { answer })], dues: { G1: "20:00 today" } });
+  assert.deepEqual(read("").page.questions.map(({ need }) => need.due), ["20:00 today"]);
+  assert.deepEqual(read("yes").page.questions, []);
 });

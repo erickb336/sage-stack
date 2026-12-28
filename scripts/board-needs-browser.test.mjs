@@ -6,13 +6,13 @@ import { test } from "node:test";
 import { NOW_STATES, PICK } from "./fixtures/board-now.mjs";
 import { measureContrast } from "./fixtures/contrast.mjs";
 import { editTable } from "./fixtures/logbook-edit.mjs";
-import { board, hashOf, nextFrame, open, openPaired } from "./fixtures/now-page.mjs";
+import { board, doubleClickTime, hashOf, nextFrame, open, openPaired } from "./fixtures/now-page.mjs";
 
 const SHOP = "sample-shop-5a0b1c", NOTES = "sample-notes-6b1c2d", MAPS = "sample-maps-7c2d3e", ALL = [SHOP, NOTES, MAPS], key = (project, id) => `shared/${project}/${id}`, q = encodeURIComponent;
 const LISTS = "Can a viewer copy a shared list into their own lists?", CRASH = "Send crash reports on their own, or ask each time?", DESIGN = "Approve the design of Start page?";
 const ask = page => page.locator("#ask"), list = page => page.locator(".qlist"), side = page => page.locator(".side"), hero = page => page.locator("[data-part=needs]");
 const shows = (page, text) => ask(page).locator(".q", { hasText: text }).waitFor();
-const ready = page => page.locator("#ask button[data-key]:enabled").first().waitFor();
+const ready = async page => { await page.locator("#ask button[data-key]:enabled").first().waitFor(); await doubleClickTime(page); };
 const focus = page => page.evaluate(() => document.activeElement.id || document.activeElement.getAttribute("aria-label") || document.activeElement.textContent);
 const groups = page => list(page).evaluate(place => [...place.querySelectorAll("h2")].map(head => [head.textContent, ...[...head.nextElementSibling.querySelectorAll("b")].map(item => item.textContent)]));
 const answerOf = (f, project, id) => { let answer; editTable(join(f.logbooks, project), "gates", rows => { answer = rows.find(row => row.id === id).answered; return rows; }); return answer ? JSON.parse(answer).answer : null; };
@@ -49,6 +49,7 @@ async function toTheDesign(page) {
   await page.keyboard.press("2");
   await shows(page, DESIGN);
   await ready(page);
+  await doubleClickTime(page);
 }
 
 test("T1639 Needs you: every open question in the order of Now, the chief's pick first with what each answer leads to and costs, what waits for it, and what to look at", async t => {
@@ -154,6 +155,7 @@ test("T1639, F-T1639-6, -7, -8: an answer is on its way until the server has it,
   await page.goto(`${f.origin}/app/${task}`);
   await side(page).locator(".askq", { hasText: LISTS }).waitFor();
   assert.deepEqual([await said(side(page)), await side(page).getByText(/Your answer is/).count()], [["On its way: approve for Sharing Undo"], 0], "the panel of the task has one more question, so its top line does not speak of an answer");
+  await doubleClickTime(page);
   await side(page).getByRole("button", { name: PICK }).click();
   await side(page).getByText("Your answer is on its way.").waitFor();
   assert.equal(await side(page).getByText(/is sent/).count(), 0, "not sent before the server has it");
@@ -184,10 +186,12 @@ test("T1639 what happened to an answer: refused and lost come back with Try agai
   await shows(page, LISTS);
   assert.equal(await focus(page), "ask");
   reply = route => route.abort();
+  await doubleClickTime(page);
   await ask(page).getByRole("button", { name: "Try again" }).click();
   await ask(page).getByRole("alert").filter({ hasText: /^Maybe not sent: No\. The board could not reach your Mac\./ }).waitFor();
   assert.equal(answerOf(f, SHOP, "G1"), null);
   reply = route => route.continue();
+  await doubleClickTime(page);
   await ask(page).getByRole("button", { name: "Try again" }).click();
   await list(page).getByText("Sent: No for Shared lists").waitFor();
   assert.equal(answerOf(f, SHOP, "G1"), "No");
@@ -252,21 +256,25 @@ test("F-T1639-2, -3, -4: with a filter, Needs you opens and keeps the questions 
   assert.equal(await chosen(), NOTES);
 });
 
-test("T1639 a new question takes no click and no key for 0.5 s", async t => {
-  const f = await board(t, "question"), page = await openPaired(t, f, ALL, "#needs");
+test("T1648: a new question takes its first answer at once; after an answer, a second click or key within 0.5 s answers nothing", async t => {
+  const f = await board(t, "question"), page = await openPaired(t, f, ALL, "#needs"), choices = ask(page).locator("button[data-key]:enabled");
   await ready(page);
   await page.clock.install({ time: f.now });
   await page.clock.pauseAt(new Date(f.now.getTime() + 60_000));
   await page.keyboard.press("1");
   await shows(page, CRASH);
+  assert.equal(await choices.count(), 2, "the buttons of the next question look ready");
   await page.clock.runFor(400);
   await page.keyboard.press("1");
-  assert.equal(await ask(page).locator("button[data-key]:enabled").count(), 0);
-  await page.clock.resume();
-  await ready(page);
-  await page.keyboard.press("1");
+  await choices.first().click();
+  await nextFrame(page);
+  await shows(page, CRASH);
+  await page.clock.runFor(200);
+  await choices.first().click();
   await shows(page, DESIGN);
-  assert.equal(answerOf(f, MAPS, "G1"), null);
+  await page.clock.resume();
+  await list(page).getByText("Sent: Ask each time for Crash reports").waitFor();
+  assert.deepEqual([answerOf(f, SHOP, "G1"), answerOf(f, NOTES, "G1"), answerOf(f, MAPS, "G1")], [PICK, "Ask each time", null]);
 });
 
 test("T1639 jump box: from each page one key finds a task by its number, its pull request or a part of its name, a milestone and an agent at work; Esc brings the focus back", async t => {
@@ -424,6 +432,7 @@ test("F-T1639-9: while a file is open, a late refusal does not close it or chang
   await toTheDesign(page);
   await ask(page).getByRole("link", { name: "Open the design" }).click();
   await openFile(page).locator("button[data-key]:enabled").first().waitFor();
+  await doubleClickTime(page);
   release();
   await anAlert(page);
   assert.deepEqual(await openFile(page).locator(".askq").allTextContents(), [DESIGN]);
@@ -622,6 +631,7 @@ test("F-T1646-41: a refused answer to a design says so on Now and in the open ta
   await page.goto(`${f.origin}/app/#work?open=${q(key(MAPS, "T1"))}`);
   await panel.getByRole("link", { name: "Open the design to answer" }).waitFor();
   await once(panel);
+  await doubleClickTime(page);
   await panel.getByRole("button", { name: "Try again" }).click();
   await panel.getByText("Sent: Approve with your words: bigger map").waitFor();
   assert.deepEqual([posts.length, posts[1], await panel.getByRole("alert").count()], [2, posts[0], 0], "the same answer goes again");

@@ -72,7 +72,7 @@ export const NEEDS = {
   __proto__: null,
   gate: { rung: "question" },
   design: { rung: "question" },
-  merge: { rung: "question", next: "Merge it in the chief's chat. The chief runs the merge check first.", say: task => `Merge ${task} into main?` },
+  merge: { rung: "question", next: "Merge it in the chief's chat. The chief runs the merge check first.", say: (task, need) => `Merge ${task} into main?${need.unchecked ? " The board has not checked it." : ""}` },
   move: { rung: "question" },
   lost: { rung: "problem", say: () => "The approval of a milestone is lost.", request: lostRow }, stuck: { rung: "problem", next: IN_CHAT },
   missing: { rung: "problem", say: () => "A milestone is missing from the logbook.", request: lostRow }, orphan: { rung: "problem", say: () => "A task is missing from the logbook.", request: lostRow },
@@ -219,11 +219,12 @@ const why = ({ act: { chief } }, { at, name }) => chief === "none" ? "because no
 const stoppedIn = (task, facts) => `stopped in ${stepOf(task)}${facts.at ? ` at ${facts.at}` : ""}, ${why(task, facts)}`;
 const YOURS = ["Needs you", "am"], waitsForYou = () => "waits for you";
 const byItself = ({ act: { chief } }) => chief === "quiet" ? "Merges by itself, its chat is quiet" : "Merges by itself";
+const checkedFirst = task => task.mergeCheck?.ok ? "ready to merge" : "not checked by the board";
 const CASES = {
   __proto__: null,
   asked: { tag: YOURS, row: waitsForYou, says: () => "waits for your answer" },
-  merge: { tag: YOURS, row: waitsForYou, says: () => "ready to merge. Autopilot is off, so the merge waits for you" },
-  unsure: { tag: YOURS, row: waitsForYou, says: () => "ready to merge. The board cannot tell if autopilot is on, so the merge waits for you" },
+  merge: { tag: YOURS, row: waitsForYou, says: task => `${checkedFirst(task)}. Autopilot is off, so the merge waits for you` },
+  unsure: { tag: YOURS, row: waitsForYou, says: task => `${checkedFirst(task)}. The board cannot tell if autopilot is on, so the merge waits for you` },
   odd: { tag: ["A problem", "rd"], row: () => "state not known" },
   held: { tag: ["On hold", ""], row: ({ act }) => yourWords(act), says: ({ act }) => heldWords(act) },
   never: { tag: ["Cannot start", "rd"], row: task => task.waits },
@@ -233,7 +234,7 @@ const CASES = {
   stuck: { tag: ["Stopped", "rd"], row: ({ act }) => act.chief === "quiet" ? "its chief is quiet" : "the board cannot tell if its chief works", says: stoppedIn },
   refused: { tag: ["A problem to fix", ""], row: () => "the merge check refused it", says: () => "the merge check refused it, so the chief repairs it" },
   review: { tag: ["Waits for review", ""], row: () => "a teammate approves it on GitHub" },
-  merges: { tag: ["Ready to merge", "gd"], row: byItself, says: task => `ready to merge. ${byItself(task).replace("Merges", "It merges").replace(", its", ", but its")}` },
+  merges: { tag: ["Ready to merge", "gd"], row: byItself, says: task => `${checkedFirst(task)}. ${byItself(task).replace("Merges", "It merges").replace(", its", ", but its")}` },
   checks: { tag: ["Checks run", ""], row: () => "the board reads the merge check", says: () => "the checks before the merge run" },
 };
 const STOPPED = ["left", "stuck"];
@@ -243,14 +244,14 @@ export const caseRow = (task, facts) => caseOf(task).row?.(task, facts) ?? null;
 export const caseSays = (task, facts) => hasStopped(task.act) && caseOf(task).says?.(task, facts) || task.says;
 export function cardTag(task) {
   const more = doesMore(task);
-  return caseOf(task).tag ?? [more ? cap(more) : null, ""];
+  return task.act?.case === "merges" && task.merge ? [null, "gd"] : caseOf(task).tag ?? [more ? cap(more) : null, ""];
 }
 export const goOnRequest = ({ project, task, quiet }) => `No agent works on task ${task.id} "${task.name}" in ${project}.${quiet ? ` The ${quiet.replace("activity", "activity was")}.` : ""} Go on with it, or tell me what stops it.`;
 export const START_PHRASE = "sage mode";
 const verb = (count, one, many) => count === 1 ? one : many;
 export const isDesign = need => need.design || need.kind === "design";
 export function questionText(need, task) {
-  return !task ? need.question : isDesign(need) ? `Approve the design of ${task}?` : needRow(need).say?.(task) ?? need.question;
+  return !task ? need.question : isDesign(need) ? `Approve the design of ${task}?` : needRow(need).say?.(task, need) ?? need.question;
 }
 const askOf = ({ need, name, task }) => {
   const text = questionText(need, task);

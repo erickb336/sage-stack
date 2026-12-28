@@ -11,7 +11,7 @@ import { largeFolder } from "./fixtures/board-large.mjs";
 import { PICK } from "./fixtures/board-now.mjs";
 import { measureContrast } from "./fixtures/contrast.mjs";
 import { editTable } from "./fixtures/logbook-edit.mjs";
-import { DAMAGED, OVER_LIMIT, board, hashOf, nextFrame, open, openPaired, repainted } from "./fixtures/now-page.mjs";
+import { DAMAGED, OVER_LIMIT, board, hashOf, minutesLater, nextFrame, open, openPaired, repainted } from "./fixtures/now-page.mjs";
 
 const SHOP = "sample-shop-5a0b1c", NOTES = "sample-notes-6b1c2d", MAPS = "sample-maps-7c2d3e", key = (project, id) => `shared/${project}/${id}`, q = encodeURIComponent;
 const hero = page => page.locator("[data-part=needs]"), rowsOf = page => page.locator("[data-part=work] .trow");
@@ -39,20 +39,20 @@ test("T1631 states: calm, no agent at work, a stopped agent, an unread logbook, 
   assert.match(await hero(calm).innerText(), /Nothing needs you\.\s+\d tasks move on their own\./);
   assert.equal(await calm.locator(".nav .ct").count(), 0);
   const still = await page("still");
-  assert.match(await hero(still).innerText(), /But nothing moves: no agent works on your 11 started tasks\.\s+Copy a request for the chief/);
+  assert.match(await hero(still).innerText(), /^Nothing moves\.\s+No agent works on your 11 started tasks, and no question waits for you\.\s+Paste the request in the chat of each chief\.\s+Copy the request\s+See the 11 tasks/);
   assert.equal(await still.locator(".counts .big").textContent(), "0");
   const stopped = await page("stopped");
-  assert.equal(await hero(stopped).locator(".q").textContent(), "Sample maps: Slow uploads stopped.");
-  assert.match(await hero(stopped).innerText(), /Its agent failed at \d\d:\d\d, and nobody has started it again\.\s+Copy a request for the chief\s+Open the task/);
-  assert.match((await lines(rowsOf(stopped)))[0], /^Slow uploads \| stopped \d\d:\d\d/);
+  assert.equal(await hero(stopped).locator(".q").textContent(), "Slow uploads in Sample maps stands still.");
+  assert.match(await hero(stopped).innerText(), /The chief is quiet, so nobody may see it\. 1 task waits: Slow uploads\.\s+Paste the request in the chief's chat\..*\s+Copy the request\s+See the task/);
+  assert.match((await lines(rowsOf(stopped)))[0], /^Slow uploads \| its chief is quiet/);
   assert.equal(await stopped.locator(".nav .ct.bad").textContent(), "1 problem");
   const damaged = await page("damaged");
-  assert.match(await damaged.locator(".banner").innerText(), /^The board cannot read all of Sample notes\. This page leaves out its agents\.\s+Copy a request for the chief$/);
+  assert.match(await damaged.locator(".banner").innerText(), /^The board cannot read all of Sample notes\. This page leaves out its agents\.\s+Copy the request$/);
   assert.equal(await hero(damaged).locator(".q").textContent(), "Nothing that the board can read needs you.");
   assert.deepEqual((await lines(rowsOf(damaged).filter({ hasText: "Crash reports" }))), ["Crash reports | agents not known | , now in Build."]);
   assert.equal(await damaged.getByText(/cannot (?:read|say|see)/).count(), 1, "F-T1631-17: the page says it once");
   assert.equal(await damaged.locator(".nav .ct").count(), 0);
-  assert.equal((await lines(damaged.locator("[data-part=projects] li")))[1], "Sample notes | 1 done today | a problem", "the board does not count tasks with no agent when it cannot read the agents");
+  assert.equal((await lines(damaged.locator("[data-part=projects] li")))[0], "Sample notes | 1 done today | a problem", "the board does not count tasks with no agent when it cannot read the agents");
   const first = await page("first");
   assert.equal(await first.locator("[data-part=start] .q").textContent(), "No project yet. Start one in a chat.");
   assert.deepEqual([await first.locator("[data-part=start] code").textContent(), await first.locator(".ex").count(), await first.locator(".scope").count()], ["sage mode", 2, 0]);
@@ -65,7 +65,7 @@ test("T1631 states: calm, no agent at work, a stopped agent, an unread logbook, 
 const ASK = { question: "Can a viewer copy a shared list?", options: "Yes|No", recommendation: "Yes" }, SENT = { ...ASK, answered: JSON.stringify({ via: "board", at: new Date().toISOString(), answer: "Yes" }) };
 const alpha = { name: "Alpha", state: "building", agents: ["lead", "implementer"] }, beta = { name: "Beta", state: "building", last: 5 }, idle = { ...beta, name: "Alpha" };
 const shopAnd = (tasks, more) => [{ id: SHOP, name: "Sample shop", tasks, ...more }, { id: NOTES, name: "Sample notes", tasks: [{ name: "Search filters", state: "building", agents: ["implementer"] }] }];
-const MOVES = n => `Nothing needs you. | ${n} task${n === 1 ? " moves on its" : "s move on their"} own.`, STILL = n => `Nothing needs you. | But nothing moves: no agent works on your ${n} started task${n === 1 ? "" : "s"}.`;
+const MOVES = n => `Nothing needs you. | ${n} task${n === 1 ? " moves on its" : "s move on their"} own.`, STILL = n => `Nothing moves. | No agent works on your ${n} started task${n === 1 ? "" : "s"}, and no question waits for you.`;
 const TRUTH = [
   ["an agent at work, and a task with none", [alpha, beta], [1, 1], MOVES(1)],
   ["no agent on each task", [idle, beta], [0, 2], STILL(2)],
@@ -75,7 +75,7 @@ const TRUTH = [
   ["an answer that waits for the chief, while agents work", [{ ...alpha, asks: SENT, asked: 1 }, beta], [1, 1], MOVES(1)],
   ["an answer that waits for the chief, and no agent", [{ name: "Alpha", state: "awaiting-you", asks: SENT, asked: 1 }], [0, 1], STILL(1)],
   ["a merged task with a question", [{ name: "Alpha", state: "merged", last: 1, asks: ASK, asked: 0.5 }, beta], [0, 1, 1], ASK.question],
-  ["a stopped agent", [{ ...idle, failed: 0.4 }, beta], [0, 2], "Sample shop: Alpha stopped.", { chief: "quiet" }],
+  ["a stopped agent", [{ ...idle, failed: 0.4 }, beta], [0, 2], "Alpha in Sample shop stands still.", { chief: "quiet" }],
   ["a new agent in place of a stopped one", [{ ...alpha, failed: 0.4 }, beta], [1, 1], MOVES(1), { chief: "quiet" }],
   ["on hold, with an agent and with none", [{ ...alpha, state: "held" }, { ...beta, state: "held" }], [1, 1], MOVES(1)],
   ["agents that the board cannot read", [{ ...alpha, asks: SENT, asked: 1 }, beta], null, "Nothing that the board can read needs you.", { damaged: true }],
@@ -86,20 +86,20 @@ test("F-T1631-56, F-T1631-63: for each mix of started tasks, the counts, the sen
     const card = async () => (await hero(page).locator("p").allInnerTexts()).join(" | "), counts = async () => (await lines(page.locator("[data-part=work] .counts > div"))).filter(line => /moving|No agent/.test(line));
     const counted = (n, none) => [`Tasks moving | ${count ? n : n ? `${n}+` : "?"}`, ...none ? [`No agent | ${none}`] : []];
     await hero(page).waitFor();
-    assert.ok((await card()).startsWith(says.replace("Sample shop: ", "")), `${mix}: ${await card()}`);
+    assert.ok((await card()).startsWith(says), `${mix}: ${await card()}`);
     assert.deepEqual(await counts(), counted(moving, still), mix);
     const row = (await lines(page.locator(`[data-part=projects] [data-project="${SHOP}"]`)))[0];
     assert.ok(row.startsWith(`Sample shop | ${[moving && `${moving} moving`, still && `${still} with no agent`, `${done} done today`].filter(Boolean).join(", ")}`), `${mix}: ${row}`);
-    const request = hero(page).getByRole("button", { name: "Copy a request for the chief" });
-    if (says.includes("nothing moves")) {
+    const request = hero(page).getByRole("button", { name: "Copy the request" });
+    if (says.startsWith("Nothing moves.")) {
       await page.evaluate(() => { navigator.clipboard.writeText = async text => { window.copied = text; }; });
       await request.click();
       assert.equal(await page.evaluate(() => window.copied), "No agent works on the started tasks. Go on with them, or tell me what stops them.", mix);
-    } else if (!says.includes("stopped")) assert.equal(await request.count(), 0, mix);
+    } else if (!says.includes("stands still")) assert.equal(await request.count(), 0, mix);
     await page.locator(".scope [data-project=all]").click();
     await page.locator('.scope [data-project=all][aria-current]').waitFor();
     assert.deepEqual(await counts(), counted(moving + 1, still), `${mix}, all projects`);
-    if (count && says.startsWith("Nothing needs you.")) {
+    if (count && says.startsWith("Nothing ")) {
       assert.ok((await card()).startsWith(MOVES(moving + 1)), `${mix}, all projects: ${await card()}`);
       const chat = headlineText(buildBoardModel(readBoardSources([{ id: "shared", path: f.logbooks, label: "Shared" }], { now: f.now.getTime() }), { now: f.now.toISOString() }));
       assert.equal(chat, `All is well: ${moving ? `Nothing needs you. ${agents + 1} agents work on ${moving + 1} tasks in 2 projects.` : "Sample notes: 1 agent works on Search filters. Nothing needs you."}`, mix);
@@ -338,7 +338,7 @@ test("F-T1631-14: with all projects, each row of Work names its project", async 
   }
 });
 
-test("F-T1631-19: a new question looks off while it takes no answer yet", async t => {
+test("F-T1631-19, T1648: the next question looks ready as soon as it shows", async t => {
   const f = await board(t, "question"), page = await open(t, f, { hash: `#pair=${startLink(f.stateDir)}` });
   await page.route("**/api/answer", route => route.fulfill({ status: 200, contentType: "application/json", body: '{"ok":true,"text":"Sent"}' }));
   await page.getByRole("button", { name: "Close" }).click();
@@ -349,7 +349,7 @@ test("F-T1631-19: a new question looks off while it takes no answer yet", async 
     while (buttons()[0].textContent === first) await new Promise(requestAnimationFrame);
     return buttons().map(button => [button.disabled, Number(getComputedStyle(button).opacity)]);
   });
-  assert.deepEqual(looks, [[true, .42], [true, .42]]);
+  assert.deepEqual(looks, [[false, 1], [false, 1]]);
 });
 
 test("T1126 S14: on a phone the question and all its answers show on the first screen, above the bar", async t => {
@@ -409,9 +409,13 @@ test("T1631 lost link: the page keeps its last read, says its time, and never sa
   const f = await board(t, "question"), page = await open(t, f);
   await hero(page).waitFor();
   await f.server.close();
-  await page.locator(".banner", { hasText: "The board lost its link to this Mac's server." }).waitFor();
-  assert.match(await page.locator("header .live").textContent(), /^not updated since \d\d:\d\d$/);
+  await page.locator(".banner", { hasText: "The board is not running." }).waitFor();
+  assert.match(await page.locator("header .live").textContent(), /^not running$/);
+  assert.match(await page.locator(".banner").innerText(), /You see it as it was at \d\d:\d\d\. To start it, type show board in a chief's chat\. Answers wait until then\./);
   assert.equal(await rowsOf(page).count(), 8);
+  const widths = () => page.locator("[data-part=work] .tk i").evaluateAll(all => all.map(bar => bar.getBoundingClientRect().width)), before = await widths();
+  await minutesLater(page, f.now, 60);
+  assert.deepEqual([before.length > 0, await widths()], [true, before], "no bar grows while the board is not running");
 });
 
 test("T1631: an answered question of a project shows on Now of that project only", async t => {

@@ -49,7 +49,7 @@ test("T1644: each open state, with an agent, with no agent and with a question: 
 
 test("T1644: with autopilot off, the merge waits for you, and the question says that the merge check did not run", t => {
   const merge = cardOf(t, { name: "Alpha", state: "verified" });
-  assert.deepEqual([merge.tag, questionText(merge.question.need, merge.question.task)], ["Needs you", "Merge Alpha into main?"]);
+  assert.deepEqual([merge.tag, questionText(merge.question.need, merge.question.task)], ["Needs you", "Merge Alpha into main? The board has not checked it."]);
   assert.match(merge.question.need.question, /^Autopilot is off, so the merge waits for you\. The merge check is not checked/);
 });
 

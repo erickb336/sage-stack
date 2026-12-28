@@ -123,25 +123,25 @@ test("a shared project shows once, named from its bindings.tsv row, with its old
 
 test("F-T1182-3: a left-over offer of an older sage shows no offer cell and no accept text: accept is gone, and the next pick-up ends the offer", t => {
   const model = modelOf(world(t).sources), text = renderBoardText(model);
-  assert.ok(["T321", "T323"].every(id => card(model, id).offer === undefined), "the tasks keep their offer in the logbook, but the card has no offer cell");
+  assert.ok(["T321", "T323"].every(id => card(model, id).offer === null), "the tasks keep their offer in the logbook, but the card has none");
   assert.doesNotMatch(text, /accept|Offered to|⇄/);
   assert.doesNotMatch(renderTaskText(card(model, "T321")), /accept|Offered to|⇄/, "the chat lookup of one task");
   assert.doesNotMatch(JSON.stringify(boardOverview(model)), /accepts|can accept|Offered to/, "the board in the browser");
 });
 
-test("Needs you: an open takeover gate of an older sage says that its answer moves nothing, and how to move the task, and a stale run of the owning chief says that the chief may have stopped (G103 default)", t => {
+test("Needs you: an open takeover gate of an older sage says that its answer moves nothing, and how to move the task, and a silent run of a chief that the board cannot see is a problem (G103 default)", t => {
   const model = modelOf(world(t).sources);
-  const replace = card(model, "T320").reasons, unknown = card(model, "T319").reasons;
+  const replace = card(model, "T320").reasons;
   assert.deepEqual(replace.map(reason => reason.text), ["An older sage asked to move this task to another chief. An answer only closes the question and moves nothing. To move the task, tell any chat to take it."]);
   assert.deepEqual(replace.map(reason => [reason.recommendation, reason.options]), [[null, ["approve", "decline"]]]);
-  assert.deepEqual(unknown.map(reason => [reason.kind, reason.text, reason.recommendation]), [["chief-unknown", "The owning chief, Codex · C2, may have stopped: R412 shows no change for over 24 h.", "if its session stopped and you did not ask to wait, a free session may take the task: sage pickup. To move it now, tell any chat to take it."]]);
+  assert.deepEqual([card(model, "T319").act, card(model, "T319").reasons], [{ case: "stuck", who: "chief" }, []], "a silent agent whose chief the board cannot see is a problem, not a question");
   assert.deepEqual(card(model, "T326").reasons, []);
   const lantern = model.projects.find(project => project.name === "lantern");
-  assert.deepEqual(model.needsOwner.filter(item => item.group === lantern.key).map(item => item.id).sort(), ["T319", "T320"]);
-  assert.equal(lantern.needsOwner, 2);
+  assert.deepEqual(model.needsOwner.filter(item => item.group === lantern.key).map(item => item.id), ["T320"]);
+  assert.equal(lantern.needsOwner, 1);
   const text = renderBoardText(model);
   assert.match(text, /\. An older sage asked to move this task to another chief\. An answer only closes the question and moves nothing\. To move the task, tell any chat to take it\.\n  Options: 1 approve · 2 decline\.\n(?!  Recommended)/);
-  assert.match(text, /[.…] The owning chief, Codex · C2, may have stopped: its run shows no change for over 24 h\.\n/);
+  assert.match(text, /- ! Make search easier to…: stopped in Plan, and the board cannot tell if its chief works/);
   assert.match(text.split("\n").at(-1), /^Ref: .*\bshared\/lantern-4be1a2\/G7\b/);
 });
 
@@ -333,7 +333,7 @@ test("F-T624-12: a milestone that moved with its open task leaves the old logboo
   }, LEGACY, { cols: { tasks: `${LEGACY.tasks} milestone moved` }, files: { "checkout.txt": `${w.checkout}\n`, "moved.json": "{}\n" } });
   const model = modelOf(w.sources), lantern = model.projects.find(project => project.name === "lantern");
   assert.deepEqual(model.milestoneNeeds.filter(need => need.group === lantern.key), []);
-  assert.equal(lantern.needsOwner, 2, "the two shared tasks only");
+  assert.equal(lantern.needsOwner, 1, "the shared question only");
   assert.deepEqual(model.milestones.filter(milestone => milestone.group === lantern.key).map(milestone => [milestone.key, milestone.state]), [[`claude/${FOLDER}/M2`, "done"]]);
   assert.equal(card(model, "T4").milestone, null, "a finished task of the moved milestone shows with no milestone");
   assert.doesNotMatch(renderBoardText(model), /M1|M3|is stuck/);

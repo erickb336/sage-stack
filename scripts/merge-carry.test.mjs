@@ -176,15 +176,15 @@ test("f: both boards agree with the merge check on a head whose cycles carry, an
   const card = () => buildBoardModel(readBoardSources(sources), { landing: landingRule(sources) }).tasks.find((c) => c.id === "T1").mergeCheck;
   assert.deepEqual(card(), { ok: true, text: `The merge check passes on ${h2.slice(0, 7)}. The board does not check the PR's head branch.` }, "the rich board");
   const board = w.cli("board", "all");
-  assert.match(board, /\. The board cannot tell if autopilot is on, so review and merge its PR\.\n/, "the chat board");
+  assert.match(board, /\. The board cannot tell if autopilot is on, so the merge waits for you\.\n/, "the chat board");
   assert.match(board, /\nRef: T1 PR 41$/, "the chat board keeps the PR number for the Ref line (T1217)");
   w.git("update-ref", "-d", "refs/remotes/origin/main");
   assert.equal(w.refused(h2), notCarried(h1, NO_MAIN));
-  assert.deepEqual(card(), { ok: false, text: `The merge check refuses ${h2.slice(0, 7)}. ${notCarried(h1, NO_MAIN).replace(/^sage: /, "")}` }, "the board shows the whole reason of the merge check (F-T1335-51)");
+  assert.deepEqual(card(), { ok: false, refused: true, text: `The merge check refuses ${h2.slice(0, 7)}. ${notCarried(h1, NO_MAIN).replace(/^sage: /, "")}` }, "the board shows the whole reason of the merge check (F-T1335-51)");
   const chat = w.cli("board", "all");
-  assert.ok(chat.includes("\n### Moving now\n- ! t: checks passed. The merge check refuses its last commit; the chief repairs it.\n"), chat);
+  assert.ok(chat.includes("\n### Moving now\n- ! t: the merge check refused it, so the chief repairs it.\n"), chat);
   assert.ok(chat.includes("### Needs you\nNothing waits for you."), "F-T1096-8: a refused merge is the chief's to fix, so it is not in Needs you");
-  assert.doesNotMatch(chat, /review and merge/, "the chat board");
+  assert.doesNotMatch(chat, /merge waits for you/, "the chat board");
 });
 
 test("g: a carried refusal says that the carried cycles and the cycles of this SHA never add up (F-T805-2, T1430)", (t) => {

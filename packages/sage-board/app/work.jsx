@@ -166,7 +166,7 @@ const STEP_GROUPS = [
   ["Done earlier", "", card => card.end],
   ["Stopped or cannot start", "rd", card => card.rank === PROBLEM],
   ["On hold", "", card => card.task.act.case === "held"],
-  ["Ready to merge", "", card => card.task.act.case === "merges"],
+  ["Ready to merge", "", card => card.tone === "gd" && card.tag],
   ["Fixing a problem", "", card => card.task.state === "repairing"],
   ["No agent works on it now", "", card => card.kind === "still"],
   ["In review", "", card => card.step === "Review"],

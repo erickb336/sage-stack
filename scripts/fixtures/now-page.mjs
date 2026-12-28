@@ -88,3 +88,4 @@ export async function minutesLater(page, at, minutes) {
 export const hashOf = page => page.evaluate(() => location.hash);
 export const nextFrame = page => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
 export const repainted = (page, from) => page.evaluate(n => [...new Set(window.boardCommits.slice(n).flatMap(commit => commit.rendered))], from);
+export const doubleClickTime = page => page.evaluate(() => new Promise(done => setTimeout(done, 500)));

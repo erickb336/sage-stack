@@ -34,7 +34,7 @@ function gateNeeds(task) {
       gate: reason.gateId ?? null,
       task: named(task),
       milestone: reason.breakdown?.key ?? null,
-      ...(reason.gateId && { logbook: reason.logbook, options: reason.options, digest: reason.digest, owner: reason.owner, design: !!reason.design, ...(reason.due && { due: reason.due }) }),
+      ...(reason.unchecked && { unchecked: true }), ...(reason.gateId && { logbook: reason.logbook, options: reason.options, digest: reason.digest, owner: reason.owner, design: !!reason.design, ...(reason.due && { due: reason.due }) }),
       project: task.group,
       askedAt: gate && time(gate.at) !== null ? new Date(time(gate.at)).toISOString() : null,
     };

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { measureContrast } from "./fixtures/contrast.mjs";
 import { editTable } from "./fixtures/logbook-edit.mjs";
-import { board, hashOf, minutesLater, nextFrame, open, openPaired, repainted } from "./fixtures/now-page.mjs";
+import { board, doubleClickTime, hashOf, minutesLater, nextFrame, open, openPaired, repainted } from "./fixtures/now-page.mjs";
 
 const SHOP = "sample-shop-5a0b1c", NOTES = "sample-notes-6b1c2d", key = (id, project = SHOP) => `shared/${project}/${id}`, q = encodeURIComponent;
 const TIME = "#work?view=time", WEEK = "#work?view=week", ORDER = "#work?view=order";
@@ -276,12 +276,14 @@ test("T1646 and T1639: an answer has the same words on Now, on a card, in Order,
   for (const view of [ORDER, TIME, "#work"]) {
     await page.goto(`${f.origin}/app/${view}`);
     await item(page, "T1").click();
+    await doubleClickTime(page);
     await panel(page).locator("button[data-key]:enabled").first().click();
     await item(page, "T1").filter({ hasText: "answer on its way" }).waitFor();
     await panel(page).getByText("Your answer is on its way.").waitFor();
     give({ ok: false, again: true, text: "The board did not get it." });
     await panel(page).getByText("Not sent").waitFor();
     await item(page, "T1").filter({ hasText: view === TIME ? "waits for you" : "Needs you" }).waitFor();
+    await doubleClickTime(page);
     await panel(page).getByRole("button", { name: "Try again" }).click();
     await item(page, "T1").filter({ hasText: "answer on its way" }).waitFor();
     give({ ok: true });

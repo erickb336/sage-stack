@@ -9,6 +9,7 @@ import { READ_LIMIT, readBoardSources } from "../packages/sage-core/board-reader
 import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
 import { taskPanel } from "../packages/sage-core/board-overview.mjs";
 import { renderBoardText } from "../packages/sage-core/board-render.mjs";
+import { NO_DATE } from "../packages/sage-core/message.mjs";
 import { copyDesign } from "../packages/sage-core/design-copy.mjs";
 import { readerPage, readerUrl } from "../packages/sage-board/reader.mjs";
 import { renderMarkdown } from "../packages/sage-board/markdown.mjs";
@@ -361,4 +362,23 @@ test("T1223: the board reads the approved designs from their manifests only, and
   assert.deepEqual(book.designs, [{ task: "T1", gate: "G2", design: "designs/final", answer: "Approve", at: "2026-11-20T10:00:00.000Z", files: 1 }]);
   assert.deepEqual(book.warnings, ["designs/T1/G3/manifest.json: invalid JSON", "designs/T1/G4/manifest.json: not a folder"]);
   assert.deepEqual(buildBoardModel([read], { now: "2026-11-21T10:00:00.000Z" }).tasks.map(row => [row.design.key, row.title, row.design.files]), [["sample/sample-abcdef/T1/G2", "Sample design task", 1]]);
+});
+
+test("T1648: the due time of an open question comes from its kept message; no date, a damaged, linked or too large file, or a linked folder leaves out only the due time", t => {
+  const root = readerRoot(t), logbook = join(root, "sample-app-abc123"), folder = join(logbook, "gates"), outside = join(root, "outside.json"), ids = Array.from({ length: 9 }, (_, i) => `G${i + 1}`);
+  const message = due => JSON.stringify({ message: { kind: "question", blocks: [{ t: "p", text: "Which one?" }, { t: "field", label: "Due", text: due }] } });
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(logbook, "tasks.tsv"), "id\ttitle\tstate\nT1\tSample\tbuilding\n");
+  writeFileSync(join(logbook, "gates.tsv"), `id\ttask\tquestion\toptions\trecommendation\tdefault\tanswer\tat\n${ids.map(id => `${id}\tT1\tQuestion ${id}?\tyes|no\tyes\t\t${id === "G9" ? "yes" : ""}\t${ARENA_NOW}\n`).join("")}`);
+  writeFileSync(outside, message("from outside"));
+  for (const [id, text] of [["G1", message("20:00 today,\n so that the build can start")], ["G2", message(`${NO_DATE}, but soon`)], ["G3", "{"], ["G5", message(7)], ["G6", message("x ".repeat(400))], ["G7", " ".repeat(4 * 1048576) + message("too large")], ["G9", message("answered")]]) writeFileSync(join(folder, `${id}.json`), text);
+  symlinkSync(outside, join(folder, "G4.json"));
+  const read = () => readBoardSources([{ id: "sample", path: root, label: "Sample" }])[0].projects[0], { dues, tables, diagnostics } = read();
+  assert.deepEqual([Object.keys(dues), dues.G1, [...dues.G6].at(-1), [...dues.G6].length < 400], [["G1", "G6"], "20:00 today, so that the build can start", "…", true]);
+  assert.deepEqual([tables.gates.length, diagnostics.filter(line => /gate|due/i.test(line))], [9, []]);
+  rmSync(folder, { recursive: true });
+  mkdirSync(join(root, "elsewhere"));
+  writeFileSync(join(root, "elsewhere", "G1.json"), message("from outside"));
+  symlinkSync(join(root, "elsewhere"), folder);
+  assert.deepEqual([read().dues, read().tables.gates.length], [{}, 9]);
 });
