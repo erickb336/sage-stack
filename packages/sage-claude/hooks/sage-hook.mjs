@@ -1011,7 +1011,7 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, v
     const stale = new Set(slots.filter(slot => left(slot) < 0));
     const parents = new Set(slots.filter(slot => !stale.has(slot)).map(slot => mark(slot, "parent-")).filter(Boolean));
     const running = slot => (inSession(slot) || mark(slot, "task-") !== lead?.task || mark(slot, "logbook-") !== lead?.logbook) && mark(slot, "role-") === "sage_lead" && has(slot, "ok") && !stopped(mark(slot, "bound-") ?? "", true) && statusOf(slot) === "running";
-    return slots.filter(slot => !has(slot, "ok") || (goneScopes.size && goneScopes.has(mark(slot, "scope-")))
+    return slots.filter(slot => (goneScopes.size && goneScopes.has(mark(slot, "scope-")))
       || (stale.has(slot) && !parents.has(mark(slot, "bound-")) && !running(slot)) || (mark(slot, "pending-") !== undefined && runEnded(slot)));
   };
   const matching = (slot, role) => !role || !mark(slot, "role-") || mark(slot, "role-") === safe(String(role).toLowerCase());
@@ -1052,14 +1052,15 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, v
     take: transaction((project, toolUseId, { role: raw, caller, transcript, input, lead, helper, brief, agent, gone = [] } = {}) => {
       const role = raw === undefined ? undefined : String(raw).toLowerCase();
       mkdirSync(dir, { recursive: true });
-      for (const slot of reclaimable(list(), gone, lead)) free(slot);
+      const halfMade = agent ? list().filter(slot => !has(slot, "ok")) : [];
+      for (const slot of [...halfMade, ...reclaimable(list(), gone, lead)]) free(slot);
       const exact = caller !== undefined || role === "sage:lead";
       if (exact && (!valid(rawSession) || !valid(toolUseId) || (caller !== undefined && !valid(caller)))) return { refused: "identity" };
       const tu = valid(toolUseId) ? toolUseId : String(now);
       const call = callKey(tu, caller), owner = callerKey(caller);
       if (noted(`closed-${call}`) || (exact && caller !== undefined && stopped(caller))) return { refused: "ended" };
       const prior = ofSession().find(slot => mark(slot, "call-") === call);
-      if (prior) return mark(prior, "project-") === project && mark(prior, "role-") === safe(role) && mark(prior, "caller-") === owner && (!(exact || mark(prior, "bound-") !== undefined) || mark(prior, "input-") === hash(input))
+      if (prior) return has(prior, "ok") && mark(prior, "project-") === project && mark(prior, "role-") === safe(role) && mark(prior, "caller-") === owner && (!(exact || mark(prior, "bound-") !== undefined) || mark(prior, "input-") === hash(input))
         ? { ok: true } : { refused: "identity" };
       const open = ofSession().filter(slot => mark(slot, "pending-") !== undefined && mark(slot, "caller-") === owner), noAgent = open.length ? stoppedCalls(transcript) : [];
       for (const slot of open) if (noAgent.includes(mark(slot, "tool-"))) free(slot);
