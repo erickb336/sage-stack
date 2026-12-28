@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { firstSeen } from "../plugins/sage/board/access.mjs";
 import { guideFiles } from "../plugins/sage/core/guides.mjs";
-import { NOW_STATES } from "./fixtures/board-now.mjs";
+import { NOW_STATES, SUNDAY_NOON } from "./fixtures/board-now.mjs";
 import { bindCheckout } from "./fixtures/board-pr-checkout.mjs";
 import { measureContrast } from "./fixtures/contrast.mjs";
 import { writeGuideRecord } from "./fixtures/guide-record.mjs";
@@ -16,9 +16,8 @@ import { board, hashOf, nextFrame, open, repainted } from "./fixtures/now-page.m
 
 const SHOP = "sample-shop-5a0b1c", NOTES = "sample-notes-6b1c2d", MAPS = "sample-maps-7c2d3e", GUIDES = "#agents?view=guides";
 const PLUGIN = fileURLToPath(new URL("../plugins/sage", import.meta.url)), REPOSITORY = JSON.parse(readFileSync(join(PLUGIN, ".claude-plugin/plugin.json"), "utf8")).repository;
-const noon = () => new Date().setHours(12, 0, 0, 0);
-const record = (logbooks, shop = {}) => { writeGuideRecord(join(logbooks, SHOP), noon(), { agents: 70, ...shop }); writeGuideRecord(join(logbooks, NOTES), noon(), { agents: 24, lines: () => false }); };
-const ownSage = logbooks => { const checkout = join(logbooks, "..", "sample-checkout"); bindCheckout(logbooks, checkout, SHOP, new Date(noon()).toISOString()); appendFileSync(join(checkout, ".git/config"), `[remote "origin"]\n\turl = ${REPOSITORY}\n`); };
+const record = (logbooks, shop = {}) => { writeGuideRecord(join(logbooks, SHOP), SUNDAY_NOON.getTime(), { agents: 70, ...shop }); writeGuideRecord(join(logbooks, NOTES), SUNDAY_NOON.getTime(), { agents: 24, lines: () => false }); };
+const ownSage = logbooks => { const checkout = join(logbooks, "..", "sample-checkout"); bindCheckout(logbooks, checkout, SHOP, SUNDAY_NOON.toISOString()); appendFileSync(join(checkout, ".git/config"), `[remote "origin"]\n\turl = ${REPOSITORY}\n`); };
 async function guides(t, { state = "question", hash = GUIDES, edit = record, guidesRoot, damage, ...view } = {}) {
   const f = await board(t, state, { edit, guidesRoot, damage }), page = await open(t, f, { hash, ...view });
   await page.locator(".gpage, .acards, .main > .nc:not([role=status]), .panel").first().waitFor();
@@ -170,7 +169,7 @@ test("T1647 the text of a guide comes only by a name of the list: no other name 
 });
 
 test("T1647 a guide that came with an update is new, not unused, and a long name stays inside its row and its panel", async t => {
-  const guidesRoot = join(tempDir("sage-guides-new-", t), "plugin"), name = `sample-${"long-".repeat(12)}guide`, title = `A guide with ${"averylongname".repeat(8)}`, came = new Date(noon() - 3 * 86_400_000);
+  const guidesRoot = join(tempDir("sage-guides-new-", t), "plugin"), name = `sample-${"long-".repeat(12)}guide`, title = `A guide with ${"averylongname".repeat(8)}`, came = new Date(SUNDAY_NOON.getTime() - 3 * 86_400_000);
   cpSync(PLUGIN, guidesRoot, { recursive: true });
   const { page } = await guides(t, { guidesRoot, width: 390, edit: logbooks => {
     record(logbooks);

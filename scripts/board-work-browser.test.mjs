@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { NEEDS } from "../packages/sage-core/state-words.mjs";
 import { largeFolder } from "./fixtures/board-large.mjs";
-import { PICK } from "./fixtures/board-now.mjs";
+import { PICK, SUNDAY_NOON } from "./fixtures/board-now.mjs";
 import { bindCheckout } from "./fixtures/board-pr-checkout.mjs";
 import { measureContrast } from "./fixtures/contrast.mjs";
 import { editTable } from "./fixtures/logbook-edit.mjs";
@@ -487,7 +487,7 @@ const PILOTS = [{ name: "Share links", state: "abandoned", milestone: "M1", last
 const MILESTONES = [{ id: "M1", name: "Sharing", pilot: "T14" }, { id: "M2", name: "Checkout", pilot: "T15" }, { id: "M4", name: "Trips", pilot: "T17" }];
 const everyNeed = [{ id: SHOP, name: "Sample shop", chief: "quiet", tasks: [...TASK_NEEDS.map(([, { verdicts, ...task }]) => task), ...PILOTS], milestones: MILESTONES }];
 function writeEveryNeed(logbooks) {
-  const dir = join(logbooks, SHOP), noon = new Date().setHours(12, 0, 0, 0), at = hours => new Date(noon - hours * 3_600_000).toISOString(), merges = bindCheckout(logbooks, join(logbooks, "..", "sample-shop"), SHOP, at(48));
+  const dir = join(logbooks, SHOP), at = hours => new Date(SUNDAY_NOON - hours * 3_600_000).toISOString(), merges = bindCheckout(logbooks, join(logbooks, "..", "sample-shop"), SHOP, at(48));
   editTable(dir, "runs", rows => rows.map(row => row.status === "running" ? { ...row, chief: "C3", started: at(40) } : row));
   editTable(dir, "gates", rows => rows.filter(row => row.id !== "G92").map(row => row.id === "G93" ? { ...row, answer: "" } : row));
   editTable(dir, "ledger", () => TASK_NEEDS.flatMap(([kind, { verdicts = [] }], i) => verdicts.map(verdict => ({ task: `T${i + 1}`, pr: String(20 + i), sha: kind === "merge" ? merges : `${20 + i}`.repeat(20), kind: verdict, cycle: "1", at: at(1) }))));
@@ -519,7 +519,7 @@ test("F-T1644-52: each kind of problem and question that the board makes for a t
 });
 
 test("F-T1644-52: the task that Now opens from its problem says the same words and copies the same request", async t => {
-  const silent = [{ id: SHOP, name: "Sample shop", tasks: [{ name: "Slow uploads", state: "building", agents: ["implementer"] }] }], started = new Date(new Date().setHours(12, 0, 0, 0) - 40 * 3_600_000).toISOString();
+  const silent = [{ id: SHOP, name: "Sample shop", tasks: [{ name: "Slow uploads", state: "building", agents: ["implementer"] }] }], started = new Date(SUNDAY_NOON - 40 * 3_600_000).toISOString();
   const page = await open(t, await board(t, silent, { edit: logbooks => editTable(join(logbooks, SHOP), "runs", rows => rows.map(row => ({ ...row, started }))) }), { hash: "#now" }), hero = page.locator(".hero");
   await page.evaluate(() => { navigator.clipboard.writeText = async text => { window.copied = text; }; });
   const read = async (box, words) => {

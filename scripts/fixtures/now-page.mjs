@@ -9,7 +9,7 @@ import { createBoardServer, loadBoardApp } from "../../plugins/sage/board/server
 import { requireBrowser } from "../browser-prerequisite.mjs";
 import { gitRepo, tempDir } from "../test-env.mjs";
 import { writeLargeLogbooks } from "./board-large.mjs";
-import { writeMovedState, writeNowState } from "./board-now.mjs";
+import { SUNDAY_NOON, writeMovedState, writeNowState } from "./board-now.mjs";
 import { boardCommandPort } from "./board-port.mjs";
 import { quietBoard } from "./quiet-board.mjs";
 import { countRowRenders } from "./react-renders.mjs";
@@ -22,7 +22,7 @@ after(async () => { await browser?.close(); });
 
 export const DAMAGED = "not a header\n", OVER_LIMIT = Buffer.alloc(READ_LIMIT.file + 1, "x");
 export async function board(t, state, { writes = true, damage, as = DAMAGED, edit, guidesRoot } = {}) {
-  const dir = tempDir("sage-board-now-", t), logbooks = join(dir, "logbooks"), old = join(dir, "old"), saved = process.env.SAGE_WORKTREES, now = new Date(new Date().setHours(12, 0, 0, 0));
+  const dir = tempDir("sage-board-now-", t), logbooks = join(dir, "logbooks"), old = join(dir, "old"), saved = process.env.SAGE_WORKTREES, now = SUNDAY_NOON;
   process.env.SAGE_WORKTREES = join(dir, "worktrees");
   const stateDir = join(dir, "state");
   if (state === "large") writeLargeLogbooks(logbooks, now.toISOString()); else if (state === "moved") writeMovedState(logbooks, old, now.toISOString()); else writeNowState(logbooks, now.toISOString(), state);

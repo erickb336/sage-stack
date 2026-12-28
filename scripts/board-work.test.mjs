@@ -8,9 +8,9 @@ import { boardFacts, neverHidden, nowOf } from "../packages/sage-core/board-page
 import { readBoardSources } from "../packages/sage-core/board-reader.mjs";
 import { renderTaskText } from "../packages/sage-core/board-render.mjs";
 import { questionText } from "../packages/sage-core/state-words.mjs";
-import { writeMovedState, writeNowState } from "./fixtures/board-now.mjs";
+import { SUNDAY_NOON, writeMovedState, writeNowState } from "./fixtures/board-now.mjs";
 
-const NOW = new Date(new Date().setHours(12, 0, 0, 0)), clock = () => "10:00";
+const NOW = SUNDAY_NOON, clock = () => "10:00";
 function read(t, state) {
   const root = tempDir("sage-board-work-", t);
   writeNowState(root, NOW.toISOString(), state);
