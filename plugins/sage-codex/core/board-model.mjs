@@ -3,9 +3,11 @@ import { basename, isAbsolute } from "node:path";
 import { READ_LIMIT, githubRepository, hookProvider, outsideCounts } from "./board-reader.mjs";
 import { HOLD_OPTIONS, LINE, PRIORITIES, TASK_KINDS, boardAnswer, findingMoveOf, gateDigest, openGate, maxAgents, mayRun, optionsOf, proposalOf, queueOrder } from "./logbook-fields.mjs";
 import { ENDED, MET, breakdownGate, dead, endedByMerge, gateLines, lostWhy, milestoneName, milestoneWordOf, namedText, progressOf, progressText, releasesOf, shownGraph, shownMilestoneState, shownWaits, waitGraph, waitsOf } from "./milestone-rules.mjs";
-import { MOVED_COPY, TABLE_FACTS, agentWord, chiefName, isKnown, taskWord } from "./state-words.mjs";
-import { AGENT_QUIET_MS, agentFlag, agentFlagAt, flagRank, needsLook, usualTop } from "./agent-flag.mjs";
+import { MOVED_COPY, TABLE_FACTS, agentWord, chiefName, heldWords, isKnown, taskWord } from "./state-words.mjs";
+import { AGENT_QUIET_MS, agentFlag, agentFlagAt, flagRank, isSilent, needsLook, usualTop } from "./agent-flag.mjs";
 import { boardChiefs } from "./chief-live.mjs";
+import { SIDES, toldTo } from "./pickup.mjs";
+import { STOP_STATES } from "./routes.mjs";
 import { checkoutLabel, plainName } from "./shared-root.mjs";
 import { DESIGN_GATE } from "./design-copy.mjs";
 import { WRITERS } from "./role-policy.mjs";
@@ -15,7 +17,6 @@ import { time } from "./board-page.mjs";
 const DONE = ["merged", "concluded"], DESIGN = ["designing", "awaiting-you"];
 export const inDesign = task => DESIGN.includes(task.state);
 const CLEAN = { __proto__: null, checks: "checks-pass", "code-review": "review-clean", "security-review": "security-clean", "ux-review": "ux-clean", qa: "qa-pass", "evidence-review": "evidence-clean" };
-const CHIEF_FIXES = ["merge-refused", "checks-fail", "qa-fail"];
 const FAILED = { __proto__: null, checks: ["checks-fail"], qa: ["qa-fail"], "code-review": ["findings"], "security-review": ["findings"], "ux-review": ["findings"], "evidence-review": ["findings"] };
 const RUN_ROLE = { __proto__: null, "code-review": "code-reviewer", "security-review": "security-reviewer", "ux-review": "ux-reviewer" };
 let scope = null;
@@ -53,7 +54,7 @@ const standInOf = (source, project) => project.old?.provider ?? (project.shared 
 export const projectName = project => project.displayName ?? [project.upstream, project.repository].map(url => githubRepository(url)?.split("/").at(-1)).find(Boolean)
   ?? (project.checkout ? plainName(basename(project.checkout)) : project.name.replace(/-[0-9a-f]{6}$/, ""));
 const rank = task => task.priority ? PRIORITIES.indexOf(task.priority) : PRIORITIES.length;
-const positive =value => /^([1-9]\d*)$/.test(String(value)) ? Number(value) : null;
+const positive = value => /^([1-9]\d*)$/.test(String(value)) ? Number(value) : null;
 
 function latest(records, kind, accept = () => true) {
   return records.filter(record => record.kind === kind && accept(record.data)).reduce((best, record) => !best || Date.parse(record.observedAt) >= Date.parse(best.observedAt) ? record : best, null);
@@ -96,12 +97,41 @@ const PHASE = { __proto__: null,
   verified: ["merge", "owner", false], "pr-ready": ["merge", "owner", false], merged: [null, "done"], concluded: [null, "done"], abandoned: [null, "done"],
 };
 
+const failedIn = ({ problems, failedRun }, runs) => runs.some(run => run.status === "running" && isSilent(run)) || !!failedRun || problems.some(({ kind }) => kind !== "merge-refused");
+const ACTS = [
+  ["ended", "nobody", f => f.moved || f.state === "abandoned" || f.ended && !f.asked],
+  ["asked", "owner", f => f.asked],
+  ["odd", "chief", f => !isKnown(f.state)],
+  ["held", "nobody", f => f.told],
+  ["never", "chief", f => f.waitLine?.never],
+  ["waits", "task", f => f.waitLine],
+  ["offered", "chat", f => f.offer && !f.running],
+  ["left", "chief", f => f.gone && (f.merge ? f.merge.refused || !f.merge.review && f.autopilot === true : f.started && !f.works)],
+  ["refused", "chief", f => f.merge?.refused],
+  ["review", "teammate", f => f.merge?.review],
+  ["merges", "chief", f => f.merge && f.autopilot === true],
+  ["checks", "board", f => f.merge?.reading],
+  ["merge", "owner", f => f.merge && f.autopilot === false],
+  ["unsure", "owner", f => f.merge],
+  ["works", "agent", f => f.works],
+  ["stuck", "chief", f => f.started && f.failed && !f.live && !STOP_STATES.includes(f.state)],
+  ["idle", "chief", f => f.started],
+  ["next", "nobody", () => true],
+];
+function actOf(task, runs) {
+  const { state, moved, waitLine, offer, mergeCheck: merge, boss } = task, running = runs.filter(run => run.status === "running"), works = running.some(run => !isSilent(run));
+  const facts = { state, moved, waitLine, offer, merge, works, running: running.length, told: task.told, asked: task.reasons.some(({ kind }) => kind !== "merge"), ended: ENDED.includes(state), started: state !== "framed", failed: failedIn(task, runs),
+    autopilot: boss.autopilot, gone: ["stopped", "none"].includes(boss.state), live: boss.state === "live" && (works || !running.length || boss.beats) };
+  const [name, who] = ACTS.find(([, , when]) => when(facts));
+  return { case: name, who, ...(name === "held" && { words: task.told }), ...(name === "offered" && { to: offer }), ...(boss.state !== "live" && { chief: boss.state }) };
+}
+
 function stepLine(task, runs) {
   const { cycles, reasons, problems, mergeCheck: merge, gateRows: gates, ledger, maxRounds: rounds, currentHead: head } = task, route = task.route.split(",").filter(Boolean);
-  const required = cycles.length, judged = !route.includes("build") || !!head, autopilot = task.modeEvidence?.data.autopilot === true;
+  const required = cycles.length, judged = !route.includes("build") || !!head, { act } = task, byItself = act.case === "merges";
   const state = PHASE[task.state] ? task.state : "abandoned", build = route.includes("build"), sha = head ? head.slice(0, 7) : null;
   const [gate] = task.gates, answered = !gate && gates.length && (gates.at(-1).answer || boardAnswer(gates.at(-1))) ? gates.at(-1) : null;
-  const kept = state === "held" && (answered?.answer || boardAnswer(answered)?.answer) === HOLD_OPTIONS[2];
+  const kept = state === "held" && saidTo(answered) === HOLD_OPTIONS[2];
   const running = runs.filter(run => run.status === "running"), live = running.filter(run => !needsLook(run.flag)), queued = runs.filter(run => run.place);
   const flagged = running.filter(run => needsLook(run.flag)).sort((a, b) => flagRank(a.flag) - flagRank(b.flag));
   const partOfRun = run => !needsLook(run?.flag) ? "run" : run.flag.level === "red" ? "lost" : "stale";
@@ -114,7 +144,7 @@ function stepLine(task, runs) {
   const designOpen = state === "briefed" && theTool().lateDesign(task, task.decisionRows, gates);
   let [step, who, started] = PHASE[designOpen ? "framed" : state];
   if (allClean) [step, who, started] = ["merge", "chief", false];
-  if (["verified", "pr-ready"].includes(state) && (autopilot || !build || merge?.review) && !reasons.length) who = "chief";
+  if (["verified", "pr-ready"].includes(state) && !reasons.length) who = "chief";
   if (state === "awaiting-you" && answered) who = "chief";
   if (gate && who !== "done") who = "owner";
   else if ((problems.length || task.moved) && who === "owner") who = "chief";
@@ -175,8 +205,7 @@ function stepLine(task, runs) {
 
   const mergeDetail = { before: build ? task.state === "concluded" ? "Closed with no merge." : "Merged." : "The report went to you.", after: build ? `After ${plural(required, "clean cycle")}${required > 1 ? " on one commit" : ""}.` : "The report goes to you." }[place("merge")]
     ?? (heldAt && merge && !merge.ok ? `${merge.text} ${heldAt}` : heldAt) ?? (!build ? "The chief concludes it." : task.state === "verifying" || allClean ? "The chief checks the verdicts first." : merge && !merge.ok ? merge.text
-      : `${merge ? `${merge.text} ` : ""}${autopilot ? "Autopilot merges it."
-      : reasons.some(reason => reason.kind === "merge" && reason.mode) ? "Autopilot is off, so the merge waits for you." : "The board cannot tell if autopilot is on, so the merge waits for you."}`);
+      : `${merge ? `${merge.text} ` : ""}${byItself ? "Autopilot merges it." : act.case === "merge" ? "Autopilot is off, so the merge waits for you." : act.case === "unsure" ? "The board cannot tell if autopilot is on, so the merge waits for you." : ""}`.trim());
   steps.push({ key: "merge", label: build ? "Merge" : "Conclude", status: mark("merge"), detail: mergeDetail });
 
   const name = step === "review" ? NAME.review : NAME[step] ?? "";
@@ -186,7 +215,7 @@ function stepLine(task, runs) {
     replan: () => `The last repair round did not fix its findings, so the task needs a new plan.${answered ? ` You answered gate ${answered.id}.` : ""}`,
     "awaiting-you": () => `You answered gate ${answered.id}. The chief moves the design on.`,
     verifying: () => build ? "The chief checks the verdicts before the merge." : "The chief checks the evidence review before the conclusion.",
-    verified: () => merge?.review ? merge.text : build ? `Verified. Autopilot merges ${task.pr ? `PR ${task.pr}` : "it"}.` : "Verified. The chief concludes it.",
+    verified: () => merge && !merge.ok ? merge.text : build ? `Verified. Autopilot merges ${task.pr ? `PR ${task.pr}` : "it"}.` : "Verified. The chief concludes it.",
   };
   CHIEF["pr-ready"] = CHIEF.verified;
   const IDLE = { __proto__: null, framed: "In the backlog. No agent works on it.", briefed: `Briefed. No agent works on ${designOpen ? "the design that joined the route" : NAME.build} yet.` };
@@ -194,6 +223,7 @@ function stepLine(task, runs) {
   const nowText = who === "done" ? { merged: build ? "Merged." : "Done.", concluded: build ? "Closed with no merge." : "Concluded. The report went to you.", abandoned: "Abandoned." }[state]
     : problems.length ? problems.map(problem => problem.text).join(" ")
     : task.moved ? MOVED
+    : act.case === "held" && !kept ? `${cap(heldWords(act))}.`
     : allClean ? build ? `The reviews are done, with ${plural(required, "clean cycle")} on ${sha}.` : "The evidence review is done."
     : failed.length ? `${cap(and(failed))} failed${sha ? ` on ${sha}` : ""}.`
     : who === "chief" ? CHIEF[state]()
@@ -280,14 +310,14 @@ function carryOver(checkout, task, head, rows) {
   return result;
 }
 
-function card(source, project, group, task, now, graph, landing, waits, moved) {
+function card(source, project, group, task, now, graph, landing, waits, moved, boss) {
   let until = Infinity, outside = false;
   const used = outsideCounts().uses;
   const soon = at => { if (at > now && at < until) until = at; };
   const records = (byTask(project.observations?.records ?? NONE).get(task.id) ?? NONE).filter(record => { const at = time(record.observedAt); soon(at); return at !== null && at <= now; });
   const pr = latest(records, "pr", data => String(data.number) === task.pr);
   const completion = latest(records, "completion", data => data.state === task.state);
-  const mode = latest(records, "mode"), files = latest(records, "files");
+  const files = latest(records, "files");
   const ledger = rows(project, "ledger", task);
   const times = [...rows(project, "runs", task).flatMap(run => [run.started, run.ended]), ...ledger.map(row => row.at), ...rows(project, "decisions", task).map(row => row.at)].map(time).filter(at => at !== null);
   const lastActivity = times.length ? new Date(Math.max(...times)).toISOString() : null;
@@ -299,17 +329,15 @@ function card(source, project, group, task, now, graph, landing, waits, moved) {
   const agents = runs.filter(run => run.status === "running").map(run => ({ id: run.id, role: run.role, provider: run.provider, evidence: run.evidence, recordedStatus: run.status, stale: run.clock.stale }));
   const label = id => chiefOf(id) ? chiefName(id, chiefOf(id).provider) : id;
   const allGates = rows(project, "gates", task).map(gate => !gate.answer && endedByMerge(gate, task, rows(project, "decisions", task)) ? { ...gate, ended: true } : gate), gates = allGates.filter(gate => openGate(gate, task) && !gate.ended);
-  const gateOwner = gate => (gate.kind === "replace" && gate.chief) || task.chief || gate.chief || null;
+  const gateOwner = gate => ownerOf(gate, task);
   const reasons = gates.map(gate => {
     const { breakdown, name, lost } = gateGraph(gate, graph);
-    return { kind: "gate", ...(gate.kind === DESIGN_GATE && { design: true }), key: `${project.key}/${gate.id}`, text: gate.kind === "replace" ? OLD_TAKEOVER : [...gateLines(gate, graph.milestones), ...lost].join(LINE), recommendation: gate.kind !== "replace" && gate.recommendation || null, gateId: gate.id, options: optionsOf(gate), digest: gateDigest(gate), owner: shared ? gateOwner(gate) : null, logbook: project.key,
+    return { kind: "gate", ...(gate.kind === DESIGN_GATE && { design: true }), key: `${project.key}/${gate.id}`, text: gate.kind === "replace" ? OLD_TAKEOVER : [...gateLines(gate, graph.milestones), ...lost].join(LINE), recommendation: gate.kind !== "replace" && gate.recommendation || null, gateId: gate.id, options: optionsOf(gate), digest: gateDigest(gate), due: project.dues?.[gate.id], owner: shared ? gateOwner(gate) : null, logbook: project.key,
       breakdown: breakdown ? { key: `${project.key}/${breakdown}`, id: breakdown, name } : null };
   });
   const milestoneOf = gate => { const { breakdown } = gateGraph(gate, graph); return breakdown && `${project.key}/${breakdown}`; };
   const boardAnswers = allGates.filter(boardAnswer).map(gate => ({ key: `${project.key}/${gate.id}`, gateId: gate.id, logbook: project.key, milestone: milestoneOf(gate), question: String(gate.question ?? "").split(LINE)[0], answer: boardAnswer(gate).answer, at: boardAnswer(gate).at, owner: shared ? gateOwner(gate) : null, ...(gate.kind === DESIGN_GATE && { design: true }) }));
   if (task.state === "awaiting-you" && !gates.length && !allGates.at(-1)?.answer && !boardAnswer(allGates.at(-1))) reasons.push({ kind: "design", text: "The design waits for your answer." });
-  const unknown = shared ? unknownChief(task, runs, label) : null;
-  if (unknown) reasons.push(unknown);
   const round = Number(task.round || 0), repairing = task.state === "repairing";
   const verdicts = task.pr ? ledger.filter(row => String(row.pr) === task.pr && /^[0-9a-f]{40}$/.test(row.sha)) : [];
   const rounds = verdicts.map(row => { const run = runs.find(run => run.id === row.run); return run ? Number(run.round || 0) : null; });
@@ -327,15 +355,10 @@ function card(source, project, group, task, now, graph, landing, waits, moved) {
   const checkName = projectCheck ? "The project check" : "The merge check";
   const merge = !verified ? null : !head ? { ok: false, text: `The merge check is not checked, because the board does not know ${task.pr ? `the last commit of PR ${task.pr}` : "the task's PR"}.` }
     : !checked ? { ok: false, text: `The merge check is not checked on ${head.slice(0, 7)}, because this board cannot run it.` }
-    : checked.unread ? { ok: false, text: `${checkName} is not checked yet on ${head.slice(0, 7)}: ${checked.reason}.` }
-    : checked.review ? { ok: false, review: true, text: `Waits for review: clean on ${head.slice(0, 7)}, and a teammate approves PR ${task.pr} on GitHub.${mode?.data.autopilot === true ? " Nothing for you to do now." : ""}` }
+    : checked.unread ? { ok: false, ...(checked.reading && { reading: true }), text: `${checkName} is not checked yet on ${head.slice(0, 7)}: ${checked.reason}.` }
+    : checked.review ? { ok: false, review: true, text: `Waits for review: clean on ${head.slice(0, 7)}, and a teammate approves PR ${task.pr} on GitHub.` }
     : checked.ok ? { ok: !projectCheck, text: `${checkName} passes on ${head.slice(0, 7)}. ${projectCheck ? "The global merge check is not checked. " : ""}The board does not check the PR's head branch.` }
-    : { ok: false, text: `${checkName} refuses ${head.slice(0, 7)}. ${cap(checked.reason.trim()).replace(/[^.!?]$/, "$&.")}` };
-  if (merge && !merge.ok && !merge.review) reasons.push({ kind: checked && !checked.ok && !checked.unread ? "merge-refused" : "merge-check", text: merge.text });
-  else if ((merge?.ok || merge?.review) && mode?.data.autopilot !== true) {
-    const what = merge.review ? `after a teammate approves PR ${task.pr} on GitHub, review and merge it` : task.pr ? `review and merge PR ${task.pr}` : "review and merge it";
-    reasons.push({ kind: "merge", mode: !!mode, text: mode ? `Autopilot is off, so ${what}.` : `The board cannot tell if autopilot is on, so ${what}.` });
-  }
+    : { ok: false, refused: true, text: `${checkName} refuses ${head.slice(0, 7)}. ${cap(checked.reason.trim()).replace(/[^.!?]$/, "$&.")}` };
   const checkout = isAbsolute(project.checkout ?? "") ? project.checkout : undefined, carry = !repairing && build && head ? carryOver(checkout, task, head, ledger) : null;
   outside ||= !!carry && !!checkout && !ENDED.includes(task.state);
   const current = repairing ? [] : build ? carry?.rows ?? [] : ledger.filter(row => !row.sha);
@@ -343,6 +366,7 @@ function card(source, project, group, task, now, graph, landing, waits, moved) {
   const required = Math.max(positive(source.config?.["cycles.small"]) ?? 1, task.size === "large" ? Math.max(2, positive(source.config?.["cycles.large"] ?? source.config?.autopilot_cycles) ?? 2) : 1, task.risk ? Math.max(2, positive(source.config?.["cycles.risk"]) ?? 2) : 1);
   const count = Math.min(Math.max(required, ...ENDED.includes(task.state) ? current.map(row => positive(row.cycle) ?? 0) : []), 10);
   const verdict = (role, number) => current.filter(row => (role === "checks" || positive(row.cycle) === number) && (row.kind === CLEAN[role] || (FAILED[role] ?? []).includes(row.kind) && (row.kind !== "findings" || runs.some(run => run.id === row.run && run.role === (RUN_ROLE[role] ?? role))))).at(-1) ?? null;
+  const problems = merge?.refused ? [{ kind: "merge-refused", text: merge.text }] : [];
   const cycles = Array.from({ length: count }, (_, i) => ({ number: i + 1, steps: steps.map(role => {
     const last = verdict(role, i + 1);
     const open = Array.from({ length: count }, (_, j) => j + 1).find(number => !verdict(role, number));
@@ -352,13 +376,13 @@ function card(source, project, group, task, now, graph, landing, waits, moved) {
   for (const [index, row] of current.entries()) {
     if (!["checks-fail", "qa-fail"].includes(row.kind)) continue;
     const newer = current.slice(index + 1).find(other => other.kind === (row.kind === "checks-fail" ? "checks-pass" : "qa-pass") && (row.kind === "checks-fail" || other.cycle === row.cycle));
-    if (!newer && !merge?.ok) reasons.push({ kind: row.kind, text: `${row.kind === "checks-fail" ? "Checks" : "QA"} failed on the recorded PR head; the chief repairs it.`, evidence: row });
+    if (!newer && !merge?.ok) problems.push({ kind: row.kind, text: `${row.kind === "checks-fail" ? "Checks" : "QA"} failed on the recorded PR head; the chief repairs it.`, evidence: row });
   }
   const worker = project.shared ? NO_SLOT_NOTES.includes(String(chiefOf(task.chief)?.provider ?? "").toLowerCase()) : task.branch.startsWith("codex/");
   const inferred = pr?.data.state === "open" && worker && !agents.length;
-  if (inferred && !["merged", "concluded", "abandoned"].includes(task.state)) reasons.push({ kind: "review-wait", text: "The PR has inferred provider work and waits for review." });
-  const problems = reasons.filter(reason => CHIEF_FIXES.includes(reason.kind));
-  const oldCopyAsksNothing = moved || !!project.old && ENDED.includes(task.state), asks = oldCopyAsksNothing ? NONE : reasons.filter(reason => !problems.includes(reason));
+  const failedRun = runs.find(run => run.status === "failed" && failedNow(run, runs, now)) ?? null;
+  if (failedRun) soon(time(failedRun.ended) + DAY_MS + 1);
+  const oldCopyAsksNothing = moved || !!project.old && ENDED.includes(task.state);
   const milestone = task.milestone ? graph.milestones.get(task.milestone) : null;
   const completionDecision = rows(project, "decisions", task).filter(row => row.decision === `state ${task.state}`).at(-1);
   const completedAt = completion ? time(completion.data.at) : ["merged", "concluded", "abandoned"].includes(task.state) ? time(completionDecision?.at) : null;
@@ -369,13 +393,23 @@ function card(source, project, group, task, now, graph, landing, waits, moved) {
     ...rows(project, "findings", task).map(row => ({ ...row, movedFrom: (moves.to.get(task.id) ?? NONE).find(({ move }) => move.key === row.key)?.row.task ?? null })),
     ...(moves.from.get(task.id) ?? NONE).map(({ row, move }) => ({ severity: move.severity ?? "", summary: row.decision.slice(row.decision.indexOf(":") + 1).trim(), ...found(move.to, move.key), run: move.from ?? "", task: task.id, key: move.was, status: "moved", reason: "", movedTo: move.to })),
   ];
-  const result = { key: `${project.key}/${task.id}`, source: source.id, sourceLabel: source.label, providerStandIn: standInOf(source, project), repository: githubRepository(pr?.data.repository) ?? githubRepository(project.repository), lastActivity, headBasis, project: project.key, group: group.key, projectName: group.name, archived: group.archived, milestone: task.milestone ? { key: `${project.key}/${task.milestone}`, id: task.milestone, name: milestone?.name ?? null, pilot: milestone?.pilot === task.id } : null, waits, waitLine: moved ? null : waitLine(task, waits), priority: PRIORITIES.includes(task.priority) ? task.priority : "", kind: TASK_KINDS.includes(task.kind) ? task.kind : "", ...Object.fromEntries(["id", "title", "size", "risk", "route", "state", "branch", "pr", "round", "keys", "hold", "request"].map(field => [field, task[field] ?? ""])), prEvidence: pr, currentHead: head, modeEvidence: mode, completedAt, boardAnswers, visible: !DONE.includes(task.state) || completedAt !== null && completedAt <= now && completedAt >= now - DONE_MS, agents, inferredWork: inferred, cycles, carriedFrom: carry?.from ?? null, requiredCycles: required, maxRounds: positive(source.config?.max_rounds) ?? 3, reasons: asks, problems, runs, ledger, gates: oldCopyAsksNothing ? NONE : gates, findings, decisions: rows(project, "decisions", task).slice(-10), decisionRows: rows(project, "decisions", task), gateRows: allGates, peOpen: theTool().peOpen(task, rows(project, "decisions", task), runs), brief, briefFields: briefFields(brief), projectCheck, mergeCheck: merge, loop: null, changedFiles: files && { ...files.data, observedAt: files.observedAt }, mayConflict: [], runClocks: Object.fromEntries(runs.filter(run => run.status === "running").map(run => [run.id, run.clock])), goneRun: writer?.checkoutGone ? writer.id : null, artifacts: records.filter(record => record.kind === "artifact").map(record => ({ ...record, content: project.contents?.[record.id] ?? null })), diagnostics: [...project.diagnostics], ...holderOf(project, task, label), ...movedIn(project, task), ...(moved && { moved }) };
+  const result = { key: `${project.key}/${task.id}`, source: source.id, sourceLabel: source.label, providerStandIn: standInOf(source, project), repository: githubRepository(pr?.data.repository) ?? githubRepository(project.repository), lastActivity, headBasis, project: project.key, group: group.key, projectName: group.name, archived: group.archived, milestone: task.milestone ? { key: `${project.key}/${task.milestone}`, id: task.milestone, name: milestone?.name ?? null, pilot: milestone?.pilot === task.id } : null, waits, waitLine: moved ? null : waitLine(task, waits), priority: PRIORITIES.includes(task.priority) ? task.priority : "", kind: TASK_KINDS.includes(task.kind) ? task.kind : "", ...Object.fromEntries(["id", "title", "size", "risk", "route", "state", "branch", "pr", "round", "keys", "hold", "request"].map(field => [field, task[field] ?? ""])), prEvidence: pr, currentHead: head, completedAt, boardAnswers, visible: !DONE.includes(task.state) || completedAt !== null && completedAt <= now && completedAt >= now - DONE_MS, agents, inferredWork: inferred, cycles, carriedFrom: carry?.from ?? null, requiredCycles: required, maxRounds: positive(source.config?.max_rounds) ?? 3, reasons: oldCopyAsksNothing ? NONE : reasons, problems, failedRun: failedRun?.id ?? null, boss, told: toldWords(task, rows(project, "decisions", task), allGates), offer: SIDES.includes(task.offer) && task.offer !== chiefOf(task.chief)?.provider ? task.offer : null, runs, ledger, gates: oldCopyAsksNothing ? NONE : gates, findings, decisions: rows(project, "decisions", task).slice(-10), decisionRows: rows(project, "decisions", task), gateRows: allGates, peOpen: theTool().peOpen(task, rows(project, "decisions", task), runs), brief, briefFields: briefFields(brief), projectCheck, mergeCheck: merge, loop: null, changedFiles: files && { ...files.data, observedAt: files.observedAt }, mayConflict: [], runClocks: Object.fromEntries(runs.filter(run => run.status === "running").map(run => [run.id, run.clock])), goneRun: writer?.checkoutGone ? writer.id : null, artifacts: records.filter(record => record.kind === "artifact").map(record => ({ ...record, content: project.contents?.[record.id] ?? null })), diagnostics: [...project.diagnostics], ...holderOf(project, task, label), ...movedIn(project, task), ...(moved && { moved }) };
   if (DONE.includes(task.state) && completedAt !== null) { soon(completedAt); soon(completedAt + DONE_MS + 1); }
+  result.act = actOf(result, runs);
+  if (["merge", "unsure"].includes(result.act.case)) result.reasons = [...result.reasons, { kind: "merge", text: `${result.act.case === "merge" ? "Autopilot is off" : "The board cannot tell if autopilot is on"}, so the merge waits for you.${merge.ok ? "" : ` ${merge.text}`}` }];
   result.word = taskWord(result).word;
   return { base: result, until: outsideCounts().uses > used ? now : outside ? Math.min(until, now + OUTSIDE_MS) : until };
 }
 const DONE_MS = 7 * 86400000, OUTSIDE_MS = 60_000;
 
+export const failedNow = (run, runs, now) => { const ended = time(run.ended); return ended !== null && ended > now - DAY_MS && ended <= now && !runs.some(other => other.role === run.role && time(other.started) > time(run.started)); };
+const TOLD_MAX = 160, textCut = text => { const points = [...text]; return points.length > TOLD_MAX ? `${points.slice(0, TOLD_MAX - 1).join("").trimEnd()}…` : text || null; };
+const saidTo = gate => gate?.answer || boardAnswer(gate)?.answer;
+function toldWords(task, decisions, gates) {
+  const said = toldTo(task, decisions).map(row => row.decision);
+  if (task.state === "held" && !said.length && saidTo(gates.at(-1)) === HOLD_OPTIONS[2]) said.push(HOLD_OPTIONS[2]);
+  return textCut(said.join(" · ").replace(/\s+/gu, " ").trim());
+}
 const chiefTag = owner => chiefName(owner.id, owner.provider);
 function conflictsOf(tasks) {
   const open = tasks.filter(task => task.owner && task.changedFiles && !ENDED.includes(task.state)), found = new Map();
@@ -402,12 +436,8 @@ function holderOf(project, task, label) {
   return { shared: true, owner, who: String(owner?.provider ?? "").toLowerCase(), holder: owner ? owner.label : "Unclaimed" };
 }
 
+const ownerOf = (gate, task) => (gate.kind === "replace" && gate.chief) || task.chief || gate.chief || null;
 const OLD_TAKEOVER = "An older sage asked to move this task to another chief. An answer only closes the question and moves nothing. To move the task, tell any chat to take it.";
-function unknownChief(task, runs, label) {
-  const run = task.chief && !ENDED.includes(task.state) ? runs.find(run => run.status === "running" && run.chief === task.chief && run.clock.stale) : null;
-  return run ? { kind: "chief-unknown", text: `The owning chief, ${label(task.chief)}, may have stopped: ${run.id} shows no change for over 24 h.`, recommendation: "if its session stopped and you did not ask to wait, a free session may take the task: sage pickup. To move it now, tell any chat to take it." } : null;
-}
-
 const title = value => String(value ?? "").charAt(0).toUpperCase() + String(value ?? "").slice(1);
 function movedIn(project, task) {
   if (!project.shared) return {};
@@ -775,16 +805,15 @@ export function buildBoardModel(input, { now = new Date().toISOString(), landing
   if (at === null) throw new TypeError("board time must be an ISO date");
   scope = cards ?? {};
   const sources = input.map(source => ({ ...source, projects: source.projects.map(withoutMilestones) }));
-  const { groups, groupOf, notes, entries, tasks: before, byKey, milestones, releases, milestoneNeeds, liveNeeds } = cardsOf(sources, at, landing, cards);
+  const chiefsIn = new Map(sources.flatMap(source => source.projects.filter(project => project.shared && !project.old).map(project => [project.key, chiefsOf(project, at)])));
+  const { groups, groupOf, notes, entries, tasks: before, byKey, milestones, releases, milestoneNeeds, liveNeeds } = cardsOf(sources, at, landing, cards, chiefsIn);
   const LISTS = ["needs", "active", "quiet", "older", "archived"];
-  const fresh = new Map(sources.flatMap(source => source.projects.map(project => [project.key, project])));
   const shownBefore = before.filter(inNeeds);
   const projects = groups.map(group => {
     const own = before.filter(task => task.group === group.key), live = shownBefore.filter(task => task.group === group.key);
     const last = Math.max(0, ...own.map(recent), ...group.books.map(book => bookLast(book.project.tables.decisions ?? NONE, book.project.tables.gates ?? NONE))), extra = milestoneNeeds.filter(need => need.group === group.key), needsOwner = live.filter(task => rowState(task) === "needs").length + extra.length;
-    const shared = group.books.filter(book => book.project.shared && !book.project.old);
-    const chiefs = shared.flatMap(({ project }) => boardChiefs({ rows: project.chiefs ?? NONE, live: fresh.get(project.key).chiefLive, names: fresh.get(project.key).chiefNames, runs: own.filter(task => task.project === project.key).flatMap(task => runningIn(task.runs)), waits: own.filter(task => task.project === project.key && !ENDED.includes(task.state)).flatMap(task => [...task.reasons, ...task.boardAnswers].filter(item => item.owner).map(item => item.owner)), owners: own.filter(task => task.project === project.key && isOpen(task) && task.owner).map(task => task.owner.id), now: at }).map(chief => ({ key: `${project.key}/${chief.id}`, ...chief })));
-    return { key: group.key, name: group.name, sub: group.sub, pathSub: group.pathSub ?? null, terms: group.terms, paths: group.paths, books: group.books.map(book => book.project.key), providers: group.providers, chiefs, archived: group.archived, mixed: group.mixed, problem: group.problem, unread: group.books.map(book => ({ logbook: bookName(book.source, book.project), tables: TABLE_NAMES.filter(name => cannotRead(book.project, name)), ...(book.project.overLimit && { overLimit: `its ${bookName(book.source, book.project)} logbook ${overLimitText(book.project)}` }) })).filter(book => book.tables.length || book.overLimit), tasks: own.length, needsOwner, problems: extra.filter(need => PROBLEM_NEEDS.includes(need.kind)).length, agents: live.reduce((n, task) => n + task.agents.filter(agent => !agent.stale).length, 0), lastActivity: last ? new Date(last).toISOString() : null,
+    const chiefs = group.books.flatMap(({ project }) => chiefsIn.get(project.key) ?? NONE);
+    return { key: group.key, name: group.name, sub: group.sub, pathSub: group.pathSub ?? null, path: group.path, terms: group.terms, paths: group.paths, books: group.books.map(book => book.project.key), providers: group.providers, chiefs, archived: group.archived, mixed: group.mixed, problem: group.problem, unread: group.books.map(book => ({ logbook: bookName(book.source, book.project), tables: TABLE_NAMES.filter(name => cannotRead(book.project, name)), ...(book.project.overLimit && { overLimit: `its ${bookName(book.source, book.project)} logbook ${overLimitText(book.project)}` }) })).filter(book => book.tables.length || book.overLimit), tasks: own.length, needsOwner, problems: extra.filter(need => PROBLEM_NEEDS.includes(need.kind)).length, agents: live.reduce((n, task) => n + task.agents.filter(agent => !agent.stale).length, 0), lastActivity: last ? new Date(last).toISOString() : null,
       list: listOf(group.archived, needsOwner, last, at), ...archiveFacts(group.books.filter(book => !book.project.old)) };
   }).sort((a, b) => LISTS.indexOf(a.list) - LISTS.indexOf(b.list) || (a.list === "needs" ? b.needsOwner - a.needsOwner : 0) || (Date.parse(b.lastActivity ?? 0) || 0) - (Date.parse(a.lastActivity ?? 0) || 0) || a.name.localeCompare(b.name));
   const archived = projects.filter(project => project.archived).map(project => ({ key: project.key, name: project.name, tasks: project.tasks, needsOwner: project.needsOwner }));
@@ -795,6 +824,19 @@ export function buildBoardModel(input, { now = new Date().toISOString(), landing
   const moved = sources.flatMap(source => source.projects.filter(project => project.movedAt && at - Date.parse(project.movedAt) >= 0 && at - Date.parse(project.movedAt) <= 7 * 86400000 && !groupOf.get(project.key)?.archived)
     .map(project => ({ project: groupOf.get(project.key)?.name ?? project.name, folder: project.name, at: project.movedAt, tasks: tasks.filter(task => task.project === project.key && task.was && !DONE.includes(task.state)).length, finished: tasks.filter(task => task.project === project.key && task.was && DONE.includes(task.state)).length })));
   return { at: new Date(at).toISOString(), tasks, milestones, releases, milestoneNeeds: liveNeeds, projects, notes, agents, moved, shown, needsOwner, archived, counts: { tasks: shown.length, needsOwner: needsOwner.length + liveNeeds.length, recordedAgents: shown.reduce((n, task) => n + task.agents.filter(agent => !agent.stale).length, 0), inferredWork: shown.filter(task => task.inferredWork).length }, sources: sources.map(source => ({ id: source.id, label: source.label, standIn: standIn(source), diagnostics: source.diagnostics, ...(source.shared && { shared: true }) })), changing: changingOf(sources, groupOf), diagnostics: sources.flatMap(source => [...source.diagnostics.map(message => ({ source: source.id, message: plainProblem(message) })), ...source.projects.flatMap(project => project.diagnostics.map(message => ({ source: source.id, project: project.key, message: plainProblem(message) })))]), warnings: sources.flatMap(source => source.projects.flatMap(project => (project.warnings ?? []).map(message => ({ source: source.id, project: project.key, message: plainProblem(message) })))) };
+}
+
+function chiefsOf(project, now) {
+  const { tasks = NONE, gates = NONE } = project.tables, open = new Map(taskRows(tasks).filter(task => !ENDED.includes(task.state)).map(task => [task.id, task]));
+  const waits = gates.filter(gate => { const task = open.get(gate.task); return task && (openGate(gate, task) || boardAnswer(gate)); }).map(gate => ownerOf(gate, open.get(gate.task)));
+  return boardChiefs({ rows: project.chiefs ?? NONE, live: project.chiefLive, names: project.chiefNames, runs: runningIn(project.tables.runs ?? NONE), waits, owners: [...open.values()].map(task => task.chief), now }).map(chief => ({ key: `${project.key}/${chief.id}`, ...chief }));
+}
+const NO_BOSS = { state: null, autopilot: null, beats: false };
+function bossOf(project, task, chiefs) {
+  if (!chiefs || !project.chiefs) return NO_BOSS;
+  if (task.chief) { const own = chiefs.find(chief => chief.id === task.chief); return own ? { state: own.session, autopilot: own.lastAutopilot, beats: own.beats } : NO_BOSS; }
+  const of = state => chiefs.some(chief => chief.session === state);
+  return { ...NO_BOSS, state: of("live") ? "live" : chiefs.every(chief => chief.stopped) ? "none" : of("quiet") ? "quiet" : null };
 }
 
 const plainObject = value => Object.getPrototypeOf(value) === Object.prototype;
@@ -808,12 +850,12 @@ function same(a, b) {
 }
 const contextOf = (source, project, group) => JSON.stringify([source.id, source.label, source.provider, source.config, project.key, project.shared, project.old, project.checkout, project.repository, project.chiefs, project.goneCheckouts, project.uncheckedCheckouts, project.checkouts, project.diagnostics, group.key, group.name, group.archived]);
 const TASK_TABLES = ["runs", "ledger", "decisions", "gates", "findings"];
-function inputsOf(project, task, graph, waits, context, moved) {
+function inputsOf(project, task, graph, waits, context, moved, boss) {
   const records = byTask(project.observations?.records ?? NONE).get(task.id) ?? NONE, moves = movesOf(project.tables.decisions ?? NONE), from = moves.from.get(task.id) ?? NONE;
   const milestone = task.milestone ? graph.milestones.get(task.milestone) : null, open = rows(project, "gates", task).filter(gate => !gate.answer);
-  return [context, task, ...TASK_TABLES.map(name => rows(project, name, task)), records,
+  return [context, task, boss, ...TASK_TABLES.map(name => rows(project, name, task)), records,
     placesOf(project.tables.runs ?? NONE).get(task.id) ?? NONE, moves.to.get(task.id) ?? NONE, from, from.length ? from.map(({ move }) => rows(project, "findings", { id: move.to }).find(row => row.key === move.key)) : NONE,
-    waits, moved, milestone?.name, milestone?.pilot, open.length ? open.map(gate => gateGraph(gate, graph)) : NONE];
+    waits, moved, milestone?.name, milestone?.pilot, open.length ? open.map(gate => [gateGraph(gate, graph), project.dues?.[gate.id]]) : NONE];
 }
 function withValues(entry, values) {
   if (!(entry.mid && entry.midOf === entry.base && Object.keys(values).every(key => same(entry.mid[key], values[key])))) [entry.mid, entry.midOf] = [{ ...entry.base, ...values }, entry.base];
@@ -824,10 +866,11 @@ function finished(entry, flags) {
   if (final && entry.finalOf === mid && mid.runs.every((run, i) => same(flag(run), final.runs[i].flag))) return final;
   const runs = mid.runs.map(run => same(flag(run), run.flag) ? run : { ...run, flag: flag(run) });
   entry.finalOf = mid;
-  return entry.final = { ...mid, runs, loop: stepLine(mid, runs) };
+  const task = { ...mid, runs, act: actOf(mid, runs) };
+  return entry.final = { ...task, loop: stepLine(task, runs) };
 }
 
-function cardsOf(sources, at, landing, cache) {
+function cardsOf(sources, at, landing, cache, chiefsIn) {
   const { groups, notes: joined } = projectGroups(sources);
   const groupOf = new Map(groups.flatMap(group => group.books.map(book => [book.project.key, group])));
   const notes = [...joined, ...sources.flatMap(source => [...(source.notes ?? NONE).map(message => ({ source: source.id, project: title(source.label), message })),
@@ -848,11 +891,11 @@ function cardsOf(sources, at, landing, cache) {
     if (kept) contexts.set(project.key, context = cache.contexts.get(project.key) === context ? cache.contexts.get(project.key) : context);
     for (const task of taskRows(project.tables.tasks ?? NONE)) {
       const waits = cardWaits(task, graph), moved = project.old ? movedOut.get(`${group?.key} ${project.old.provider} ${task.id}`) : undefined;
-      const inputs = kept && inputsOf(project, task, graph, waits, context, moved), old = kept?.get(`${project.key}/${task.id}`);
+      const boss = bossOf(project, task, chiefsIn.get(project.key)), inputs = kept && inputsOf(project, task, graph, waits, context, moved, boss), old = kept?.get(`${project.key}/${task.id}`);
       let entry = old && old.at <= at && at < old.until && same(old.inputs, inputs) ? Object.assign(old, { inputs }) : null;
       if (!entry) {
         built++;
-        const made = card(source, project, group, task, at, graph, forPr, waits, moved);
+        const made = card(source, project, group, task, at, graph, forPr, waits, moved, boss);
         entry = old && same(old.base, made.base) ? { ...old, inputs, at, until: made.until } : { ...made, inputs, at };
       }
       entries.push(entry); names.push(named.get(task.id));

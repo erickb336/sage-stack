@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { CopyButton, PairNote, Stopped, useStopped } from "./actions.jsx";
+import { CopyCommand, CopyRequest, PairNote, Stopped, useStopped } from "./actions.jsx";
 import { BAR, isGuide, isWide, listLink, nowLink } from "./address.js";
 import { Agents } from "./agents.jsx";
 import { useAnswers } from "./answers.jsx";
@@ -44,7 +44,7 @@ const dataAt = ({ model, lostAt }) => behind(model) || model.saved ? model.at : 
 function Live({ read, now }) {
   const { model, link, notice } = read, time = at => clock(at, now);
   const [tone, text] = !model ? link === "connecting" && !notice ? ["wait", "reading"] : ["bad", "no read to show"]
-    : link === "lost" ? ["bad", `not updated since ${time(dataAt(read))}`]
+    : link === "lost" ? ["bad", "not running"]
     : model.saved ? ["wait", <>from {time(model.at)}<span className="wide">, updates now</span></>]
     : behind(model) ? ["bad", `not updated since ${time(model.at)}`] : ["", "live"];
   return <span className={`live ${tone}`} role="status"><i aria-hidden="true" /><span>{text}</span></span>;
@@ -53,11 +53,11 @@ function Live({ read, now }) {
 function Banner({ read, project, now }) {
   const { model, link, notice } = read, time = at => clock(at, now);
   const text = notice ? notice
-    : !model ? link !== "connecting" && <><b>The board cannot reach its server on this Mac.</b> It tries again every few seconds. If this lasts, check that the board service runs.</>
-    : link === "lost" ? <><b>The board lost its link to this Mac's server.</b> You see the last read, from {time(dataAt(read))}. It tries again by itself. Answers wait until the link is back.</>
+    : link === "lost" ? <><b>The board is not running.</b> {model && <>You see it as it was at {time(dataAt(read))}. </>}To start it, type <b>show board</b> in a chief's chat.{model && " Answers wait until then."}</>
+    : !model ? null
     : model.oldRead && <><b>Not updated since {time(model.at)}.</b> {oldReadWords(model.oldRead)}</>;
   const missing = model ? missingOf(model, project) : [];
-  return text || missing.length > 0 ? <div className="banner fail" role="alert"><AlertIcon /><div>{text}{missing.map(({ head, text, copy }) => <div className="miss" key={head}><p><b>{controlsShown(head)}</b> {controlsShown(text)}</p>{copy && <CopyButton text={copy}>Copy a request for the chief</CopyButton>}</div>)}</div></div> : null;
+  return text || missing.length > 0 ? <div className="banner fail" role="alert"><AlertIcon /><div>{text}{link === "lost" && !notice && <CopyCommand text="show board" />}{missing.map(({ head, text, copy }) => <div className="miss" key={head}><p><b>{controlsShown(head)}</b> {controlsShown(text)}</p>{copy && <CopyRequest text={copy} />}</div>)}</div></div> : null;
 }
 
 function useHeld(waiting) {

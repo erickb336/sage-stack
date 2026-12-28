@@ -1,9 +1,9 @@
 import { Fragment, useState } from "react";
 import { otherCounts, span, tokens } from "./agent.jsx";
 import { AgentPanel, History } from "./agent-panel.jsx";
-import { CopyButton } from "./actions.jsx";
+import { CopyRequest } from "./actions.jsx";
 import { AGENTS, DESIGN, isGuide, isWide, milestoneLink, opened, releaseLink, taskLink } from "./address.js";
-import { Ask, SentLine, Unsent, unsentOf } from "./answers.jsx";
+import { Ask, ChiefStopped, Due, SentLine, Unsent, unsentOf } from "./answers.jsx";
 import { Archived } from "./archive.jsx";
 import { Dialog } from "./dialog.jsx";
 import { GuideSide } from "./guides.jsx";
@@ -27,6 +27,8 @@ function Answers({ all, facts, mine, archived }) {
     {questions.map(item => <div className="askbox" key={item.need.key} data-need={item.need.key} data-nav>
       <p className="askq">{inWords(questionText(item.need, item.task))}</p>
       {item.need.askedAt && <p className="muted"><Asked at={item.need.askedAt} /></p>}
+      <Due need={item.need} />
+      <ChiefStopped need={item.need} all={all} />
       <Ask need={item.need} archived={archived} />
     </div>)}
     {all.answered.filter(mine).map(item => <SentLine key={item.key} item={item} all={all} />)}
@@ -43,13 +45,13 @@ function RunLine({ run, now }) {
 }
 
 function AtWork({ card, all, projectName, blind, now }) {
-  const { task, quiet, kind, problem } = card, runs = all.agents.flatMap(book => book.runs).filter(run => run.task.key === task.key && (["running", "queued"].includes(run.status) || run.look && !problem));
+  const { task, quiet, kind } = card, runs = all.agents.flatMap(book => book.runs).filter(run => run.task.key === task.key && (["running", "queued"].includes(run.status) || run.look && kind !== "problem"));
   const still = kind === "still" && !runs.some(run => run.status === "queued");
   if (!runs.length && !blind && !still) return null;
   return <Section label="At work now">
     {blind ? <p>{CANNOT_TELL}</p> : still && <p>{cap(NO_AGENT)}.{quiet && ` The ${quiet.replace("activity", "activity was")}.`}</p>}
     {runs.length > 0 && <ul>{runs.map(run => <RunLine key={run.id} run={run} now={now} />)}</ul>}
-    {!blind && still && <CopyButton text={goOnRequest({ project: projectName, task, quiet })} className="b">Copy a request for the chief</CopyButton>}
+    {!blind && still && <CopyRequest text={goOnRequest({ project: projectName, task, quiet })} />}
   </Section>;
 }
 
@@ -142,7 +144,7 @@ function Late({ card, facts, all, hidden, now }) {
     <Purpose detail={detail} blind={hidden("runs")} />
     <AgentsStrip detail={detail} now={now} />
     <Around card={card} facts={facts} detail={detail} />
-    <div className="folds"><Decided decisions={detail.decisions} now={now} /><Cost cost={detail.cost} brief={detail.brief} blind={hidden("runs")} />{card.task.merge && card.task.refused && <details><summary>What the merge check said</summary><div className="all"><Text text={card.task.merge} /></div></details>}<Everything detail={detail} now={now} blind={hidden("runs", "decisions", "findings", "ledger", "gates")} /></div>
+    <div className="folds"><Decided decisions={detail.decisions} now={now} /><Cost cost={detail.cost} brief={detail.brief} blind={hidden("runs")} />{card.task.repairs.some(({ kind }) => kind === "merge-refused") && <details><summary>What the merge check said</summary><div className="all"><Text text={card.task.merge} /></div></details>}<Everything detail={detail} now={now} blind={hidden("runs", "decisions", "findings", "ledger", "gates")} /></div>
     <Facts task={detail} />
   </>;
 }
@@ -154,9 +156,9 @@ function Facts({ task }) {
 }
 
 const stepText = ({ task, end, step }) => end ?? (step !== UP_NEXT ? step : task.state === "framed" ? "not started" : task.waits && "waits");
-function saying({ task, end, text, question }, answered) {
-  if (answered && !question) return answerState(answered).says;
-  return `${cap(controlsShown(end && !task.moved ? text : task.says))}.${task.merge && !task.refused ? ` ${inWords(task.merge)}` : ""}`;
+function saying({ task, end, kind, text, question, says }, answered) {
+  if (answered && !question && kind !== "problem") return answerState(answered).says;
+  return `${cap(controlsShown(end && !task.moved ? text : says))}.${task.merge && task.act.case === "review" ? ` ${inWords(task.merge)}` : ""}`;
 }
 
 function TaskPanel({ card, facts, all, side, now }) {

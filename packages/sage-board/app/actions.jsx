@@ -1,5 +1,6 @@
 import { useState, useSyncExternalStore } from "react";
 import { nowLink } from "./address.js";
+import { controlsShown } from "./task.jsx";
 import { PROJECT } from "./use-model.js";
 import { clock } from "./time.js";
 
@@ -79,6 +80,7 @@ export function CopyButton({ text, className = "btn", children = "Copy" }) {
     {copied === false && <p className="refused" role="alert">This browser did not let the board copy. Select this text and copy it: <span className="picked">{text}</span></p>}
   </>;
 }
+export const CopyRequest = ({ text }) => <CopyButton text={controlsShown(text)} className="b calm">Copy the request</CopyButton>;
 export const CopyCommand = ({ text }) => <div className="pair-cmd"><code>{text}</code><CopyButton text={text} /></div>;
 
 export function PairLine() {

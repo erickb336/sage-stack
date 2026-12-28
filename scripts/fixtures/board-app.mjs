@@ -81,7 +81,6 @@ function addPullRequests(tables, records, at, hostile) {
   verdicts("T9", "11", sha("9"), [["checks-pass"], ["review-clean"], ["qa-pass"]]);
   pr("T5", 14, sha("e")); pr("T6", 15, sha("6")); pr("T8", 17, sha("f")); pr("T9", 11, sha("9"), { state: "merged" });
   records.push({ id: `O${records.length + 1}`, task: "T8", kind: "files", source: "git diff", basis: "observed", observedAt: at(2), recordedAt: at(2), data: { head: sha("f"), paths: ["src/shared.js"], truncated: false } });
-  records.push({ id: `O${records.length + 1}`, task: "T5", kind: "mode", source: "chief", basis: "reported", observedAt: at(1), recordedAt: at(1), data: { session: "sample-session", autopilot: true } });
   tables.decisions.push({ at: at(5), task: "T9", decision: "state merged", why: "sample" }, { at: at(24 * 9), task: "T12", decision: "state merged", why: "sample" });
   if (hostile) {
     tables.tasks = tables.tasks.map(task => task.id === "T50" ? { ...task, pr: "51" } : task);
@@ -196,10 +195,12 @@ export function writeTasksLogbook(root, worktrees, now, { unicode = false, hosti
   writeFileSync(join(dir, "observations.json"), JSON.stringify({ version: 1, records }));
   if (limits) {
     writeFileSync(join(dir, "config.json"), JSON.stringify(limits));
+  }
+  if (limits || prs) {
     mkdirSync(join(dir, "live"), { recursive: true });
     for (const [id, autopilot] of [["C1", true], ["C2", false]]) writeFileSync(join(dir, "live", `${id}.json`), JSON.stringify({ at: new Date(Date.parse(now) - MIN).toISOString().slice(0, 19) + "Z", sageMode: true, autopilot }));
   }
-  if (edge) { mkdirSync(join(dir, "live")); writeFileSync(join(dir, "live", "C1.json"), JSON.stringify({ at: at(2) })); }
+  if (edge) { mkdirSync(join(dir, "live"), { recursive: true }); writeFileSync(join(dir, "live", "C1.json"), JSON.stringify({ at: at(2) })); }
   if (chiefCases) { mkdirSync(join(dir, "live"), { recursive: true }); writeFileSync(join(dir, "live", "C3.json"), JSON.stringify({ at: at(9) })); }
   mkdirSync(join(dir, "kept"), { recursive: true });
   writeFileSync(join(dir, "kept", "R5.json"), JSON.stringify({ task: "T3", run: "R5", role: "code-reviewer", sha: HEAD, text: `STATUS        done\nRESULT        CLEAN. The limits change is correct.${hostile ? " <img src=x onerror=window.hacked=8>" : ""}\nEVIDENCE      ran the tests\n`, at: at(1) }));

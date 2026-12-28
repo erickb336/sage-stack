@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { CopyButton } from "./actions.jsx";
+import { CopyRequest } from "./actions.jsx";
 import { Icon } from "./icons.jsx";
 import { neighbours } from "./keys.jsx";
 import { controlsShown, inWords } from "./task.jsx";
@@ -12,12 +12,12 @@ const listed = text => plainWords(text).split(/\n(?=\s*(?:[-*+]|\d+[.)]) )|\n\s*
 export const Text = ({ text }) => listed(text).map((line, i) => <p key={i}>{inWords(line)}</p>);
 
 export function Problems({ problems, clock, label }) {
-  return problems.map(item => ({ ...item, ...problemWords(item, { clock }) })).map(problem => <div className="askbox bad" key={problem.run?.id ?? problem.need?.key ?? problem.kind}>
+  return problems.map(item => ({ ...item, ...problemWords(item, { clock }) })).map(problem => <div className="askbox bad" key={problem.key}>
     {label && <h3 className="lab">{label}</h3>}
-    <p className="askq">{inWords(problem.say)}</p>
-    {problem.more && <p className="muted">{inWords(problem.more)}</p>}
-    {problem.next && <p><b>{problem.next}</b></p>}
-    {problem.copy && <CopyButton text={problem.copy} className="b">Copy a request for the chief</CopyButton>}
+    <p className="askq">{inWords(problem.box ?? problem.say)}</p>
+    {!problem.box && problem.more && <p className="muted">{inWords(problem.more)}</p>}
+    {problem.next && <p>{inWords(problem.next)}</p>}
+    {problem.copy && <CopyRequest text={problem.copy} />}
   </div>);
 }
 

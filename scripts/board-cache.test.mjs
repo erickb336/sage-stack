@@ -74,7 +74,7 @@ function world({ more = false } = {}) {
   });
   logbook(old, { tasks: [task("T7", "Sample old task", "merged")], decisions: [{ at: iso(T0 - 2 * DAY), task: "T7", decision: "state merged", why: "sample" }] }, {
     "checkout.txt": `${checkout}\n`,
-    "observations.json": `${JSON.stringify({ version: 1, records: [{ id: "O2", task: "T7", kind: "mode", source: "fixture", basis: "observed", observedAt: iso(T0 + 20 * MIN), recordedAt: iso(T0 + 20 * MIN), data: { session: "sample", autopilot: true } }] })}\n`,
+    "observations.json": `${JSON.stringify({ version: 1, records: [{ id: "O2", task: "T7", kind: "pr", source: "fixture", basis: "observed", observedAt: iso(T0 + 20 * MIN), recordedAt: iso(T0 + 20 * MIN), data: { repository: "https://github.com/sample-owner/lantern", number: 9, state: "merged", head: "c".repeat(40) } }] })}\n`,
   });
   logbook(harbor, {
     tasks: [task("T4", "Sample harbor task", "building"), task("T5", "Sample done harbor task", "merged")],
@@ -145,6 +145,11 @@ function steps(w) {
   ];
 }
 
+const statesOf = ({ at, chiefs }) => new Map(chiefs.map(chief => [chief.key, JSON.stringify([chief.session, chief.autopilot, Date.parse(at) - Date.parse(chief.heartbeat) > 30 * MIN])]));
+function tasksOfChanged(before, after, tasks) {
+  const changed = new Set([...after.keys()].filter(key => before.get(key) !== after.get(key)));
+  return tasks.filter(task => task.chief ? changed.has(`${task.project}/${task.chief}`) : changed.size).length;
+}
 function replay(w, list, t) {
   const cache = reader.readCache(), cards = cardCache();
   let known = new Map();
@@ -157,7 +162,7 @@ function replay(w, list, t) {
     return read();
   };
   const build = (from, now, kept) => buildBoardModel(from, { now, landing: w.landing, ...(kept && { cards }) });
-  let before = read(), model = build(before, iso(w.now), true), rows = boardOverview(model).tasks;
+  let before = read(), model = build(before, iso(w.now), true), first = boardOverview(model), rows = first.tasks, states = statesOf(first);
   const kinds = [];
   for (const step of list) {
     w.now += typeof step.time === "function" ? step.time() : step.time ?? 0;
@@ -173,14 +178,16 @@ function replay(w, list, t) {
     const was = new Map(kept.tasks.map(card => [card.key, card])), text = card => JSON.stringify(card);
     const wrong = model.tasks.filter(card => was.has(card.key) && (text(card) === text(was.get(card.key))) !== (card === was.get(card.key))).map(card => card.key);
     assert.deepEqual(wrong, [], `${step.name}: each card with the same content is the object of the model before, and each changed card is a new object`);
-    const shown = boardOverview(model).tasks, held = new Map(rows.map(row => [row.key, row])), cardOf = new Map(model.tasks.map(card => [card.key, card]));
+    const page = boardOverview(model), shown = page.tasks, held = new Map(rows.map(row => [row.key, row])), cardOf = new Map(model.tasks.map(card => [card.key, card]));
     const redone = shown.filter(row => held.has(row.key) && (text(row) === text(held.get(row.key)) && cardOf.get(row.key) === was.get(row.key) ? row !== held.get(row.key) : row === held.get(row.key))).map(row => row.key);
     assert.deepEqual(redone, [], `${step.name}: the overview keeps the row object of each kept card whose row did not change, and makes a new row for each change`);
     rows = shown;
-    if (change === "live" && !step.time) assert.equal(cards.built, 0, `${step.name}: a change of live parts only builds no card`);
+    const statesNow = statesOf(page), mayBuild = tasksOfChanged(states, statesNow, model.tasks);
+    states = statesNow;
+    if (change === "live" && !step.time) assert.ok(cards.built <= mayBuild, `${step.name}: a change of live parts only built ${cards.built} cards, not at most the ${mayBuild} tasks of a chief whose state changed`);
     if (step.cards !== undefined && model !== kept) assert.ok(cards.built <= step.cards, `${step.name}: the build made ${cards.built} cards, not at most ${step.cards}`);
     kinds.push([step.name, change, typeof step.expect === "function" ? step.expect() : step.expect]);
-    t?.(step, { cache, change, kept, model });
+    t?.(step, { cache, change, kept, model, mayBuild });
   }
   return kinds;
 }
@@ -188,8 +195,8 @@ function replay(w, list, t) {
 test("T1295: the read cache and the kept cards give the same read, model and overview as a full build after each replayed change, and find the right kind of change", t => {
   const w = world({ more: true }); w.now = T0;
   const list = steps(w), counted = [], totals = [];
-  const kinds = replay(w, [...list, ...list.filter(step => !step.time)], (step, { cache, change, kept, model }) => {
-    if (step.name === "a heartbeat") counted.push({ reads: cache.reads, change, cards: model.tasks.length > 0, kept: model.tasks.length === kept.tasks.length && model.tasks.every((card, i) => card === kept.tasks[i]) });
+  const kinds = replay(w, [...list, ...list.filter(step => !step.time)], (step, { cache, change, kept, model, mayBuild }) => {
+    if (step.name === "a heartbeat") counted.push({ reads: cache.reads, change, changed: mayBuild > 0, cards: model.tasks.length > 0, kept: model.tasks.length === kept.tasks.length && model.tasks.every((card, i) => card === kept.tasks[i]) });
     totals.push([step.name.split(",")[0], boardOverview(model).spent.flatMap(({ minutes }) => minutes).reduce((sum, n) => sum + n, 0)]);
   });
   const moves = totals.slice(1).map(([name, minutes], i) => [name, minutes - totals[i][1]]).filter(([name]) => name.startsWith("a clock step"));
@@ -202,7 +209,7 @@ test("T1295: the read cache and the kept cards give the same read, model and ove
     ["a clock step over 7 days", 0],
   ], "the weeks leave out a run that ends after now and count it once the time reaches it, and drop the oldest week at the start of a new week");
   assert.deepEqual(kinds.map(([name, change]) => [name, change]), kinds.map(([name, , expect]) => [name, expect]), "each change is found as the kind that it is");
-  assert.deepEqual(counted, [{ reads: 1, change: "live", cards: true, kept: true }, { reads: 1, change: "live", cards: true, kept: true }], "a heartbeat reads one small file again and builds no card: each card is the one of the model before");
+  assert.deepEqual(counted, [{ reads: 1, change: "live", changed: false, cards: true, kept: true }, { reads: 1, change: "live", changed: true, cards: true, kept: false }], "a heartbeat reads one small file again and builds no card, but for the tasks of a chief that a week of silence had stopped");
 });
 
 test("T1295: the replay in a random order from a fixed seed gives a full build's read, model and overview after each change", t => {

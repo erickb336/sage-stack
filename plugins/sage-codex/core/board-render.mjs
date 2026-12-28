@@ -145,12 +145,12 @@ export function renderBoardText(model, { port = BOARD_PORT } = {}) {
     const ref = (...items) => { for (const [key, id] of items) if (id && !refs.has(key)) refs.set(key, id); };
     const asks = model.needsOwner.filter(mine).flatMap(task => task.reasons.map(reason => ({ task, reason })));
     const order = [...asks.filter(item => item.reason.breakdown), ...asks.filter(item => !item.reason.breakdown)];
-    const stopped = (group.project?.chiefs ?? []).filter(chief => chief.stopped && chief.tasks > 0);
+    const stopped = (group.project?.chiefs ?? []).map(chief => ({ ...chief, tasks: model.tasks.filter(task => task.act.case === "left" && `${task.project}/${task.owner?.id}` === chief.key).length })).filter(chief => chief.tasks > 0);
     const needs = [
       ...order.filter(item => item.reason.breakdown).flatMap(item => needLines(model, item.task, item.reason, ref)),
       ...(model.milestoneNeeds ?? []).filter(mine).map(need => problemLine(model, need, ref)),
       ...order.filter(item => !item.reason.breakdown).flatMap(item => needLines(model, item.task, item.reason, ref)),
-      ...stopped.map(chief => (ref([chief.key, chief.id]), `- ${chief.named ? `The chief ${plain(chief.name)}` : `A ${chiefName(null, chief.provider) || "sage"} chief`} stopped at ${localTime(stoppedAt(chief)).time} with ${plural(chief.tasks, "open task")}. ${chief.tasks === 1 ? "A free session may take it, unless it waits for your word. To move it" : "A free session may take each one that does not wait for your word. To move one"} now, tell any chat to take it.`)),
+      ...stopped.map(chief => (ref([chief.key, chief.id]), `- ${chief.named ? `The chief ${plain(chief.name)}` : `A ${chiefName(null, chief.provider) || "sage"} chief`} stopped at ${localTime(stoppedAt(chief)).time} with ${plural(chief.tasks, "started task")}. ${chief.tasks === 1 ? "A free session may take it, unless it waits for your word. To move it" : "A free session may take each one that does not wait for your word. To move one"} now, tell any chat to take it.`)),
     ];
     const shown = model.shown.filter(mine);
     const moving = shown.filter(isMoving).sort((a, b) => b.agents.some(agent => !agent.stale) - a.agents.some(agent => !agent.stale));

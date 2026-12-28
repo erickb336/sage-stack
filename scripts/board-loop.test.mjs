@@ -1,5 +1,6 @@
 import "./test-env.mjs";
 import test from "node:test";
+import { withAutopilot } from "./fixtures/board-chiefs.mjs";
 import assert from "node:assert/strict";
 import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
 import { renderBoardText } from "../packages/sage-core/index.mjs";
@@ -22,9 +23,8 @@ export function sample({ state, route, gate, run, known, cycles, autopilot = nul
     : cycles === "failed" ? [verdict("checks-pass", 1), verdict("findings", 1)]
     : [verdict("checks-pass", 1), ...[1, 2].flatMap(n => [verdict("review-clean", n), verdict("security-clean", n), verdict("qa-pass", n)])];
   const gates = gate === "none" ? [] : [{ id: "G3", task: "T1", question: "Sample: keep the old copy?", options: "yes|no", recommendation: "yes", answer: gate === "answered" ? "yes" : "", at: old }];
-  const records = [...(known && build ? [{ id: "O1", task: "T1", kind: "pr", source: "sample", basis: "observed", observedAt: now, recordedAt: now, data: { number: 12, head, state: "open" } }] : []),
-    ...(autopilot === null ? [] : [{ id: "O2", task: "T1", kind: "mode", source: "sample", basis: "observed", observedAt: now, recordedAt: now, data: { autopilot } }])];
-  const model = buildBoardModel([{ id: "claude", label: "claude", diagnostics: [], projects: [{ key: "claude/sample-abcdef", name: "sample-abcdef", diagnostics: [], tables: { tasks: [task], runs, ledger, gates }, observations: { version: 1, records } }] }], { now, landing: passes });
+  const records = [...(known && build ? [{ id: "O1", task: "T1", kind: "pr", source: "sample", basis: "observed", observedAt: now, recordedAt: now, data: { number: 12, head, state: "open" } }] : [])];
+  const model = buildBoardModel([withAutopilot({ id: "claude", label: "claude", diagnostics: [], projects: [{ key: "claude/sample-abcdef", name: "sample-abcdef", diagnostics: [], tables: { tasks: [task], runs, ledger, gates }, observations: { version: 1, records } }] }, autopilot, now)], { now, landing: passes });
   return model.tasks[0];
 }
 

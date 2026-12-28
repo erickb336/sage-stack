@@ -1,6 +1,7 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { withAutopilot } from "./fixtures/board-chiefs.mjs";
 import test from "node:test";
 import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
 import { boardOverview, milestoneSays, taskPanel } from "../packages/sage-core/board-overview.mjs";
@@ -129,11 +130,10 @@ function rowOf({ state = "building", route = "build,code-review,qa", run = null,
     runs: run ? [{ id: "R1", task: "T1", role: "implementer", round: "0", status: run, started: minutes(20), ended: run === "running" ? "" : minutes(5) }] : [],
     gates: gate ? [{ id: "G1", task: "T1", question: "Sample: keep the old copy?", options: "yes|no", recommendation: "yes", default: "", answer: gate === "answered" ? "yes" : "", at: minutes(10) }] : [],
     decisions: [], milestones: [], findings: [], ledger: [] };
-  const records = [...(head ? [{ id: "O1", task: "T1", kind: "pr", source: "sample", basis: "observed", observedAt: ROW_NOW, recordedAt: ROW_NOW, data: { number: 7, head: HEAD, state: "open" } }] : []),
-    ...(autopilot === null ? [] : [{ id: "O2", task: "T1", kind: "mode", source: "sample", basis: "observed", observedAt: ROW_NOW, recordedAt: ROW_NOW, data: { autopilot } }])];
+  const records = [...(head ? [{ id: "O1", task: "T1", kind: "pr", source: "sample", basis: "observed", observedAt: ROW_NOW, recordedAt: ROW_NOW, data: { number: 7, head: HEAD, state: "open" } }] : [])];
   const book = source(tables);
   book.projects[0].observations = { version: 1, records };
-  return boardOverview(buildBoardModel([book], { now: ROW_NOW, landing: () => ({ ok: true, scope: "all", reason: "" }) })).tasks[0].row;
+  return boardOverview(buildBoardModel([withAutopilot(book, autopilot, ROW_NOW)], { now: ROW_NOW, landing: () => ({ ok: true, scope: "all", reason: "" }) })).tasks[0].row;
 }
 
 test("T1223: a task's row is in one of four states: waits, at work, needs you or done", () => {
@@ -216,5 +216,5 @@ test("T1263: a merged task with an open question needs you", () => {
   tables.tasks.push({ ...tables.tasks[0], id: "T14", name: "Old budget", title: "Sample old budget", state: "merged" });
   tables.gates.push({ id: "G14", task: "T14", question: "Keep the old budget?", options: "yes|no", recommendation: "yes", default: "", answer: "", at: NOW });
   const { tasks } = overview(tables);
-  assert.equal(tasks.find(row => row.id === "T14").needsYou, true);
+  assert.equal(tasks.find(row => row.id === "T14").row, "needs");
 });

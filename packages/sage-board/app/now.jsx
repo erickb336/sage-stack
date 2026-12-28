@@ -1,9 +1,9 @@
-import { CopyButton, CopyCommand, useAccess } from "./actions.jsx";
+import { CopyCommand, CopyRequest, useAccess } from "./actions.jsx";
 import { listLink, milestoneLink, nowLink, taskLink } from "./address.js";
-import { Ask, SentLine, Unsent, hasPick, subjectOf, unsentOf } from "./answers.jsx";
+import { Ask, ChiefStopped, Due, SentLine, Unsent, hasPick, subjectOf, unsentOf, useNeedsLink } from "./answers.jsx";
 import { openPanel } from "./panel.js";
 import { Got, useSeenFrom } from "./results.jsx";
-import { controlsShown } from "./task.jsx";
+import { controlsShown, inWords } from "./task.jsx";
 import { ago, atLeast, plural } from "./time.js";
 import { Timeline, useAxis } from "./timeline.jsx";
 import { Asked, Timed } from "./use-model.js";
@@ -32,8 +32,8 @@ function Work({ page, shown, project }) {
 }
 
 const Big = ({ finish }) => { const [[low, unit], [high, last]] = rangeOf(finish); return <>{low}{unit !== last && <small> {unit} </small>}–{high} <small>{last}</small></>; };
-const NO_RANGE = [["problem", "has a problem", "have a problem"], ["asks", "waits for you", "wait for you"], ["sent", "has your answer", "have your answer"], ["none", "has too few finished tasks to compare with", "have too few finished tasks to compare with"], ["longer", "takes longer than usual", "take longer than usual"], ["held", "is on hold by the chief", "are on hold by the chief"], ["ready", "is ready to merge", "are ready to merge"], ["still", "waits for an agent", "wait for an agent"]];
-const whyNoRange = ({ task, kind, question, finish }) => kind === "asks" && !question ? "sent" : kind === "moves" ? finish ? "longer" : "none" : kind !== "still" ? kind : task.state === "held" ? "held" : task.ready ? "ready" : kind;
+const NO_RANGE = [["problem", "has a problem", "have a problem"], ["asks", "waits for you", "wait for you"], ["sent", "has your answer", "have your answer"], ["none", "has too few finished tasks to compare with", "have too few finished tasks to compare with"], ["longer", "takes longer than usual", "take longer than usual"], ["held", "is on hold", "are on hold"], ["merges", "merges by itself", "merge by themselves"], ["checks", "waits for the merge check", "wait for the merge check"], ["review", "waits for review", "wait for review"], ["refused", "has a problem to fix", "have a problem to fix"], ["offered", "waits for another chat", "wait for another chat"], ["still", "waits for an agent", "wait for an agent"]];
+const whyNoRange = ({ task, kind, question, finish }) => kind === "asks" && !question ? "sent" : kind === "moves" ? finish ? "longer" : "none" : kind === "rests" ? task.act.case : kind === "still" && task.state === "held" ? "held" : kind;
 function noRangeWords(rows) {
   const parts = [];
   for (const [why, one, many] of NO_RANGE) { const count = rows.filter(row => whyNoRange(row) === why).length; if (count) parts.push(`${parts.length ? count : plural(count, "task")} ${count === 1 ? one : many}`); }
@@ -57,7 +57,7 @@ function Next({ page: { rows, soon: [first, ...others], moving }, shown, project
 
 export function Waits({ all, item: { need, name }, task, pick }) {
   const pr = task?.pr && !need.gate && (task.prUrl ? <a href={task.prUrl} target="_blank" rel="noopener noreferrer">{prName(task.pr)}</a> : prName(task.pr));
-  return <p className="muted">{subjectOf(all, need) || controlsShown(name)} waits for this.{pr && <> Its pull request is {pr}.</>}{pick && " The first answer is the chief's pick."}</p>;
+  return <p className="muted">{need.kind === "merge" ? inWords([need.question, ...need.more].join(" ")) : `${subjectOf(all, need) || controlsShown(name)} waits for this.`}{pr && <> Its pull request is {pr}.</>}{pick && " The first answer is the chief's pick."}</p>;
 }
 
 function Question({ item, all, count, rows }) {
@@ -66,38 +66,46 @@ function Question({ item, all, count, rows }) {
     <div className="nh"><h2 className="am">Needs you</h2><span className="pill">1 of {count}{need.askedAt && <> · <Asked at={need.askedAt} /></>}</span></div>
     <p className="q">{controlsShown(text)}</p>
     <Waits all={all} item={item} task={task} pick={paired && need.gate && !isDesign(need) && hasPick(need)} />
+    <Due need={need} />
+    <ChiefStopped need={need} all={all} />
     <Ask need={need} task={task} />
   </div>;
 }
 
 function Problem({ problem, count, rows }) {
-  const { say, more, copy, next, about } = problem;
+  const { say, more, copy, next, about, wait, count: tasks, key } = problem, link = useNeedsLink();
   return <>
     <div className="nh"><h2 className="rd">A problem</h2><span className="pill">1 of {count}</span></div>
     <p className="q">{controlsShown(say)}</p>
-    {more && <p className="muted">{controlsShown(more)}</p>}
-    <div className="btns">{next && <b>{next}</b>}{copy && <CopyButton text={copy} className="b calm">Copy a request for the chief</CopyButton>}{about && (rows.has(about) ? <a className="lnk" href={taskLink(about)}>Open the task</a> : <a className="lnk" href={milestoneLink(about)}>Open the milestone</a>)}</div>
+    {more && <p>{controlsShown(more)}{wait && ` ${controlsShown(wait)}`}</p>}
+    {next && <p className="muted">{controlsShown(next)}</p>}
+    <div className="btns">{copy && <CopyRequest text={copy} />}{tasks && <a className="lnk" href={link({ q: key })}>See the {tasks === 1 ? "task" : `${tasks} tasks`}</a>}{about && (rows.has(about) ? <a className="lnk" href={taskLink(about)}>Open the task</a> : <a className="lnk" href={milestoneLink(about)}>Open the milestone</a>)}</div>
   </>;
 }
 
 const GO_ON = "No agent works on the started tasks. Go on with them, or tell me what stops them.";
-export function Calm({ moving, still, blind }) {
+export const isStill = ({ questions, problems, answered, blind, moving, still }) => !questions.length && !problems.length && !answered && !blind && !moving && still > 0;
+export function Calm({ page, project }) {
+  const { moving, still, blind, rows, answered } = page;
+  if (isStill(page)) return <>
+    <p className="q">Nothing moves.</p>
+    <p>No agent works on your {plural(still, "started task")}, and no question waits for you.</p>
+    <p className="muted">Paste the request in the chat of the chief.</p>
+    <div className="btns"><CopyRequest text={GO_ON} /><a className="lnk" href={listLink("work", project, "list")}>See the {still === 1 ? "task" : `${still} tasks`}</a></div>
+  </>;
   return <>
     <p className="q">{blind ? "Nothing that the board can read needs you." : "Nothing needs you."}</p>
-    {blind ? null : moving || !still ? <p className="muted">{moving ? `${plural(moving, "task moves on its", "tasks move on their")} own.` : "Nothing is started."}</p> : <>
-      <p className="muted">But nothing moves: no agent works on your {plural(still, "started task")}.</p>
-      <div className="btns"><CopyButton text={GO_ON} className="b calm">Copy a request for the chief</CopyButton></div>
-    </>}
+    {!blind && !answered && <p className="muted">{moving ? `${plural(moving, "task moves on its", "tasks move on their")} own.` : rows.length ? `${plural(rows.length, "started task")}: ${noRangeWords(rows)}.` : "Nothing is started."}</p>}
   </>;
 }
 
 function Hero({ page, all, rows, project }) {
   const { questions, problems } = page, sent = all.answered.filter(item => !project || item.project === project);
-  const kind = questions.length ? "need" : problems.length ? "bad" : "calm";
+  const kind = questions.length ? "need" : problems.length || isStill(page) ? "bad" : "calm";
   return (
     <section className={`nc hero ${kind}`} tabIndex={-1} data-home="" aria-label={kind === "bad" ? "A problem" : "Needs you"} data-part="needs">
       {kind === "need" ? <Question key={questions[0].need.key} item={questions[0]} all={all} count={questions.length} rows={rows} />
-        : kind === "bad" ? <Problem problem={problems[0]} count={problems.length} rows={rows} /> : <><h2>Needs you</h2><Calm moving={page.moving} still={page.still} blind={page.blind} /></>}
+        : problems.length ? <Problem problem={problems[0]} count={problems.length} rows={rows} /> : <>{kind === "calm" && <h2>Needs you</h2>}<Calm page={page} project={project} /></>}
       <Unsent all={all} answers={unsentOf(all, questions.slice(0, 1).map(({ key }) => key))} />
       {sent.map(item => <SentLine key={item.key} item={item} all={all} />)}
       {kind === "need" && problems.length > 0 && <p className="rd then">Also: {controlsShown(problems[0].say)}</p>}
@@ -105,9 +113,8 @@ function Hero({ page, all, rows, project }) {
   );
 }
 
-const weight = project => project.questions * 100 + project.problem * 50 + project.moving;
 function Projects({ projects, all }) {
-  const many = projects.length > PROJECTS, shown = many ? [...projects].sort((a, b) => weight(b) - weight(a)).slice(0, PROJECTS) : projects;
+  const many = projects.length > PROJECTS, shown = projects.slice(0, PROJECTS);
   return (
     <section className="nc" aria-labelledby="projects-h" data-part="projects">
       <h2 id="projects-h">Projects</h2>
