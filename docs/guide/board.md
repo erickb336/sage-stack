@@ -305,7 +305,7 @@ The page shows who works now, and on what. Each task with an agent at work has o
 
 **The places for agents** are one limit for all projects on this Mac. When all are in use and a task waits for one, a line at the top says how many tasks wait.
 
-**The chiefs** stand beside the cards. Each one shows whether it is live, quiet or stopped, its open tasks, and whether it merges by itself or after your yes. It also says when it took over work, for example "Picked up 1 task at 15:59".
+**The chiefs** stand beside the cards. Each one shows whether it is live, quiet or stopped, its open tasks, and whether it merges by itself or after your yes.
 
 - A click on a chief shows only its tasks. A second click shows all.
 - **More and rename** opens the facts of the chief, and a field for its name in a [paired browser](#act-from-the-board).

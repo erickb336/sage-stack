@@ -467,7 +467,7 @@ const TASK_NEEDS = [
   ["merge", { name: "Price labels", state: "verified", verdicts: ["checks-pass", "review-clean"] }, `Merge Price labels into main? ${IN_CHAT}`],
   ["merge-check", { name: "Order emails", state: "verified" }, `Merge Order emails into main? The board has not checked it. ${IN_CHAT} The chief runs the merge check first.`],
   ["review-wait", { name: "Login page", state: "reviewing", chief: "C2" }, "Login page needs your review of its pull request. Review it, then tell the chief in its chat."],
-  ["gate", { name: "Tag colours", state: "building", ...asks(HANDOVER, { options: "approve|decline", kind: "replace", chief: "C2" }) }, "Hand this task from Claude · C1 to Codex · C2?"],
+  ["gate", { name: "Tag colours", state: "building", ...asks(HANDOVER, { options: "approve|decline", kind: "replace", chief: "C2" }) }, "An older sage asked to move this task to another chief. An answer only closes the question and moves nothing."],
   ["chief-unknown", { name: "Slow uploads", ...SILENT }, `Slow uploads ${MAY_HAVE_STOPPED}`],
   ["chief-unknown", { name: "Search filters", ...SILENT, ...asks("Keep the old filter?") }, `Search filters ${MAY_HAVE_STOPPED}`, "Keep the old filter?"],
   ["run", { name: "Photo upload", state: "building", failed: 1 }, `Photo upload stopped. Its agent failed at 11:00, and nobody has started it again. ${COPY}`],
@@ -527,7 +527,7 @@ test("F-T1644-52: the task that Now opens from its problem says the same words a
     return [await box.locator(words).allTextContents(), await page.evaluate(() => { const { copied } = window; delete window.copied; return copied; })];
   };
   const now = await read(hero, "p");
-  assert.deepEqual(now, [["Slow uploads may have stopped.", "Its agent shows no change for over a day."], 'In Sample shop, task T1 "Slow uploads" may have stopped. The owning chief, Claude · C1, may have stopped: R1 shows no change for over 24 h. Look at the task, then start it again, or tell me why it cannot go on.']);
+  assert.deepEqual(now, [["Slow uploads may have stopped.", "Its agent shows no change for over a day."], 'In Sample shop, task T1 "Slow uploads" may have stopped. The owning chief, Claude · C1, may have stopped: R1 shows no change for over 24 h. Look at the task. If it is yours, start it again. If it is free, take it with sage pickup and go on. Else tell me why it is not free, and I say what comes next.']);
   await hero.getByRole("link", { name: "Open the task" }).click();
   await shows(page, "Slow uploads");
   assert.deepEqual(await read(panel(page).locator(".askbox.bad"), "p"), now);

@@ -1,4 +1,4 @@
-import { CHIEF, replaceOf } from "./chiefs.mjs";
+import { CHIEF } from "./chiefs.mjs";
 import { ENDED, unmetWaits } from "./milestone-rules.mjs";
 import { STOPPED_MS, runningRuns, sessionState } from "./chief-live.mjs";
 import { HOLD_OPTIONS, PRIORITIES, asksHold, boardAnswer, mayRun, openGate } from "./logbook-fields.mjs";
@@ -7,7 +7,6 @@ import { taskSentence } from "./state-words.mjs";
 
 export const PICKUP_TABLES = ["tasks", "runs", "gates", "decisions"];
 export const FRESH_MS = 2 * 60_000;
-const FREE = ["unclaimed", "free"];
 const cap = (word) => `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
 const utc = (ms) => `${new Date(ms).toISOString().slice(11, 16)} UTC`;
 
@@ -21,11 +20,18 @@ export function stoppedState({ id, rows, record, nowMs, probe }) {
 export const SIDES = ["claude", "codex"];
 const lastMove = (id, { runs, ledger, decisions, gates }) => [...runs, ...ledger, ...gates, ...decisions].filter((r) => r.task === id && !CHIEF.test(r.by ?? ""))
   .flatMap((r) => [r.started, r.ended, r.at, boardAnswer(r)?.at]).reduce((last, at) => Math.max(last, Date.parse(at) || 0), 0);
+export const OWNER_NOTE = JSON.stringify({ owner: "yes" }), OWNER_DONE = JSON.stringify({ owner: "done" });
+export const toldTo = (id, decisions) => {
+  const rows = decisions.filter((d) => d.task === id);
+  return rows.slice(rows.findLastIndex((d) => d.handover === OWNER_DONE) + 1).filter((d) => d.handover === OWNER_NOTE);
+};
+const WORDS_SHOWN = 300, quoted = (words, chars = [...words]) => `"${chars.slice(0, WORDS_SHOWN).join("")}${chars.length > WORDS_SHOWN ? "…" : ""}"`;
 const saidTo = (g) => g?.answer || boardAnswer(g)?.answer;
 
 const HELD = [
   { live: true, why: ({ runs }) => runs.length && `${runs.map((r) => `${r.id} (${r.role}${r.status === "queued" ? ", waits for a place" : ""})`).join(" and ")} ${runs.length === 1 ? "works" : "work"} on it, and it is free 30 minutes after ${runs.length === 1 ? "that run ends" : "those runs end"}` },
   { live: true, why: ({ asked }) => asked.length && `it waits for the owner's answer to ${asked.map((g) => g.id).join(" and ")}` },
+  { why: ({ told }) => told.length && `the owner said ${told.map((d) => `${quoted(d.decision)} on ${d.at.slice(0, 10)} UTC`).join(" and ")}, so it waits for the owner's word` },
   { why: ({ task, stop, hold }) => task.state === "held" && (saidTo(hold) === HOLD_OPTIONS[2] ? `the owner keeps it on hold (${hold.id}: ${HOLD_OPTIONS[2]}), so it waits for the owner's word` : !stop && `${task.chief} keeps it on hold, so it waits for ${task.chief} or for the owner's word`) },
   { why: ({ task, provider }) => SIDES.includes(task.offer) && task.offer !== provider && `the owner gave it to ${cap(task.offer)}` },
   { why: ({ task, record }) => ["verified", "pr-ready"].includes(task.state) && record?.autopilot !== true && "it waits for the owner's merge, because autopilot is off in its session" },
@@ -33,7 +39,7 @@ const HELD = [
 ];
 export function factsOf(task, { rows, session, provider, nowMs }) {
   const { record, stop } = task.chief ? session(task.chief) : { stop: {} }, mine = (r) => r.task === task.id;
-  const facts = { task, record, stop, hold: rows.gates.findLast((g) => asksHold(g, task) && saidTo(g)), provider, nowMs, moved: lastMove(task.id, rows), runs: rows.runs.filter((r) => mine(r) && (r.status === "queued" || mayRun(r))), asked: rows.gates.filter((g) => mine(g) && openGate(g, task)) };
+  const facts = { task, record, stop, hold: rows.gates.findLast((g) => asksHold(g, task) && saidTo(g)), provider, nowMs, moved: lastMove(task.id, rows), told: toldTo(task.id, rows.decisions), runs: rows.runs.filter((r) => mine(r) && (r.status === "queued" || mayRun(r))), asked: rows.gates.filter((g) => mine(g) && openGate(g, task)) };
   return { ...facts, busy: !stop && facts.runs.length > 0, held: HELD.filter((row) => !(row.live && stop)).map((row) => row.why(facts)).filter(Boolean).join("; ") };
 }
 
@@ -45,7 +51,7 @@ export const stateText = (task) => taskSentence({ state: task.state, loop: { bui
 const LISTED = 10;
 export function workList({ rows, graph, label, holder, ...world }) {
   const ready = rows.tasks.filter((t) => !ENDED.includes(t.state) && !unmetWaits(t, graph).length).map((t) => factsOf(t, { rows, ...world })).filter((f) => !f.busy && !f.asked.length);
-  const parked = ready.filter(({ task }) => task.state === "framed" && !["P0", "P1"].includes(task.priority));
+  const parked = ready.filter(({ task, told }) => !told.length && task.state === "framed" && !["P0", "P1"].includes(task.priority));
   const next = ready.filter((f) => !parked.includes(f)).sort((a, b) => !!a.held - !!b.held || nearest(a.task, b.task)), shown = next.slice(0, LISTED);
   const line = ({ task, held }) => `${label(task)}${task.priority ? ` · ${task.priority}` : ""}${task.pr ? ` · PR ${task.pr}` : ""} · ${task.chief ? `last with ${holder(task.chief)}` : "no session worked on it yet"}${held ? ` · ${held}` : ""}`;
   const free = shown.filter((f) => !f.held), later = shown.filter((f) => f.held), more = next.length - shown.length;
@@ -56,7 +62,7 @@ export function workList({ rows, graph, label, holder, ...world }) {
 
 export const handoverOf = (decision) => {
   try {
-    const h = decision.handover ? JSON.parse(decision.handover) : / → (?:approve|replace)$/.test(decision.decision ?? "") ? replaceOf({ question: decision.decision }) : null;
+    const h = JSON.parse(decision.handover || "null");
     return h && typeof h.to === "string" && typeof h.from === "string" ? { fromProvider: "", toProvider: "", ...h, tasks: Array.isArray(h.tasks) ? h.tasks : [] } : undefined;
   } catch { return undefined; }
 };
@@ -81,21 +87,4 @@ export function takeDelta({ reference }, rows) {
   const { said, ...moved } = g;
   rows.decisions.push({ at, task: id, decision: takeText(reference), why: "pick-up", handover: JSON.stringify({ ...moved, to }) });
   return true;
-}
-
-export function pickupsOf(decisions) {
-  const events = new Map(), seen = new Set();
-  for (const row of decisions) {
-    const h = row.why === "pick-up" && row.handover ? handoverOf(row) : undefined;
-    const key = `${row.at}\t${h?.to}`, once = `${row.at}\t${row.handover}`;
-    if (!h || seen.has(once)) continue;
-    seen.add(once);
-    if (!events.has(key)) events.set(key, { at: row.at, to: h.to, toProvider: h.toProvider, tasks: 0, gates: 0, queued: 0, sources: [], lost: [] });
-    const event = events.get(key), count = (ids) => (Array.isArray(ids) ? ids.length : 0);
-    const source = { from: h.from, fromProvider: h.fromProvider, tasks: h.tasks.length, gates: count(h.gates), queued: count(h.queued), passedOn: !row.task && !FREE.includes(h.reason) && h.from !== h.to };
-    for (const kind of ["tasks", "gates", "queued"]) event[kind] += source[kind];
-    event.sources.push(source);
-    event.lost.push(...(Array.isArray(h.lost) ? h.lost : []));
-  }
-  return [...events.values()];
 }

@@ -37,7 +37,7 @@ import { formOf, namesNoChief, writerClass } from "./state-forms.mjs";
 import { preview } from "./preview.mjs";
 import { NAMES_FILE, boardChiefs, chiefNames, readLiveRecord } from "./chief-live.mjs";
 import { missesText } from "./message-misses.mjs";
-import { PICKUP_TABLES, SIDES, factsOf, handoverOf, stateText, stoppedState, takeDelta, takeWords, workList } from "./pickup.mjs";
+import { OWNER_DONE, OWNER_NOTE, PICKUP_TABLES, SIDES, factsOf, handoverOf, stateText, stoppedState, takeDelta, takeWords, toldTo, workList } from "./pickup.mjs";
 import { LEAD_COMMANDS, leadProblem as leadPolicy, leadRequest } from "./lead-policy.mjs";
 import { renderMessage } from "./message-checks.mjs";
 import { isCiFailure, joinedRound, takesCiFailure } from "./lead-policy.mjs";
@@ -2883,9 +2883,12 @@ function takenAt(decisions, id) {
 }
 function openNotes(task, decisions) {
   const rows = ENDED.includes(task.state) ? [] : decisions.filter((d) => d.task === task.id), answered = rows.findLastIndex((d) => d.by === `own ${task.chief}`);
-  return rows.slice(answered + 1).filter((d) => CHIEF.test(d.by ?? "")).map((d) => visible(`${d.by} wrote "${d.decision}" (${d.why}) at ${d.at}`)).join("; ");
+  const say = (list) => list.map((d) => visible(`${d.by} wrote "${d.decision}" (${d.why}) at ${d.at}`)).join("; ");
+  return { waits: say(toldTo(task.id, rows)), notes: say(rows.slice(answered + 1).filter((d) => CHIEF.test(d.by ?? "") && d.handover !== OWNER_NOTE)) };
 }
-const answerNotes = (id, notes) => `answer each open note on ${id}. ${notes}. Read it, do what it asks, then write your answer: sage log ${id} "<answer>" --why "<reason>".`;
+const endWait = (id) => `sage log ${id} "<why the wait ends>" --why "<reason>" --owner done`;
+const answerNotes = (id, { waits, notes }) => [notes && `answer each open note on ${id}. ${notes}. Read it, do what it asks, then write your answer: sage log ${id} "<answer>" --why "<reason>".`,
+  waits && `end the owner's "wait" on ${id}. ${waits}. Do this only when its condition is met or the owner agrees: ${endWait(id)}.`].filter(Boolean).join(" Also ");
 const olderThan = (since, runs) => (r) => !(Date.parse(r.at) > Date.parse(since)) || (!!r.run && !(Date.parse(runs.find((x) => x.id === r.run)?.started) > Date.parse(since)));
 
 const group = (rows) => rows.reduce((m, r) => (m.has(r.task) ? m.get(r.task).push(r) : m.set(r.task, [r]), m), new Map());
@@ -3133,7 +3136,7 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
         const since = near && task && takenAt(decisions, id), older = since && olderThan(since, runsOf.get(id) ?? []);
         const fresh = since && !cleanCycles(task, own.filter((r) => !older(r)), docs, decisionsOf.get(id) ?? []) && { ok: false, reason: `${id} came from a session of another provider (${since}), so the cycles before that do not merge it alone: ${takeoverCycle ? takeoverCycle(id) : "its owning chief runs one cycle of its reviews and QA on this SHA, and records each verdict"}.` };
         const notOwn = chief && task && liveBar(dir, task, chief, env), owner = notOwn && { ok: false, reason: notOwn };
-        const notes = task && openNotes(task, decisionsOf.get(id) ?? []), noted = notes && { chief: true, reason: `${id}: ${CHIEF_STEP}: ${answerNotes(id, notes)}` };
+        const notes = task && answerNotes(id, openNotes(task, decisionsOf.get(id) ?? [])), noted = notes && { chief: true, reason: `${id}: ${CHIEF_STEP}: ${notes}` };
         const archived = shut && { ok: false, reason: mine !== undefined && basename(dir) !== mine
           ? `${id} is in the logbook ${visible(basename(dir))}, and that project is archived, so ${id} does not merge: an archived project merges nothing. A chat restores only its own project, so do not restore that one from here. To merge the change, push a new commit, and record its verdicts only under this project's tasks. If the owner wants that project back, the owner restores it on the board or in that project's own chat.`
           : `${id} is in an archived project, so it does not merge: an archived project merges nothing. ${RESTORE}, then check again.` };
@@ -3691,10 +3694,10 @@ function take(dir, id, to, said, project, env) {
   const group = { from, fromProvider: providerOf(from || runs.findLast((r) => r.chief)?.chief) ?? adoptionOf(task)?.provider ?? "", toProvider: providerOf(to), reason: stop?.reason ?? "free", since: stop ? stamp(record?.at) : "",
     tasks: [id], lost: ids(runs.filter((r) => LIVE.includes(r.status) && !due.includes(r.id) && !moves(r))), queued: ids(runs.filter(moves)), gates: ids(facts.rows.gates.filter((g) => g.task === id && !g.answer)), ...(said && { said }) };
   const reference = { to, at: now(), groups: [group], offers: [] }, rows = Object.fromEntries(PICKUP_TABLES.map((t) => [t, read(dir, t)]));
-  const notes = openNotes({ ...task, chief: to }, facts.rows.decisions);
+  const notes = answerNotes(id, openNotes({ ...task, chief: to }, facts.rows.decisions));
   takeDelta({ reference }, rows);
   pickupWrites.commit(dir, { reference, result: { at: reference.at } }, Object.fromEntries(PICKUP_TABLES.map((t) => [t, tableText(t, rows[t])])));
-  return [`${rows.decisions.at(-1).decision}.`, line(), ...wordsOn(task, facts.rows), notes && `Before ${id} merges, ${answerNotes(id, notes)}`, crossed(group) ? `It comes from ${title(group.fromProvider) || "another provider"}, so it needs one fresh cycle of reviews and QA before it merges.` : ""].filter(Boolean).join("\n") + branchHeld(project, task.branch, to, env);
+  return [`${rows.decisions.at(-1).decision}.`, line(), ...wordsOn(task, facts.rows), notes && `Before ${id} merges, ${notes}`, crossed(group) ? `It comes from ${title(group.fromProvider) || "another provider"}, so it needs one fresh cycle of reviews and QA before it merges.` : ""].filter(Boolean).join("\n") + branchHeld(project, task.branch, to, env);
 }
 
 function stoppedSessions(project, env = process.env) {
@@ -3727,12 +3730,13 @@ function chiefLabel(dir, id) {
   const row = chiefs(dir).find((r) => r.id === id);
   return row ? `${id} (${row.provider})` : id;
 }
+const ownerLine = (dir, task, chief) => (task.chief ? `${task.id} belongs to chief ${chiefLabel(dir, task.chief)}, not to ${chief}.` : `${task.id} has no chief.`);
 function ownerBar(dir, task, chief, env, lead = false) {
   if (task.chief === chief) return "";
-  const owner = task.chief ? `${task.id} belongs to chief ${chiefLabel(dir, task.chief)}, not to ${chief}.` : `${task.id} has no chief.`;
+  const owner = ownerLine(dir, task, chief);
   if (lead) return `${owner} Nothing changed. Report this to your chief: a lead writes only while its chief owns the task.`;
   const { held } = factsOf(task, workFacts(dir, env));
-  return held ? `${owner} Nothing changed. ${taskLabel(task)} is not free: ${held}. When the owner says in your chat to take it now: sage pickup ${task.id} --why "<the owner's words>". To pass on the owner's words: sage log ${task.id} "<the words>" --why "<reason>".`
+  return held ? `${owner} Nothing changed. ${taskLabel(task)} is not free: ${held}. When the owner says in your chat to take it now: sage pickup ${task.id} --why "<the owner's words>". To pass on the owner's words: sage log ${task.id} "<the words>" --why "<reason>". Add --owner yes only when the words say to wait with ${task.id} or its merge.`
     : `${task.id} is free: take it with sage pickup ${task.id}. Nothing changed. It is ${taskLabel(task)}, ${task.chief ? `last with chief ${chiefLabel(dir, task.chief)}` : "with no chief"}.`;
 }
 const liveBar = (dir, task, chief, env) => (ENDED.includes(task.state) ? "" : ownerBar(dir, task, chief, env));
@@ -3866,10 +3870,13 @@ function pickupAnswers(project, native, env = process.env) {
 }
 function pickOne(dir, id, me, project, env) {
   const gates = read(dir, "gates"), g = gates.find((x) => x.id === id), { at: asked, answer } = pendingOf(g), at = now();
-  const before = gateChief(dir, g, read(dir, "tasks")), left = g.task && before && before !== me ? ` · ${g.task} was with ${before}, whose session stopped: to go on with it, run sage pickup ${g.task}` : "";
+  const before = gateChief(dir, g, read(dir, "tasks")), left = () => {
+    const facts = workFacts(dir, env), task = before && before !== me && facts.rows.tasks.find((t) => t.id === g.task), held = task && factsOf(task, facts).held;
+    return task ? ` · ${g.task} was with ${before}, whose session stopped: ${held ? `it is not free: ${held}. When the owner says in your chat to take it: sage pickup ${g.task} --why "<the owner's words>"` : `to go on with it, run sage pickup ${g.task}`}` : "";
+  };
   const head = `${g.id}${g.task ? ` (${g.task})` : ""}: the owner answered "${visible(answer)}" on the board at ${asked}`;
   try {
-    return `${head}. Picked up at ${at}, so it has no undo now: ${applyAnswer(dir, gates, g, answer, { answered: { at: asked, via: "board" }, picked: { chief: me, at } }, me ? { chief: me } : {}, project, env)}${left}`;
+    return `${head}. Picked up at ${at}, so it has no undo now: ${applyAnswer(dir, gates, g, answer, { answered: { at: asked, via: "board" }, picked: { chief: me, at } }, me ? { chief: me } : {}, project, env)}${left()}`;
   } catch (error) {
     if (!(error instanceof Refusal)) throw error;
     const fresh = read(dir, "gates");
@@ -4741,14 +4748,21 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         const lines = rows.filter((d) => d.task === on).map((d) => `${d.at} · ${d.decision}${d.why ? ` · ${d.why}` : ""}`);
         return lines.join("\n") || `no decisions ${on ? `on ${on}` : "with no task"}`;
       }
-      const task = opt.chief !== undefined && named, own = task && task.chief === opt.chief && !opt.owner, notes = own && openNotes(task, rows);
-      if (opt.owner !== undefined && (opt.owner !== "yes" || !task)) refuse("--owner takes only yes, on a task of a shared logbook: the merge of that task then waits until the session that has it answers. Without --owner, the line is written and holds no merge. Nothing changed.");
+      const task = opt.chief !== undefined && named, own = task && task.chief === opt.chief && opt.owner !== "yes", { waits, notes } = task ? openNotes(task, rows) : {}, done = opt.owner === "done";
+      if (opt.owner !== undefined && (!["yes", "done"].includes(opt.owner) || !task)) refuse("--owner takes only yes or done, on a task of a shared logbook. Use yes only when the owner says to wait: then the task and its merge wait, until the session that has the task writes a line with done. Leave --owner out for each other line: it starts no wait. Nothing changed.");
+      if (done && !waits) refuse(`${on} has no open "wait" of the owner, so there is nothing to end. Nothing changed.`);
+      if (done && !own) refuse(`${ownerLine(dir, task, opt.chief)} Nothing changed. Only the session that has ${on} ends the owner's "wait". When the owner says in your chat to take it: sage pickup ${on} --why "<the owner's words>". Then end the wait: ${endWait(on)}.`);
       const text = flat(need(id, "the decision")), look = text.startsWith("Look:"), why = need(opt.why, "--why");
       if (look && !named) refuse("a pair of pictures belongs to its screen task: give the task id, not -. Nothing changed.");
       const decision = look ? keepLook({ dir, pages: pagesRoot(project, env), task: on, decision: text, save: swap, refuse }) : id;
-      write(dir, "decisions", [...rows, { at: now(), task: on, decision, why, ...(task && { by: `${own ? "own " : ""}${opt.chief}` }) }]);
-      if (notes) return `logged. It counts as your answer to this: ${notes}. Do what it asks before ${sub} merges.`;
-      return !task || own || ENDED.includes(task.state) ? "logged" : `logged. The merge of ${sub} now waits until the session that has it answers this note (${task.chief ? `chief ${chiefLabel(dir, task.chief)}` : "no session has it now"}).`;
+      write(dir, "decisions", [...rows, { at: now(), task: on, decision, why, ...(task && { by: `${own ? "own " : ""}${opt.chief}`, ...(opt.owner && { handover: done ? OWNER_DONE : OWNER_NOTE }) }) }]);
+      if (!task || ENDED.includes(task.state)) return "logged";
+      const holder = task.chief ? `chief ${chiefLabel(dir, task.chief)}` : "no session has it now";
+      const says = [done && `The owner's "wait" on ${on} ends: ${waits}.`, own && notes && `It counts as your answer to this: ${notes}. Do what it asks before ${on} merges.`,
+        !own && !opt.owner && `The merge of ${on} now waits until the session that has it answers this note (${holder}).`,
+        opt.owner === "yes" && `The merge of ${on} now waits, and no other session takes it without the owner's words, until the session that has it (${holder}) ends the wait: ${endWait(on)}.`,
+        !opt.owner && waits && `The owner's "wait" on ${on} stays. When its condition is met or the owner agrees, the session that has ${on} ends it: ${endWait(on)}.`].filter(Boolean);
+      return says.length ? `logged. ${says.join(" ")}` : "logged";
     }
     case "status":
       return [status(dir), updateOf(dir, env)].filter(Boolean).join("\n");

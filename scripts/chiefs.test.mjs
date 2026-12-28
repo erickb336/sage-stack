@@ -11,7 +11,6 @@ import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { shellCommands } from "../plugins/sage/core/command-reader.mjs";
 import { landingRule } from "../plugins/sage/core/board-view.mjs";
-import { replaceOf } from "../plugins/sage/core/chiefs.mjs";
 import { FORM_COMMANDS, writerClass } from "../plugins/sage/core/state-forms.mjs";
 import { RENAME_WHY } from "../plugins/sage/core/milestone-rules.mjs";
 import * as claude from "../plugins/sage/skills/sage/sage.mjs";
@@ -1559,15 +1558,4 @@ test(`Claude: T1136 R3: config archived= alone is the owner's act: no chief need
   assert.match(w.nobody("config", "archived=yes"), /^name= archived=yes start=normal\nArchived: /);
   assert.match(w.intruder("config", "archived=no"), /^name= archived=no start=normal\nRestored: /, "the other chief writes the owner's restore too");
   assert.deepEqual(w.cells("decisions").trim().split("\n").slice(-2).map((line) => line.split("\t").slice(1, 3)), [["", "project archived"], ["", "project restored"]]);
-});
-
-test("T1378: the questions of an older sage still read: each form gives back its tasks, its chiefs, its runs and its fresh cycle", () => {
-  const forms = [
-    ['Hand the task "x" and its pull request from the Claude chief to the Codex chief? 1 run ends as failed: the qa. Ref: T5 · PR 9 · C1 (claude) → C2 (codex) · runs R7 (qa) · fresh · offered', { from: "C1", to: "C2", tasks: ["T5"], fromProvider: "claude", toProvider: "codex", runs: ["R7"], fresh: true, offered: true }],
-    ['Hand the task "x" to the Codex chief? Ref: T6 · none → C2 (codex) · moved from the claude logbook · runs none', { from: "", to: "C2", tasks: ["T6"], fromProvider: "claude", toProvider: "codex", runs: [], fresh: false, offered: false }],
-    ['Hand the task "x" to another Claude chief? Ref: T9 · none → C1 (claude) · unclaimed by C3 (claude) · runs none', { from: "", to: "C1", tasks: ["T9"], fromProvider: "claude", toProvider: "claude", runs: [], fresh: false, offered: false }],
-    ["Hand 2 tasks from the Claude chief to the Codex chief? Ref: T5 (PR 9), T6 · C1 (claude) → C2 (codex) · runs R7 (T5 qa)", { from: "C1", to: "C2", tasks: ["T5", "T6"], fromProvider: "claude", toProvider: "codex", runs: ["R7"], fresh: false, offered: false }],
-    ["Hand T1 from C1 (claude) to C2 (codex)? Runs that end as failed: R4 (qa). Approve: C2 owns T1. The verdicts stay, and C2 runs one fresh cycle on its head before it merges. Decline: C1 stays the owning chief, and the offer to C2 ends. Title of T1: x", { from: "C1", to: "C2", tasks: ["T1"], fromProvider: "claude", toProvider: "codex", runs: ["R4"], fresh: true, offered: true }],
-  ];
-  for (const [question, want] of forms) for (const end of ["", " → approve"]) assert.deepEqual(replaceOf({ question: question + end }), want, question);
 });

@@ -10,7 +10,7 @@ import { Timed } from "./use-model.js";
 import { Guides } from "./guides.jsx";
 import { says } from "./work.jsx";
 import { byTime, unseen } from "../../sage-core/board-page.mjs";
-import { CANNOT_TELL, CHIEF_LOOK, MARKS, UNKNOWN, agentNote, agentWord, cap, chiefMark, chiefName, pickupNotes, stoppedAt } from "../../sage-core/state-words.mjs";
+import { CANNOT_TELL, CHIEF_LOOK, MARKS, UNKNOWN, agentNote, agentWord, cap, chiefMark, chiefName, stoppedAt } from "../../sage-core/state-words.mjs";
 
 const TASKS = 12, ROWS = 6, SOME = 40, CHIEFS = 5, FILTER_KEY = "board-chief", NAME_MAX = 60;
 const NO_NOTE = [null, ""], noteOf = run => agentNote(run) ?? NO_NOTE, inTrouble = run => noteOf(run)[1] === "rd";
@@ -69,13 +69,12 @@ const tasksOf = ({ open, blind }) => `${atLeast(open, blind)} ${open === 1 && !b
 const mergesOf = chief => chief.autopilot === null ? null : chief.autopilot ? "merges by itself" : "merges after your yes";
 
 function Chief({ item, now, chosen, choose, more }) {
-  const { chief, place } = item, [look, tone] = lookOf(chief), pickups = pickupNotes(chief, at => clock(at, now));
+  const { chief, place } = item, [look, tone] = lookOf(chief);
   return (
     <li>
       <button type="button" className="chf" aria-pressed={chosen} data-chief={chief.key} onClick={() => choose(chosen ? null : chief.key)}>
         <span className="nh"><b>{titleOf(chief)}</b><span className={`lab ${tone}`}>{look}</span></span>
         <span className="muted">{[chief.named && chiefName(chief.id, chief.provider), place && controlsShown(place), tasksOf(item), isStopped(chief) ? `since ${clock(stoppedAt(chief), now)}` : mergesOf(chief)].filter(Boolean).join(" · ")}</span>
-        {pickups && <span className="muted">{cap(pickups)}</span>}
       </button>
       <button type="button" className="lnk" aria-label={`More and rename: ${titleOf(chief)}`} aria-haspopup="dialog" onClick={() => more(chief.key)}>More and rename</button>
     </li>
@@ -96,17 +95,16 @@ function Rename({ chief }) {
 }
 
 function ChiefPanel({ item, now, chosen, choose, onClose }) {
-  const { chief, place } = item, heading = useRef(null), [look, tone] = lookOf(chief), pickups = pickupNotes(chief, at => clock(at, now));
+  const { chief, place } = item, heading = useRef(null), [look, tone] = lookOf(chief);
   useEffect(() => { heading.current.focus(); }, []);
   const facts = [
-    ["State", <><span className={tone}>{look}</span>{isStopped(chief) && ` since ${clock(stoppedAt(chief), now)}. Any free session can take its tasks.`}</>],
+    ["State", <><span className={tone}>{look}</span>{isStopped(chief) && ` since ${clock(stoppedAt(chief), now)}. Any free session can take its tasks, but not one that waits for your word.`}</>],
     chief.named && ["Chief", chiefName(chief.id, chief.provider)],
     place && ["Project", controlsShown(place)],
     ["Started", chief.startedAt ? when(chief.startedAt) : UNKNOWN],
     ["Last act", chief.heartbeat ? clock(chief.heartbeat, now) : UNKNOWN],
     ["Tasks", `${tasksOf(item)} open`],
     mergesOf(chief) && ["Merges", `${chief.autopilot ? "By itself, when all checks pass" : "After your yes"}. You change this in its chat.`],
-    pickups && ["Tasks moved", cap(pickups)],
   ].filter(Boolean);
   return (
     <Dialog label="chief-h" onClose={onClose}>

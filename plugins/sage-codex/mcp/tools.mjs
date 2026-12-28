@@ -142,7 +142,7 @@ export const TOOLS = {
   },
   pickup: {
     describe: "The one work list of this project, for its Claude and Codex sessions. With no task, it only reads: the first tasks that are free, the nearest to its merge first, and what keeps the others. With task, it takes that task, with its open questions, and prints its state, the owner's words on it (a later one counts before an earlier one), its branch and its worktree. "
-      + "A task is not free while an agent works on it, a question waits for the owner, it is on hold, it changed in the last 30 minutes, the owner gave it to the other side, or it is verified and autopilot is off in its session. Then only the owner's word in this chat takes it: give why, the owner's words. That ends its running and queued agents as failed.",
+      + "A task is not free while an agent works on it, a question waits for the owner, the owner said to wait with it, it is on hold, it changed in the last 30 minutes, the owner gave it to the other side, or it is verified and autopilot is off in its session. Then only the owner's word in this chat takes it: give why, the owner's words. That ends its running and queued agents as failed.",
     input: { task: task.optional(), why: optional("the owner's words in this chat, when the owner says to take a task that is not free") },
     pos: ["task"], argv: (i) => ["pickup", ...(i.task ? [i.task] : [])],
   },
@@ -155,9 +155,9 @@ export const TOOLS = {
     argv: () => ["merge-check"],
   },
   log: {
-    describe: "Add a line to the decision trail. With owner yes it is a note of the owner's words, such as wait with the task: the task does not merge until the session that has it answers with log, also when that session is this one or takes the task later. A line on a task of another session is always such a note. Put the id that the decision is about first.",
+    describe: "Add a line to the decision trail. Give owner yes only when the owner says to wait with the task or its merge: decision is then the owner's words, no other session takes the task without the owner's word, and it does not merge, until the session that has it ends the wait with a line with owner done, also when that session is this one or takes the task later. Write done only when the condition of the wait is met or the owner agrees: decision then says why the wait ends. Pass on other words of the owner without owner: a line without owner on a task of another session is a note that holds only the merge, and no line without owner ends the owner's wait. Put the id that the decision is about first.",
     input: { task: z.union([task, z.literal("-")]).describe("the task id, or - for none"), decision: word.describe("the decision"), why: z.string().describe("the reason"),
-      owner: z.literal("yes").optional().describe("yes: decision is the owner's words, and the merge waits for an answer to them") },
+      owner: z.enum(["yes", "done"]).optional().describe("yes: decision is the owner's words to wait, and the task and its merge wait. done: this line ends each open wait of the owner on the task; only the session that has the task writes it") },
     pos: ["task", "decision"], argv: (i) => ["log", i.task, i.decision],
   },
   worktrees: {

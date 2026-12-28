@@ -49,7 +49,7 @@ test("T1645 chiefs: the card says who works, for how many tasks and who merges; 
   assert.equal((await names()).length, 5);
   await more.press("Enter");
   const panel = page.getByRole("dialog", { name: "Codex · C1" });
-  assert.match(await panel.innerText(), /■ stopped since 09:00\. Any free session can take its tasks\.[\s\S]*Pair this browser to rename the chief\./);
+  assert.match(await panel.innerText(), /■ stopped since 09:00\. Any free session can take its tasks, but not one that waits for your word\.[\s\S]*Pair this browser to rename the chief\./);
   await page.keyboard.press("Escape");
   await panel.waitFor({ state: "detached" });
   assert.equal(await more.evaluate(button => button === document.activeElement), true, "the focus goes back to the button");
