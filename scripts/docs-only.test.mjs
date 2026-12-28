@@ -300,7 +300,7 @@ test("T1239 F-T1239-1, -2, -4, -5, -13: documentation is a README, CHANGELOG, LI
     ".github/workflows/changelog.yml": false, "scripts/changelog.mjs": false, "src/License.ts": false, ".husky/readme": false, "src/Readme.tsx": false, ".github/README.md": false, "README.en.md": false,
     "app/docs/page.tsx": false, "src/docs/handler.js": false, ".github/actions/docs/action.yml": false, "packages/x/hooks/docs/guard.mjs": false, "docs/conf.py": false, "docs/hooks.py": false, "docs/mkdocs.yml": false, "docs/page.mdx": false, ".github/docs/guide.md": false,
     "docs/CMakeLists.txt": false, "docs/requirements.txt": false, "packages/x/docs/deep/page.txt": false, "README.txt": true, "docs/LICENSE.txt": true, "notes/changelog.txt": true,
-    ...Object.fromEntries(["docs/guide/using-sage.md", "docs/README.md", "docs/assets/hero-dark.svg", "docs/assets/board.png", "docs/assets/tour.gif", "docs/assets/clip.avif", "README.md", "CONTRIBUTING.md", "CHANGELOG.md", "LICENSE", "plugins/sage/LICENSE", "principles/README.md", "packages/x/docs/deep/page.rst", "Changelog.rst", "notes/CONTRIBUTING", "LICENSE.txt", "docs/README.txt"].map((path) => [path, true])),
+    ...Object.fromEntries(["docs/guide/using-sage.md", "docs/README.md", "docs/assets/loop-dark.svg", "docs/assets/board.png", "docs/assets/tour.gif", "docs/assets/clip.avif", "README.md", "CONTRIBUTING.md", "CHANGELOG.md", "LICENSE", "plugins/sage/LICENSE", "principles/README.md", "packages/x/docs/deep/page.rst", "Changelog.rst", "notes/CONTRIBUTING", "LICENSE.txt", "docs/README.txt"].map((path) => [path, true])),
   };
   assert.deepEqual(docsOnlyEachAlone(t, Object.keys(paths)), paths);
 });

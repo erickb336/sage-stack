@@ -5,7 +5,7 @@
 <a href="docs/assets/loop-light.svg">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/loop-dark.svg">
-  <img alt="How sage works: you send a request to the chief of staff, which briefs the team and keeps the logbook. For each pull request, one lead runs the build with its tests and CI, the reviews and QA; findings and QA failures go back to the build. A clean result becomes a pull request. The outer loop seals each lesson." src="docs/assets/loop-light.svg" width="100%">
+  <img alt="How sage works: you send a request to the chief of staff. The chief plans and designs it, asks you only product questions, and waits for your yes to the design of a large task. One lead for each pull request runs the build, the reviews and QA, and a finding goes back to the build. You merge the pull request, or autopilot does. More leads work on other tasks in parallel. The chief keeps the logbook. It holds every step of every task, on your computer." src="docs/assets/loop-light.svg" width="100%">
 </picture>
 </a>
 
@@ -91,24 +91,13 @@ Send each switch phrase alone, as the whole message. The exact rules: [Every phr
 | Limit where commands can write | The sandbox of the operating system holds an agent's command to the folders that you allow, with a few known gaps. In Codex, you turn it on with the steps of the [sandbox page](docs/guide/sandbox.md#codex). In Claude Code, keep it off for now: with it on, agents cannot add a worktree or commit ([why](docs/guide/sandbox.md#what-the-claude-sandbox-breaks-today)). |
 | Work on a cloud | Agents follow a [cloud guide](writing/cloud-work.md): a spend limit, few rights, a plan for each change, and your yes before a live deploy (with full access, not for a restart or one-version rollback). |
 
-## Why "sage"?
+## Why sage-stack?
 
-<a href="docs/assets/hero-light.svg">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg">
-  <img alt="sage: your chief of staff for Claude Code and Codex. A hooded toad sage, the chief of staff, meditates in a misty mountain world, with its team on a loop: designer, PE, implementer, arena judge, code reviewer, security reviewer, UX reviewer and QA." src="docs/assets/hero-light.svg" width="100%">
-</picture>
-</a>
-
-In *Naruto*, a sage stays still to gather natural energy, and sees more than in normal combat. sage mode works the same way:
-
-- **It stays still.** The chief of staff changes no files.
-- **It gathers energy.** Many agents work in parallel.
-- **It sees the whole.** It keeps the logbook, groups the tasks of one goal into a milestone, and gives a mistake that comes back a lasting fix.
+The agent that builds a change is not the one that checks it: fresh reviewers and QA look for what the builder missed. So you judge the result, and you answer only the product questions.
 
 ## Under the hood
 
-- **Two loops.** The inner loop turns a request into a verified pull request. The outer loop [seals the lesson](docs/guide/concepts.md): a mistake that comes back twice gets a lasting fix at the highest level that works.
+- **Two loops.** The inner loop turns a request into a verified pull request. The outer loop learns: a mistake that comes back twice gets [a lasting fix](docs/guide/how-it-works.md), such as a new check or a test.
 - **The chief** runs the design and the PE check (principal engineer), keeps the logbook, and merges when autopilot is on.
 - **One lead for each pull request** runs the build, the reviews, QA and the repairs, with up to 9 helpers at once.
 - **Each task** has a priority, P0 to P3, and the least route for its size: a tiny task needs only its build and its checks, and a risk flag (such as money or secrets) adds the security review. The chief merges only when the merge check finds the tests and the cycles clean on the last commit.
@@ -147,4 +136,4 @@ Send `show board` in a chief's chat and click the link. Watch the [tour](docs/as
 
 ## Credits and licence
 
-Built on [pstack](https://github.com/cursor/plugins/tree/main/pstack) and poteto mode by [Lauren Tan (poteto)](https://github.com/poteto). The name nods to Sage Mode in *Naruto*; the drawings are original ([all credits](docs/guide/faq.md#credits)). MIT licence ([LICENSE](LICENSE)); pstack's text keeps [its MIT licence](principles/LICENSE-pstack).
+Built on [pstack](https://github.com/cursor/plugins/tree/main/pstack) and poteto mode by [Lauren Tan (poteto)](https://github.com/poteto). The name nods to Sage Mode in *Naruto* ([all credits](docs/guide/faq.md#credits)). MIT licence ([LICENSE](LICENSE)); pstack's text keeps [its MIT licence](principles/LICENSE-pstack).

@@ -11,7 +11,7 @@ Before you start, install sage with the README's [Quick start](../../README.md#q
 <a href="../assets/loop-light.svg">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/loop-dark.svg">
-  <img alt="How sage works: you send a request to the chief of staff, which briefs the team and keeps the logbook. The chief runs the design and the PE check. For each pull request, one lead runs the build with its tests and CI, the reviews and QA; findings and QA failures go back to the build. A clean result becomes a pull request; a docs-only pull request needs only CI. The outer loop seals each lesson." src="../assets/loop-light.svg" width="100%">
+  <img alt="How sage works: you send a request to the chief of staff. The chief plans and designs it, asks you only product questions, and waits for your yes to the design of a large task. One lead for each pull request runs the build, the reviews and QA, and a finding goes back to the build. You merge the pull request, or autopilot does. More leads work on other tasks in parallel. The chief keeps the logbook. It holds every step of every task, on your computer." src="../assets/loop-light.svg" width="100%">
 </picture>
 </a>
 
@@ -91,13 +91,6 @@ To let verified pull requests merge by themselves, send `autopilot on` alone whi
 ## Try it yourself
 
 Pick one small, real bug in a project that has tests and a GitHub remote. Send `sage mode`, then describe the bug, and look at the result.
-
-<a href="../assets/tip-try-light.svg">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../assets/tip-try-dark.svg">
-  <img alt="The toad sage's tip: try it on one small, real bug, from your phone. Then look at the result, not the code." src="../assets/tip-try-light.svg" width="100%">
-</picture>
-</a>
 
 ## Next
 

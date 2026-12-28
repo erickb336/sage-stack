@@ -4,7 +4,10 @@ import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { SIZES } from "../packages/sage-core/routes.mjs";
 import { ROOT } from "./build.mjs";
+
+const STEP = { Design: "design", "PE check": "pe", Build: "build", "Code review": "code-review", "Security review": "security-review", "UX review": "ux-review", QA: "qa", "Gather evidence": "investigate", "Evidence review": "evidence-review" };
 
 function drawWithEditedRoutes(t, edit) {
   const dir = tempDir("sage-graphics-", t);
@@ -16,10 +19,10 @@ function drawWithEditedRoutes(t, edit) {
   return { dir, run: spawnSync("node", [join(dir, "scripts/graphics.mjs")], { encoding: "utf8" }) };
 }
 
-test("the routes and the states graphics draw each size, step, state and move of the core's tables", () => {
-  const drawn = (name) => readFileSync(join(ROOT, "docs/assets", `${name}-light.svg`), "utf8");
-  for (const word of ["tiny", "small", "large", "investigate", "PE check", "Security review", "Evidence review"]) assert.match(drawn("routes"), new RegExp(`>${word}<`));
-  for (const state of ["framed", "designing", "awaiting you", "briefed", "building", "held", "reviewing", "repairing", "replan", "verifying", "verified", "pr-ready", "merged", "concluded"]) assert.match(drawn("lifecycle"), new RegExp(`>${state}<`));
+test("the guide's table gives each size its route of the core's table", () => {
+  const [, table] = readFileSync(join(ROOT, "docs/guide/how-it-works.md"), "utf8").split("| Size | When | The least route |\n| --- | --- | --- |\n");
+  const said = Object.fromEntries(table.split("\n\n")[0].split("\n").map((row) => row.split("|").map((cell) => cell.trim())).map(([, size, , route]) => [size.replaceAll("*", ""), route.split(" → ").filter((s) => !s.startsWith("**")).map((s) => STEP[s] ?? s)]));
+  assert.deepEqual(said, SIZES);
 });
 
 test("a new state in the table of moves stops the drawing, with the state's name", (t) => {
@@ -33,16 +36,4 @@ test("a new move in the table of moves stops the drawing, with the move", (t) =>
   const { run } = drawWithEditedRoutes(t, (text) => text.replace('  replan: ["briefed"],', '  replan: ["briefed", "building"],'));
   assert.notEqual(run.status, 0);
   assert.match(run.stderr, /not drawn replan>building/);
-});
-
-test("a new step on a route stops the drawing, with the step's name", (t) => {
-  const { run } = drawWithEditedRoutes(t, (text) => text.replace('small: ["build", "code-review", "qa"]', 'small: ["build", "code-review", "perf-review", "qa"]'));
-  assert.notEqual(run.status, 0);
-  assert.match(run.stderr, /draws no step "perf-review"/);
-});
-
-test("a step that moves to another size moves in the routes graphic", (t) => {
-  const { run, dir } = drawWithEditedRoutes(t, (text) => text.replace('tiny: ["build"]', 'tiny: ["build", "qa"]'));
-  assert.equal(run.status, 0, run.stderr);
-  assert.match(readFileSync(join(dir, "docs/assets/routes-light.svg"), "utf8"), /Tiny: build, QA\./);
 });

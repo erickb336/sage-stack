@@ -1,34 +1,29 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 753" width="1100" height="753" role="img" aria-label="Where the time to merge goes, measured over 246 merged pull requests and 2,586 elapsed hours in the 30 days to 11 December 2026: no agent runs 60.5%, review runs 10.4%, only the lead runs 10.0%, build runs 8.4%, a question to the owner is open 5.6%, repair runs 4.5%, design runs 0.5%.">
-<style>.pulse{animation:pulse 5s ease-in-out infinite}@keyframes pulse{50%{opacity:.55}}@media (prefers-reduced-motion:reduce){.pulse{animation:none}}</style>
-<defs>
-
-<clipPath id="eval-baseline-time-l-frame"><rect width="1100" height="753" rx="24"/></clipPath>
-</defs>
-<g clip-path="url(#eval-baseline-time-l-frame)">
-<rect width="1100" height="753" rx="24" fill="#FAF6F0"/>
-<text x="36" y="56" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="800" fill="#B4470C" text-anchor="start" letter-spacing="2"><tspan x="36" dy="0">WHERE THE TIME TO MERGE GOES</tspan></text>
-<text x="36" y="96" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#1A0E07" text-anchor="start"><tspan x="36" dy="0">No agent runs</tspan></text>
-<rect x="36" y="108" width="712.2" height="30" rx="4" fill="#E5600B"/>
-<text x="760.2" y="132" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#1A0E07" text-anchor="start"><tspan x="760.2" dy="0">60.5%</tspan></text>
-<text x="36" y="176" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#1A0E07" text-anchor="start"><tspan x="36" dy="0">Review runs</tspan></text>
-<rect x="36" y="188" width="122.4" height="30" rx="4" fill="#E5600B"/>
-<text x="170.4" y="212" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#1A0E07" text-anchor="start"><tspan x="170.4" dy="0">10.4%</tspan></text>
-<text x="36" y="256" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#1A0E07" text-anchor="start"><tspan x="36" dy="0">Only the lead runs</tspan></text>
-<rect x="36" y="268" width="117.7" height="30" rx="4" fill="#E5600B"/>
-<text x="165.7" y="292" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#1A0E07" text-anchor="start"><tspan x="165.7" dy="0">10.0%</tspan></text>
-<text x="36" y="336" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#1A0E07" text-anchor="start"><tspan x="36" dy="0">Build runs</tspan></text>
-<rect x="36" y="348" width="98.9" height="30" rx="4" fill="#E5600B"/>
-<text x="146.9" y="372" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#1A0E07" text-anchor="start"><tspan x="146.9" dy="0">8.4%</tspan></text>
-<text x="36" y="416" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#1A0E07" text-anchor="start"><tspan x="36" dy="0">A question to the owner is open</tspan></text>
-<rect x="36" y="428" width="65.9" height="30" rx="4" fill="#E5600B"/>
-<text x="113.9" y="452" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#1A0E07" text-anchor="start"><tspan x="113.9" dy="0">5.6%</tspan></text>
-<text x="36" y="496" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#1A0E07" text-anchor="start"><tspan x="36" dy="0">Repair runs</tspan></text>
-<rect x="36" y="508" width="53" height="30" rx="4" fill="#E5600B"/>
-<text x="101" y="532" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#1A0E07" text-anchor="start"><tspan x="101" dy="0">4.5%</tspan></text>
-<text x="36" y="576" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#1A0E07" text-anchor="start"><tspan x="36" dy="0">Design runs</tspan></text>
-<rect x="36" y="588" width="5.9" height="30" rx="4" fill="#E5600B"/>
-<text x="53.9" y="612" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#1A0E07" text-anchor="start"><tspan x="53.9" dy="0">0.5%</tspan></text>
-<text x="36" y="666" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="400" fill="#6B5242" text-anchor="start"><tspan x="36" dy="0">Measured: 246 merged pull requests, 2,586 elapsed hours,</tspan><tspan x="36" dy="33.599999999999994">the 30 days to 11 Dec 2026, from the first run to the merge.</tspan></text>
-</g>
-<rect x="0.75" y="0.75" width="1098.5" height="751.5" rx="23.25" fill="none" stroke="#E8D9C6" stroke-width="1.5"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 830 574" width="830" height="574" role="img" aria-label="Where the time to merge goes, measured over 246 merged pull requests and 2,586 elapsed hours in the 30 days to 11 December 2026: no agent runs 60.5%, review runs 10.4%, only the lead runs 10.0%, build runs 8.4%, a question to the owner is open 5.6%, repair runs 4.5%, design runs 0.5%." font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+<title>Where the time to merge goes, measured over 246 merged pull requests and 2,586 elapsed hours in the 30 days to 11 December 2026: no agent runs 60.5%, review runs 10.4%, only the lead runs 10.0%, build runs 8.4%, a question to the owner is open 5.6%, repair runs 4.5%, design runs 0.5%.</title>
+<defs></defs>
+<rect x="0.5" y="0.5" width="829" height="573" rx="12" fill="#f4f5f8" stroke="#d9dce4"/>
+<text x="26" y="44" fill="#14161d" font-size="18" font-weight="600">Where the time to merge goes</text>
+<text x="26" y="76" fill="#14161d" font-size="18">No agent runs</text>
+<rect x="26" y="85" width="537.6" height="22" rx="3" fill="#2368bd"/>
+<text x="573.6" y="103" fill="#14161d" font-size="18" font-weight="600">60.5%</text>
+<text x="26" y="138" fill="#14161d" font-size="18">Review runs</text>
+<rect x="26" y="147" width="92.4" height="22" rx="3" fill="#2368bd"/>
+<text x="128.4" y="165" fill="#14161d" font-size="18" font-weight="600">10.4%</text>
+<text x="26" y="200" fill="#14161d" font-size="18">Only the lead runs</text>
+<rect x="26" y="209" width="88.9" height="22" rx="3" fill="#2368bd"/>
+<text x="124.9" y="227" fill="#14161d" font-size="18" font-weight="600">10.0%</text>
+<text x="26" y="262" fill="#14161d" font-size="18">Build runs</text>
+<rect x="26" y="271" width="74.6" height="22" rx="3" fill="#2368bd"/>
+<text x="110.6" y="289" fill="#14161d" font-size="18" font-weight="600">8.4%</text>
+<text x="26" y="324" fill="#14161d" font-size="18">A question to the owner is open</text>
+<rect x="26" y="333" width="49.8" height="22" rx="3" fill="#2368bd"/>
+<text x="85.8" y="351" fill="#14161d" font-size="18" font-weight="600">5.6%</text>
+<text x="26" y="386" fill="#14161d" font-size="18">Repair runs</text>
+<rect x="26" y="395" width="40" height="22" rx="3" fill="#2368bd"/>
+<text x="76" y="413" fill="#14161d" font-size="18" font-weight="600">4.5%</text>
+<text x="26" y="448" fill="#14161d" font-size="18">Design runs</text>
+<rect x="26" y="457" width="4.4" height="22" rx="3" fill="#2368bd"/>
+<text x="40.4" y="475" fill="#14161d" font-size="18" font-weight="600">0.5%</text>
+<text x="26" y="522" fill="#565c6b" font-size="18">Measured: 246 merged pull requests, 2,586 elapsed hours,</text>
+<text x="26" y="547" fill="#565c6b" font-size="18">the 30 days to 11 Dec 2026, from the first run to the merge.</text>
 </svg>

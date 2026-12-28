@@ -55,7 +55,7 @@ sage shows each graphic this way. `scripts/graphics.mjs` draws both files, and `
 ```html
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/loop-dark.svg">
-  <img alt="How sage works: you, the chief of staff, the team (design, build, review, QA), the pull request, the logbook, and the outer loop that seals each lesson." src="docs/assets/loop-light.svg" width="100%">
+  <img alt="How sage works: you send a request and answer product questions, one lead for each pull request builds, reviews and tests it, and you merge it. The logbook keeps every step." src="docs/assets/loop-light.svg" width="100%">
 </picture>
 ```
 
