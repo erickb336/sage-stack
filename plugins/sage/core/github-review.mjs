@@ -7,7 +7,7 @@ const key = (login) => String(login).toLowerCase();
 const named = (value) => typeof value === "string" && value !== "";
 
 export function reviewsOf(gh, pr) {
-  const list = gh(["api", `${REPO}/pulls/${pr}/reviews?per_page=100`, "--paginate", "--jq", ".[] | {login: .user.login, state, commit: .commit_id} | @json"], `gh api pulls/${pr}/reviews`);
+  const list = gh(["api", `${REPO}/pulls/${pr}/reviews?per_page=100`, "--paginate", "--jq", ".[] | {login: .user.login, state, commit: .commit_id, at: .submitted_at} | @json"], `gh api pulls/${pr}/reviews`);
   if (!Array.isArray(list) || list.some((r) => !named(r?.state) || (r.login !== null && !named(r.login)))) throw new Error(`GitHub gave no list of the reviews of PR ${pr}`);
   return list;
 }
@@ -26,7 +26,7 @@ export function permissionOf(gh, login) {
   return [role, permission].find((level) => WRITE.includes(level)) ?? (named(role) ? role : permission);
 }
 
-export function approvalWait(pr, sha, gh) {
+export function approvalWait(pr, sha, gh, until) {
   if (!pr) return { ok: false, reason: "this project waits for a teammate's approval on GitHub (team_review=yes), and only a check with --pr reads it. Check again with --pr <the pull request's number>." };
   const head = String(sha).toLowerCase(), short = head.slice(0, 7);
   if (!gh) return { ok: false, review: true, reason: `waits for review: this check does not read GitHub, so it does not know if a teammate approved PR ${pr} on head ${short}. The merge check reads the approval before the merge.` };
@@ -38,7 +38,7 @@ export function approvalWait(pr, sha, gh) {
     const commit = headCommit(gh, head) ?? {};
     const others = [...new Map([pusher, commit.author, commit.committer].filter(named).map((login) => [key(login), login])).values()];
     const latest = new Map();
-    for (const review of reviewsOf(gh, pr)) if (review.login && DECIDES.includes(review.state)) latest.set(key(review.login), review);
+    for (const review of reviewsOf(gh, pr)) if (review.login && DECIDES.includes(review.state) && (!until || Date.parse(review.at) < Date.parse(until))) latest.set(key(review.login), review);
     const skipped = [], unread = [], requested = [];
     let approved = null;
     for (const { login, state, commit: on } of latest.values()) {

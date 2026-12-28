@@ -111,7 +111,8 @@ function stepLine(task, runs) {
   const at = Math.max(0, cycles.findIndex(cycle => !clean(cycle)));
   const allClean = reviewing && judged && cycles.every(clean);
   const failed = reviewing && judged && !allClean ? cycles[at].steps.filter(step => step.status === "failed").map(step => ROLE_WORD[step.role] ?? step.role) : [];
-  let [step, who, started] = PHASE[state];
+  const designOpen = state === "briefed" && theTool().lateDesign(task, task.decisionRows, gates), peOpen = theTool().latePe(task, task.decisionRows, runs);
+  let [step, who, started] = PHASE[designOpen ? "framed" : state];
   if (allClean) [step, who, started] = ["merge", "chief", false];
   if (["verified", "pr-ready"].includes(state) && (autopilot || !build || merge?.review) && !reasons.length) who = "chief";
   if (state === "awaiting-you" && answered) who = "chief";
@@ -119,7 +120,7 @@ function stepLine(task, runs) {
   else if ((problems.length || task.moved) && who === "owner") who = "chief";
 
   const reviewName = i => build ? `review cycle ${i} of ${required}` : required > 1 ? `evidence review ${i} of ${required}` : "the evidence review";
-  const NAME = { __proto__: null, plan: task.state === "designing" ? "the design" : "the plan", build: build ? "the build" : "the investigation", review: reviewName(at + 1), repair: `repair round ${round} of ${rounds}`, merge: build ? "the merge" : "the conclusion" };
+  const NAME = { __proto__: null, plan: task.state === "designing" || designOpen ? "the design" : "the plan", build: build ? "the build" : "the investigation", review: reviewName(at + 1), repair: `repair round ${round} of ${rounds}`, merge: build ? "the merge" : "the conclusion" };
   const actor = list => and([...new Set(list.map(run => `the ${agentWord(run.role)}`))]);
   const ago = run => { const clock = run.clock.text; return /^\d/.test(clock) ? `${clock} ago` : clock.startsWith("since ") ? `on ${clock.slice(6)}` : "at a time that is not recorded"; };
   const runText = run => needsLook(run.flag) ? `For the ${agentWord(run.role)} (run ${run.id}), ${run.flag.why}${/[.?!]$/.test(run.flag.why) ? "" : "."}`
@@ -136,13 +137,14 @@ function stepLine(task, runs) {
 
   const pe = running.find(run => run.role === "pe");
   const planDetail = place("plan") === "before" ? "Framed and briefed." : heldAt ?? (state === "framed" ? "In the backlog. No agent works on it."
+    : designOpen ? agentDetail("Briefed. A design joined the route, and it did not run yet.")
     : state === "awaiting-you" ? answered ? `You answered gate ${answered.id}. The chief moves the design on.` : "The design waits for your answer."
     : agentDetail("No agent works on the design now."));
-  const designPart = place("plan") === "before" ? "done" : state === "framed" ? "wait" : pe ? "done" : status;
+  const designPart = place("plan") === "before" ? "done" : state === "framed" ? "wait" : pe && !designOpen ? "done" : status;
   steps.push({ key: "plan", label: "Plan", status: mark("plan"), detail: planDetail,
     parts: [["framed", "done"], ...(route.includes("design") ? [["design", designPart]] : []),
-      ...(route.includes("pe") ? [["PE check", pe ? partOfRun(pe) : PLANNING.includes(state) ? "wait" : "done"]] : []),
-      ["briefed", place("plan") === "before" ? "done" : "wait"]] });
+      ...(route.includes("pe") ? [["PE check", pe ? partOfRun(pe) : PLANNING.includes(state) || peOpen ? "wait" : "done"]] : []),
+      ["briefed", PLANNING.includes(state) ? "wait" : "done"]] });
 
   const doneBuild = build ? task.pr ? `PR ${task.pr}${sha ? `, last commit ${sha}` : ""}.` : task.size === "fix" ? "No pull request." : "Built." : "The report is written.";
   const buildDetail = { before: doneBuild, after: "" }[place("build")] ?? heldAt ?? (state === "held" ? task.hold === "round" ? `Held after ${plural(Number(task.round) || 0, "repair round")} that did not make it clean.` : "Held by the chief."
@@ -187,7 +189,7 @@ function stepLine(task, runs) {
     verified: () => merge?.review ? merge.text : build ? `Verified. Autopilot merges ${task.pr ? `PR ${task.pr}` : "it"}.` : "Verified. The chief concludes it.",
   };
   CHIEF["pr-ready"] = CHIEF.verified;
-  const IDLE = { __proto__: null, framed: "In the backlog. No agent works on it.", briefed: `Briefed. No agent works on ${NAME.build} yet.` };
+  const IDLE = { __proto__: null, framed: "In the backlog. No agent works on it.", briefed: `Briefed. No agent works on ${designOpen ? "the design that joined the route" : NAME.build} yet.` };
   const noHead = build && reviewing && !head ? " The board does not know the PR's last commit." : "";
   const nowText = who === "done" ? { merged: build ? "Merged." : "Done.", concluded: build ? "Closed with no merge." : "Concluded. The report went to you.", abandoned: "Abandoned." }[state]
     : problems.length ? problems.map(problem => problem.text).join(" ")
@@ -205,7 +207,7 @@ function stepLine(task, runs) {
     framed: route.includes("design") ? "The design." : `${cap(NAME.build)}.`,
     designing: "The design goes to you. It waits for your answer only when it changes what you see or data that you keep.",
     "awaiting-you": answered ? `The chief briefs ${NAME.build}.` : `${cap(NAME.build)} is briefed after your answer.`,
-    briefed: `${cap(NAME.build)}.`,
+    briefed: designOpen ? "The design." : `${cap(NAME.build)}.`,
     building: build ? `Review cycle 1 of ${required}, ${task.pr ? "on the PR's last commit" : "when the PR opens"}.` : `${cap(reviewName(1))}.`,
     held: kept ? "It waits for you." : answered ? `${cap(NAME.build)} goes on, or the chief briefs it again.` : "The chief decides how it goes on. If it needs you, its question shows in Needs you.",
     replan: "The chief briefs it again.",
@@ -268,11 +270,12 @@ function waitLine(task, waits) {
 }
 
 let stateTool;
+const theTool = () => stateTool ??= createStateTool({ defaultRoot: () => { throw new Error("the board names each root"); } });
 const carried = new Map();
 function carryOver(checkout, task, head, rows) {
   const key = ENDED.includes(task.state) && checkout && JSON.stringify([checkout, task.id, task.route, head, rows.length]);
   if (key && carried.has(key)) return carried.get(key);
-  const missed = outsideCounts().misses, result = (stateTool ??= createStateTool({ defaultRoot: () => { throw new Error("the board names each root"); } })).carryOver(checkout, task, head, rows);
+  const missed = outsideCounts().misses, result = theTool().carryOver(checkout, task, head, rows);
   if (key && outsideCounts().misses === missed) carried.set(key, result);
   return result;
 }

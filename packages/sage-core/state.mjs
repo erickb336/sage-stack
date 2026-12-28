@@ -1744,7 +1744,7 @@ function movePlan(scope, env, gate) {
     const [i, old] = k.split(" "), p = books[i].rows.milestones.find((x) => x.id === old);
     return keepColumns("milestones", { ...p, id, pilot: ids.get(`${i} ${p.pilot}`), gate: gateIds.get(`${i} ${p.gate}`) ?? next("G") });
   });
-  const decisions = [...moving.flatMap(({ b, t }) => b.rows.decisions.filter((d) => d.task === t.id && /^PR (\S+) → (\S+)$/.test(d.decision)).map((d) => ({ ...d, task: ids.get(`${b.i} ${t.id}`) }))), ...was];
+  const decisions = [...moving.flatMap(({ b, t }) => b.rows.decisions.filter((d) => d.task === t.id && (/^PR (\S+) → (\S+)$/.test(d.decision) || lateIn(d).length || designSettled(d))).map((d) => ({ ...d, task: ids.get(`${b.i} ${t.id}`), why: renumber(b, t.id, d.why) }))), ...was];
   const texts = books.map((b) => readRegular(join(b.dir, "standing.md")) ?? "");
   let count = (texts[0].match(/^\d+\./gm) ?? []).length, standing = texts[0].trimEnd() || "# Standing orders";
   const parts = [{ provider: books[0].provider, count, first: count ? 1 : 0, last: count, base: true }];
@@ -2584,18 +2584,19 @@ function planTaskChanges(before, id, changes, at, facts) {
 }
 
 function githubMerge(dir, project, before, id, changes, facts, env) {
+  const repository = prRepository(project);
   const rest = changes.filter((kv) => kv !== "state=merged"), was = before.tasks.find((t) => t.id === id), from = was.state, late = from === "merged";
   const renumbered = rest.some((kv) => kv.startsWith("pr=") && !["pr=", `pr=${was.pr}`].includes(kv));
   const plain = !renumbered && (late || (NEXT[from].includes("merged") && !unmetWaits(was, waitGraph(before.tasks, facts.milestones, facts.gates, before.decisions)).length));
   if (plain || (!late && rest.length === changes.length)) return undefined;
-  if (rest.some((kv) => kv.startsWith("state=")) || !builds(was) || !prRepository(project)) return undefined;
+  if (rest.some((kv) => kv.startsWith("state=")) || !builds(was) || !repository) return undefined;
   const plan = planTaskChanges(before, id, rest, now(), { ...facts, merge: true }), { task } = plan, again = `sage task ${id} set state=merged`;
   const same = `sage task ${id} set ${changes.map((kv) => kv.replace(/=(.*)$/s, (_, value) => `=${value && shell(value)}`)).join(" ")}${facts.reason ? ` --why ${shell(facts.reason)}` : ""}`;
   const no = (why, next) => refuse(`${id} stays ${from}: ${why}. ${next} Nothing changed.`);
   if (!task.pr) no(`it has no pull request, so GitHub cannot show its merge`, `Give the number in the same command: ${again} pr=<n>.`);
   let pull;
-  try { pull = pullMerge(githubReads(project, env), task.pr); }
-  catch (error) { no(`sage cannot read PR ${task.pr} from GitHub (${visible(error.message)})`, `Check the number (${again} pr=<n> sets another one), gh (gh auth status) and the network, then run it again: ${same}.`); }
+  try { pull = pullMerge(githubReads(project, env, repository), task.pr); }
+  catch (error) { no(`sage cannot read PR ${task.pr} of ${repository} from GitHub (${visible(error.message)})`, `Check the number (${again} pr=<n> sets another one), gh (gh auth status) and the network, then run it again: ${same}.`); }
   if (!pull.merged && pull.state === "open") no(`GitHub shows PR ${task.pr} as open`, "Record the merge after GitHub shows it.");
   if (!pull.merged) no(`GitHub shows PR ${task.pr} as closed without a merge`, `If another pull request brought the change in, give its number: ${again} pr=<n>.`);
   if (pull.base !== pull.main) no(`GitHub shows PR ${task.pr} as merged into ${visible(pull.base)}, not into the default branch ${visible(pull.main)}`, `When another pull request brings the change into ${visible(pull.main)}, give its number: ${again} pr=<n>.`);
@@ -2609,8 +2610,8 @@ function githubMerge(dir, project, before, id, changes, facts, env) {
   try { checkout = branchCheckout(dir, project, was.branch, env); } catch (error) { if (!(error instanceof Refusal)) throw error; }
   let main;
   try { if (pull.commit !== pull.head) main = git(["-C", checkout, "rev-parse", "--verify", "--quiet", "--end-of-options", `${pull.commit}^1`], env).trim(); } catch {}
-  const n = logbookView(project, env).cleanCycles(id, pull.head, checkout, main), cfg = config(env, dir), carry = carryOver(checkout, was, pull.head, facts.ledger.filter((r) => r.task === id), main);
-  const checked = judge(dir, { ...task, state: "verifying" }, facts.findings, before.decisions, id, carry.rows, cyclesFor(was, cfg), { cfg, from: carry.from, lint: lintNeed(checkout, main), docs: docsOf(dir, checkout, pull.head, main), runs: before.runs, gates: facts.gates, ledger: facts.ledger }).ok;
+  const view = logbookView(project, env), n = view.cleanCycles(id, pull.head, checkout, main);
+  const checked = view.prTasks(task.pr).has(id) && assessMerge(pull.head, env, { pr: task.pr, head: pull.ref, project: checkout, readOnly: true, mergedInto: main, until: pull.merged }).ok;
   const why = `PR ${task.pr} was merged on GitHub by ${pull.by ? cell(pull.by) : "an account that GitHub does not name"} at ${pull.merged}, as merge commit ${pull.commit} of head ${pull.head}. ${id} was ${from}, and ${n === null ? "its route needs no review of that head" : `sage has ${n} clean cycle${n === 1 ? "" : "s"} for that head`}.`;
   const text = `${checked ? why : `${OUTSIDE_MERGE}${why} Sage did not check this merge.`}${own ? "" : ` The branch ${ref} is not a branch of ${id}. Why PR ${task.pr} counts for ${id}: ${facts.reason}`}`;
   const row = late ? plan.decisions.findLast((d) => d.task === id && d.decision.startsWith("PR ")) : { at: now(), task: id, decision: "state merged" };
@@ -2627,10 +2628,11 @@ function githubMerge(dir, project, before, id, changes, facts, env) {
 }
 
 const SKIPPED = "skipped the design step";
+const designSettled = (d) => d.decision === SKIPPED || d.why.startsWith(`${SKIPPED}: `) || d.decision.startsWith("back briefed ");
 function lateDesign(task, decisions, gates) {
   if (!list(task.route).includes("design") || designApproved(gates, task.id)) return false;
   const rows = decisions.filter((d) => d.task === task.id), added = rows.findLastIndex((d) => d.decision.endsWith(" at briefed") && lateIn(d).includes("design"));
-  return added > rows.findLastIndex((d) => d.decision === SKIPPED || d.why.startsWith(`${SKIPPED}: `) || d.decision.startsWith("back briefed "));
+  return added > rows.findLastIndex(designSettled);
 }
 
 function walkOf(task, to, { gates, reason }) {
@@ -3025,19 +3027,19 @@ const checkoutTop = (path) => {
 
 function assessMerge(sha, env, options, logbook = null) {
   const skipped = [], seen = {}, { onlyChiefStep, ...judged } = judgeMerge(sha, env, options, logbook, skipped, seen);
-  const overlap = judged.ok && options.pr && seen.project !== undefined && mainOverlap(options.pr, String(sha).toLowerCase(), seen.project, env, seen.gh);
-  const wait = judged.ok && !overlap && seen.review ? approvalWait(options.pr, String(sha), seen.gh) : null;
+  const overlap = judged.ok && options.pr && seen.project !== undefined && mainOverlap(options.pr, String(sha).toLowerCase(), seen.project, env, seen.gh, undefined, options.until);
+  const wait = judged.ok && !overlap && seen.review ? approvalWait(options.pr, String(sha), seen.gh, options.until) : null;
   const refused = overlap ? { ok: false, reason: overlap } : !wait ? judged : wait.ok ? { ...judged, reason: `${judged.reason}; ${wait.reason}` } : wait;
   const ready = !judged.ok && onlyChiefStep === true && { ready: true };
-  const landed = options.pr && seen.gh ? mergedAlready(options.pr, seen, env) : "";
+  const landed = options.pr && seen.gh && !options.until ? mergedAlready(options.pr, seen, env) : "";
   const verdict = { ...(!refused.ok && seen.docs?.only ? { ...refused, reason: `${refused.reason} ${docsNote(seen.docs, seen.late)}` } : refused), ...ready };
   if (landed) verdict.reason = `${verdict.reason.replace(/[^.!?]$/, "$&.")} ${landed}`;
   return skipped.length ? { ...verdict, reason: `${verdict.reason} Skipped ${skipped.map(visible).join(", ")}: a saved change is incomplete there, and it has no row for this commit. Any write there finishes it or says what to do.` } : verdict;
 }
 
-function mergedAlready(pr, { gh, project }, env) {
+function mergedAlready(pr, { project }, env) {
   try {
-    const view = prRepository(project) && pullMerge(gh, pr);
+    const repository = prRepository(project), view = repository && pullMerge(githubReads(project, env, repository), pr);
     if (!view?.merged || view.base !== view.main) return "";
     const tasks = read(storeDir(project, env), "tasks").filter((t) => prNumber(t.pr) === prNumber(pr)), open = tasks.filter((t) => t.state !== "merged");
     if (tasks.length && !open.length) return "";
@@ -3055,11 +3057,29 @@ const commandsOf = (steps) => {
   return { commands: steps.map(([{ id }, change]) => `sage task ${id} set ${change}`).join(", then ") };
 };
 
-function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, locked, session, chief: merger, checkout, mergedInto }, logbook, skipped, seen) {
+function beforeMerge(until, tables) {
+  if (!until) return tables;
+  const late = (at) => Date.parse(at) >= Date.parse(until), after = tables.decisions.filter((d) => late(d.at));
+  return {
+    decisions: tables.decisions.filter((d) => !late(d.at)),
+    tasks: tables.tasks.map((task) => after.filter((d) => d.task === task.id).reverse().reduce((t, { decision }) => {
+      const [, field, was] = /^(waits|milestone) (.+) → /.exec(decision) ?? [];
+      return field ? { ...t, [field]: was === "none" ? "" : was } : decision.startsWith("state ") ? { ...t, state: "reviewing" } : t;
+    }, task)),
+    findings: [...tables.findings, ...after.flatMap((d) => {
+      const key = findingMoveOf(d)?.was ?? tables.findings.find((f) => f.task === d.task && d.decision.startsWith(`${f.key} `))?.key;
+      return key ? [{ task: d.task, key, severity: "high", status: "open", triage: "" }] : [];
+    })],
+    runs: tables.runs.filter((r) => !late(r.started)).map((r) => (late(r.ended) ? { ...r, status: "running" } : r)),
+    gates: tables.gates.map((g) => (late(pickedOf(g)?.at) ? { ...g, answer: "" } : g)),
+  };
+}
+
+function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, locked, session, chief: merger, checkout, mergedInto, until }, logbook, skipped, seen) {
   let root = sageRoot(env);
   try {
     const project = seen.project = folder === undefined ? undefined : checkoutTop(folder);
-    const gh = seen.gh = project === undefined ? null : githubReads(project, env);
+    const gh = seen.gh = project === undefined ? null : githubReads(project, env, until && prRepository(project));
     if (notFull(sha)) return { ok: false, reason: notFull(sha) };
     if (head !== undefined && !pr) return { ok: false, reason: "--head needs --pr: the head branch is the pull request's." };
     if (head === "") return { ok: false, reason: "--head is empty: give the pull request's head branch (F-T273-10)." };
@@ -3087,14 +3107,14 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
       }
       const book = lstatSync(join(dir, "tasks.tsv"), { throwIfNoEntry: false }) && check(dir);
       if (!book && !readRegular(join(dir, "ledger.tsv"))?.trim()) return [];
-      const ledger = rowsOf(book ? book.ledger : sheet(dir, "ledger"));
+      const ledger = rowsOf(book ? book.ledger : sheet(dir, "ledger")).filter((r) => !until || Date.parse(r.at) < Date.parse(until));
       const rows = ledger.filter((r) => r.sha === sha);
       if (!rows.length && !(pr && basename(dir) === mine)) return [];
       if (!listed.has(basename(dir))) return rows.length ? (strangers.push(dir), []) : [];
       const own = jsonObject(join(dir, "config.json"));
       if (!own) return unreadable.push(join(dir, "config.json")), [];
       if (own.team_review === true) seen.review = true;
-      const [tasks, findings, decisions, runs, gates] = book ? [rowsOf(book.tasks), rowsOf(book.findings), rowsOf(book.decisions), rowsOf(book.runs), rowsOf(book.gates)] : [[], [], [], [], []];
+      const { tasks, findings, decisions, runs, gates } = beforeMerge(until, Object.fromEntries(["tasks", "findings", "decisions", "runs", "gates"].map((name) => [name, book ? rowsOf(book[name]) : []])));
       const repaired = decisions.some((d) => d.decision.startsWith("tasks.tsv started again without rows"));
       const ofPr = pr && (mine === undefined || basename(dir) === mine) ? prHistory(pr, tasks, decisions, ledger) : new Set();
       const [byId, findingsOf, runsOf, decisionsOf, ledgerOf] = [new Map(tasks.map((t) => [t.id, t])), group(findings), group(runs), group(decisions), group(ledger)];
@@ -3122,9 +3142,9 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
       const graph = waitGraph(tasks, book ? rowsOf(book.milestones) : [], gates, decisions);
       const chief = basename(dir) !== mine ? undefined : merger ?? (session !== undefined ? chiefFor(project, session, env) : undefined);
       const checkoutRoot = gitOf(dir);
-      const lint = lintNeed(checkoutRoot), shut = archivedIn(dir), docs = docsAt(dir);
+      const lint = lintNeed(checkoutRoot, until && mergedInto), shut = archivedIn(dir), docs = docsAt(dir);
       const checked =[...new Set([...rows.map((r) => r.task), ...ofPr])].map((id) => {
-        const task = byId.get(id), carry = carryOver(gitOf(dir), task, sha, ledgerOf.get(id) ?? []), own = carry.rows;
+        const task = byId.get(id), carry = carryOver(gitOf(dir), task, sha, ledgerOf.get(id) ?? [], until && mergedInto), own = carry.rows;
         const held = task?.state === "held" && { ok: false, reason: `${id} is held: only the sage moves a held task, and it does not merge until then.` };
         const judged = judge(dir, task, findingsOf.get(id) ?? [], decisionsOf.get(id) ?? [], id, own, task ? Math.max(cycles ?? 0, cyclesFor(task, cfg)) : cycles, { repaired, cfg, pr, from: carry.from, lint, docs, runs: runsOf.get(id) ?? [], gates, ledger: ledgerOf.get(id) ?? [] });
         if (task && docs?.only) seen.late = [...new Set([...(seen.late ?? []), ...lateSteps(task, decisionsOf.get(id) ?? []).filter((b) => VERDICT[b])])];
@@ -3819,6 +3839,7 @@ function applyAnswer(dir, gates, g, answer, { answered, picked }, opt, project, 
   return `${g.id} answered · ${answer}${adopted}${designed ? ` · ${designed}` : ""}${lifted ? ` · ${lifted}` : ""}`;
 }
 const lastDesignGate = (gates, task) => gates.filter((g) => g.kind === DESIGN_GATE && g.task === task).at(-1);
+const latePe = (task, decisions, runs) => list(task.route).includes("pe") && decisions.some((d) => d.task === task.id && d.decision.endsWith(" at briefed") && lateIn(d).includes("pe")) && !runs.some((r) => r.task === task.id && r.role === "pe" && r.status === "done");
 const designApproved = (gates, task) => [0, 1].includes(answerOption(DESIGN_OPTIONS, lastDesignGate(gates, task)?.answer));
 function designGate(dir, project, id, opt, env) {
   if (id === undefined) refuse(`a design question belongs to its task: sage gate add <T> --design <the design's page or folder> --question "<q>" --recommend 1 --message <file>. Nothing changed.`);
@@ -4184,7 +4205,10 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       apartFromPilot(adopted, graph, decisions, ledger, "pr", prsOf(task, decisions, ledger));
       if (existsSync(join(source, ".lock")) || JSON.stringify(check(source)) !== JSON.stringify(book)
         || JSON.stringify(config(sourceEnv)) !== JSON.stringify(sourceConfig)) refuse("the source changed during adoption. Nothing changed.");
+      const added = rowsOf(book.decisions).filter((d) => d.task === sourceTask).map((d) => ({ ...d, late: lateIn(d).filter((b) => VERDICT[b]) })).filter((d) => d.late.length)
+        .map(({ at, decision, why, late }) => ({ at, task: task.id, decision: decision.replace(/^added \S+/, `added ${late.join(",")}`), why }));
       Object.assign(task, adopted);
+      if (added.length) write(dir, "decisions", [...decisions, ...added]);
       write(dir, "tasks", tasks);
       return `${task.id} adopted · ${provider} ${sourceTask} · PR ${pr} · ${branch} · round ${task.round}; fresh destination reviews and QA required`;
     }
@@ -5024,5 +5048,5 @@ const { bindings, fillCommits, link, locate, movePlans, notePlugin, ownFolder, p
   listed: (root) => known(root, undefined, undefined, true),
   enroll });
 const { chiefs, chiefRow, rowOf } = createChiefs({ now, provider, readRegular, refuse, rowsOf, sheetText, swap });
-return { capacityWrite, capacityPlace, sandboxRows, SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, branchBar, actorOptions, git, projectRoot, readsOnly, stateForm, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, mergeAnswer, boardLandingCheck, carryOver, logbookView, sage, keepReport, recordReport, stopReport, keepRunText, keepSpend, keepUsage, keepRefusal, keepGuides, observePush, compareRetainedReport, ownGates, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
+return { capacityWrite, capacityPlace, sandboxRows, SIZES, BLOCKS, RISKS, KINDS, STATES, DEFAULTS, PR, LEAD_COMMANDS, leadProblem, leadRequest, sageRoot, locate, chiefFor, chiefLink, sessionProbe, sessionsHere, stoppedSessions, branchBar, actorOptions, git, projectRoot, readsOnly, stateForm, optionsOf, slug, worktreeRoot, pagesRoot, BRANCH, ofTask, branchOfTask, branchTip, projectName, storeDir, config, cyclesFor, modelFor, read, mergeCheck, mergeAnswer, boardLandingCheck, carryOver, lateDesign, latePe, logbookView, sage, keepReport, recordReport, stopReport, keepRunText, keepSpend, keepUsage, keepRefusal, keepGuides, observePush, compareRetainedReport, ownGates, pickupAnswers, queueOf, chiefQueue, queueProblem, pendingRun, markStart, sweepQueue, withLock, command, runCli, waitingPlugins, writeIdFloors };
 }

@@ -125,9 +125,10 @@ export function pullMerge(gh, pr) {
 }
 export const headCommit = (gh, sha) => gh(["api", `${REPO}/commits/${sha}`, "--jq", "{date: .commit.committer.date, author: .author.login, committer: .committer.login}"]);
 
-export function githubReads(cwd, env = process.env) {
+export function githubReads(cwd, env = process.env, repository) {
   const read = ghRead(cwd, env), kept = new Map();
-  return (args, what) => {
+  return (given, what) => {
+    const args = repository ? given.map((arg) => arg.replace(REPO, `repos/${repository}`)) : given;
     const key = JSON.stringify(args);
     if (!kept.has(key)) kept.set(key, read(args, what));
     return kept.get(key);
@@ -142,7 +143,7 @@ export function evalPagePull(pr, cwd, env = process.env) {
   return { state: view.merged ? "merged" : view.state, text: view.text, pages: changedFiles(gh, pr, view.changed).filter((path) => path.startsWith(EVALS_FOLDER)) };
 }
 
-export function mainOverlap(pr, sha, cwd, env = process.env, gh = ghRead(cwd, env), git = localRead(cwd)) {
+export function mainOverlap(pr, sha, cwd, env = process.env, gh = ghRead(cwd, env), git = localRead(cwd), until) {
   let base, since, closed, after, hits;
   try {
     const view = pullView(gh, pr);
@@ -152,7 +153,7 @@ export function mainOverlap(pr, sha, cwd, env = process.env, gh = ghRead(cwd, en
     closed = gh(["api", `${REPO}/pulls?state=closed&base=${encodeURIComponent(base)}&sort=updated&direction=desc&per_page=${MERGES_MAX}`, "--jq", "[.[] | {number, merged: .merged_at, updated: .updated_at, sha: .merge_commit_sha}]"]);
     if (!Array.isArray(closed) || closed.some((m) => !Number.isInteger(m?.number) || !isTime(m.updated) || (m.merged !== null && !isTime(m.merged)))) throw new Error("GitHub gave a closed pull request with no number, update time or merge time");
     if (closed.length >= MERGES_MAX && closed.every((m) => Date.parse(m.updated) >= Date.parse(since))) return `${MERGES_MAX} or more pull requests into ${base} closed or changed after the head ${sha.slice(0, 7)} of PR ${pr}, so the merge check refuses: CI may never have run on a head that holds their merges. Merge ${base} into the branch, wait for CI to pass on the new head, then check again.`;
-    const merges = closed.filter((m) => m.merged && m.number !== Number(pr)).sort((a, b) => Date.parse(a.merged) - Date.parse(b.merged) || a.number - b.number);
+    const merges = closed.filter((m) => m.merged && m.number !== Number(pr) && !(Date.parse(m.merged) > Date.parse(until))).sort((a, b) => Date.parse(a.merged) - Date.parse(b.merged) || a.number - b.number);
     after = merges.filter((m) => Date.parse(m.merged) >= Date.parse(since));
     if (!after.length) return "";
     const before = merges.findLast((m) => Date.parse(m.merged) < Date.parse(since));

@@ -1,4 +1,4 @@
-import { tempDir } from "./test-env.mjs";
+import { homeEnv, tempDir } from "./test-env.mjs";
 import { tname } from "./task-names.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { readBoardSources } from "../plugins/sage/core/board-reader.mjs";
 import { docsOnly } from "../plugins/sage/core/docs-only.mjs";
-import { keepReport, logbookView } from "../plugins/sage/skills/sage/sage.mjs";
+import { chiefFor, keepReport, logbookView } from "../plugins/sage/skills/sage/sage.mjs";
 import { backed } from "./verdict-backing.mjs";
 
 const TOOL = fileURLToPath(new URL("../plugins/sage/skills/sage/sage.mjs", import.meta.url));
@@ -33,9 +33,9 @@ function repo(t, { origin = true } = {}) {
   return { dir, project, git, work, fetch };
 }
 
-function world(t, { size = "large", risk = ["--risk", "input"], origin = true } = {}) {
+function world(t, { size = "large", risk = ["--risk", "input"], origin = true, envOf = (dir) => ({ ...process.env, HOME: join(dir, "home"), SAGE_HOME: join(dir, "sage") }) } = {}) {
   const { dir, project, git, work, fetch } = repo(t, { origin });
-  const env = { ...process.env, HOME: join(dir, "home"), SAGE_HOME: join(dir, "sage") };
+  const env = envOf(dir);
   const run = (...args) => spawnSync(process.execPath, [TOOL, ...args, "--project", project], { encoding: "utf8", env, timeout: 60_000 });
   const cli = (...args) => {
     const r = run(...args);
@@ -49,7 +49,7 @@ function world(t, { size = "large", risk = ["--risk", "input"], origin = true } 
   const skipsDesign = size === "large" ? ["--why", "the test skips the design step"] : [];
   for (const state of ["briefed", "building", "reviewing"]) ok("task", "T1", "set", `state=${state}`, ...(state === "briefed" ? skipsDesign : []));
   return {
-    project, env, git, work, fetch, ok, cli, run,
+    dir, project, env, git, work, fetch, ok, cli, run,
     leadSees: (sha) => logbookView(project, env).cleanCycles("T1", sha),
     checked: (sha) => ok("verdict", "T1", "--sha", sha, "--kind", "checks-pass", "--cycle", "1", "--pr", "41"),
     check: (sha) => cli("merge-check", "--sha", sha, "--pr", "41"),
@@ -285,6 +285,68 @@ test("T813: a step that joins in the same command as the move to verified counts
   w.checked(head);
   assert.match(w.run("task", "T1", "set", "add=ux-review", "state=verified", "--why", "r").stderr, /T1 is not verified on .*never recorded: ux-clean/);
   assert.match(w.cli("task", "T1"), /^T1 reviewing .* route build,code-review,qa /);
+});
+
+function moved(w) {
+  const plan = /plan ([0-9a-f]{8})/.exec(w.cli("move", "--preview"))[1], gate = /^(G\d+) /m.exec(w.cli("move", "--plan", plan))[1];
+  w.cli("gate", "answer", gate, "--option", "1");
+  w.cli("move", "--gate", gate);
+  const chief = chiefFor(w.project, "session-a", w.env), cli = (...args) => w.cli(...args, "--chief", chief);
+  return (...args) => cli(...backed(args, { cli, keep: (fields) => keepReport(w.project, fields, w.env) }));
+}
+const secure = (as, id, head) => {
+  const verdict = (kind) => as("verdict", id, "--sha", head, "--kind", kind, "--cycle", "1", "--pr", "41");
+  verdict("checks-pass");
+  assert.throws(() => as("merge-check", "--sha", head), /0 of 1 clean cycles on this SHA; never recorded: security-clean\. .* needs only security-review, which the chief added to the task\./);
+  as("task", id, "set", "state=verifying");
+  assert.throws(() => as("task", id, "set", "state=verified"), /is not verified on .*never recorded: security-clean/);
+  verdict("security-clean");
+  assert.match(as("merge-check", "--sha", head), new RegExp(`^${id} may merge: 1 clean cycle on this SHA`));
+};
+
+test("T1673: a step that the chief added still holds a docs-only head after the move to the shared logbook, with its reason", (t) => {
+  const w = world(t, { size: "small", risk: [], envOf: homeEnv }), head = w.work({ "docs/guide.md": "how\n" });
+  w.ok("task", "T1", "set", "add=security-review", "--why", "the page of T1 shows a token");
+  const as = moved(w);
+  as("pickup", "T2");
+  secure(as, "T2", head);
+  assert.match(readFileSync(join(w.cli("logbook"), "decisions.tsv"), "utf8"), /\tT2\tadded security-review at reviewing\tthe page of T2 shows a token/);
+});
+
+test("T1673: a design that the chief added at briefed holds the build after the move too, and a skip before the move still counts", (t) => {
+  const w = world(t, { size: "small", risk: [], envOf: homeEnv }), late = () => {
+    const id = w.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "t", "--size", "small").split(" ")[0];
+    w.ok("task", id, "set", "state=briefed");
+    w.ok("task", id, "set", "add=design", "--why", "a screen");
+    return id;
+  };
+  late();
+  const skipped = late();
+  w.ok("task", skipped, "set", "state=building", "--why", "the owner saw it");
+  w.ok("task", skipped, "set", "state=briefed", "--why", "again");
+  const as = moved(w);
+  const [open, done] = readFileSync(join(w.cli("logbook"), "decisions.tsv"), "utf8").split("\n").map((line) => /\t(T\d+)\t\1 was Claude (T\d+)\t/.exec(line)).filter((m) => m && m[2] !== "T1").map((m) => m[1]);
+  for (const id of [open, done]) as("pickup", id);
+  assert.throws(() => as("task", open, "set", "state=building"), /route has a design step, and briefed → building skips it/);
+  assert.match(as("task", done, "set", "state=building"), new RegExp(`^${done} building`));
+});
+
+test("T1673: a step that the chief added still holds a docs-only head after an adoption, with its reason, and a planning step of the old task does not", (t) => {
+  const w = world(t, { size: "small", risk: [] }), head = w.work({ "docs/guide.md": "how\n" }), bin = join(w.dir, "bin");
+  w.ok("task", "T1", "set", "add=security-review", "--why", "the page shows a token");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "gh"), `#!${process.execPath}\nconsole.log(JSON.stringify({ headRefName: "sage/t1", isCrossRepository: false }));\n`, { mode: 0o755 });
+  const env = { ...w.env, SAGE_HOME: join(w.dir, "other"), PATH: `${bin}:${w.env.PATH}` }, source = w.cli("logbook");
+  const cli = (...args) => { const r = spawnSync(process.execPath, [TOOL, ...args, "--project", w.project], { encoding: "utf8", env, timeout: 60_000 }); if (r.status) throw Error(r.stderr); return r.stdout.trim(); };
+  const as = (...args) => cli(...backed(args, { cli, keep: (fields) => keepReport(w.project, fields, env) }));
+  const file = join(source, "decisions.tsv"), rows = readFileSync(file, "utf8");
+  writeFileSync(file, rows.replace("added security-review at reviewing", "added design,security-review at briefed"));
+  as("init");
+  as("task", "add", "--name", tname(), "--priority", "P2", "--title", "t", "--size", "small");
+  as("task-adopt", "T1", "--source-logbook", source, "--source-provider", "claude", "--source-task", "T1", "--pr", "41", "--branch", "sage/t1");
+  assert.match(readFileSync(join(cli("logbook"), "decisions.tsv"), "utf8"), /\tT1\tadded security-review at briefed\tthe page shows a token/);
+  as("task", "T1", "set", "state=reviewing");
+  secure(as, "T1", head);
 });
 
 function docsOnlyEachAlone(t, paths) {

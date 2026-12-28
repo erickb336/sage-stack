@@ -8,7 +8,11 @@ Send `autopilot on` alone while sage mode is on, or `sage mode and autopilot on`
 
 With autopilot on, a verified pull request merges after its clean cycles on the same commit: 1 for a tiny, small or fix task, 2 for a large task or a task with a risk flag (the `cycles.*` settings on the [limits page](limits.md#the-limits)). A tiny task without a risk flag or an arena has no review and no QA, so it needs only its checks. With autopilot off, the chief prepares the pull request, its head commit and its evidence, and you merge it.
 
-You can also merge a pull request on GitHub before sage is done with it. Tell the chief, and it runs `sage task <T> set state=merged`: when GitHub shows the pull request as merged into the default branch, the task is merged from any state but concluded, and its history says that sage did not check that merge, unless its last commit had passed sage's checks. When the pull request comes from the branch of another task, the chief also gives the reason why it counts.
+You can also merge a pull request on GitHub before sage is done with it. Tell the chief, and it runs `sage task <T> set state=merged`:
+
+- **The merge:** when GitHub shows the pull request of your `origin` repository as merged into the default branch, the task is merged from any state but concluded.
+- **The history:** it says that sage did not check that merge, unless the merge check would have passed on the records from before the merge. When sage cannot know that, the history says that sage did not check it.
+- **The branch of another task:** when the pull request comes from one, the chief also gives the reason why it counts.
 
 When autopilot turns on, sage checks once whether GitHub requires a pull request for the default branch. If not, the confirmation adds one warning line with the steps to turn that rule on.
 
