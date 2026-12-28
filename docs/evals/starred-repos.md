@@ -62,4 +62,4 @@ The study also looked at three parts of sage that cost tokens, and kept them:
 - **Not what a cut of a task really does.** Nobody built a cut version. Since 22 December, a late-round rule limits repair rounds for rare problems, so 12.0% probably overstates what a cut can still save.
 - **Not how often a new build passes.** Test 2 ran no new build.
 
-One more idea has no result yet. It continues the same lead after a short stop, in place of a new one, as [Orca](https://github.com/stablyai/orca/pull/72576) does with its follow-ups. It runs inside a trial of sage's builder. Its pass line: 30% fewer tokens after the stop (goal), no more findings and no new code in sage's hooks.
+One more idea has no result yet. It continues the same lead after a short stop, in place of a new one, as [Orca](https://github.com/stablyai/orca/pull/72576) does with its follow-ups. The plan was to test it inside a trial of sage's builder. [That trial](one-builder.md) ended on 28 December 2026 without a test of the idea. The pass line for the idea: 30% fewer tokens after the stop (goal), no more findings and no new code in sage's hooks.
