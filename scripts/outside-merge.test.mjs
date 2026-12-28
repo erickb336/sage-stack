@@ -14,18 +14,24 @@ import { editTable } from "./fixtures/logbook-edit.mjs";
 import { QUESTION } from "./fixtures/question-message.mjs";
 import { backedSage } from "./verdict-backing.mjs";
 
-const HEAD = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", COMMIT = "c".repeat(40), WHEN = "2026-12-01T10:00:00Z";
+const HEAD = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", COMMIT = "c".repeat(40), WHEN = "2099-12-01T10:00:00Z";
 const LANDED = { state: "closed", merged: WHEN, by: "sample-owner", commit: COMMIT, head: HEAD, base: "main", main: "main", changed: 1, ref: "sage/t1" };
 const TABLES = ["tasks", "runs", "findings", "ledger", "gates", "decisions", "milestones"], KEPT = TABLES.filter((name) => !["tasks", "decisions"].includes(name));
 
 function world(t, tool = claude, { remote = "https://github.com/example/sample.git" } = {}) {
-  const base = tempDir("sage-t710-", t), fakes = join(base, "fakes"), calls = join(base, "gh-calls"), pulls = join(base, "pulls");
-  for (const folder of [fakes, pulls]) mkdirSync(folder);
+  const base = tempDir("sage-t710-", t), fakes = join(base, "fakes"), calls = join(base, "gh-calls"), pulls = join(base, "pulls"), picked = join(base, "picked"), github = join(base, "github.json");
+  for (const folder of [fakes, pulls, picked]) mkdirSync(folder);
+  writeFileSync(github, "{}");
   writeFileSync(join(fakes, "gh"), `#!${process.execPath}
-const fs = require("node:fs"), args = process.argv.slice(2), n = /\\/pulls\\/(\\d+)$/.exec(args[1] ?? "")?.[1], file = ${JSON.stringify(pulls)} + "/" + n;
+const fs = require("node:fs"), args = process.argv.slice(2), n = /\\/pulls\\/(\\d+)$/.exec(args[1] ?? "")?.[1], given = args[1] ?? "";
+const at = (folder) => folder + "/" + n, file = given.startsWith("repos/{owner}/{repo}/") && fs.existsSync(at(${JSON.stringify(picked)})) ? at(${JSON.stringify(picked)}) : at(${JSON.stringify(pulls)});
+const path = given.split("/").slice(3).join("/"), told = JSON.parse(fs.readFileSync(${JSON.stringify(github)}, "utf8")), known = Object.keys(told).find((start) => path.startsWith(start));
 fs.appendFileSync(${JSON.stringify(calls)}, args.slice(0, 3).join(" ") + "\\n");
 if (args[0] === "pr" && args[1] === "view") console.log(JSON.stringify({ body: "## What changes for users\\n\\nThe sample is faster." }));
 else if (fs.existsSync(file)) console.log(fs.readFileSync(file, "utf8"));
+else if (known) for (const line of [told[known]].flat()) console.log(typeof line === "string" ? line : JSON.stringify(line));
+else if (path.startsWith("commits/")) console.log(JSON.stringify({ date: "2020-01-01T00:00:00Z", author: "sample-writer", committer: "sample-writer" }));
+else if (path.startsWith("pulls?state=closed")) console.log("[]");
 else { console.error("gh: Not Found (HTTP 404)"); process.exit(1); }
 `, { mode: 0o755 });
   writeFileSync(calls, "");
@@ -50,13 +56,14 @@ else { console.error("gh: Not Found (HTTP 404)"); process.exit(1); }
     return id;
   };
   const file = (n) => join(pulls, String(n)), pull = (n, fields = {}) => writeFileSync(file(n), JSON.stringify({ ...LANDED, ...fields }));
+  const pick = (n, fields = {}) => writeFileSync(join(picked, String(n)), JSON.stringify({ ...LANDED, ...fields })), hub = (answers) => writeFileSync(github, JSON.stringify(answers));
   const history = (id, decision = "state merged") => rows("decisions").filter((d) => d.task === id && d.decision === decision).map((d) => d.why);
   const git = (...args) => execFileSync("git", ["-C", project, ...args], { encoding: "utf8", env: gitEnv }).trim();
   const commit = (file) => { writeFileSync(join(project, file), "x\n"); git("add", "."); git("commit", "-q", "-m", file); return git("rev-parse", "HEAD"); };
   const board = () => buildBoardModel([{ id: "claude", label: "claude", provider: null, config: {}, diagnostics: [], hooks: { present: false, slots: [], helpers: [], problem: null },
     projects: [{ key: "claude/sample-abc123", source: "claude", name: "sample-abc123", checkout: project, displayName: "sample", diagnostics: [], warnings: [], tables: Object.fromEntries(TABLES.map((name) => [name, rows(name)])), observations: { version: 1, records: [] } }] }]);
   const ghCalls = () => readFileSync(calls, "utf8").split("\n").filter(Boolean);
-  return { env, project, dir, as, git, commit, file, files, refused, rows, task, pull, history, board, ghCalls, state: (id) => rows("tasks").find((row) => row.id === id).state };
+  return { env, project, dir, as, git, commit, file, files, refused, rows, task, pull, pick, hub, history, board, ghCalls, state: (id) => rows("tasks").find((row) => row.id === id).state };
 }
 const outside = (id, from, cycles, head = HEAD) => `Merged outside sage: PR 7 was merged on GitHub by sample-owner at ${WHEN}, as merge commit ${COMMIT} of head ${head}. ${id} was ${from}, and sage has ${cycles} for that head. Sage did not check this merge.`;
 const ask = (w, id) => w.as("gate", "add", id, "--question", "Which layout?", "--options", "one|two", "--recommend", "one", "--message", QUESTION).split(" ")[0];
@@ -94,16 +101,16 @@ test("T710: the line counts the clean cycles of the head that GitHub merged, not
 });
 
 test("T710: a head that passed each of sage's checks is not a merge outside sage, also from reviewing, and its question ends; a later head on GitHub is one", (t) => {
-  const w = world(t), other = "b".repeat(40), ids = ["verifying", "verifying", "reviewing"].map((state, i) => w.task(state, { branch: `sage/t${i + 1}` })), gate = ask(w, ids[0]);
-  for (const id of ids) for (const kind of ["checks-pass", "review-clean", "qa-pass"]) w.as("verdict", id, "--sha", HEAD, "--kind", kind, "--cycle", "1", "--pr", "7");
-  w.pull(7);
+  const w = world(t), other = "b".repeat(40), ids = ["verifying", "verifying", "reviewing"].map((state, i) => w.task(state, { branch: `sage/t${i + 1}`, pr: String(i + 7) })), gate = ask(w, ids[0]);
+  for (const [i, id] of ids.entries()) for (const kind of ["checks-pass", "review-clean", "qa-pass"]) w.as("verdict", id, "--sha", HEAD, "--kind", kind, "--cycle", "1", "--pr", String(i + 7));
+  for (const i of [0, 1, 2]) w.pull(i + 7, { ref: `sage/t${i + 1}` });
   assert.match(w.as("task", ids[0], "set", "state=merged"), new RegExp(` · no longer asked, and kept as not answered: ${gate} `));
   assert.deepEqual(w.history(ids[0]), [`PR 7 was merged on GitHub by sample-owner at ${WHEN}, as merge commit ${COMMIT} of head ${HEAD}. ${ids[0]} was verifying, and sage has 1 clean cycle for that head.`]);
   w.as("task", ids[2], "set", "state=merged");
-  assert.match(w.history(ids[2])[0], /^PR 7 was merged on GitHub by .* was reviewing, and sage has 1 clean cycle for that head\.$/);
-  w.pull(7, { head: other });
+  assert.match(w.history(ids[2])[0], /^PR 9 was merged on GitHub by .* was reviewing, and sage has 1 clean cycle for that head\.$/);
+  w.pull(8, { ref: "sage/t2", head: other });
   w.as("task", ids[1], "set", "state=merged");
-  assert.deepEqual(w.history(ids[1]), [outside(ids[1], "verifying", "0 clean cycles", other)]);
+  assert.deepEqual(w.history(ids[1]), [outside(ids[1], "verifying", "0 clean cycles", other).replace("PR 7", "PR 8")]);
 });
 
 test("T710: a head that passed its checks still waits for the agent that works on the task, and a head with 1 of its 2 cycles is a merge outside sage", (t) => {
@@ -132,8 +139,8 @@ test("T710: each other answer refuses with the next step, and the logbook stays 
     w.pull(7, { base: "dev" });
     assert.equal(w.refused("task", id, "set", "state=merged"), `${id} stays ${from}: GitHub shows PR 7 as merged into dev, not into the default branch main. When another pull request brings the change into main, give its number: ${again} pr=<n>. Nothing changed.`);
     w.pull(7, { head: "short" });
-    assert.match(w.refused("task", id, "set", "state=merged"), new RegExp(`^${id} stays ${from}: sage cannot read PR 7 from GitHub \\(GitHub gave no time, merge commit or head commit of the merge of PR 7\\)\\. `));
-    assert.match(w.refused("task", id, "set", "state=merged", "pr=8"), new RegExp(`^${id} stays ${from}: sage cannot read PR 8 from GitHub \\(.*HTTP 404\\)\\)\\. Check the number \\(${again} pr=<n> sets another one\\), gh \\(gh auth status\\) and the network, then run it again: ${again} pr=8\\. Nothing changed\\.$`));
+    assert.match(w.refused("task", id, "set", "state=merged"), new RegExp(`^${id} stays ${from}: sage cannot read PR 7 of example/sample from GitHub \\(GitHub gave no time, merge commit or head commit of the merge of PR 7\\)\\. `));
+    assert.match(w.refused("task", id, "set", "state=merged", "pr=8"), new RegExp(`^${id} stays ${from}: sage cannot read PR 8 of example/sample from GitHub \\(.*HTTP 404\\)\\)\\. Check the number \\(${again} pr=<n> sets another one\\), gh \\(gh auth status\\) and the network, then run it again: ${again} pr=8\\. Nothing changed\\.$`));
     editTable(w.dir, "tasks", (all) => all.map((row) => (row.id === id ? { ...row, pr: "" } : row)));
     assert.equal(w.refused("task", id, "set", "state=merged"), `${id} stays ${from}: it has no pull request, so GitHub cannot show its merge. Give the number in the same command: ${again} pr=<n>. Nothing changed.`);
   }
@@ -214,7 +221,7 @@ test("T710: the open findings stay open, and the answer names them with the comm
   assert.match(w.as("finding", "move", id, medium, "--into", into), new RegExp(`^${medium} moved to ${into} `));
 });
 
-test("T710: from verified and pr-ready the move is as before, and it reads no merge from GitHub, also with the task's own number, an empty one or a met wait", (t) => {
+test("T710: from verified and pr-ready the move is as before when GitHub shows no merge, also with the task's own number, an empty one or a met wait", (t) => {
   const w = world(t), met = w.task("merged");
   w.pull(7, { state: "open", merged: null });
   for (const from of ["verified", "pr-ready"]) for (const [more, pr, waits] of [[[]], [["pr=7"]], [["pr="], ""], [[], "7", met]]) {
@@ -226,7 +233,6 @@ test("T710: from verified and pr-ready the move is as before, and it reads no me
     assert.deepEqual(added.map((d) => [d.task, d.decision, d.why]), [[id, "state merged", "task set"], ...(pr === "" ? [[id, "PR 7 → none", "task set"]] : [])]);
     assert.deepEqual([others(after.tasks, id), ...KEPT.map((name) => after[name])], [others(before.tasks, id), ...KEPT.map((name) => before[name])]);
   }
-  assert.deepEqual(w.ghCalls().filter((call) => call.startsWith("api")), []);
 });
 
 test("T710: a project with no GitHub remote asks GitHub nothing, and an investigation keeps its own end", (t) => {
@@ -336,12 +342,16 @@ for (const kind of ["docs-only", "carried"]) for (const how of ["a merge commit"
   w.as("task", id, "set", "state=merged");
   if (how === "a fast-forward" && fetched) assert.match(w.history(id)[0], /^Merged outside sage: .* 0 clean cycles for that head\. Sage did not check this merge\.$/, "no commit shows the main before a fast-forward");
   else assert.deepEqual(w.history(id), [`PR 7 was merged on GitHub by sample-owner at ${WHEN}, as merge commit ${commit} of head ${head}. ${id} was verifying, and ${kind === "docs-only" ? "its route needs no review of that head" : "sage has 1 clean cycle for that head"}.`], kind);
+  if (how === "a fast-forward") return;
+  editTable(w.dir, "tasks", (all) => all.map((row) => ({ ...row, state: "verified" })));
+  w.as("task", id, "set", "state=merged");
+  assert.match(w.history(id).at(-1), new RegExp(`^Sage checked this merge: PR 7 .* ${id} was verified, and `), "the usual record of sage's own merge");
 });
 
 test("T1666: a new number on a merged task goes through the same checks, and ends no question; the same number changes nothing", (t) => {
   const w = world(t), id = w.task("verified"), gate = ask(w, id), needs = () => boardOverview(w.board()).needs.map((need) => need.gate);
   w.as("task", id, "set", "state=merged");
-  assert.deepEqual([w.history(id), needs(), w.ghCalls().filter((call) => call.startsWith("api"))], [["task set"], [gate], []], "a merge by sage ends no question and reads no merge from GitHub");
+  assert.deepEqual([w.history(id), needs()], [["task set"], [gate]], "a merge by sage that GitHub cannot show ends no question");
   for (const changes of [["state=merged", "pr=8"], ["pr=8"]]) {
     w.pull(8, { state: "open", merged: null });
     assert.match(w.refused("task", id, "set", ...changes), /^T1 stays merged: GitHub shows PR 8 as open\. /);
@@ -436,4 +446,111 @@ test("T1666: the record of one task ends no question of another task that sage m
   assert.match(w.as("task", id, "set", "state=merged"), new RegExp(` · no longer asked, and kept as not answered: ${mine}(?! *,)`));
   assert.deepEqual([w.state(other), w.history(other)], ["merged", ["task set"]]);
   assert.deepEqual([boardOverview(w.board()).needs.map((need) => need.gate), claude.ownGates(w.project, {}, w.env).open.map((gate) => gate.id ?? gate)], [[theirs], [theirs]]);
+});
+
+for (const [name, tool] of [["Claude Code", claude], ["Codex", codex]]) test(`T1673: ${name}: with an upstream remote, only a merged pull request of origin makes the task merged, in the record and in the text of the merge check`, (t) => {
+  const w = world(t, tool), id = w.task("reviewing", { branch: "sage/t1" });
+  w.git("remote", "add", "upstream", "https://github.com/parent-sample/app.git");
+  const check = () => { try { return w.as("merge-check", "--sha", HEAD, "--pr", "7"); } catch (error) { return error.message; } };
+  w.pull(7, { state: "open", merged: null });
+  w.pick(7, { by: "stranger" });
+  assert.doesNotMatch(check(), /merged into main already/);
+  assert.equal(w.refused("task", id, "set", "state=merged"), `${id} stays reviewing: GitHub shows PR 7 as open. Record the merge after GitHub shows it. Nothing changed.`);
+  w.pull(7);
+  w.pick(7, { state: "open", merged: null });
+  assert.match(check(), new RegExp(`GitHub shows PR 7 as merged into main already\\. Record that in the logbook: sage task ${id} set state=merged\\.$`));
+  w.as("task", id, "set", "state=merged");
+  assert.deepEqual([w.state(id), w.history(id)], ["merged", [outside(id, "reviewing", "0 clean cycles")]]);
+});
+
+test("T1673: a pull request that sage checked for another task is still one that it did not check for this task", (t) => {
+  const w = world(t), id = w.task("reviewing", { pr: "" }), other = w.task("verifying", { pr: "8", branch: "sage/t2" });
+  for (const kind of PASSED) w.as("verdict", other, "--sha", HEAD, "--kind", kind, "--cycle", "1", "--pr", "8");
+  w.pull(8, { ref: "sage/t2" });
+  w.as("task", id, "set", "state=merged", "pr=8", "--why", "one pull request for both tasks");
+  assert.match(w.history(id)[0], /^Merged outside sage: PR 8 .* 0 clean cycles for that head\. Sage did not check this merge\. The branch /);
+  w.pull(8, { ref: "sage/t2", merged: MERGED_AT });
+  w.as("task", other, "set", "state=merged");
+  assert.match(w.history(other)[0], /^Merged outside sage: PR 8 .* 1 clean cycle for that head\. Sage did not check this merge\.$/, "its verdicts came after the merge");
+});
+
+const PASSED = ["checks-pass", "review-clean", "qa-pass"], MERGED_AT = "2026-06-01T10:00:00Z", EARLIER = "2026-06-01T09:00:00Z", LATER = "2026-06-01T11:00:00Z";
+function clean(w, more = {}) {
+  const id = w.task("verifying", { branch: "sage/t1", ...more });
+  for (const kind of PASSED) w.as("verdict", id, "--sha", HEAD, "--kind", kind, "--cycle", "1", "--pr", "7");
+  for (const table of ["ledger", "runs", "decisions"]) editTable(w.dir, table, (all) => all.map((row) => (row.task === id ? { ...row, ...Object.fromEntries(["at", "started", "ended"].filter((column) => row[column]).map((column) => [column, EARLIER])) } : row)));
+  w.pull(7, { merged: MERGED_AT });
+  return id;
+}
+const finding = (w, id, severity) => w.as("finding", "add", id, "--source", "checks", "--severity", severity, "--summary", "a problem").split(" ")[0];
+function ownerSaid(w, id, ...notes) {
+  const file = join(w.dir, "decisions.tsv"), [head, ...lines] = readFileSync(file, "utf8").split("\n").filter(Boolean), columns = [...head.split("\t"), "handover"];
+  const said = ([at, owner]) => columns.map((column) => ({ at, task: id, decision: "the new prices", why: "the owner said so", handover: JSON.stringify({ owner }) })[column] ?? "").join("\t");
+  writeFileSync(file, [columns.join("\t"), ...lines.map((line) => `${line}\t`), ...notes.map(said)].join("\n") + "\n");
+}
+const SINCE = {
+  "the verdicts": {
+    "nothing: all is on record before the merge": [() => {}, true],
+    "the verdicts came after the merge": [(w, id) => editTable(w.dir, "ledger", (all) => all.map((r) => (r.task === id ? { ...r, at: LATER } : r))), false],
+    "the last verdict has the time of the merge": [(w) => editTable(w.dir, "ledger", (all) => all.map((r, i) => (i === all.length - 1 ? { ...r, at: MERGED_AT } : r))), false],
+    "a verdict has no time": [(w) => editTable(w.dir, "ledger", (all) => all.map((r, i) => (i ? r : { ...r, at: "" }))), false],
+  },
+  "the reviews and QA": {
+    "a review ended after the merge": [(w) => editTable(w.dir, "runs", (all) => all.map((r, i) => (i ? r : { ...r, ended: LATER }))), false],
+    "a review started after the merge": [(w, id) => w.as("run", "done", w.as("run", "add", id, "--role", "qa").split(" ")[0], "--status", "done"), true],
+  },
+  "the findings": {
+    "a low finding was dismissed after the merge": [(w, id) => w.as("finding", "triage", id, finding(w, id, "low"), "dismiss", "--reason", "polish"), true],
+    "a low finding moved to a follow-up task after the merge": [(w, id) => w.as("finding", "move", id, finding(w, id, "low"), "--to", "Polish the sample"), true],
+    "a medium finding moved to a follow-up task after the merge": [(w, id) => w.as("finding", "move", id, finding(w, id, "medium"), "--to", "Repair the sample"), false],
+    "a medium finding became low after the merge": [(w, id) => w.as("finding", "add", id, "--key", finding(w, id, "medium"), "--source", "checks", "--severity", "low", "--summary", "a problem"), false],
+    "a finding was dismissed after the merge": [(w, id) => { const key = w.as("finding", "add", id, "--source", "checks", "--severity", "medium", "--summary", "a problem").split(" ")[0]; w.as("finding", "triage", id, key, "dismiss", "--reason", "not a problem"); }, false],
+  },
+  "the waits for other tasks": {
+    "the task waits for an open task": [(w, id) => { const on = w.task("briefed", { pr: "" }); editTable(w.dir, "tasks", (all) => all.map((r) => (r.id === id ? { ...r, waits: on } : r))); }, false],
+    "the task that it waits for was done after the merge": [(w, id) => { const on = w.task("verified", { pr: "" }); w.as("task", on, "set", "state=merged"); editTable(w.dir, "tasks", (all) => all.map((r) => (r.id === id ? { ...r, waits: on } : r))); }, false],
+    "the task that it waits for was done before the merge": [(w, id) => { const on = w.task("verified", { pr: "" }); w.as("task", on, "set", "state=merged"); editTable(w.dir, "decisions", (all) => all.map((r) => ({ ...r, at: EARLIER }))); editTable(w.dir, "tasks", (all) => all.map((r) => (r.id === id ? { ...r, waits: on } : r))); }, true],
+    "its wait was cleared after the merge": [(w, id) => { const on = w.task("briefed", { pr: "" }); w.as("task", id, "set", `waits=${on}`); editTable(w.dir, "decisions", (all) => all.map((r) => ({ ...r, at: EARLIER }))); w.as("task", id, "set", "waits="); }, false],
+  },
+  "the wait of the owner and the notes": {
+    "the owner's wait ended after the merge": [(w, id) => ownerSaid(w, id, [EARLIER, "yes"], [LATER, "done"]), false],
+    "a note of the task's chief after the merge": [(w, id) => w.as("log", id, "next: the record", "--why", "the plan"), true],
+  },
+  "the other merges into main": {
+    "another merge changed the same file before it": [(w) => w.hub({ "pulls?state=closed": [[{ number: 6, merged: EARLIER, updated: EARLIER, sha: null }]], "pulls/7/files": "\"app.mjs\"", "pulls/6/files": "\"app.mjs\"" }), false],
+    "another merge changed the same file after it": [(w) => w.hub({ "pulls?state=closed": [[{ number: 8, merged: LATER, updated: LATER, sha: null }]], "pulls/7/files": "\"app.mjs\"", "pulls/8/files": "\"app.mjs\"" }), true],
+  },
+  "the approval of a teammate": {
+    ...Object.fromEntries([["before", EARLIER, true], ["after", LATER, false], ["at the time of", MERGED_AT, false]].map(([when, at, passes]) => [`a teammate approved ${when} the merge`, [(w) => {
+      writeFileSync(join(w.dir, "config.json"), JSON.stringify({ team_review: true }));
+      w.hub({ "pulls/7/reviews": { login: "sample-mate", state: "APPROVED", commit: HEAD, at }, activity: [[{ after: HEAD, actor: "sample-writer" }]], collaborators: { permission: "write", role_name: "write" } });
+    }, passes]])),
+  },
+};
+for (const [topic, cases] of Object.entries(SINCE)) test(`T1673: the record says that sage did not check the merge, unless the merge check passed on what was on record before it: ${topic}`, (t) => {
+  for (const [what, [change, passes]] of Object.entries(cases)) {
+    const w = world(t), id = clean(w);
+    change(w, id);
+    w.as("task", id, "set", "state=merged");
+    assert.match(w.history(id).at(-1), passes ? /^PR 7 was merged on GitHub by sample-owner .* was verifying, and sage has 1 clean cycle for that head\.$/ : /^Merged outside sage: PR 7 .* for that head\. Sage did not check this merge\.$/, what);
+  }
+});
+
+for (const [name, tool] of [["Claude Code", claude], ["Codex", codex]]) for (const from of ["verified", "pr-ready"]) test(`T1673: ${name}: the record of a ${from} task says if sage checked the merge, and claims nothing when GitHub cannot tell`, (t) => {
+  const record = (change = () => {}) => {
+    const w = world(t, tool), id = clean(w), gate = ask(w, id);
+    editTable(w.dir, "tasks", (all) => all.map((row) => ({ ...row, state: from })));
+    change(w, id);
+    w.as("task", id, "set", "state=merged");
+    assert.equal(w.state(id), "merged");
+    return { line: w.history(id).join(), asks: boardOverview(w.board()).needs.map((need) => need.gate).includes(gate) };
+  };
+  const text = (cycles, head = HEAD) => `PR 7 was merged on GitHub by sample-owner at ${MERGED_AT}, as merge commit ${COMMIT} of head ${head}. T1 was ${from}, and sage has ${cycles} for that head.`;
+  const unchecked = (cycles, head) => ({ line: `Merged outside sage: ${text(cycles, head)} Sage did not check this merge.`, asks: false });
+  assert.deepEqual(record(), { line: `Sage checked this merge: ${text("1 clean cycle")}`, asks: true });
+  assert.deepEqual(record((w) => w.pull(7, { merged: MERGED_AT, base: "develop" })), { line: `Sage checked this merge: ${text("1 clean cycle")}`, asks: true }, "a project that merges into another branch");
+  assert.deepEqual(record((w, id) => finding(w, id, "medium")), unchecked("1 clean cycle"));
+  assert.deepEqual(record((w) => w.pull(7, { merged: MERGED_AT, head: "b".repeat(40) })), unchecked("0 clean cycles", "b".repeat(40)));
+  assert.deepEqual(record((w, id) => ownerSaid(w, id, [EARLIER, "yes"])), unchecked("1 clean cycle"), "the owner's wait is open");
+  for (const [what, change] of [["GitHub does not show the merge", (w) => w.pull(7, { state: "open", merged: null })], ["GitHub does not answer", (w) => rmSync(w.file(7))], ["GitHub stops to answer during the check", (w) => w.hub({ "commits/": "no answer" })]]) assert.deepEqual(record(change), { line: "task set", asks: true }, what);
 });

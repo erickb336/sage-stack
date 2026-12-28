@@ -8,7 +8,12 @@ Send `autopilot on` alone while sage mode is on, or `sage mode and autopilot on`
 
 With autopilot on, a verified pull request merges after its clean cycles on the same commit: 1 for a tiny, small or fix task, 2 for a large task or a task with a risk flag (the `cycles.*` settings on the [limits page](limits.md#the-limits)). A tiny task without a risk flag or an arena has no review and no QA, so it needs only its checks. With autopilot off, the chief prepares the pull request, its head commit and its evidence, and you merge it.
 
-You can also merge a pull request on GitHub before sage is done with it. Tell the chief, and it runs `sage task <T> set state=merged`: when GitHub shows the pull request as merged into the default branch, the task is merged from any state but concluded, and its history says that sage did not check that merge, unless its last commit had passed sage's checks. When the pull request comes from the branch of another task, the chief also gives the reason why it counts.
+You can also merge a pull request on GitHub before sage is done with it. Tell the chief, and it runs `sage task <T> set state=merged`:
+
+- **The merge:** when GitHub shows the pull request of your `origin` repository as merged into the default branch, the task is merged from any state but concluded.
+- **The history:** it says that sage did not check that merge, unless the merge check would have passed on the records from before the merge. When sage cannot know that, the history says that sage did not check it.
+- **A verified task:** sage records its merge also when GitHub cannot show it, because this record is the usual last step of sage's own merge. The history then says only `task set`: it claims no check. Else it says that sage checked the merge, or that it did not.
+- **The branch of another task:** when the pull request comes from one, the chief also gives the reason why it counts.
 
 When autopilot turns on, sage checks once whether GitHub requires a pull request for the default branch. If not, the confirmation adds one warning line with the steps to turn that rule on.
 
@@ -24,7 +29,7 @@ The merge check holds a pull request until all of these are true, on its exact h
 - **The lint check passes,** when the repository has lint rules. It checks only the lines that the pull request adds.
 - **A teammate's approval,** when the project has `team_review=yes` ([Team review on GitHub](team-review.md)).
 
-A **docs-only** pull request needs only its checks, and a review that the chief added later, whatever its size: every file is a page or a picture under a `docs` folder, or a README, CHANGELOG, LICENSE or CONTRIBUTING file. A skill, an agent file, a principle, an instruction file of the agents (`AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`, `CLAUDE.local.md` or a `.claude/rules` file) or a file that one of them imports with `@` is not documentation. To add paths for one project, ask the chief, for example `sage config docs_paths=guides/**`.
+A **docs-only** pull request needs only its checks, and each review that the chief added to the task, whatever its size: every file is a page or a picture under a `docs` folder, or a README, CHANGELOG, LICENSE or CONTRIBUTING file. A skill, an agent file, a principle, an instruction file of the agents (`AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`, `CLAUDE.local.md` or a `.claude/rules` file) or a file that one of them imports with `@` is not documentation. To add paths for one project, ask the chief, for example `sage config docs_paths=guides/**`.
 
 ## Findings and repair rounds
 
