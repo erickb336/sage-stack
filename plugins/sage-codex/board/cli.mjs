@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
-import { accessSync, chmodSync, closeSync, constants, fstatSync, linkSync, mkdirSync, lstatSync, statSync, openSync, readSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { accessSync, chmodSync, closeSync, constants, existsSync, fstatSync, linkSync, mkdirSync, lstatSync, statSync, openSync, readSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { request } from "node:http";
 import { createServer as createNetServer } from "node:net";
@@ -390,7 +390,7 @@ export async function runBoardCli(argv, { output = line => process.stdout.write(
   output(boardView({ sources: readSources(config.sources, env), scope: taskId ? options.scope ?? "this" : value, project: options.project ?? process.cwd(), providerRoots: providerRoots(env), taskId, format, port: config.port }));
   return null;
 }
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (existsSync(process.argv[1] ?? "") && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const server = await runBoardCli(process.argv.slice(2));
     if (server) { const stop = () => { server.close().then(() => { process.exitCode = 0; }).catch(() => { process.exitCode = 1; }); }; process.on("SIGINT", stop); process.on("SIGTERM", stop); }

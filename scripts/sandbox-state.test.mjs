@@ -887,6 +887,91 @@ test("F-T1543-13, F-T1543-17: no printed line closes the home folder: a place th
   assert.doesNotMatch(tool(CLAUDE_TOOL, plain.project, plain.env, "entries").stdout, /No line for/, "a plain home has a line for each place");
 });
 
+test("T1670: sage sandbox entries prints a line for what each link directly inside a place leads to, and says so; a link to the home folder or above it gets no line, and sage sandbox names it", (t) => {
+  const s = scratch(t), env = { ...s.env, SAGE_HOME: join(s.home, ".sage"), CLAUDE_CONFIG_DIR: "" }, one = (text) => {
+    rmSync(join(s.home, ".claude"), { recursive: true, force: true });
+    mkdirSync(join(s.home, ".claude", "skills"), { recursive: true });
+    symlinkSync("../../elsewhere", join(s.home, ".claude", "skills", "deep"));
+    if (text) symlinkSync(text, join(s.home, ".claude", "linked"));
+    const [out, codex] = [CLAUDE_TOOL, CODEX_TOOL].map((file) => tool(file, s.project, env, "entries").stdout);
+    assert.ok(out.endsWith(codex), "both plugins print the same places");
+    return { out, more: denyWrite(blocks(out)).filter((line) => !DEFAULT_LINES.includes(line)), missing: tool(CLAUDE_TOOL, s.project, env).stdout.trimEnd().split("\n").map((line) => line.split(" · missing: ")[1]) };
+  };
+  mkdirSync(join(s.home, "dotfiles"));
+  writeFileSync(join(s.home, "dotfiles", "real"), "");
+  symlinkSync("real", join(s.home, "dotfiles", "next"));
+  const note = "\n\nFrom links inside a protected folder: the last ", plain = one().out;
+  assert.ok(!plain.includes(note) && !plain.includes("No line for"), "with no such link, no sentence");
+  for (const [text, more, said] of [["../dotfiles/real", ["~/dotfiles/real"], "line. "], ["../dotfiles/next", ["~/dotfiles/next", "~/dotfiles/real"], "2 lines. "], ["../dotfiles/none/x", ["~/dotfiles/none"], "line. "]]) {
+    const found = one(text);
+    assert.deepEqual(found.more, more, text);
+    assert.ok(found.out.includes(`${note}${said}This also closes the real files that the links lead to, so in a session in their folder, edit them by hand or outside the sandbox.`), found.out);
+  }
+  for (const text of ["linked", "skills", "../.ssh/config"]) assert.equal(one(text).out, plain, `${text}: closed already`);
+  for (const text of ["..", "../..", "/"]) {
+    const found = one(text);
+    assert.deepEqual(found.more, [], text);
+    assert.ok(found.out.includes("\n\nNo line for the Claude config folder (~/.claude/linked): it is the home folder or a folder above it, or a link to one"), found.out);
+    for (const missing of found.missing) assert.ok(missing.endsWith("; a place of its own for ~/.claude/linked (it leads to the home folder or a folder above it, so no line can close it; run sage sandbox entries)"), missing);
+  }
+});
+
+test("F-T1670-4, F-T1670-8: with the full setup, a place that can have no line is named under missing, for both providers", (t) => {
+  const s = scratch(t), env = { ...s.env, SAGE_HOME: join(s.home, ".sage") }, json = s.guide();
+  json.sandbox.excludedCommands = entryLines(join(ROOT, "plugins/sage"));
+  s.claude(json);
+  s.codex(CODEX_BLOCK);
+  const missing = (more) => tool(CLAUDE_TOOL, s.project, { ...env, ...more }).stdout.trimEnd().split("\n").map((line) => line.split(" · missing: ")[1]);
+  assert.deepEqual(missing(), ["none", "none"]);
+  symlinkSync(".", join(s.home, ".zshrc"));
+  const text = "a place of its own for ~/.zshrc (it leads to the home folder or a folder above it, so no line can close it; run sage sandbox entries)";
+  assert.deepEqual(missing(), [text, text]);
+});
+
+test("T1670: a folder that sage cannot read stops neither command, and both say that a link there may need a line", { skip: process.getuid?.() === 0 && "root may read anywhere" }, (t) => {
+  const s = scratch(t), env = { ...s.env, SAGE_HOME: join(s.home, ".sage") }, ssh = join(s.home, ".ssh");
+  mkdirSync(ssh);
+  chmodSync(ssh, 0);
+  const runs = [CLAUDE_TOOL, CODEX_TOOL].map((file) => [tool(file, s.project, env, "entries"), tool(file, s.project, env)]);
+  chmodSync(ssh, 0o700);
+  for (const [out, status] of runs) {
+    assert.deepEqual(denyWrite(blocks(out.stdout)), DEFAULT_LINES, out.stderr);
+    assert.ok(out.stdout.includes("\n\nNot read: ~/.ssh. A link there can need a line that is not in this list. Run sage sandbox entries outside the sandbox."), out.stdout);
+    for (const line of status.stdout.trimEnd().split("\n")) assert.ok(line.endsWith("a check of what ~/.ssh links to (sage cannot read it here; run sage sandbox outside the sandbox)"), line);
+  }
+});
+
+test("T1670: in a folder with many files, sage sandbox entries looks at its links only", (t) => {
+  const s = scratch(t), count = join(s.dir, "count.mjs"), many = 400;
+  mkdirSync(join(s.home, ".claude"));
+  for (let i = 0; i < many; i++) writeFileSync(join(s.home, ".claude", `f${i}`), "");
+  symlinkSync("../real", join(s.home, ".claude", "linked"));
+  writeFileSync(count, `import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const real = fs.lstatSync;
+let looks = 0;
+fs.lstatSync = (...args) => { looks++; return real(...args); };
+syncBuiltinESMExports();
+process.on("exit", () => console.error("looks " + looks));
+`);
+  const out = spawnSync(process.execPath, ["--import", pathToFileURL(count).href, CLAUDE_TOOL, "sandbox", "entries"], { cwd: s.project, env: { ...s.env, PATH: process.env.PATH }, encoding: "utf8" });
+  assert.ok(denyWrite(blocks(out.stdout)).includes("~/real"), out.stdout);
+  assert.ok(Number(/looks (\d+)/.exec(out.stderr)[1]) < many, out.stderr);
+});
+
+test("F-T1670-3: the state tools, the board's start and the remote-control script run through a linked folder, and an import starts none of them", (t) => {
+  const s = scratch(t), linked = join(s.dir, "linked"), env = { ...s.env, PATH: process.env.PATH };
+  symlinkSync(join(ROOT, "plugins"), linked);
+  for (const [file, word, says] of [["sage/skills/sage/sage.mjs", "help", /^Commands: /], ["sage-codex/skills/sage/sage.mjs", "help", /^Commands: /], ["sage/board/cli.mjs", "--no-such-option", /./], ["sage-codex/board/cli.mjs", "--no-such-option", /./], ["sage/skills/remote-control/remote-control.mjs", "no-such-word", /Use on, off, status or server/]]) {
+    const run = (...args) => { const out = spawnSync(process.execPath, args, { cwd: s.project, env, encoding: "utf8" }); return out.stdout + out.stderr; };
+    const direct = run(join(ROOT, "plugins", file), word);
+    assert.match(direct, says, file);
+    assert.equal(run(join(linked, file), word), direct, file);
+    const code = `await import(${JSON.stringify(pathToFileURL(join(ROOT, "plugins", file)).href)})`;
+    for (const args of [[], ["no-such-file"]]) assert.equal(run("--input-type=module", "-e", code, ...args), "", `${file}: an import with ${args.length} words`);
+  }
+});
+
 test("F-T1543-14, F-T1543-22: with a plugin folder that no excludedCommands line can name, or that a command may write, the other lines still print, and each hint gives the cause", (t) => {
   const s = scratch(t), spaced = join(s.dir, "with space", "sage"), run = (...words) => tool(join(spaced, "skills/sage/sage.mjs"), s.project, s.env, ...words);
   cpSync(join(ROOT, "plugins/sage"), spaced, { recursive: true });

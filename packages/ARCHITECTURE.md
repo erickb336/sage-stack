@@ -78,7 +78,8 @@ entries` and the probe all read it. The probe
 (`skills/sage/probe.mjs` in each plugin) runs inside the sandbox, because the
 state tool is an excluded command. The lines of a place follow the kernel's
 walk: each link on the way, in its real folder, and the end or its first missing
-part. No line is the home folder or a folder above it. The probe touches each
+part. The same walk follows each link directly inside a place, and no deeper
+link. No line is the home folder or a folder above it. The probe touches each
 line, a link itself too, and what is directly inside a place.
 
 The shared command policy takes a trusted state-tool path from each provider.

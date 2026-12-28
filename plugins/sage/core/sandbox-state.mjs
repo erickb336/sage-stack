@@ -87,6 +87,7 @@ function gitRoots(start, show) {
   }
 }
 
+const lineShower = (env, places) => shower(env, undefined, places.named);
 const gaps = (lines, open, show, list) => open.length > 0 && `${list}: ${open.length === lines.length ? `all ${open.length} lines` : open.map(show).join(", ")} (run sage sandbox entries)`;
 
 function claude({ env, cwd, places, plugin, lines }) {
@@ -161,7 +162,7 @@ function claude({ env, cwd, places, plugin, lines }) {
     !tools.includes("board/cli.mjs board") && `the board's line in sandbox.excludedCommands (${again})`,
     !writes.some((root) => within(sage, root)) && `"${show(sage)}" in sandbox.filesystem.allowWrite`,
     !denied && '"~/.config/sage-board" in sandbox.filesystem.denyRead',
-    gaps(lines, lines.filter((line) => !closed.some((path) => within(line, path))), show, "sandbox.filesystem.denyWrite"),
+    gaps(lines, lines.filter((line) => !closed.some((path) => within(line, path))), lineShower(env, places), "sandbox.filesystem.denyWrite"),
     !network && '"WebFetch(domain:*)" in permissions.allow',
   ].filter(Boolean);
   return { state, writes: state === "off" ? [] : unique(writes), network, outside: excluded.filter(({ entry }, i) => entry === "gh *" || tools[i]).length, loose, missing };
@@ -247,7 +248,7 @@ function codex({ env, cwd, places, lines }) {
     !found.network && `enabled = true in [permissions.${name}.network]`,
     found.state !== "off" && !found.writes.some((root) => within(sage, root)) && `"${show(sage)}" = "write" in [permissions.${name}.filesystem]`,
     found.state !== "off" && !found.denied.includes(join(home, ".config", "sage-board")) && `"~/.config/sage-board" = "deny" in [permissions.${name}.filesystem]`,
-    gaps(lines, lines.filter((line) => !["read", "deny"].includes(nearest(line))), show, `"read" rows in [permissions.${name}.filesystem]`),
+    gaps(lines, lines.filter((line) => !["read", "deny"].includes(nearest(line))), lineShower(env, places), `"read" rows in [permissions.${name}.filesystem]`),
     ...rows.filter(([path, access]) => access === "write" && lines.some((line) => within(path, line))).map(([path]) => `no "${show(path)}" = "write" (it opens a protected place)`),
     ...rows.filter(([path, access]) => access === "read" && lines.includes(path) && nearest(path, rows.filter(([row]) => row !== path)) === "deny").map(([path]) => `no "${show(path)}" = "read" (it opens reads under your "deny" row)`),
   ] : [`default_permissions = "sage", with the [permissions.sage] tables of the guide`, mode !== undefined && `no sandbox_mode line (Codex reads default_permissions only without it)`];
@@ -320,11 +321,14 @@ function profile(chosen, all = {}, { home, project }) {
   return { state: "on", writes: access("write"), denied: access("deny"), rows: [...rules].filter(([path]) => path.startsWith("/")), network: net.enabled ?? false, sockets: socketsOpen(net, `permissions.${printable(chosen)}.network`), git: rules.get(":workspace_roots/.git") === "write", gitGuard, base: name };
 }
 
-export function sandboxState(provider, { env = process.env, cwd = process.cwd(), places, plugin, lines = [] }) {
+export function sandboxState(provider, { env = process.env, cwd = process.cwd(), places, plugin, lines = [], none = [], unread = [] }) {
   const read = { claude, codex }[provider];
   if (!read || !places) throw new TypeError(`sandboxState needs a provider (claude or codex) and the places of its settings files, not ${provider}`);
   try {
-    return { provider, named: places.named ?? [], ...read({ env, cwd, places, plugin, lines }) };
+    const found = read({ env, cwd, places, plugin, lines }), names = (paths) => unique(paths.map(lineShower(env, places))).join(", ");
+    if (none.length) found.missing.push(`a place of its own for ${names(none.map(([, path]) => path))} (it leads to the home folder or a folder above it, so no line can close it; run sage sandbox entries)`);
+    if (unread.length) found.missing.push(`a check of what ${names(unread)} links to (sage cannot read it here; run sage sandbox outside the sandbox)`);
+    return { provider, named: places.named ?? [], ...found };
   } catch (error) {
     if (!(error instanceof Strict)) throw error;
     return { provider, named: places.named ?? [], state: "strict", reason: error.message, writes: [], loose: [], missing: [] };
