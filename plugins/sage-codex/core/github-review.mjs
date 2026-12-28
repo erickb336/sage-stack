@@ -26,7 +26,7 @@ export function permissionOf(gh, login) {
   return [role, permission].find((level) => WRITE.includes(level)) ?? (named(role) ? role : permission);
 }
 
-export function approvalWait(pr, sha, gh, until) {
+export function approvalWait(pr, sha, gh, mergedAt) {
   if (!pr) return { ok: false, reason: "this project waits for a teammate's approval on GitHub (team_review=yes), and only a check with --pr reads it. Check again with --pr <the pull request's number>." };
   const head = String(sha).toLowerCase(), short = head.slice(0, 7);
   if (!gh) return { ok: false, review: true, reason: `waits for review: this check does not read GitHub, so it does not know if a teammate approved PR ${pr} on head ${short}. The merge check reads the approval before the merge.` };
@@ -38,7 +38,7 @@ export function approvalWait(pr, sha, gh, until) {
     const commit = headCommit(gh, head) ?? {};
     const others = [...new Map([pusher, commit.author, commit.committer].filter(named).map((login) => [key(login), login])).values()];
     const latest = new Map();
-    for (const review of reviewsOf(gh, pr)) if (review.login && DECIDES.includes(review.state) && (!until || Date.parse(review.at) < Date.parse(until))) latest.set(key(review.login), review);
+    for (const review of reviewsOf(gh, pr)) if (review.login && DECIDES.includes(review.state) && (!mergedAt || Date.parse(review.at) < Date.parse(mergedAt))) latest.set(key(review.login), review);
     const skipped = [], unread = [], requested = [];
     let approved = null;
     for (const { login, state, commit: on } of latest.values()) {

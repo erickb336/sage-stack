@@ -2611,7 +2611,7 @@ function githubMerge(dir, project, before, id, changes, facts, env) {
   let main;
   try { if (pull.commit !== pull.head) main = git(["-C", checkout, "rev-parse", "--verify", "--quiet", "--end-of-options", `${pull.commit}^1`], env).trim(); } catch {}
   const view = logbookView(project, env), n = view.cleanCycles(id, pull.head, checkout, main);
-  const checked = view.prTasks(task.pr).has(id) && assessMerge(pull.head, env, { pr: task.pr, head: pull.ref, project: checkout, readOnly: true, mergedInto: main, until: pull.merged }).ok;
+  const checked = view.prTasks(task.pr).has(id) && assessMerge(pull.head, env, { pr: task.pr, head: pull.ref, project: checkout, readOnly: true, mergedInto: main, mergedAt: pull.merged }).ok;
   const why = `PR ${task.pr} was merged on GitHub by ${pull.by ? cell(pull.by) : "an account that GitHub does not name"} at ${pull.merged}, as merge commit ${pull.commit} of head ${pull.head}. ${id} was ${from}, and ${n === null ? "its route needs no review of that head" : `sage has ${n} clean cycle${n === 1 ? "" : "s"} for that head`}.`;
   const text = `${checked ? why : `${OUTSIDE_MERGE}${why} Sage did not check this merge.`}${own ? "" : ` The branch ${ref} is not a branch of ${id}. Why PR ${task.pr} counts for ${id}: ${facts.reason}`}`;
   const row = late ? plan.decisions.findLast((d) => d.task === id && d.decision.startsWith("PR ")) : { at: now(), task: id, decision: "state merged" };
@@ -3027,11 +3027,11 @@ const checkoutTop = (path) => {
 
 function assessMerge(sha, env, options, logbook = null) {
   const skipped = [], seen = {}, { onlyChiefStep, ...judged } = judgeMerge(sha, env, options, logbook, skipped, seen);
-  const overlap = judged.ok && options.pr && seen.project !== undefined && mainOverlap(options.pr, String(sha).toLowerCase(), seen.project, env, seen.gh, undefined, options.until);
-  const wait = judged.ok && !overlap && seen.review ? approvalWait(options.pr, String(sha), seen.gh, options.until) : null;
+  const overlap = judged.ok && options.pr && seen.project !== undefined && mainOverlap(options.pr, String(sha).toLowerCase(), seen.project, env, seen.gh, undefined, options.mergedAt);
+  const wait = judged.ok && !overlap && seen.review ? approvalWait(options.pr, String(sha), seen.gh, options.mergedAt) : null;
   const refused = overlap ? { ok: false, reason: overlap } : !wait ? judged : wait.ok ? { ...judged, reason: `${judged.reason}; ${wait.reason}` } : wait;
   const ready = !judged.ok && onlyChiefStep === true && { ready: true };
-  const landed = options.pr && seen.gh && !options.until ? mergedAlready(options.pr, seen, env) : "";
+  const landed = options.pr && seen.gh && !options.mergedAt ? mergedAlready(options.pr, seen, env) : "";
   const verdict = { ...(!refused.ok && seen.docs?.only ? { ...refused, reason: `${refused.reason} ${docsNote(seen.docs, seen.late)}` } : refused), ...ready };
   if (landed) verdict.reason = `${verdict.reason.replace(/[^.!?]$/, "$&.")} ${landed}`;
   return skipped.length ? { ...verdict, reason: `${verdict.reason} Skipped ${skipped.map(visible).join(", ")}: a saved change is incomplete there, and it has no row for this commit. Any write there finishes it or says what to do.` } : verdict;
@@ -3057,9 +3057,9 @@ const commandsOf = (steps) => {
   return { commands: steps.map(([{ id }, change]) => `sage task ${id} set ${change}`).join(", then ") };
 };
 
-function beforeMerge(until, tables) {
-  if (!until) return tables;
-  const late = (at) => Date.parse(at) >= Date.parse(until), after = tables.decisions.filter((d) => late(d.at));
+function beforeMerge(mergedAt, tables) {
+  if (!mergedAt) return tables;
+  const late = (at) => Date.parse(at) >= Date.parse(mergedAt), after = tables.decisions.filter((d) => late(d.at));
   return {
     decisions: tables.decisions.filter((d) => !late(d.at)),
     tasks: tables.tasks.map((task) => after.filter((d) => d.task === task.id).reverse().reduce((t, { decision }) => {
@@ -3075,11 +3075,11 @@ function beforeMerge(until, tables) {
   };
 }
 
-function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, locked, session, chief: merger, checkout, mergedInto, until }, logbook, skipped, seen) {
+function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, locked, session, chief: merger, checkout, mergedInto, mergedAt }, logbook, skipped, seen) {
   let root = sageRoot(env);
   try {
     const project = seen.project = folder === undefined ? undefined : checkoutTop(folder);
-    const gh = seen.gh = project === undefined ? null : githubReads(project, env, until && prRepository(project));
+    const gh = seen.gh = project === undefined ? null : githubReads(project, env, mergedAt && prRepository(project));
     if (notFull(sha)) return { ok: false, reason: notFull(sha) };
     if (head !== undefined && !pr) return { ok: false, reason: "--head needs --pr: the head branch is the pull request's." };
     if (head === "") return { ok: false, reason: "--head is empty: give the pull request's head branch (F-T273-10)." };
@@ -3107,14 +3107,14 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
       }
       const book = lstatSync(join(dir, "tasks.tsv"), { throwIfNoEntry: false }) && check(dir);
       if (!book && !readRegular(join(dir, "ledger.tsv"))?.trim()) return [];
-      const ledger = rowsOf(book ? book.ledger : sheet(dir, "ledger")).filter((r) => !until || Date.parse(r.at) < Date.parse(until));
+      const ledger = rowsOf(book ? book.ledger : sheet(dir, "ledger")).filter((r) => !mergedAt || Date.parse(r.at) < Date.parse(mergedAt));
       const rows = ledger.filter((r) => r.sha === sha);
       if (!rows.length && !(pr && basename(dir) === mine)) return [];
       if (!listed.has(basename(dir))) return rows.length ? (strangers.push(dir), []) : [];
       const own = jsonObject(join(dir, "config.json"));
       if (!own) return unreadable.push(join(dir, "config.json")), [];
       if (own.team_review === true) seen.review = true;
-      const { tasks, findings, decisions, runs, gates } = beforeMerge(until, Object.fromEntries(["tasks", "findings", "decisions", "runs", "gates"].map((name) => [name, book ? rowsOf(book[name]) : []])));
+      const { tasks, findings, decisions, runs, gates } = beforeMerge(mergedAt, Object.fromEntries(["tasks", "findings", "decisions", "runs", "gates"].map((name) => [name, book ? rowsOf(book[name]) : []])));
       const repaired = decisions.some((d) => d.decision.startsWith("tasks.tsv started again without rows"));
       const ofPr = pr && (mine === undefined || basename(dir) === mine) ? prHistory(pr, tasks, decisions, ledger) : new Set();
       const [byId, findingsOf, runsOf, decisionsOf, ledgerOf] = [new Map(tasks.map((t) => [t.id, t])), group(findings), group(runs), group(decisions), group(ledger)];
@@ -3142,9 +3142,9 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
       const graph = waitGraph(tasks, book ? rowsOf(book.milestones) : [], gates, decisions);
       const chief = basename(dir) !== mine ? undefined : merger ?? (session !== undefined ? chiefFor(project, session, env) : undefined);
       const checkoutRoot = gitOf(dir);
-      const lint = lintNeed(checkoutRoot, until && mergedInto), shut = archivedIn(dir), docs = docsAt(dir);
+      const lint = lintNeed(checkoutRoot, mergedAt && mergedInto), shut = archivedIn(dir), docs = docsAt(dir);
       const checked =[...new Set([...rows.map((r) => r.task), ...ofPr])].map((id) => {
-        const task = byId.get(id), carry = carryOver(gitOf(dir), task, sha, ledgerOf.get(id) ?? [], until && mergedInto), own = carry.rows;
+        const task = byId.get(id), carry = carryOver(gitOf(dir), task, sha, ledgerOf.get(id) ?? [], mergedAt && mergedInto), own = carry.rows;
         const held = task?.state === "held" && { ok: false, reason: `${id} is held: only the sage moves a held task, and it does not merge until then.` };
         const judged = judge(dir, task, findingsOf.get(id) ?? [], decisionsOf.get(id) ?? [], id, own, task ? Math.max(cycles ?? 0, cyclesFor(task, cfg)) : cycles, { repaired, cfg, pr, from: carry.from, lint, docs, runs: runsOf.get(id) ?? [], gates, ledger: ledgerOf.get(id) ?? [] });
         if (task && docs?.only) seen.late = [...new Set([...(seen.late ?? []), ...lateSteps(task, decisionsOf.get(id) ?? []).filter((b) => VERDICT[b])])];
