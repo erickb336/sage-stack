@@ -27,8 +27,8 @@ test("T1631 Now: the question in full with its choices, then each task in the or
   const heard = await rowsOf(page).locator(".sr").allTextContents();
   assert.match(heard[0], /^, now in Plan\. Waits for you since \d\d:\d\d$/);
   assert.match(heard[3], /^, now in Build\. Build since \d\d:\d\d, Lead since \d\d:\d\d$/);
-  assert.deepEqual(await lines(page.locator("[data-part=work] .counts > div")), ["Tasks moving | 5", "No agent | 6", "Up next | 2", "Done today | 3"]);
-  assert.deepEqual(await lines(page.locator("[data-part=projects] li")), ["Sample maps | 1 moving, 3 with no agent, 0 done today | 1 question", "Sample notes | 2 moving, 1 with no agent, 1 done today | 1 question", "Sample shop | 2 moving, 2 with no agent, 2 done today | 1 question"]);
+  assert.deepEqual(await lines(page.locator("[data-part=work] .counts > div")), ["Tasks moving | 5", "No agent | 3", "Up next | 2", "Done today | 3"]);
+  assert.deepEqual(await lines(page.locator("[data-part=projects] li")), ["Sample maps | 1 moving, 2 with no agent, 0 done today | 1 question", "Sample notes | 2 moving, 1 done today | 1 question", "Sample shop | 2 moving, 1 with no agent, 2 done today | 1 question"]);
   assert.match((await lines(page.locator("[data-part=got] li")))[0], /^Order emails \| \d\d:\d\d \| Sample shop · Buyers get one email for each order\. Before, some got two\.$/);
   assert.match(await page.title(), /^\(3\) Now/);
 });
@@ -72,11 +72,11 @@ const TRUTH = [
   ["no agent on each task", [idle, beta], [0, 2], STILL(2)],
   ["nothing started", [{ name: "Alpha", state: "framed" }], [0, 0], "Nothing needs you. | Nothing is started."],
   ["a question while agents work", [{ ...alpha, asks: ASK, asked: 1 }, beta], [1, 1], ASK.question],
-  ["a question and no agent", [{ ...idle, asks: ASK, asked: 1 }], [0, 1], ASK.question],
+  ["a question and no agent", [{ ...idle, asks: ASK, asked: 1 }], [0, 0], ASK.question],
   ["an answer that waits for the chief, while agents work", [{ ...alpha, asks: SENT, asked: 1 }, beta], [1, 1], CALM],
-  ["an answer that waits for the chief, and no agent", [{ name: "Alpha", state: "awaiting-you", asks: SENT, asked: 1 }], [0, 1], CALM],
+  ["an answer that waits for the chief, and no agent", [{ name: "Alpha", state: "awaiting-you", asks: SENT, asked: 1 }], [0, 0], CALM],
   ["a merged task with a question", [{ name: "Alpha", state: "merged", last: 1, asks: ASK, asked: 0.5 }, beta], [0, 1, 1], ASK.question],
-  ["a stopped agent", [{ ...idle, failed: 0.4 }, beta], [0, 2], "Alpha in Sample shop stands still.", { chief: "quiet" }],
+  ["a stopped agent", [{ ...idle, failed: 0.4 }, beta], [0, 1], "Alpha in Sample shop stands still.", { chief: "quiet" }],
   ["a new agent in place of a stopped one", [{ ...alpha, failed: 0.4 }, beta], [1, 1], MOVES(1), { chief: "quiet" }],
   ["on hold, with an agent and with none", [{ ...alpha, state: "held" }, { ...beta, state: "held" }], [1, 1], MOVES(1)],
   ["agents that the board cannot read", [{ ...alpha, asks: SENT, asked: 1 }, beta], null, "Nothing that the board can read needs you.", { damaged: true }],
@@ -279,7 +279,7 @@ test("F-T1398-1: a merge question names its pull request, and says where to merg
     window.boardSend({ upsert: { needs: [need] }, counts: { needs: 1 } });
   }, { task, project: SHOP });
   await hero(page).locator(".q", { hasText: "Merge Checkout fix into main?" }).waitFor();
-  assert.match(await hero(page).innerText(), /Its pull request is PR 21\.\s+Merge it in the chief's chat\.\s+See the checks first/);
+  assert.match(await hero(page).innerText(), /Its pull request is PR 21\.\s+Merge it in the chief's chat\. The chief runs the merge check first\.\s+See the checks first/);
   assert.equal(await hero(page).getByRole("link", { name: "See the checks first" }).getAttribute("href"), `#work?open=${q(task)}`);
 });
 

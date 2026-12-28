@@ -232,8 +232,9 @@ test("T1121 F-T1121-20, T1156 F-T1156-27, -30, T1645: in the design over a quest
   assert.equal(page.url(), at, "the name at the top leads back to the design");
   await panel(page).locator(".b:enabled[data-key='2']").waitFor();
   await page.keyboard.press("Escape");
+  await panel(page).waitFor({ state: "detached" });
   await ask(page).getByRole("heading", { name: TITLE }).waitFor();
-  assert.deepEqual([page.url(), await panel(page).count(), w.writes.length], [linkOf(w), 0, 0]);
+  assert.deepEqual([page.url(), w.writes.length], [linkOf(w), 0]);
 });
 
 test("T1156 F-T1156-18, F-T1121-19: a PDF opens in its own tab and in no frame; a page of a task that the board does not have is named, with no link", async t => {

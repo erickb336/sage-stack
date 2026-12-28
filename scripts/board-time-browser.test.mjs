@@ -62,8 +62,8 @@ test("F-T1646-9: when no task has a range, Next to finish says why with the same
     [[{ ...waits, asks: sent }], `${NONE}1 task has your answer. The last activity was 2 h ago.`],
     [[{ name: "Later", state: "framed" }], `${NOT_YET}It shows when an agent starts.`],
     [[{ ...waits, last: undefined, agents: ["lead"] }], `${NOT_YET}1 task waits for you.`],
-    [[{ ...quiet, state: "held" }], `${NONE}1 task is on hold by the chief. The last activity was 30 min ago.`],
-    [[{ ...quiet, state: "held" }, { ...quiet, state: "held" }, quiet, waits], `${NONE}1 task waits for you, 2 are on hold by the chief and 1 waits for an agent. The last activity was 30 min ago.`],
+    [[{ ...quiet, state: "held" }], `${NONE}1 task is on hold. The last activity was 30 min ago.`],
+    [[{ ...quiet, state: "held" }, { ...quiet, state: "held" }, quiet, waits], `${NONE}1 task waits for you, 2 are on hold and 1 waits for an agent. The last activity was 30 min ago.`],
     [[new_, waits], `${NOT_YET}1 task waits for you and 1 has too few finished tasks to compare with.`],
     [[long, { ...new_, size: "large" }, ...past], `${NOT_YET}1 task has too few finished tasks to compare with and 1 takes longer than usual.`],
   ];
@@ -421,10 +421,10 @@ test("F-T1646-1, F-T1646-4: names such as constructor and a state that the board
   for (const hash of ["#now", "#work", "#work?view=list", TIME, WEEK, ORDER, "#agents", "#results", `#work?open=${q(key("T1"))}`, `#work?open=${q(key("T2"))}`, `#run?key=${q(key("T1"))}&run=R1`]) {
     const page = await open(t, f, { hash });
     await page.locator("h1").first().waitFor();
-    assert.equal(await page.getByText("cannot read").count(), hash.includes("T2") ? 1 : 0, hash);
+    assert.equal(await page.getByText("cannot read").count(), hash === "#now" || hash.includes("T2") ? 1 : 0, hash);
     if (hash === "#work") {
       await item(page, "T4").waitFor();
-      assert.deepEqual([await lines(item(page, "T2")), await lines(item(page, "T3"))], [["Odd state | Sample shop | state not known | PR 21"], ["New state | Sample shop | state not known | PR 22"]]);
+      assert.deepEqual([await lines(item(page, "T2")), await lines(item(page, "T3"))], [["A problem | Odd state | Sample shop | state not known | PR 21"], ["A problem | New state | Sample shop | state not known | PR 22"]]);
     }
     if (hash === "#work?view=list") {
       await page.getByRole("button", { name: "Milestone", exact: true }).click();

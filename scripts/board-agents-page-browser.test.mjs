@@ -17,7 +17,7 @@ test("T1645 Agents: each task has one card with its agents in the owner's words;
   const { page } = await agents(t, "flags");
   await cards(page).first().waitFor();
   assert.deepEqual((await lines(cards(page))).map(line => line.replace(/Donau\S+/, "Long name")), [
-    "Price alerts | Review | sample-notes · stopped with no report | Lead | 12 h 0 min | ! stopped with no report | Security reviewer | 11 h 0 min | ! stopped with no report",
+    "Price alerts | Review | sample-notes · chief stopped 09:00 | Lead | 12 h 0 min | ! stopped with no report | Security reviewer | 11 h 0 min | ! stopped with no report",
     "Checkout fix | Build | Sample shop · no estimate yet | Lead | 2 h 0 min | Builder | 11:42 | ! failed",
     "Shared lists | Plan | Sample shop · waits for you | Lead | 3 h 0 min",
     "Long name | Build | Sample shop · no estimate yet | Lead | 26 h 0 min | Tester | 1 min",
@@ -79,7 +79,7 @@ test("F-T1631-15, T1645: only when each place is taken, one line says how many t
   writeFileSync(join(f.logbooks, "config.json"), JSON.stringify({ max_agents: 6 }));
   const full = await open(t, f, { hash: "#agents" });
   await full.locator(".banner").waitFor();
-  assert.equal(await full.locator(".banner").innerText(), "2 tasks wait for a free agent. 6 of 6 agents work on this Mac now. Each one starts by itself when a place is free.");
+  assert.equal(await full.locator(".banner").innerText(), "2 tasks wait for a free agent. 6 of 6 places for agents are in use on this Mac now. Each one starts by itself when a place is free.");
 });
 
 test("T1645: with 239 agents, each card shows 6 and says how many more; a changed agent draws its row alone, and a minute draws no row and no card", async t => {

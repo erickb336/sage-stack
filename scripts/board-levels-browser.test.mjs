@@ -364,7 +364,7 @@ test("F-T1216-22: a merge that waits for its check names its pull request, its n
   await page.goto(`${origin}/app/#now?p=${encodeURIComponent(view.tasks.find(item => item.key === task).project)}`);
   await hero(page).locator(".q", { hasText: /^Merge .+ into main\? The board has not checked it\.$/ }).waitFor();
   const text = await hero(page).innerText();
-  assert.match(text, /waits for this\. Its pull request is PR 41\./);
+  assert.match(text, /The board cannot tell if autopilot is on, so the merge waits for you\..* Its pull request is PR 41\./);
   assert.match(text, /Merge it in the chief's chat\. The chief runs the merge check first/);
   assert.doesNotMatch(text, /asked/, "no ask time for a row that is not a question");
   assert.equal(await hero(page).getByRole("link", { name: "See the checks first" }).getAttribute("href"), `#work?open=${encodeURIComponent(task)}`);

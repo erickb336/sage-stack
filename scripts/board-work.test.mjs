@@ -34,7 +34,7 @@ test("T1644: each state is in its column with its mark, and a column starts with
 
 test("T1644: each open state, with an agent, with no agent and with a question: the column holds, the question comes first, and only a repair and a question have a tag", t => {
   const STEP = { framed: "Plan", designing: "Plan", replan: "Plan", briefed: "Build", building: "Build", repairing: "Build", held: "Build", reviewing: "Review", verifying: "Review" };
-  const TAGS = { repairing: ["Fixing a problem", "A problem to fix"], held: [null, "On hold by the chief"] };
+  const TAGS = { repairing: ["Fixing a problem", "A problem to fix"], held: ["On hold by the chief", "On hold by the chief"] };
   const asks = { question: "Two lists, or one?", options: "Two|One", recommendation: "Two" };
   for (const [state, step] of Object.entries(STEP)) {
     const task = { name: "Alpha", state }, [busy = null, idle = null] = TAGS[state] ?? [];

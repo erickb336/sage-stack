@@ -73,8 +73,8 @@ test("T1639 Needs you: every open question in the order of Now, the chief's pick
 
 test("T1639 Needs you: a problem says what happened and gives a request for the chief; with nothing to answer the page says so once; with a filter it counts the questions of the other projects", async t => {
   const page = await open(t, await board(t, "stopped"), { hash: "#needs" });
-  await shows(page, "Slow uploads stopped.");
-  assert.deepEqual(await groups(page), [["Problems", "Slow uploads stopped."]]);
+  await shows(page, "Slow uploads in Sample maps stands still.");
+  assert.deepEqual(await groups(page), [["Problems", "Work stands still"]]);
   await ask(page).getByRole("button", { name: "Copy the request" }).waitFor();
   const calm = await open(t, await board(t, "calm"), { hash: "#needs" });
   await shows(calm, "Nothing needs you.");
@@ -143,9 +143,11 @@ test("T1639, F-T1639-6, -7, -8: an answer is on its way until the server has it,
     editTable(join(root, SHOP), "gates", rows => { rows.find(row => row.id === "G92").answer = ""; return rows; });
   } }), page = await openPaired(t, f, SHOP, "#needs"), task = `#work?open=${q(key(SHOP, "T5"))}`, milestone = `#work?open=${q(`m.${key(SHOP, "M2")}`)}`;
   const release = await holdAnswers(page), said = place => place.locator("[data-answered]").allInnerTexts().then(all => all.map(text => text.replace(/\s*\n\s*/g, " ")));
+  await shows(page, "Approve milestone M2?");
+  for (let i = 0; i < 2; i++) await page.keyboard.press("j");
   await ask(page).getByText("Merge it in the chief's chat.").waitFor();
-  assert.equal(await ask(page).locator("button[data-key]").count(), 0, "the board does not merge");
-  await page.keyboard.press("j");
+  assert.equal(await ask(page).locator("button[data-key]").count(), 0, "the board does not merge, and its question comes after each question with answers");
+  for (let i = 0; i < 2; i++) await page.keyboard.press("k");
   await shows(page, "Approve milestone M2?");
   await ready(page);
   await page.keyboard.press("1");
@@ -259,20 +261,18 @@ test("F-T1639-2, -3, -4: with a filter, Needs you opens and keeps the questions 
 test("T1648: a new question takes its first answer at once; after an answer, a second click or key within 0.5 s answers nothing", { timeout: 60_000 }, async t => {
   const f = await board(t, "question"), page = await openPaired(t, f, ALL, "#needs"), choices = ask(page).locator("button[data-key]:enabled");
   await ready(page);
-  await page.clock.install({ time: f.now });
-  await page.clock.pauseAt(new Date(f.now.getTime() + 60_000));
+  await page.evaluate(() => { let frozen = performance.now(); performance.now = () => frozen; window.passes = ms => { frozen += ms; }; });
   await page.keyboard.press("1");
   await shows(page, CRASH);
   assert.equal(await choices.count(), 2, "the buttons of the next question look ready");
-  await page.clock.runFor(400);
+  await page.evaluate(() => window.passes(499));
   await page.keyboard.press("1");
   await choices.first().click();
-  await page.clock.runFor(50);
+  await nextFrame(page);
   await shows(page, CRASH);
-  await page.clock.runFor(100);
+  await page.evaluate(() => window.passes(1));
   await choices.first().click();
   await shows(page, DESIGN);
-  await page.clock.resume();
   await list(page).getByText("Sent: Ask each time for Crash reports").waitFor();
   assert.deepEqual([answerOf(f, SHOP, "G1"), answerOf(f, NOTES, "G1"), answerOf(f, MAPS, "G1")], [PICK, "Ask each time", null]);
 });

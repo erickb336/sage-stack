@@ -110,7 +110,7 @@ export function Ask({ need, task, archived = false, full }) {
 
 export function UndoButton({ logbook, gate, disabled = false, onDone }) {
   const [said, setSaid] = useState(null), [busy, setBusy] = useState(false), lost = useContext(LinkLost);
-  const undo = async () => { if (isDoubleClick()) return; setBusy(true); const result = await post("undo", { logbook, gate }); setSaid(result); onDone?.(result); if (!result.ok) setBusy(false); };
+  const undo = async event => { if (event.detail > 1) return; setBusy(true); const result = await post("undo", { logbook, gate }); setSaid(result); onDone?.(result); if (!result.ok) setBusy(false); };
   return <>
     <button type="button" className="btn" disabled={disabled || busy || lost} onClick={undo}>{busy ? "Taking it back" : "Undo"}</button>
     {said && !said.ok && <span className="refused" role="alert">{said.text}</span>}

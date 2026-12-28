@@ -414,7 +414,7 @@ test("F-T1644-33: each text on a card, on a row and in the title of a group find
   for (const by of ["Step", "Milestone", "Priority", "Chief"]) { await page.getByRole("button", { name: by, exact: true }).click(); await each(".wr"); }
   await page.getByRole("button", { name: "Step", exact: true }).click();
   for (const [text, tasks] of [["up next", ["Order history", "Gift notes", "Trip notes"]], ["Building", ["Slow uploads"]], ["planning", ["Share by link"]], ["free to start", []], ["no estimate", ["Price alerts", "Checkout fix", "Slow uploads", "Share by link"]],
-    ["in review", ["Checkout fix", "Map colours"]], ["in revi", ["Checkout fix", "Map colours"]], ["in review checkout", ["Checkout fix"]], ["checkout in review", ["Checkout fix"]], ["#28", ["Checkout fix"]], ["pr28", ["Checkout fix"]], ["PR 28", ["Checkout fix"]], ["fix checkout", ["Order history", "Checkout fix", "Price alerts"]]]) {
+    ["in review", ["Checkout fix", "Map colours", "Offline maps"]], ["in revi", ["Checkout fix", "Map colours", "Offline maps"]], ["in review checkout", ["Checkout fix"]], ["checkout in review", ["Checkout fix"]], ["#28", ["Checkout fix"]], ["pr28", ["Checkout fix"]], ["PR 28", ["Checkout fix"]], ["fix checkout", ["Order history", "Checkout fix", "Price alerts"]]]) {
     await find(page).fill(text);
     assert.deepEqual((await names(page.locator(".main .wr"))).sort(), [...tasks].sort(), text);
   }
@@ -470,10 +470,10 @@ const TASK_NEEDS = [
   ["gate", { name: "Tag colours", state: "building", ...asks(HANDOVER, { options: "approve|decline", kind: "replace", chief: "C2" }) }, "An older sage asked to move this task to another chief. An answer only closes the question and moves nothing."],
   ["none", { name: "Slow uploads", ...SILENT }, "Stopped in Build, and the board cannot tell if its chief works.", `1 task of Sample shop waits for its chief. ${PASTE}`],
   ["gate", { name: "Search filters", ...SILENT, ...asks("Keep the old filter?") }, "Keep the old filter?"],
-  ["run", { name: "Photo upload", state: "building", failed: 1 }, `Stopped in Build${QUIET}`, THREE],
-  ["checks-fail", { name: "Map colours", state: "reviewing", verdicts: ["checks-fail"] }, `Stopped in Review${QUIET}`, THREE],
-  ["qa-fail", { name: "Dark mode", state: "reviewing", verdicts: ["checks-pass", "qa-fail"] }, `Stopped in Review${QUIET}`, THREE],
-  ["merge-refused", { name: "Crash reports", state: "verified", verdicts: ["checks-pass"] }, "The merge check refused it, so the chief repairs it."],
+  ["none", { name: "Photo upload", state: "building", failed: 1 }, `Stopped in Build${QUIET}`, THREE],
+  ["none", { name: "Map colours", state: "reviewing", verdicts: ["checks-fail"] }, `Stopped in Review${QUIET}`, THREE],
+  ["none", { name: "Dark mode", state: "reviewing", verdicts: ["checks-pass", "qa-fail"] }, `Stopped in Review${QUIET}`, THREE],
+  ["none", { name: "Crash reports", state: "verified", verdicts: ["checks-pass"] }, "The merge check refused it, so the chief repairs it."],
 ];
 const MILESTONE_NEEDS = [
   ["stuck", "M1", "Sharing", "Milestone 1: Sharing is stuck. The pilot T14 was abandoned. Choose a new pilot, or drop the milestone. Answer in the chief's chat."],

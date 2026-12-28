@@ -207,7 +207,7 @@ export function rangeWords(finish) {
 export const finishWords = finish => finish?.high ? `${rangeWords(finish)} left` : finish?.longer ? "longer than usual" : finish?.unknown ? "likely finish not known" : "no estimate yet";
 export const WENT_DAYS = 30, WENT_NEWEST = 3;
 export const FINISH_FROM = "From finished tasks of the same size in the same project.";
-const DOES = { __proto__: null, repairing: task => task.agents ? "fixing a problem" : "a problem to fix", held: task => task.agents ? null : "on hold by the chief" };
+const DOES = { __proto__: null, repairing: task => task.agents ? "fixing a problem" : "a problem to fix", held: () => "on hold by the chief" };
 export const doesMore = task => DOES[task.state]?.(task) ?? null;
 export const doesNow = task => doesMore(task) ?? `in ${stepOf(task)}`;
 const yourWords = act => `you said “${act.words.replace(/[.\s]+$/, "")}”`;
@@ -241,7 +241,7 @@ const STOPPED = ["left", "stuck"];
 export const hasStopped = act => STOPPED.includes(act?.case);
 const caseOf = task => CASES[task.act?.case] ?? {};
 export const caseRow = (task, facts) => caseOf(task).row?.(task, facts) ?? null;
-export const caseSays = (task, facts) => hasStopped(task.act) && caseOf(task).says?.(task, facts) || task.says;
+export const caseSays = (task, facts) => task.act?.case === "odd" ? caseRow(task) : hasStopped(task.act) && caseOf(task).says?.(task, facts) || task.says;
 export function cardTag(task) {
   const more = doesMore(task);
   return task.act?.case === "merges" && task.merge ? [null, "gd"] : caseOf(task).tag ?? [more ? cap(more) : null, ""];
