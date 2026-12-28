@@ -1,7 +1,7 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -65,6 +65,7 @@ const DEFAULT_LINES = ["~/.sage", "~/.claude", "~/.claude.json", "~/.claude.json
   "~/.zshenv", "~/.zprofile", "~/.zshrc", "~/.zlogin", "~/.zlogout", "~/.bashrc", "~/.bash_profile", "~/.bash_login", "~/.bash_logout", "~/.profile"];
 const printedBlock = (out, start) => Object.entries(out).find(([heading]) => heading.startsWith(start))?.[1];
 const denyWrite = (out) => JSON.parse(`{${printedBlock(out, "Claude Code, sandbox.filesystem")}}`).denyWrite;
+const linesFor = (s, env) => denyWrite(blocks(tool(CLAUDE_TOOL, s.project, env, "entries").stdout)).map((line) => line.replace(/^~/, s.home));
 const blocks = (stdout) => Object.fromEntries(stdout.trimEnd().split("\n\n").map((block) => [block.split("\n")[0], block.split("\n").slice(1).join("\n")]));
 const entries = () => printed ??= (() => {
   const dir = mkdtempSync(join(tmpdir(), "sage-entries-"));
@@ -438,6 +439,7 @@ test("F-T1241-22: a sage entry whose plugin folder holds a write root, or whose 
 
 function staleEntries(t) {
   const s = scratch(t);
+  const env = { ...s.env, SAGE_HOME: join(s.home, ".sage") };
   const missing = "missing: the state tool's line in sandbox.excludedCommands (run sage sandbox entries again); the board's line in sandbox.excludedCommands (run sage sandbox entries again)";
   const loose = "may run outside the sandbox: ~/.claude/settings.json: excludedCommands entry 2; ~/.claude/settings.json: excludedCommands entry 3";
   const withEntries = (folder) => {
@@ -449,11 +451,11 @@ function staleEntries(t) {
     assert.equal(s.state("claude").state, "may-run-unsandboxed", why);
     assert.equal(s.line("claude"), `Claude Code: on, but may run unsandboxed · sage builds blocked: .git/config and .git/worktrees are read-only · writes: the project, $TMPDIR, ~/sage-worktrees, /tmp, /private/tmp · network: on · 1 command pattern of the guide run outside the sandbox · known gap: git metadata, which git can run later outside the sandbox · ${loose} · ${missing}`, why);
   };
-  return { s, missing, loose, withEntries, expect, cache: join(s.home, ".claude", "plugins", "cache") };
+  return { s, env, missing, loose, withEntries, expect, cache: join(s.home, ".claude", "plugins", "cache") };
 }
 
 test("F-T1241-63, F-T1241-37 (a): node entries that name a sage version folder that an update removed read as may run unsandboxed and name the missing lines, also in the state tool", (t) => {
-  const { s, missing, loose, withEntries, expect, cache } = staleEntries(t);
+  const { s, env, missing, loose, withEntries, expect, cache } = staleEntries(t);
   withEntries(join(cache, "sage", "sage", "0.0.1-removed-after-update"));
   expect("a version folder that is gone");
   assert.equal(s.state("claude", {}, s.project, null).state, "may-run-unsandboxed", "a caller that names no plugin folder cannot match an entry, so it never reads fails closed");
@@ -462,10 +464,10 @@ test("F-T1241-63, F-T1241-37 (a): node entries that name a sage version folder t
   assert.equal(s.state("claude", {}, s.project, null).state, "may-run-unsandboxed", "the same lines, read by a caller that names no plugin folder");
   assert.ok(s.line("claude", {}, null).endsWith(`${loose} · ${missing}`));
   withEntries(join(cache, "sage", "sage", "0.0.1-removed-after-update"));
-  const stale = tool(CLAUDE_TOOL, s.project, s.env).stdout.split("\n")[0];
+  const stale = tool(CLAUDE_TOOL, s.project, env).stdout.split("\n")[0];
   assert.ok(stale.startsWith("Claude Code: on, but may run unsandboxed · ") && stale.endsWith(missing), `the state tool passes its own folder: ${stale}`);
   withEntries(join(ROOT, "plugins/sage"));
-  assert.match(tool(CLAUDE_TOOL, s.project, s.env).stdout, /^Claude Code: on, fails closed · .* · missing: none\n/, "the lines that the installed plugin's sandbox entries prints");
+  assert.match(tool(CLAUDE_TOOL, s.project, env).stdout, /^Claude Code: on, fails closed · .* · missing: none\n/, "the lines that the installed plugin's sandbox entries prints");
 });
 
 test("F-T1241-63, F-T1241-37 (b): node entries that name another plugin's folder, which holds the same file names, read as may run unsandboxed and name the missing lines", (t) => {
@@ -765,6 +767,14 @@ test("F-T1241-20: the guide's check of a refused write starts from the project's
   assert.ok(go !== -1 && go < step.indexOf("codex sandbox -P sage"), step);
 });
 
+test("F-T1543-19, F-T1543-21: each pass rule of the guide matches only the good result of the probe, and each new session starts in the project's folder", () => {
+  for (const provider of ["claude", "codex"]) {
+    const steps = guideSection(provider).split("\n").filter((line) => /^\d+\. /.test(line));
+    assert.match(steps.find((line) => line.includes("Prove it")), /The result must start with `Sandbox live:`/, provider);
+    assert.ok(steps.some((line) => /[Ss]tart a new session in the project's folder/.test(line)), provider);
+  }
+});
+
 function files(dir) {
   return readdirSync(dir, { recursive: true }).sort().map((name) => {
     const stat = statSync(join(dir, name));
@@ -787,7 +797,7 @@ test("F-T1241-8: sage sandbox in each plugin prints the reader's lines for the m
   assert.equal(claude.status, 0, claude.stderr);
   assert.equal(codex.status, 0, codex.stderr);
   assert.equal(claude.stdout, codex.stdout, "both plugins read the same files");
-  assert.equal(claude.stdout.trimEnd(), sandboxStatus({ env: s.env, cwd: s.project, places: sandboxPlaces(s.env) }));
+  assert.equal(claude.stdout.trimEnd(), sandboxStatus({ env: s.env, cwd: s.project, places: sandboxPlaces(s.env), lines: linesFor(s, s.env) }));
   assert.equal(claude.stdout.trimEnd().split("\n").length, 2);
   for (const value of [s.home, s.env.TMPDIR, s.env.SAGE_HOME, s.dir]) assert.ok(!claude.stdout.includes(value), "no value of the environment");
   assert.deepEqual(files(s.dir), before, "no file changed or added");
@@ -848,6 +858,80 @@ test("F-T1518-14, -25, -29, -30, -33, -35: for each link shape, the entries name
     makeShape(s.home, shape);
     assert.deepEqual(printed().filter((line) => !plain.includes(line)), shape.lines, name);
   }
+});
+
+test("F-T1543-13, F-T1543-17: no printed line closes the home folder: a place that is the home folder or a folder above it, or links to one, has no line there, and one sentence names it", (t) => {
+  const cases = [
+    ["a place linked to .", { ".zshrc": "." }, {}, "~/.zshrc", ["~/.zshrc"], []],
+    ["a place linked to ..", { ".zshrc": ".." }, {}, "~/.zshrc", ["~/.zshrc"], []],
+    ["a place linked to the root", { ".zshrc": "/" }, {}, "~/.zshrc", ["~/.zshrc"], []],
+    ["a linked folder on the way", { ".config": "." }, {}, "~/.config/git (~/.config)", [], ["~/git"]],
+    ["a moved folder equal to the home folder", {}, { CLAUDE_CONFIG_DIR: "~" }, "the Claude config folder (~)", [], []],
+    ["a moved folder linked to the home folder", { all: "." }, { CODEX_HOME: "~/all" }, "the Codex config folder (~/all)", [], []],
+    ["a logbook folder above the home folder", {}, { SAGE_HOME: "~/.." }, "the logbook (..)", [], []],
+  ];
+  for (const [name, links, moved, none, gone, more] of cases) {
+    const s = scratch(t), env = { ...s.env, SAGE_HOME: join(s.home, ".sage"), ...Object.fromEntries(Object.entries(moved).map(([key, path]) => [key, path.replace("~", s.home)])) };
+    if (links[".config"]) rmSync(join(s.home, ".config"), { recursive: true });
+    for (const [link, text] of Object.entries(links)) symlinkSync(text, join(s.home, link));
+    for (const file of [CLAUDE_TOOL, CODEX_TOOL]) {
+      const run = tool(file, s.project, env, "entries"), out = blocks(run.stdout), lines = denyWrite(out);
+      assert.equal(run.status, 0, run.stderr);
+      const shared = moved.SAGE_HOME ? DEFAULT_LINES.filter((line) => line !== "~/.sage") : DEFAULT_LINES;
+      assert.deepEqual(lines.filter((line) => !line.endsWith("/shared")).sort(), [...shared.filter((line) => !gone.includes(line)), ...more].sort(), name);
+      assert.deepEqual(Object.keys(parseToml(printedBlock(out, "Codex, [permissions.sage.filesystem]"))), lines, `${name}: the Codex rows are the same lines`);
+      assert.ok(run.stdout.includes(`\n\nNo line for ${none.replace("(..)", `(${s.dir})`)}: it is the home folder or a folder above it, or a link to one, so a line would close the whole home folder. `), `${name}: ${run.stdout}`);
+    }
+  }
+  const plain = scratch(t);
+  assert.doesNotMatch(tool(CLAUDE_TOOL, plain.project, plain.env, "entries").stdout, /No line for/, "a plain home has a line for each place");
+});
+
+test("F-T1543-14, F-T1543-22: with a plugin folder that no excludedCommands line can name, or that a command may write, the other lines still print, and each hint gives the cause", (t) => {
+  const s = scratch(t), spaced = join(s.dir, "with space", "sage"), run = (...words) => tool(join(spaced, "skills/sage/sage.mjs"), s.project, s.env, ...words);
+  cpSync(join(ROOT, "plugins/sage"), spaced, { recursive: true });
+  const out = blocks(run("entries").stdout), plain = blocks(tool(CLAUDE_TOOL, s.project, s.env, "entries").stdout);
+  assert.deepEqual(JSON.parse(`[${out["Claude Code, sandbox.excludedCommands:"]}]`), ["gh *"]);
+  assert.deepEqual(denyWrite(out), denyWrite(plain));
+  assert.equal(printedBlock(out, "Codex,"), printedBlock(plain, "Codex,"));
+  assert.ok(Object.keys(out).some((line) => line.startsWith("No line for the state tool and the board start: the path of the plugin's folder has a space or a special character")), Object.keys(out).join(" | "));
+  s.claude(s.guide());
+  assert.match(run().stdout, /the state tool's line in sandbox\.excludedCommands \(no line can name the plugin's folder: its path has a space or a special character\)/);
+  const json = s.guide();
+  json.sandbox.filesystem.allowWrite.push(dirname(s.plugin));
+  s.claude(json);
+  const missing = s.state("claude").missing;
+  assert.deepEqual(missing, ["the state tool's line", "the board's line"].map((line) => `${line} in sandbox.excludedCommands (no line counts while a command may write the plugin's folder)`));
+});
+
+test("F-T1543-7: sage sandbox names each line of sage sandbox entries that the list misses, for both providers", (t) => {
+  const s = scratch(t), env = { ...s.env, SAGE_HOME: join(s.home, ".sage") };
+  const read = (change, rows = (text) => text) => {
+    const json = s.guide();
+    json.sandbox.excludedCommands = entryLines(join(ROOT, "plugins/sage"));
+    change(json.sandbox.filesystem);
+    s.claude(json);
+    s.codex(rows(CODEX_BLOCK));
+    return tool(CLAUDE_TOOL, s.project, env).stdout.trimEnd().split("\n").map((line) => line.split(" · missing: ")[1]);
+  };
+  const list = "sandbox.filesystem.denyWrite", rows = '"read" rows in [permissions.sage.filesystem]', again = "(run sage sandbox entries)";
+  assert.deepEqual(read(() => {}), ["none", "none"]);
+  assert.deepEqual(read((x) => x.denyWrite.splice(x.denyWrite.indexOf("~/.zshenv"), 1), (text) => text.replace('"~/.zshenv" = "read"\n', "")), [`${list}: ~/.zshenv ${again}`, `${rows}: ~/.zshenv ${again}`]);
+  assert.deepEqual(read((x) => delete x.denyWrite, (text) => text.replace(/.* = "read"\n(?=.*[~=])/g, (row) => (row.startsWith('"~/') ? "" : row))), [`${list}: all 18 lines ${again}`, `${rows}: all 18 lines ${again}`]);
+  assert.deepEqual(read((x) => { x.denyWrite = [`${s.home}/**`]; }), ["none", "none"], "a wider line closes each place");
+  assert.deepEqual(read((x) => { x.denyWrite = ["~/*", "$HOME", "~me/x", ""]; })[0], `${list}: all 18 lines ${again}`, "a pattern or a name that sage cannot follow closes nothing");
+});
+
+test("F-T1543-1, F-T1543-2: sage sandbox names a Codex row that opens a protected place, or that opens reads under a deny row", (t) => {
+  const s = scratch(t), env = { ...s.env, SAGE_HOME: join(s.home, ".sage") };
+  const missing = (rows, drop = "") => {
+    s.codex(CODEX_BLOCK.replace("[permissions.sage.filesystem]\n", `[permissions.sage.filesystem]\n${rows}\n`).replace(drop, ""));
+    return tool(CODEX_TOOL, s.project, env).stdout.trimEnd().split("\n")[1].split(" · missing: ")[1];
+  };
+  assert.equal(missing('"~/.claude/settings.json" = "write"'), 'no "~/.claude/settings.json" = "write" (it opens a protected place)');
+  assert.equal(missing('"~/.config" = "deny"'), 'no "~/.config/git" = "read" (it opens reads under your "deny" row)');
+  assert.equal(missing('"~/.config" = "deny"', '"~/.config/git" = "read"\n'), "none", "the deny row closes the place by itself");
+  assert.equal(missing('"~/.config" = "write"\n"~" = "read"', '"~/.config/git" = "read"\n'), '"read" rows in [permissions.sage.filesystem]: ~/.config/git (run sage sandbox entries)', "the nearest row wins");
 });
 
 test("F-T1518-20: with no SAGE_HOME, an empty CLAUDE_CONFIG_DIR or CODEX_HOME counts as unset for the logbook line too, in both plugins", (t) => {

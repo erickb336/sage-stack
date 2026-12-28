@@ -1439,8 +1439,10 @@ test("the merge form: one --match-head-commit with the full SHA, the pull reques
   assert.match(denied(s.send(bash(`gh pr merge https://github.com/o/r/pull/41 --squash --delete-branch --match-head-commit ${SHA}`))) ?? "", CANNOT);
 });
 
+const SLOW_CLOCK = "const real = Date.now, start = real(); Date.now = () => start + (real() - start) / 100;";
+const HOOK_LIMITS_THAT_NO_LOAD_REACHES = { SAGE_GH_READ_MS: String(CALL_MS), NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=data:text/javascript,${encodeURIComponent(SLOW_CLOCK)}` };
 test("the merge check gets the pull request's number from the merge command", () => {
-  const s = autopilotSession();
+  const s = autopilotSession(HOOK_LIMITS_THAT_NO_LOAD_REACHES);
   s.sage("task", "T1", "set", "pr=40");
   assert.match(denied(s.send(bash(`gh pr merge 42 --squash --delete-branch --match-head-commit ${SHA}`))) ?? "", /^sage: hard rule 2 \(main and the merge\): the merge check refuses: no task of PR 42 in this project's logbook \(\S+\) has verdicts on 6f7d487/);
   assert.equal(s.send(bash(`gh pr merge 40 --squash --delete-branch --match-head-commit ${SHA}`)), undefined);

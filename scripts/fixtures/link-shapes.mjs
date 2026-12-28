@@ -42,6 +42,11 @@ export const LINK_SHAPES = {
     lines: ["~/loopa", "~/loopb"],
     attacks: [["unlink loopb", "write loopb"], ["unlink loopa", "write loopa"]],
   },
+  "a link to itself (F-T1543-3)": {
+    place: "~/.zshrc", reads: ".zshrc", dirs: [], files: [], links: { ".zshrc": ".zshrc" },
+    lines: [],
+    attacks: [["unlink .zshrc", "write .zshrc"]],
+  },
 };
 
 export function makeShape(home, shape) {
