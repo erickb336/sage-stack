@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { createHash, randomUUID } from "node:crypto";
-import { chmodSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, unlinkSync, utimesSync, watch, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, unlinkSync, utimesSync, watch, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -183,7 +183,7 @@ function handleEvent(input, state, slots) {
     slots.refusedHandback(input.agent_id, true);
     return deny(event, "report-unreadable", reason.replace(/^sage: /, ""));
   }
-  if (!main && ours && input.agent_id) slots.bind(input.agent_id, input.agent_type, () => briefOfTranscript(input.agent_transcript_path ?? agentFile(input.transcript_path, input.agent_id)));
+  const untied = !main && ours && input.agent_id ? tieAgent(input, state, slots, stoppedSessions) : undefined;
   if (event === "SubagentStart") return undefined;
   if (event === "SubagentStop") {
     const lead = input.agent_type === "sage:lead" && slots.leadOf(input.agent_id);
@@ -213,21 +213,22 @@ function handleEvent(input, state, slots) {
     const helper = slots.helperFor(input.agent_id), { run, folder = input.cwd } = helper ?? slots.runOf(input.agent_id) ?? {}, text = input.last_assistant_message?.trim?.();
     if (ours) keepRunText(folder, "reports", run, text);
     if (input.agent_type === "sage:lead" && typeof text === "string" && core.missingFields(REPORT_FIELDS, text).length) return void keepRecord(input, undefined, run);
-    const head = helper && headOf(helper.folder, helper.task);
+    const head = helper && headOf(helper.folder, helper.task), lost = untied && lostHelper(input, untied, slots);
     let changed = [];
     try { if (helper?.checkouts) changed = core.changedCheckouts(helper.checkouts); } catch {}
     const watch = changed.length ? { changed } : {};
     const review = !helper || REVIEWERS.includes(helper.role);
     const sha = review ? (helper?.tip && head === helper.tip ? head : "") : head || "";
-    const release = (notKept) => slots.release(input.agent_id, helper && { ...(review ? core.readReport(text) : { result: core.readReport(text).result, severities: [] }), sha, ...watch, ...(notKept && { notKept }) }, helper?.key);
+    const release = (notKept) => slots.release(input.agent_id, lost ? { ...lost, notKept: notKept || LOST_REPORT } : helper && { ...(review ? core.readReport(text) : { result: core.readReport(text).result, severities: [] }), sha, ...watch, ...(notKept && { notKept }) }, helper?.key ?? lost?.key);
     let stop, problem = "";
     try {
-      stop = !helper ? ours && directStop(input, slots) : typeof text === "string" && (review || logbookOf(helper.folder).row(helper.run)?.status !== "running") && { ...helper, sha, record: review && !changed.length };
+      stop = !helper ? ours && directStop(input, slots) : typeof text === "string" && (review || logbookOf(helper.folder).row(helper.run)?.status !== "running") && { ...helper, sha, record: review && !changed.length && !helper.late };
     } catch (error) { problem = `sage: the report of this ${input.agent_type} is not kept: ${error?.message ?? error}`; }
     if (stop) problem = stateTool.stopReport(stop.folder, { ...stop, text }, process.env, release);
     else release(problem);
     if (ours) keepRecord(input, folder, run);
     if (problem) slots.tell(stopText(input));
+    else if (stop?.late && review) problem = `sage: ${stop.run}'s report is kept: ${LATE_TIE}. End ${stop.run} (run done), with its findings and its verdict.`;
     return problem ? { systemMessage: problem } : undefined;
   }
   if (["PostToolUse", "PostToolUseFailure"].includes(event) && AGENT_TOOLS.test(input.tool_name ?? "") && !main && (typeof input.agent_id !== "string" || !input.agent_id)) return undefined;
@@ -271,7 +272,7 @@ function handleEvent(input, state, slots) {
 }
 
 const tasksOf = (ti) => [ti.name, ti.description, String(ti.prompt ?? "").split("\n", 1)[0]].flatMap((text) => String(text ?? "").match(/\bT[1-9]\d*\b/g) ?? []);
-function startAnswer(input, state, main, slots, spawned, stoppedSessions) {
+function startAnswer(input, state, main, slots, spawned, stoppedSessions, missed) {
   const event = "PreToolUse", ti = input.tool_input ?? {}, queued = queueRefusal(input, ti, main), caller = main ? undefined : input.agent_id;
   if (queued) {
     if (main) state.queue = true;
@@ -287,7 +288,9 @@ function startAnswer(input, state, main, slots, spawned, stoppedSessions) {
       slots.prune(view.endedLeadRuns().map((r) => digest(`${lead.logbook}:${r.id}`)), task);
     } else if (!main) helper = leadHelper(input, ti, spawned.slice("sage:".length), slots);
     if (!lead && !helper) brief = briefMark(ti.prompt, spawned, input.cwd, spawnGiven(ti));
-    const r = slots.take(input.cwd ? stateTool.projectName(input.cwd) : "other", input.tool_use_id, { role: spawned, caller, transcript: main ? input.transcript_path : agentFile(input.transcript_path, caller), input: ti, lead, helper, brief, gone: stoppedSessions() });
+    if (missed && (lead ? lead.run !== missed.run : !main && !helper)) return undefined;
+    if (missed && !lead && !missed.beforeFirstCall()) Object.assign(helper ?? brief, { tip: "", late: true });
+    const r = slots.take(input.cwd ? stateTool.projectName(input.cwd) : "other", input.tool_use_id, { role: spawned, caller, transcript: main ? input.transcript_path : agentFile(input.transcript_path, caller), input: ti, lead, helper, brief, agent: missed?.agent, gone: stoppedSessions() });
     if (r.refused === "helper") return deny(event, "slot-helper", `${helper.run} already has its helper: one run is backed by one child (F-T284-9). For another helper, add a new run.`);
     if (r.refused === "task") {
       const fresh = `run each of these as a command of its own: ${stateCommand(`run done ${r.run ?? "<its lead run>"} --status failed --why "its session ended"`)}, then ${stateCommand(`run add ${lead.task} --role lead`)}, then start the lead again.`;
@@ -297,12 +300,41 @@ function startAnswer(input, state, main, slots, spawned, stoppedSessions) {
     }
     if (r.refused) throw Error(r.error ?? `its ${r.refused} does not match`);
   } catch (e) {
+    if (missed) return undefined;
     process.stderr.write(`sage: the hook could not record this start (${e?.message ?? e}). The agent starts, but the hook may not keep its report.\n`);
   }
   const { run, task } = lead ?? helper ?? brief ?? {};
   keepRunText(input.cwd, "briefs", run, ti.prompt, task);
   if (main) try { core.setCommitIdentity(input.cwd, stateTool.storeDir(input.cwd)); } catch {}
   return undefined;
+}
+
+function tieAgent(input, state, slots, stoppedSessions) {
+  const path = input.agent_transcript_path ?? agentFile(input.transcript_path, input.agent_id), brief = slots.bind(input.agent_id, input.agent_type, () => briefOfTranscript(path));
+  if (!brief?.run || stateTool.error) return undefined;
+  const { run, task, text } = brief, role = input.agent_type.toLowerCase(), start = { ...input, hook_event_name: "PreToolUse", tool_name: "Agent", tool_input: { subagent_type: role, prompt: text } };
+  try {
+    if (brief.tied) {
+      if (existsSync(join(stateTool.storeDir(input.cwd), "briefs", `${run}.md`))) return undefined;
+      keepRunText(input.cwd, "briefs", run, text, task);
+      return void noteStart(start);
+    }
+    const view = logbookOf(input.cwd), row = view.row(run), lead = view.leadRun(task);
+    if (row?.status !== "running" || row.task !== task || `sage:${row.role}` !== role) return undefined;
+    const { agentType, toolUseId, name, description, parentAgentId: caller } = JSON.parse(readFileSync(path.replace(/\.jsonl$/, ".meta.json"), "utf8"));
+    const owned = lead && slots.helper(helperOf({ logbook: digest(view.dir), run: lead.id }, run)).owned;
+    if (agentType === input.agent_type && typeof toolUseId === "string" && [name, description, caller].every((v) => ["string", "undefined"].includes(typeof v)) && (caller !== undefined || (state.sage && !owned))) {
+      Object.assign(start, { agent_id: caller, tool_use_id: toolUseId });
+      Object.assign(start.tool_input, { name, description });
+      startAnswer(start, state, caller === undefined, slots, role, stoppedSessions, { agent: input.agent_id, run, beforeFirstCall: () => beforeFirstCall(input, path) });
+      noteStart(start);
+    }
+  } catch {}
+  return slots.tied(input.agent_id) ? undefined : brief;
+}
+function beforeFirstCall({ hook_event_name: event, tool_use_id: id }, path) {
+  const calls = transcriptRecords(path, 1 << 26).flatMap(recordParts).filter((part) => part?.type === "tool_use");
+  return event === "SubagentStart" ? !calls.length : event === "PreToolUse" && calls.length > 0 && calls.every((call) => call.id === id);
 }
 
 const quoted = (name) => `"${[...String(name).replace(/(?! )[\p{Cc}\p{Cf}\p{Z}"'`‘-‟＂]/gu, "")].slice(0, 60).join("")}"`;
@@ -363,7 +395,14 @@ function directStop(input, slots) {
   if (run.status === "running" && !REVIEWERS.includes(role)) return;
   const lead = view.leadRun(run.task);
   if (lead && slots.helper(helperOf({ logbook: digest(view.dir), run: lead.id }, mark.run)).owned) return;
-  return { folder, task: run.task, run: run.id, role, sha: mark.tip === head ? head : "", record: true };
+  return { folder, task: run.task, run: run.id, role, sha: mark.tip === head ? head : "", record: !mark.late, late: mark.late };
+}
+const LOST_REPORT = "the hook has no start of its agent, so it kept no report", LATE_TIE = "the hook missed its start, so it saw no commit and recorded nothing: the verdict goes on the commit that the report names";
+function lostHelper(input, { run, task }, slots) {
+  try {
+    const view = logbookOf(input.cwd), row = view.row(run), lead = view.leadRun(task), key = lead && helperOf({ logbook: digest(view.dir), run: lead.id }, run), { owned, started, stopped } = key ? slots.helper(key) : {};
+    return owned && !started?.agent && !stopped && row?.status === "running" && row.task === task && `sage:${row.role}` === input.agent_type ? { key, run, task, role: row.role } : undefined;
+  } catch { return undefined; }
 }
 function headOf(folder, task) {
   try {
@@ -554,7 +593,7 @@ export async function waitForHelpers(task, cwd, { ms = WAIT_MS, dir = stateDir()
     const view = logbookOf(cwd), open = slots.stops(key).filter((r) => view.row(r?.run)?.status === "running").sort((a, b) => a.run.slice(1) - b.run.slice(1));
     const sages = open.filter((r) => Array.isArray(r.severities) && r.unreadable && REVIEWERS.includes(r.role));
     const stopped = open.filter((r) => !sages.includes(r)), live = slots.running(key);
-    const line = (r) => [`${r.run} stopped`, r.role, !Array.isArray(r.severities) ? "no report" : sages.includes(r) ? "a report that the hook cannot read" : r.result || "no RESULT", ...(r.severities?.length ? [`findings ${r.severities.join(",")}`] : []), `sha ${r.sha ? r.sha.slice(0, 7) : "none"}`, ...(r.changed?.length ? [`changed ${r.changed.join(", ")}`] : []), ...[r.notKept ?? view.due(r.run)].filter(Boolean)].join(" · ");
+    const line = (r) => [`${r.run} stopped`, r.role, !Array.isArray(r.severities) ? "no report" : sages.includes(r) ? "a report that the hook cannot read" : r.result || "no RESULT", ...(r.severities?.length ? [`findings ${r.severities.join(",")}`] : []), `sha ${r.sha ? r.sha.slice(0, 7) : "none"}`, ...(r.changed?.length ? [`changed ${r.changed.join(", ")}`] : []), ...[r.notKept ?? view.due(r.run), r.late && REVIEWERS.includes(r.role) && LATE_TIE].filter(Boolean)].join(" · ");
     const told = (list, what) => (list.forEach((r) => slots.tell(`${key}.${r.run}`)), list.length ? [...list.map(line), what] : []);
     const once = () => told(sages.filter((r) => !slots.told(`${key}.${r.run}`)), "The sage ends each run whose report the hook cannot read: do not end it, and name it in FINDINGS of your report as a gap. The wait names it only this once.");
     const recorded = () => {
@@ -739,9 +778,9 @@ function briefMark(prompt, role, cwd, given) {
   const [, line, task] = BRIEF_LINE.exec(String(prompt ?? "").split("\n", 1)[0]) ?? [], run = line ?? /^R[1-9]\d{0,8}$/.exec(given)?.[0];
   if (!run) return {};
   try {
-    const folder = realpathSync.native(cwd), row = logbookOf(folder).row(run), own = row?.role === role.replace(/^sage:/, "");
+    const folder = realpathSync.native(cwd), view = logbookOf(folder), row = view.row(run), own = row?.role === role.replace(/^sage:/, "");
     if (line ? row && row.task !== task : !own) return {};
-    return { run, task: task ?? row.task, folder, tip: own && REVIEWERS.includes(row.role) && row.status === "running" ? headOf(folder, row.task) : "" };
+    return { run, task: task ?? row.task, folder, ran: own ? leadKey({ logbook: digest(view.dir), run }) : undefined, tip: own && REVIEWERS.includes(row.role) && row.status === "running" ? headOf(folder, row.task) : "" };
   } catch {
     return { run: line, task };
   }
@@ -770,7 +809,7 @@ function briefOfTranscript(path, head = 1 << 16) {
   if (!first && head < 1 << 26) return briefOfTranscript(path, head << 5);
   const prompt = typeof content === "string" ? content : recordParts(first).find((part) => part?.type === "text")?.text;
   const [, run, task] = BRIEF_LINE.exec(String(prompt ?? "").split("\n", 1)[0]) ?? [];
-  return prompt && { run, task, prompt: promptMark(prompt) };
+  return prompt && { run, task, prompt: promptMark(prompt), text: prompt };
 }
 const ownBrief = (brief, { run, task, prompt }) => brief.run ? brief.run === run && brief.task === task : brief.prompt === prompt;
 function handbackStands(path, id) {
@@ -978,7 +1017,7 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, v
   const matching = (slot, role) => !role || !mark(slot, "role-") || mark(slot, "role-") === safe(String(role).toLowerCase());
   const pendingFor = role => ofSession().filter(slot => has(slot, "ok") && mark(slot, "pending-") !== undefined && matching(slot, role));
   const ownsAgent = (slot, agent) => has(slot, "exact") || mark(slot, "bound-") !== undefined ? mark(slot, "bound-") === hash(agent) : mark(slot, "agent-") === id(agent);
-  const placeIn = (slot) => ({ key: mark(slot, "helper-"), run: mark(slot, "run-"), task: mark(slot, "task-"), folder: textIn(slot, "folder"), tip: textIn(slot, "tip") });
+  const placeIn = (slot) => ({ key: mark(slot, "helper-"), run: mark(slot, "run-"), task: mark(slot, "task-"), folder: textIn(slot, "folder"), tip: textIn(slot, "tip"), late: has(slot, "late") });
   const placeOf = (agent) => {
     if (!valid(agent) || stopped(agent)) return undefined;
     const slot = ofSession().find((slot) => has(slot, "ok") && ownsAgent(slot, agent));
@@ -994,6 +1033,7 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, v
     }
     own.forEach(free);
   };
+  const runs = join(dir, "..", "slot-events", "runs");
   const bindTo = (slot, agent) => {
     const pending = mark(slot, "pending-");
     if (!pending) return false;
@@ -1001,17 +1041,19 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, v
     note(`place-${hash(agent)}`, JSON.stringify(placeIn(slot)));
     renameSync(join(dir, slot, `pending-${pending}`), join(dir, slot, `bound-${hash(agent)}`));
     if (!has(slot, "exact")) add(slot, `agent-${id(agent)}`);
-    const key = mark(slot, "helper-");
+    const key = mark(slot, "helper-"), ran = textIn(slot, "ran");
+    if (ran) note(ran, "", runs);
     if (key) note(`started-${key}`, JSON.stringify({ ...parsed(helperNote(`started-${key}`)), agent }), helpers);
     return true;
   };
   const lease = (key) => Math.max(0, ...list().filter((slot) => mark(slot, "helper-") === key && !runEnded(slot)).map(left));
   const quietHelper = ({ agent, parent, folder, run }) => agent && parent && list().some((slot) => mark(slot, "bound-") === parent) && statusIn(folder, run) === "running";
   return {
-    take: transaction((project, toolUseId, { role: raw, caller, transcript, input, lead, helper, brief, gone = [] } = {}) => {
+    take: transaction((project, toolUseId, { role: raw, caller, transcript, input, lead, helper, brief, agent, gone = [] } = {}) => {
       const role = raw === undefined ? undefined : String(raw).toLowerCase();
       mkdirSync(dir, { recursive: true });
-      for (const slot of reclaimable(list(), gone, lead)) free(slot);
+      const halfMade = agent ? list().filter(slot => !has(slot, "ok")) : [];
+      for (const slot of [...halfMade, ...reclaimable(list(), gone, lead)]) free(slot);
       const exact = caller !== undefined || role === "sage:lead";
       if (exact && (!valid(rawSession) || !valid(toolUseId) || (caller !== undefined && !valid(caller)))) return { refused: "identity" };
       const tu = valid(toolUseId) ? toolUseId : String(now);
@@ -1029,6 +1071,8 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, v
         if (held) return { refused: "task", elsewhere: !mine.has(held), run: mark(held, "logbook-") === lead.logbook ? mark(held, "run-") : undefined };
       }
       if (helper && (startOf(helper.key).agent || list().some((slot) => mark(slot, "helper-") === helper.key))) return { refused: "helper" };
+      const ran = lead ? leadKey(lead) : brief?.ran;
+      if (agent && ran && existsSync(join(runs, ran))) return { refused: "agent" };
       let mine;
       for (let k = 1; !mine; k++) {
         try { mkdirSync(join(dir, `slot-${k}`)); mine = `slot-${k}`; }
@@ -1050,8 +1094,12 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, v
         const folder = (lead ?? helper ?? brief)?.folder;
         if (folder) writeFileSync(join(dir, mine, "folder"), folder);
         if (brief?.tip) writeFileSync(join(dir, mine, "tip"), brief.tip);
-        add(mine, "ok");
+        if (ran) writeFileSync(join(dir, mine, "ran"), ran);
+        if ((helper ?? brief)?.late) add(mine, "late");
         if (helper) note(`started-${helper.key}`, JSON.stringify({ ...helper, key: undefined, prompt, parent: hash(caller) }), helpers);
+        if (helper) rmSync(join(helpers, `stopped-${helper.key}`), { force: true });
+        add(mine, "ok");
+        if (agent) bindTo(mine, agent);
         utimesSync(join(dir, mine), new Date(now), new Date(now));
         return { ok: true };
       } catch (error) {
@@ -1068,7 +1116,7 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, v
       if (!named) return;
       const [newest, ...others] = pendingFor(role).filter(slot => ownBrief(named, { run: mark(slot, "run-"), task: mark(slot, "task-"), prompt: mark(slot, "prompt-") })).sort((a, b) => left(b) - left(a));
       const twins = named.run ? [] : [...others.map(slot => mark(slot, "run-")), ...keysOf("started-").map(startOf).filter(start => start.prompt === named.prompt && !start.agent && `sage:${start.role}` === String(role).toLowerCase()).map(start => start.run)];
-      if (newest && twins.every(run => run === mark(newest, "run-"))) bindTo(newest, agent);
+      return { ...named, tied: !!newest && twins.every(run => run === mark(newest, "run-")) && bindTo(newest, agent) };
     }, skipWhenBusy),
     result: transaction((tool, caller, response) => {
       if (!valid(tool) || (caller !== undefined && !valid(caller))) return;
@@ -1121,6 +1169,7 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, v
     own: (key) => note(`owned-${key}`, "", helpers),
     lease,
     stopped,
+    tied: (agent) => !!placeOf(agent),
     running: (prefix) => keysOf("started-", `${prefix}.`).filter((key) => helperNote(`stopped-${key}`) === undefined && (lease(key) > 0 || quietHelper(startOf(key)))).map((key) => key.slice(prefix.length + 1)).sort((a, b) => a.slice(1) - b.slice(1)),
     prune: transaction((leads, task) => {
       const ended = (slot) => mark(slot, "role-") === "sage_lead" && mark(slot, "task-") === task && leads.includes(leadKey({ logbook: mark(slot, "logbook-"), run: mark(slot, "run-") }));
@@ -1139,8 +1188,8 @@ export function slotsFor(dir, session, now = Date.now(), rawSession = session, v
       return start?.run ? start : undefined;
     },
     runOf(agent) {
-      const { slot, run, task, folder, tip } = placeOf(agent) ?? {}, slots = ofSession().filter((slot) => has(slot, "ok"));
-      return /^R[1-9]\d*$/.test(run ?? "") ? { run, task, folder, tip: /^[0-9a-f]{40}$/.test(tip ?? "") ? tip : "", shared: slots.some((other) => other !== slot && ofRun(other, { run, task }) && mark(other, "pending-") === undefined) } : undefined;
+      const { slot, run, task, folder, tip, late } = placeOf(agent) ?? {}, slots = ofSession().filter((slot) => has(slot, "ok"));
+      return /^R[1-9]\d*$/.test(run ?? "") ? { run, task, folder, tip: /^[0-9a-f]{40}$/.test(tip ?? "") ? tip : "", late, shared: slots.some((other) => other !== slot && ofRun(other, { run, task }) && mark(other, "pending-") === undefined) } : undefined;
     },
     unnamedLead: (task) => ofSession().some(slot => mark(slot, "role-") === "sage_lead" && mark(slot, "task-") === task && !has(slot, "named")),
     stopLead: transaction((task) => {
