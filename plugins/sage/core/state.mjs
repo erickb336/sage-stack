@@ -37,7 +37,7 @@ import { formOf, namesNoChief, writerClass } from "./state-forms.mjs";
 import { preview } from "./preview.mjs";
 import { NAMES_FILE, boardChiefs, chiefNames, readLiveRecord } from "./chief-live.mjs";
 import { missesText } from "./message-misses.mjs";
-import { OWNER_DONE, OWNER_NOTE, PICKUP_TABLES, SIDES, factsOf, handoverOf, stateText, stoppedState, takeDelta, takeWords, toldTo, workList } from "./pickup.mjs";
+import { OWNER_NOTE, PICKUP_TABLES, SIDES, factsOf, handoverOf, ownerDone, stateText, stoppedState, takeDelta, takeWords, toldTo, workList } from "./pickup.mjs";
 import { LEAD_COMMANDS, leadProblem as leadPolicy, leadRequest } from "./lead-policy.mjs";
 import { renderMessage } from "./message-checks.mjs";
 import { joinedRound, takesCiFailure } from "./lead-policy.mjs";
@@ -2869,14 +2869,17 @@ function carryOver(checkout, task, head, all, mergedInto) {
 function takenAt(decisions, id) {
   return decisions.findLast((d) => ((h) => h && crossed(h) && (d.task === id || h.tasks.includes(id)))(handoverOf(d)))?.at ?? "";
 }
+const wrote = (list) => list.map((d) => visible(`${d.by} wrote "${d.decision}" (${d.why}) at ${d.at}`)).join("; ");
 function openNotes(task, decisions) {
   const rows = ENDED.includes(task.state) ? [] : decisions.filter((d) => d.task === task.id), answered = rows.findLastIndex((d) => d.by === `own ${task.chief}`);
-  const say = (list) => list.map((d) => visible(`${d.by} wrote "${d.decision}" (${d.why}) at ${d.at}`)).join("; ");
-  return { waits: say(toldTo(task.id, rows)), notes: say(rows.slice(answered + 1).filter((d) => CHIEF.test(d.by ?? "") && d.handover !== OWNER_NOTE)) };
+  return { waits: toldTo(task, rows), notes: wrote(rows.slice(answered + 1).filter((d) => CHIEF.test(d.by ?? "") && d.handover !== OWNER_NOTE)) };
 }
-const endWait = (id) => `sage log ${id} "<why the wait ends>" --why "<reason>" --owner done`;
+const endWait = (id, code) => `sage log ${id} "<why the wait ends>" --why "<reason>" --owner done${code ? `:${code}` : ""}`;
+const endEach = (id, waits) => waits.map((d) => `${wrote([d])}: ${endWait(id, d.code)}`).join("; ");
+const endOpen = (id, waits) => (waits.length > 1 ? endEach(id, waits) : endWait(id));
 const answerNotes = (id, { waits, notes }) => [notes && `answer each open note on ${id}. ${notes}. Read it, do what it asks, then write your answer: sage log ${id} "<answer>" --why "<reason>".`,
-  waits && `end the owner's "wait" on ${id}. ${waits}. Do this only when its condition is met or the owner agrees: ${endWait(id)}.`].filter(Boolean).join(" Also ");
+  waits.length > 1 ? `end each "wait" of the owner on ${id} with its own line, only when its own condition is met or the owner agrees. ${endEach(id, waits)}.`
+    : waits.length && `end the owner's "wait" on ${id}. ${wrote(waits)}. Do this only when its condition is met or the owner agrees: ${endWait(id)}.`].filter(Boolean).join(" Also ");
 const olderThan = (since, runs) => (r) => !(Date.parse(r.at) > Date.parse(since)) || (!!r.run && !(Date.parse(runs.find((x) => x.id === r.run)?.started) > Date.parse(since)));
 
 const group = (rows) => rows.reduce((m, r) => (m.has(r.task) ? m.get(r.task).push(r) : m.set(r.task, [r]), m), new Map());
@@ -3227,6 +3230,7 @@ const releaseLine = (r) => `release ${oneLine(r.name)} · ${r.missing ? "not in 
 const gateShort = (g, { milestones, renamed }) => {
   const [first, ...rest] = gateLines(g, milestones, renamed);
   const n = rest.filter((l) => l.startsWith("  ")).length;
+  if (g.kind === "replace") return `An older sage asked to move ${g.task} to another chief. An answer moves nothing.`;
   if (moveOf(g)) return String(g.question).split(LINE).slice(0, 2).join(" · ");
   return breakdownGate(g, milestones, renamed) ? `${first} (breakdown, ${n} ${n === 1 ? "task" : "tasks"})` : first;
 };
@@ -3686,7 +3690,7 @@ function take(dir, id, to, said, project, env) {
   const notes = answerNotes(id, openNotes({ ...task, chief: to }, facts.rows.decisions));
   takeDelta({ reference }, rows);
   pickupWrites.commit(dir, { reference, result: { at: reference.at } }, Object.fromEntries(PICKUP_TABLES.map((t) => [t, tableText(t, rows[t])])));
-  return [`${rows.decisions.at(-1).decision}.`, line(), ...wordsOn(task, facts.rows), notes && `Before ${id} merges, ${notes}`, crossed(group) ? `It comes from ${title(group.fromProvider) || "another provider"}, so it needs one fresh cycle of reviews and QA before it merges.` : ""].filter(Boolean).join("\n") + branchHeld(project, task.branch, to, env);
+  return [`${rows.decisions.at(-1).decision}.`, line(), ...wordsOn(task, facts.rows), said && `The words of this take start no wait. When they also say to wait with the merge of ${id}, write them again: sage log ${id} "<the owner's words>" --why "<reason>" --owner yes.`, notes && `Before ${id} merges, ${notes}`, crossed(group) ? `It comes from ${title(group.fromProvider) || "another provider"}, so it needs one fresh cycle of reviews and QA before it merges.` : ""].filter(Boolean).join("\n") + branchHeld(project, task.branch, to, env);
 }
 
 function stoppedSessions(project, env = process.env) {
@@ -3795,7 +3799,7 @@ function applyAnswer(dir, gates, g, answer, { answered, picked }, opt, project, 
   const own = answer.startsWith("other: ") || answerOption(DESIGN_OPTIONS, answer) === 1;
   write(dir, "decisions", [...read(dir, "decisions"), { at: picked.at, task: g.task, decision: `${g.question} → ${answer}${handover ? " · nothing moved" : ""}`, why: own ? "the user's own words" : "the user's answer" }, ...(designed ? [{ at: picked.at, task: g.task, decision: `${g.id} design: ${designed}`, why: "the user's answer to a design question" }] : []),
     ...(lifted ? [{ at: picked.at, task: g.task, decision: `${g.id} hold: ${lifted}`, why: "the user's answer to a hold question" }] : [])]);
-  if (handover) return `${g.id} answered · ${answer} · nothing moved: this question is of an older sage. To take ${g.task} as the owner says, run sage pickup ${g.task} --why "<the owner's words>".`;
+  if (handover) return `${g.id} answered · ${answer} · nothing moved: this question is of an older sage.${answer === "decline" ? "" : ` To take ${g.task} as the owner says, run sage pickup ${g.task} --why "<the owner's words>".`}`;
   return `${g.id} answered · ${answer}${adopted}${designed ? ` · ${designed}` : ""}${lifted ? ` · ${lifted}` : ""}`;
 }
 const lastDesignGate = (gates, task) => gates.filter((g) => g.kind === DESIGN_GATE && g.task === task).at(-1);
@@ -4734,20 +4738,22 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         const lines = rows.filter((d) => d.task === on).map((d) => `${d.at} · ${d.decision}${d.why ? ` · ${d.why}` : ""}`);
         return lines.join("\n") || `no decisions ${on ? `on ${on}` : "with no task"}`;
       }
-      const task = opt.chief !== undefined && named, own = task && task.chief === opt.chief && opt.owner !== "yes", { waits, notes } = task ? openNotes(task, rows) : {}, done = opt.owner === "done";
-      if (opt.owner !== undefined && (!["yes", "done"].includes(opt.owner) || !task)) refuse("--owner takes only yes or done, on a task of a shared logbook. Use yes only when the owner says to wait: then the task and its merge wait, until the session that has the task writes a line with done. Leave --owner out for each other line: it starts no wait. Nothing changed.");
-      if (done && !waits) refuse(`${on} has no open "wait" of the owner, so there is nothing to end. Nothing changed.`);
-      if (done && !own) refuse(`${ownerLine(dir, task, opt.chief)} Nothing changed. Only the session that has ${on} ends the owner's "wait". When the owner says in your chat to take it: sage pickup ${on} --why "<the owner's words>". Then end the wait: ${endWait(on)}.`);
-      const text = flat(need(id, "the decision")), look = text.startsWith("Look:"), why = need(opt.why, "--why");
+      const task = opt.chief !== undefined && named, own = task && task.chief === opt.chief && opt.owner !== "yes", { waits, notes } = task ? openNotes(task, rows) : {}, [done, code] = /^done(?::(.*))?$/s.exec(opt.owner ?? "") ?? [];
+      if (opt.owner !== undefined && ((opt.owner !== "yes" && !done) || !task)) refuse(`--owner takes only yes or done, on a task of a shared logbook. Use yes only when the owner says to wait: then the task and its merge wait, until the session that has the task writes a line with done.${named && !task ? ` This logbook is not shared. Keep the owner's words with sage log ${on} "<the words>" --why "<reason>": that line holds no merge. In building, sage task ${on} set state=held holds it. In a later state nothing holds it, so do not merge before the owner agrees.` : ""} Leave --owner out for each other line: it starts no wait. Nothing changed.`);
+      if (done && !waits.length) refuse(`${on} has no open "wait" of the owner, so there is nothing to end. Nothing changed.`);
+      if (done && !own) refuse(`${ownerLine(dir, task, opt.chief)} Nothing changed. Only the session that has ${on} ends the owner's "wait". When the owner says in your chat to take it: sage pickup ${on} --why "<the owner's words>". Then end ${waits.length > 1 ? "only the one that is over" : "the wait"}: ${endOpen(on, waits)}. To pass on the owner's words and take nothing: sage log ${on} "<the words>" --why "<reason>".`);
+      const ends = done ? waits.filter((d) => (code === undefined ? waits.length === 1 : d.code === code)) : [];
+      if (done && !ends.length) refuse(`${on} has ${code === undefined ? `${waits.length} open waits of the owner, and one line ends one of them` : `no open "wait" with the code "${visible(code)}"`}. Nothing changed. End only one whose own condition is met, or that the owner agrees to end: ${endEach(on, waits)}.`);
+      const text = need(flat(id), "the decision"), look = text.startsWith("Look:"), why = need(opt.why, "--why");
       if (look && !named) refuse("a pair of pictures belongs to its screen task: give the task id, not -. Nothing changed.");
       const decision = look ? keepLook({ dir, pages: pagesRoot(project, env), task: on, decision: text, save: swap, refuse }) : id;
-      write(dir, "decisions", [...rows, { at: now(), task: on, decision, why, ...(task && { by: `${own ? "own " : ""}${opt.chief}`, ...(opt.owner && { handover: done ? OWNER_DONE : OWNER_NOTE }) }) }]);
+      write(dir, "decisions", [...rows, { at: now(), task: on, decision, why, ...(task && { by: `${own ? "own " : ""}${opt.chief}`, ...(opt.owner && { handover: done ? ownerDone(code) : OWNER_NOTE }) }) }]);
       if (!task || ENDED.includes(task.state)) return "logged";
-      const holder = task.chief ? `chief ${chiefLabel(dir, task.chief)}` : "no session has it now";
-      const says = [done && `The owner's "wait" on ${on} ends: ${waits}.`, own && notes && `It counts as your answer to this: ${notes}. Do what it asks before ${on} merges.`,
-        !own && !opt.owner && `The merge of ${on} now waits until the session that has it answers this note (${holder}).`,
-        opt.owner === "yes" && `The merge of ${on} now waits, and no other session takes it without the owner's words, until the session that has it (${holder}) ends the wait: ${endWait(on)}.`,
-        !opt.owner && waits && `The owner's "wait" on ${on} stays. When its condition is met or the owner agrees, the session that has ${on} ends it: ${endWait(on)}.`].filter(Boolean);
+      const left = toldTo(task, read(dir, "decisions")), [who, holder] = task.chief ? ["the session that has", `chief ${chiefLabel(dir, task.chief)}`] : ["the session that takes", "no session has it now"];
+      const says = [done && `The owner's "wait" on ${on} ends: ${wrote(ends)}.`, done && left.length && `${on} still waits for other words of the owner. End each one only when its own condition is met or the owner agrees: ${endEach(on, left)}.`, own && notes && `It counts as your answer to this: ${notes}. Do what it asks before ${on} merges.`,
+        !own && !opt.owner && `The merge of ${on} now waits until ${who} it answers this note (${holder}).`,
+        opt.owner === "yes" && `The merge of ${on} now waits, and no ${task.chief ? "other " : ""}session takes it without the owner's words, until ${who} it (${holder}) ends ${left.length > 1 ? "each wait" : "the wait"}: ${endOpen(on, left)}.`,
+        !opt.owner && left.length && `${left.length > 1 ? `Each "wait" of the owner` : `The owner's "wait"`} on ${on} stays. When its condition is met or the owner agrees, ${who} ${on} ends it: ${endOpen(on, left)}.`].filter(Boolean);
       return says.length ? `logged. ${says.join(" ")}` : "logged";
     }
     case "status":

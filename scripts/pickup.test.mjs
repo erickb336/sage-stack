@@ -18,11 +18,12 @@ import { HOLD_QUESTION, QUESTION } from "./fixtures/question-message.mjs";
 import { fixtureHead as SHA, installMergeHead } from "./fixtures/merge-head.mjs";
 
 const ADD = ["--size", "small", "--priority", "P2"], HOUR = 3_600_000, STARTED = Date.parse("2026-11-17T08:00:00.000Z");
+const GH_LIMIT_THAT_NO_LOAD_REACHES = { SAGE_GH_READ_MS: String(60_000) };
 const LAUNCHER = [fileURLToPath(new URL("../plugins/sage/hooks/launcher.mjs", import.meta.url)), "sage-hook.mjs"];
 
 function world(t, pids = {}) {
   const base = tempDir("sage-pickup-", t);
-  const env = homeEnv(base, { SAGE_WORKTREES: join(base, "worktrees"), SAGE_TEST_PIDS: JSON.stringify(pids), SAGE_TEST_BOOT: String(STARTED - HOUR) });
+  const env = homeEnv(base, { SAGE_WORKTREES: join(base, "worktrees"), ...GH_LIMIT_THAT_NO_LOAD_REACHES, SAGE_TEST_PIDS: JSON.stringify(pids), SAGE_TEST_BOOT: String(STARTED - HOUR) });
   const project = join(base, "project");
   mkdirSync(project);
   const head = installMergeHead(project);
@@ -58,6 +59,7 @@ function two(t, other = codex, live = true) {
 const ran = (minutes) => new Date(T0 + minutes * MIN).toISOString().slice(0, 19) + "Z";
 const stopped = { ago: HOUR, ended: "prompt_input_exit" };
 const WORDS = (id) => `The owner's words on ${id} before this take still hold, and a later word counts before an earlier one. Read them before you go on:`;
+const NO_WAIT = (id) => `The words of this take start no wait. When they also say to wait with the merge of ${id}, write them again: sage log ${id} "<the owner's words>" --why "<reason>" --owner yes.`;
 const NOTES = (id) => `Read sage log ${id} too: it has each decision in full, and the notes of the other sessions.`, FRESH = "It comes from Claude, so it needs one fresh cycle of reviews and QA before it merges.";
 
 test("T1581 test 1: each row of the held table refuses the take with who, why and when, and the task is free after the row ends", (t) => {
@@ -264,7 +266,7 @@ for (const [name, other] of [["Codex", codex], ["Claude", claude]]) {
     assert.deepEqual([[...lines[4]].length, lines[4].endsWith("q…")], [2001, true], "a long question is cut");
     assert.equal(lines[5], NOTES("T1"));
     assert.equal(lines.length, 6 + (other === codex), "Codex: the line about the fresh cycle");
-    for (const [id, ...why] of [["T2"], ["T3", "--why", "take it"]]) assert.deepEqual(c2("pickup", id, ...why).split("\n").slice(2, 4), [NOTES(id), ...(other === codex ? [FRESH] : [])], `${id}: no word of the owner before this take, no line`);
+    for (const [id, ...why] of [["T2"], ["T3", "--why", "take it"]]) assert.deepEqual(c2("pickup", id, ...why).split("\n").slice(2, 4), [NOTES(id), ...(why.length ? [NO_WAIT(id)] : other === codex ? [FRESH] : [])], `${id}: no word of the owner before this take, no line`);
   });
 
   test(`F-T1581-46: ${name}: a take prints the owner's request, answers and words of earlier takes in one list, in the order that the owner said them`, (t) => {
@@ -412,6 +414,9 @@ const open = (...notes) => `answer each open note on T1. ${notes.join("; ")}. Re
 const END = (id = "T1") => `sage log ${id} "<why the wait ends>" --why "<reason>" --owner done.`, wait = (...notes) => `end the owner's "wait" on T1. ${notes.join("; ")}. Do this only when its condition is met or the owner agrees: ${END()}`;
 const stays = (id = "T1") => `The owner's "wait" on ${id} stays. When its condition is met or the owner agrees, the session that has ${id} ends it: ${END(id)}`, ended = (notes) => `logged. The owner's "wait" on T1 ends: ${notes}.`;
 const waits = (id, provider) => `logged. The merge of T1 now waits until the session that has it answers this note (chief ${id} (${provider})).`, kept = (id, provider) => `logged. The merge of T1 now waits, and no other session takes it without the owner's words, until the session that has it (chief ${id} (${provider})) ends the wait: ${END()}`, answered = (notes) => `logged. It counts as your answer to this: ${notes}. Do what it asks before T1 merges.`;
+const ENDS = /sage log (T\d+) "<why the wait ends>" --why "<reason>" --owner (done:[0-9a-f]{8})/g, printed = (text) => [...text.matchAll(ENDS)].map(([, id, mark]) => ["log", id, "<why the wait ends>", "--why", "<reason>", "--owner", mark]);
+const each = (text, ...notes) => { const marks = printed(text).map((words) => words.at(-1)); assert.equal(new Set(marks).size, notes.length, text); return notes.map((note, i) => `${note}: ${END().replace(/done\.$/, marks[i])}`).join("; "); };
+const tried = (call) => { try { return call(); } catch (e) { return e.message; } };
 function merging(w, tools, cli) {
   const cycle = (id, kinds = ["checks-pass", "review-clean", "qa-pass"], ...more) => { for (const kind of kinds) cli[id](...backed(["verdict", "T1", "--sha", SHA, "--kind", kind, "--pr", "41", ...more], { cli: cli[id], keep: (fields) => tools[id].keepReport(w.project, fields, w.env) })); };
   const check = (id) => { try { return tools[id].sage(["merge-check", "--sha", SHA, "--pr", "41", "--project", w.project, "--chief", id], w.env); } catch (e) { return e.message; } };
@@ -488,15 +493,19 @@ for (const [name, id, other] of [["Claude", "C1", claude], ["Codex", "C2", codex
     refused(w, () => say("log", "T1", "--owner", "yes"), /^Error: missing the decision$/);
     assert.equal(say("log", "T1", WAIT, ...NOTE), kept(id, name.toLowerCase()));
     say("log", "T1", "and ask me on Friday", ...NOTE);
-    const both = `${wrote(id, WAIT, 0)}; ${wrote(id, "and ask me on Friday", 0)}`;
-    assert.equal(check(id), `T1: chief's step: ${wait(both)}`, "a second note of the owner does not end the first one");
+    const all = () => { const text = check(id); return `end each "wait" of the owner on T1 with its own line, only when its own condition is met or the owner agrees. ${each(text, wrote(id, WAIT, 0), wrote(id, "and ask me on Friday", 0))}.`; };
+    assert.equal(check(id), `T1: chief's step: ${all()}`, "a second note of the owner does not end the first one");
+    const stay = () => `Each "wait" of the owner on T1 stays. When its condition is met or the owner agrees, the session that has T1 ends it: ${each(check(id), wrote(id, WAIT, 0), wrote(id, "and ask me on Friday", 0))}.`;
     const writer = id === "C1" ? "C2" : "C1", noted = wrote(writer, "look at the log", 0);
-    assert.equal(cli[writer]("log", "T1", "look at the log", ...SAID), `${waits(id, name.toLowerCase())} ${stays()}`);
-    assert.equal(check(id), `${bar(noted)} Also ${wait(both)}`);
-    assert.equal(say("log", "T1", "Understood. I will wait with it.", ...SAID), `${answered(noted)} ${stays()}`, "a line answers the note of another session, and ends no wait");
-    assert.equal(check(id), `T1: chief's step: ${wait(both)}`);
+    assert.equal(cli[writer]("log", "T1", "look at the log", ...SAID), `${waits(id, name.toLowerCase())} ${stay()}`);
+    assert.equal(check(id), `${bar(noted)} Also ${all()}`);
+    assert.equal(say("log", "T1", "Understood. I will wait with it.", ...SAID), `${answered(noted)} ${stay()}`, "a line answers the note of another session, and ends no wait");
+    assert.equal(check(id), `T1: chief's step: ${all()}`);
     cli[writer]("log", "T1", "look again", ...SAID);
-    assert.equal(say("log", "T1", "the owner said: go on", ...DONE), `${ended(both)} ${answered(wrote(writer, "look again", 0)).slice("logged. ".length)}`);
+    say(...printed(check(id))[1]);
+    assert.equal(check(id), `T1: chief's step: ${wait(wrote(id, WAIT, 0))}`, "with one open wait, all is as before");
+    cli[writer]("log", "T1", "look again", ...SAID);
+    assert.equal(say("log", "T1", "the owner said: go on", ...DONE), `${ended(wrote(id, WAIT, 0))} ${answered(wrote(writer, "look again", 0)).slice("logged. ".length)}`);
     assert.equal(check(id), CLEAN);
     refused(w, () => say("log", "T1", "go on", ...DONE), / has no open "wait" of the owner/);
     say("log", "T1", "wait again", ...NOTE);
@@ -585,7 +594,10 @@ test("T1581: the old commands are gone, and each names sage pickup; an old takeo
   for (const words of [["claim", "T1"], ["unclaim", "T1"], ["gate", "replace", "T1", "--to", "C2"], ["gate", "give", "T1", "--to", "C2"]]) refused(w, () => c1(...words), /is gone: a session that is free takes a free task with sage pickup <T>, and any task on the owner's word with sage pickup <T> --why/);
   assert.throws(() => c1("frobnicate", "T1"), (e) => /^unknown command "frobnicate"\. Commands: [^\n]+$/.test(e.message), "another unknown word gets the plain list only");
   c1("gate", "add", "T1", "--question", "Ship it?", "--options", "yes|no", "--recommend", "yes", "--message", QUESTION);
-  w.set("gates", "G1", { kind: "replace", chief: "C2", options: "approve|decline", recommendation: "approve", question: "Hand T1 from C1 (claude) to C2 (codex)? Runs that end as failed: none. Approve: C2 owns T1. Decline: C1 stays the owning chief. Ref: T1 · C1 (claude) → C2 (codex) · runs none · fresh" });
+  c1("gate", "add", "T1", "--question", "Ship it?", "--options", "yes|no", "--recommend", "yes", "--message", QUESTION);
+  for (const id of ["G1", "G2"]) w.set("gates", id, { kind: "replace", chief: "C2", options: "approve|decline", recommendation: "approve", question: "Hand T1 from C1 (claude) to C2 (codex)? Runs that end as failed: none. Approve: C2 owns T1. Decline: C1 stays the owning chief. Ref: T1 · C1 (claude) → C2 (codex) · runs none · fresh" });
+  assert.match(c1("status"), / · G1 An older sage asked to move T1 to another chief\. An answer moves nothing\. \(default: /, "F-T1668-2");
+  assert.equal(claude.sage(["gate", "answer", "G2", "--option", "2", "--project", w.project], w.env), "G2 answered · decline · nothing moved: this question is of an older sage.", "F-T1668-3");
   assert.match(claude.sage(["gate", "answer", "G1", "--option", "1", "--project", w.project], w.env), /^G1 answered · approve · nothing moved: this question is of an older sage\. To take T1 as the owner says, run sage pickup T1 --why/);
   assert.deepEqual([row(w, "tasks", "T1").chief, row(w, "gates", "G1").answer], ["C1", "approve"]);
   c2("pickup", "T1", "--why", "approve");
@@ -600,7 +612,8 @@ for (const [name, other] of [["Claude and Codex", codex], ["two Claude sessions"
   for (const id of ["T1", "T2", "T3", "T4"]) w.set("tasks", id, { state: "building" });
   w.set("tasks", "T4", { chief: "" });
   c1("log", "T1", SAYS, ...NOTE);
-  for (const id of ["T2", "T4", "T5"]) assert.match(c2("log", id, SAYS, ...NOTE), /, and no other session takes it without the owner's words, until the session that has it \(.*\) ends the wait: /);
+  for (const id of ["T2", "T5"]) assert.match(c2("log", id, SAYS, ...NOTE), /, and no other session takes it without the owner's words, until the session that has it \(.*\) ends the wait: /);
+  assert.equal(c2("log", "T4", SAYS, ...NOTE), `logged. The merge of T4 now waits, and no session takes it without the owner's words, until the session that takes it (no session has it now) ends the wait: ${END("T4")}`, "F-T1668-11");
   assert.doesNotMatch(c2("log", "T3", SAYS, ...SAID), /takes it/);
   c2("log", "T1", "a later note of its own", ...SAID);
   for (const words of ["Understood. I will wait with it.", "next: run QA when the owner says"]) for (const id of ["T1", "T2"]) assert.equal(c1("log", id, words, ...SAID).split("The owner's")[1], stays(id).slice("The owner's".length));
@@ -614,7 +627,7 @@ for (const [name, other] of [["Claude and Codex", codex], ["two Claude sessions"
   held("T1", "T2", "T4", "T5");
   assert.match(c2("pickup", "T4", "--why", "go on with T4"), /^T4 taken by C2 [^\n]*; the owner said: go on with T4\.\n/);
   s.alive("C1");
-  const theirs = (id, whose) => refused(w, () => c2("log", id, "go on", ...DONE), (e) => e.message.endsWith(`${whose} Nothing changed. Only the session that has ${id} ends the owner's "wait". When the owner says in your chat to take it: sage pickup ${id} --why "<the owner's words>". Then end the wait: ${END(id)}`));
+  const theirs = (id, whose) => refused(w, () => c2("log", id, "go on", ...DONE), (e) => e.message.endsWith(`${whose} Nothing changed. Only the session that has ${id} ends the owner's "wait". When the owner says in your chat to take it: sage pickup ${id} --why "<the owner's words>". Then end the wait: ${END(id)} To pass on the owner's words and take nothing: sage log ${id} "<the words>" --why "<reason>".`));
   theirs("T1", "T1 belongs to chief C1 (claude), not to C2.");
   for (const id of ["T1", "T2"]) c1("log", id, "the owner said: go on", ...DONE);
   c2("log", "T4", "it goes on", ...DONE);
@@ -640,6 +653,107 @@ for (const [name, other] of [["Claude and Codex", codex], ["two Claude sessions"
   s.alive("C1", "C2");
   assert.match(c2("pickup"), /^1\. T1 "/m, "the list offers the task");
   assert.match(c2("pickup", "T1"), /^T1 taken by C2 /, "a free session takes it with no words of the owner");
+});
+
+const FRIDAY = "wait until Friday", LAWYER = "wait until the lawyer has read it";
+for (const [name, has, hears, other] of [["a Claude session has the task, a Codex session hears the second wait", "C1", "C2", codex], ["a Codex session has the task, a Claude session hears the second wait", "C2", "C1", codex], ["two Claude sessions", "C1", "C2", claude]]) test(`F-T1668-1: ${name}: the end of one wait of the owner leaves the other, for the merge, the list, the take and the session that takes the task`, (t) => {
+  at(t, 0);
+  const s = two(t, other), { w } = s, tools = { C1: claude, C2: other, C3: claude }, cli = { C1: s.c1, C2: s.c2, C3: w.as(claude, w.chief(claude, "s-c")) }, { cycle, check } = merging(w, tools, cli), holder = cli[has];
+  s.add(holder, "a");
+  cycle(has);
+  holder("log", "T1", FRIDAY, ...NOTE);
+  at(t, 1);
+  const second = cli[hears]("log", "T1", LAWYER, ...NOTE), friday = wrote(has, FRIDAY, 0), lawyer = wrote(hears, LAWYER, 1);
+  at(t, 2);
+  const before = bytes(w.dir), answer = tried(() => holder("log", "T1", "it is Friday", ...DONE)), [first] = printed(answer);
+  if (first) {
+    assert.deepEqual(bytes(w.dir), before, "the refusal changes nothing");
+    assert.equal(answer, `T1 has 2 open waits of the owner, and one line ends one of them. Nothing changed. End only one whose own condition is met, or that the owner agrees to end: ${each(answer, friday, lawyer)}.`);
+    const done = holder(...first);
+    assert.equal(done, `${ended(friday)} T1 still waits for other words of the owner. End each one only when its own condition is met or the owner agrees: ${each(done, lawyer)}.`);
+  }
+  assert.equal(check(has), `T1: chief's step: ${wait(lawyer)}`, "the lawyer's wait still stops the merge");
+  assert.ok(second.endsWith(` ends each wait: ${each(second, friday, lawyer)}.`), second);
+  refused(w, () => holder(...first), (e) => e.message.startsWith(`T1 has no open "wait" with the code "${first.at(-1).slice(5)}". Nothing changed. End only one`) && e.message.endsWith(`: ${each(e.message, lawyer)}.`));
+  at(t, 40);
+  s.alive("C1", "C2", "C3");
+  assert.ok(cli.C3("pickup").includes(`the owner said "${LAWYER}" on ${ran(1).slice(0, 10)} UTC, so it waits for the owner's word`));
+  refused(w, () => cli.C3("pickup", "T1"), (e) => e.message.includes(`is not free: the owner said "${LAWYER}" on `) && !e.message.includes(FRIDAY));
+  cli[hears]("log", "T1", FRIDAY, ...NOTE);
+  const again = wrote(hears, FRIDAY, 40), theirs = tried(() => cli.C3("log", "T1", "go on", ...DONE));
+  assert.ok(theirs.includes(`Then end only the one that is over: ${each(theirs, lawyer, again)}. To pass on the owner's words and take nothing: sage log T1 "<the words>" --why "<reason>".`), theirs);
+  const taken = cli.C3("pickup", "T1", "--why", "take it, but do not merge it yet");
+  assert.ok(taken.includes(`\nBefore T1 merges, end each "wait" of the owner on T1 with its own line, only when its own condition is met or the owner agrees. ${each(taken, lawyer, again)}.`), taken);
+  assert.ok(taken.split("\n").includes(NO_WAIT("T1")), "F-T1668-5");
+  const [ofLawyer, ofFriday] = printed(taken);
+  assert.ok(cli.C3(...ofFriday).startsWith(ended(again)));
+  assert.equal(cli.C3(...ofLawyer), ended(lawyer));
+  assert.doesNotMatch(check("C3"), /"wait"/);
+  refused(w, () => cli.C3("log", "T1", "go on", ...DONE), / has no open "wait" of the owner/);
+});
+
+for (const [name, other] of [["Claude and Codex", codex], ["two Claude sessions", claude]]) test(`T1668: ${name}: waits with the same words in the same second end one by one, a line on another task ends none, and blank words start and end none`, (t) => {
+  at(t, 0);
+  const s = two(t, other), { w, c1, c2 } = s, open = (id = "T1") => printed(tried(() => c1("log", id, "go on", "--why", "w", "--owner", "done:"))).map((words) => words.at(-1));
+  for (const title of ["a", "b"]) s.add(c1, title);
+  for (const blank of ["", " ", "\t \u200b"]) refused(w, () => c1("log", "T1", blank, ...NOTE), /^Error: missing the decision$/);
+  for (let i = 0; i < 3; i++) c2("log", "T1", FRIDAY, ...NOTE);
+  c1("log", "T2", FRIDAY, ...NOTE);
+  const marks = open();
+  assert.equal(new Set(marks).size, 3);
+  for (const words of [["--owner", "done"], ["--owner", "done:"], ["--owner", "done:1"], ["--owner", open("T2")[0]]]) refused(w, () => c1("log", "T1", "go on", "--why", "w", ...words), /Nothing changed\. End only one/);
+  refused(w, () => c1("log", "T1", " ", "--why", "w", "--owner", marks[0]), /^Error: missing the decision$/);
+  c1("log", "T1", "go on", "--why", "w", "--owner", marks[1]);
+  refused(w, () => c1("log", "T1", "go on", "--why", "w", "--owner", marks[1]), / has no open "wait" with the code /);
+  c2("log", "T1", FRIDAY, ...NOTE);
+  assert.deepEqual([open().length, open().slice(0, 2), open().includes(marks[1])], [3, [marks[0], marks[2]], false], "a new wait never gets the code of an ended one");
+  for (const mark of open()) c1("log", "T1", "go on", "--why", "w", "--owner", mark);
+  refused(w, () => c1("log", "T1", "go on", ...DONE), /^Error: T1 has no open "wait" of the owner/);
+  assert.equal(open("T2").length, 1, "F-T1668-8: the ends on T1 leave the wait on T2");
+  for (let i = 0; i < 2; i++) {
+    assert.ok(c1("log", "T2", "go on", ...DONE).startsWith("logged. The owner's \"wait\" on T2 ends: "), "F-T1668-12: each later wait ends too");
+    refused(w, () => c1("log", "T2", "go on", ...DONE), / has no open "wait" of the owner/);
+    c1("log", "T2", LAWYER, ...NOTE);
+  }
+});
+
+test("T1668: a mark of the sage before ends each wait before it, and an ended task has no open wait for any session", (t) => {
+  at(t, 0);
+  const s = two(t, claude), { w, c1, c2 } = s, { check } = merging(w, { C1: claude }, { C1: c1 }), file = join(w.dir, "decisions.tsv");
+  s.add(c1, "a");
+  for (const words of [FRIDAY, LAWYER]) c1("log", "T1", words, ...NOTE);
+  const cols = readFileSync(file, "utf8").split("\n")[0].split("\t"), old = { at: ran(0), task: "T1", decision: "go on", why: "chat", by: "own C1", handover: '{"owner":"done"}' };
+  writeFileSync(file, `${readFileSync(file, "utf8")}${cols.map((c) => old[c] ?? "").join("\t")}\n`);
+  refused(w, () => c1("log", "T1", "go on", ...DONE), / has no open "wait" of the owner/);
+  c1("log", "T1", "wait again", ...NOTE);
+  assert.ok(c1("log", "T1", "go on", ...DONE).startsWith(ended(wrote("C1", "wait again", 0))));
+  assert.equal(w.rows("decisions").at(-1).handover, '{"owner":"done"}', "with one open wait, the mark is the one of before");
+  c1("log", "T1", FRIDAY, ...NOTE);
+  at(t, 40);
+  s.alive("C1", "C2");
+  assert.match(tried(() => c2("pickup", "T1")), /the owner said "wait until Friday"/);
+  for (const state of ["merged", "concluded", "abandoned"]) {
+    w.set("tasks", "T1", { state });
+    refused(w, () => c1("log", "T1", "go on", ...DONE), /^Error: T1 has no open "wait" of the owner/);
+    assert.doesNotMatch(check("C1"), /"wait"/);
+  }
+  assert.match(c2("pickup", "T1"), /^T1 taken by C2 /, "F-T1668-9");
+});
+
+test("F-T1668-10: on a logbook that is not shared, the refusal of a wait names the lines that keep the owner's words and hold the task, and both work", (t) => {
+  const base = tempDir("sage-pickup-", t), env = homeEnv(base, { SAGE_WORKTREES: join(base, "worktrees") }), project = join(base, "project");
+  mkdirSync(project);
+  const say = (...args) => claude.sage([...args, "--project", project], env);
+  say("init");
+  say("task", "add", "--name", tname(), "--title", "a", ...ADD);
+  const w = { dir: claude.storeDir(project, env) }, row = () => claude.read(w.dir, "tasks")[0];
+  refused(w, () => say("log", "T1", FRIDAY, ...NOTE), /This logbook is not shared\. Keep the owner's words with sage log T1 "<the words>" --why "<reason>": that line holds no merge\. In building, sage task T1 set state=held holds it\. In a later state nothing holds it, so do not merge before the owner agrees\. Leave --owner out /);
+  assert.equal(say("log", "T1", "<the words>", "--why", "<reason>"), "logged");
+  const file = join(w.dir, "tasks.tsv");
+  writeFileSync(file, readFileSync(file, "utf8").replace("\tframed\t", "\tbuilding\t"));
+  say("task", "T1", "set", "state=held");
+  assert.equal(row().state, "held");
+  assert.throws(() => say("merge-check", "--sha", SHA), /./);
 });
 
 test("T1589: an owner's note of an older sage has no mark, so any later line of its session still answers it", (t) => {
