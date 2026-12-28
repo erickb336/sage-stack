@@ -466,6 +466,9 @@ test("T1673: a pull request that sage checked for another task is still one that
   w.pull(8, { ref: "sage/t2" });
   w.as("task", id, "set", "state=merged", "pr=8", "--why", "one pull request for both tasks");
   assert.match(w.history(id)[0], /^Merged outside sage: PR 8 .* 0 clean cycles for that head\. Sage did not check this merge\. The branch /);
+  w.pull(8, { ref: "sage/t2", merged: MERGED_AT });
+  w.as("task", other, "set", "state=merged");
+  assert.match(w.history(other)[0], /^Merged outside sage: PR 8 .* 1 clean cycle for that head\. Sage did not check this merge\.$/, "its verdicts came after the merge");
 });
 
 const PASSED = ["checks-pass", "review-clean", "qa-pass"], MERGED_AT = "2026-06-01T10:00:00Z", EARLIER = "2026-06-01T09:00:00Z", LATER = "2026-06-01T11:00:00Z";
@@ -477,34 +480,49 @@ function clean(w, more = {}) {
   return id;
 }
 const SINCE = {
-  "nothing: all is on record before the merge": [() => {}, true],
-  "the verdicts came after the merge": [(w, id) => editTable(w.dir, "ledger", (all) => all.map((r) => (r.task === id ? { ...r, at: LATER } : r))), false],
-  "the last verdict has the time of the merge": [(w) => editTable(w.dir, "ledger", (all) => all.map((r, i) => (i === all.length - 1 ? { ...r, at: MERGED_AT } : r))), false],
-  "a verdict has no time": [(w) => editTable(w.dir, "ledger", (all) => all.map((r, i) => (i ? r : { ...r, at: "" }))), false],
-  "a review ended after the merge": [(w) => editTable(w.dir, "runs", (all) => all.map((r, i) => (i ? r : { ...r, ended: LATER }))), false],
-  "a review started after the merge": [(w, id) => w.as("run", "done", w.as("run", "add", id, "--role", "qa").split(" ")[0], "--status", "done"), true],
-  "a finding was dismissed after the merge": [(w, id) => { const key = w.as("finding", "add", id, "--source", "checks", "--severity", "medium", "--summary", "a problem").split(" ")[0]; w.as("finding", "triage", id, key, "dismiss", "--reason", "not a problem"); }, false],
-  "the task waits for an open task": [(w, id) => { const on = w.task("briefed", { pr: "" }); editTable(w.dir, "tasks", (all) => all.map((r) => (r.id === id ? { ...r, waits: on } : r))); }, false],
-  "the task that it waits for was done after the merge": [(w, id) => { const on = w.task("verified", { pr: "" }); w.as("task", on, "set", "state=merged"); editTable(w.dir, "tasks", (all) => all.map((r) => (r.id === id ? { ...r, waits: on } : r))); }, false],
-  "the task that it waits for was done before the merge": [(w, id) => { const on = w.task("verified", { pr: "" }); w.as("task", on, "set", "state=merged"); editTable(w.dir, "decisions", (all) => all.map((r) => ({ ...r, at: EARLIER }))); editTable(w.dir, "tasks", (all) => all.map((r) => (r.id === id ? { ...r, waits: on } : r))); }, true],
-  "its wait was cleared after the merge": [(w, id) => { const on = w.task("briefed", { pr: "" }); w.as("task", id, "set", `waits=${on}`); editTable(w.dir, "decisions", (all) => all.map((r) => ({ ...r, at: EARLIER }))); w.as("task", id, "set", "waits="); }, false],
-  "the owner's wait ended after the merge": [(w, id) => {
-    const file = join(w.dir, "decisions.tsv"), [head, ...lines] = readFileSync(file, "utf8").split("\n").filter(Boolean), columns = [...head.split("\t"), "handover"];
-    const said = (at, handover) => columns.map((column) => ({ at, task: id, decision: "the new prices", why: "the owner said so", handover: JSON.stringify(handover) })[column] ?? "").join("\t");
-    writeFileSync(file, [columns.join("\t"), ...lines.map((line) => `${line}\t`), said(EARLIER, { owner: "yes" }), said(LATER, { owner: "done" })].join("\n") + "\n");
-  }, false],
-  "a note of the task's chief after the merge": [(w, id) => w.as("log", id, "next: the record", "--why", "the plan"), true],
-  "another merge changed the same file before it": [(w) => w.hub({ "pulls?state=closed": [[{ number: 6, merged: EARLIER, updated: EARLIER, sha: null }]], "pulls/7/files": "\"app.mjs\"", "pulls/6/files": "\"app.mjs\"" }), false],
-  "another merge changed the same file after it": [(w) => w.hub({ "pulls?state=closed": [[{ number: 8, merged: LATER, updated: LATER, sha: null }]], "pulls/7/files": "\"app.mjs\"", "pulls/8/files": "\"app.mjs\"" }), true],
-  ...Object.fromEntries([["before", EARLIER, true], ["after", LATER, false], ["at the time of", MERGED_AT, false]].map(([when, at, passes]) => [`a teammate approved ${when} the merge`, [(w) => {
-    writeFileSync(join(w.dir, "config.json"), JSON.stringify({ team_review: true }));
-    w.hub({ "pulls/7/reviews": { login: "sample-mate", state: "APPROVED", commit: HEAD, at }, activity: [[{ after: HEAD, actor: "sample-writer" }]], collaborators: { permission: "write", role_name: "write" } });
-  }, passes]])),
+  "the verdicts": {
+    "nothing: all is on record before the merge": [() => {}, true],
+    "the verdicts came after the merge": [(w, id) => editTable(w.dir, "ledger", (all) => all.map((r) => (r.task === id ? { ...r, at: LATER } : r))), false],
+    "the last verdict has the time of the merge": [(w) => editTable(w.dir, "ledger", (all) => all.map((r, i) => (i === all.length - 1 ? { ...r, at: MERGED_AT } : r))), false],
+    "a verdict has no time": [(w) => editTable(w.dir, "ledger", (all) => all.map((r, i) => (i ? r : { ...r, at: "" }))), false],
+  },
+  "the reviews and QA": {
+    "a review ended after the merge": [(w) => editTable(w.dir, "runs", (all) => all.map((r, i) => (i ? r : { ...r, ended: LATER }))), false],
+    "a review started after the merge": [(w, id) => w.as("run", "done", w.as("run", "add", id, "--role", "qa").split(" ")[0], "--status", "done"), true],
+  },
+  "the findings": {
+    "a finding was dismissed after the merge": [(w, id) => { const key = w.as("finding", "add", id, "--source", "checks", "--severity", "medium", "--summary", "a problem").split(" ")[0]; w.as("finding", "triage", id, key, "dismiss", "--reason", "not a problem"); }, false],
+  },
+  "the waits for other tasks": {
+    "the task waits for an open task": [(w, id) => { const on = w.task("briefed", { pr: "" }); editTable(w.dir, "tasks", (all) => all.map((r) => (r.id === id ? { ...r, waits: on } : r))); }, false],
+    "the task that it waits for was done after the merge": [(w, id) => { const on = w.task("verified", { pr: "" }); w.as("task", on, "set", "state=merged"); editTable(w.dir, "tasks", (all) => all.map((r) => (r.id === id ? { ...r, waits: on } : r))); }, false],
+    "the task that it waits for was done before the merge": [(w, id) => { const on = w.task("verified", { pr: "" }); w.as("task", on, "set", "state=merged"); editTable(w.dir, "decisions", (all) => all.map((r) => ({ ...r, at: EARLIER }))); editTable(w.dir, "tasks", (all) => all.map((r) => (r.id === id ? { ...r, waits: on } : r))); }, true],
+    "its wait was cleared after the merge": [(w, id) => { const on = w.task("briefed", { pr: "" }); w.as("task", id, "set", `waits=${on}`); editTable(w.dir, "decisions", (all) => all.map((r) => ({ ...r, at: EARLIER }))); w.as("task", id, "set", "waits="); }, false],
+  },
+  "the wait of the owner and the notes": {
+    "the owner's wait ended after the merge": [(w, id) => {
+      const file = join(w.dir, "decisions.tsv"), [head, ...lines] = readFileSync(file, "utf8").split("\n").filter(Boolean), columns = [...head.split("\t"), "handover"];
+      const said = (at, handover) => columns.map((column) => ({ at, task: id, decision: "the new prices", why: "the owner said so", handover: JSON.stringify(handover) })[column] ?? "").join("\t");
+      writeFileSync(file, [columns.join("\t"), ...lines.map((line) => `${line}\t`), said(EARLIER, { owner: "yes" }), said(LATER, { owner: "done" })].join("\n") + "\n");
+    }, false],
+    "a note of the task's chief after the merge": [(w, id) => w.as("log", id, "next: the record", "--why", "the plan"), true],
+  },
+  "the other merges into main": {
+    "another merge changed the same file before it": [(w) => w.hub({ "pulls?state=closed": [[{ number: 6, merged: EARLIER, updated: EARLIER, sha: null }]], "pulls/7/files": "\"app.mjs\"", "pulls/6/files": "\"app.mjs\"" }), false],
+    "another merge changed the same file after it": [(w) => w.hub({ "pulls?state=closed": [[{ number: 8, merged: LATER, updated: LATER, sha: null }]], "pulls/7/files": "\"app.mjs\"", "pulls/8/files": "\"app.mjs\"" }), true],
+  },
+  "the approval of a teammate": {
+    ...Object.fromEntries([["before", EARLIER, true], ["after", LATER, false], ["at the time of", MERGED_AT, false]].map(([when, at, passes]) => [`a teammate approved ${when} the merge`, [(w) => {
+      writeFileSync(join(w.dir, "config.json"), JSON.stringify({ team_review: true }));
+      w.hub({ "pulls/7/reviews": { login: "sample-mate", state: "APPROVED", commit: HEAD, at }, activity: [[{ after: HEAD, actor: "sample-writer" }]], collaborators: { permission: "write", role_name: "write" } });
+    }, passes]])),
+  },
 };
-for (const [what, [change, passes]] of Object.entries(SINCE)) test(`T1673: the record says that sage did not check the merge unless the merge check passed at that time: ${what}`, (t) => {
-  const w = world(t), id = clean(w);
-  change(w, id);
-  w.as("task", id, "set", "state=merged");
-  const line = w.history(id).at(-1);
-  assert.match(line, passes ? /^PR 7 was merged on GitHub by sample-owner .* was verifying, and sage has 1 clean cycle for that head\.$/ : /^Merged outside sage: PR 7 .* for that head\. Sage did not check this merge\.$/);
+for (const [topic, cases] of Object.entries(SINCE)) test(`T1673: the record says that sage did not check the merge, unless the merge check passed on what was on record before it: ${topic}`, (t) => {
+  for (const [what, [change, passes]] of Object.entries(cases)) {
+    const w = world(t), id = clean(w);
+    change(w, id);
+    w.as("task", id, "set", "state=merged");
+    assert.match(w.history(id).at(-1), passes ? /^PR 7 was merged on GitHub by sample-owner .* was verifying, and sage has 1 clean cycle for that head\.$/ : /^Merged outside sage: PR 7 .* for that head\. Sage did not check this merge\.$/, what);
+  }
 });
