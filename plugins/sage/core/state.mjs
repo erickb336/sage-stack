@@ -40,7 +40,7 @@ import { missesText } from "./message-misses.mjs";
 import { OWNER_NOTE, PICKUP_TABLES, SIDES, factsOf, handoverOf, ownerDone, stateText, stoppedState, takeDelta, takeWords, toldTo, workList } from "./pickup.mjs";
 import { LEAD_COMMANDS, leadProblem as leadPolicy, leadRequest } from "./lead-policy.mjs";
 import { renderMessage } from "./message-checks.mjs";
-import { joinedRound, takesCiFailure } from "./lead-policy.mjs";
+import { isCiFailure, joinedRound, takesCiFailure } from "./lead-policy.mjs";
 import { KINDS as MESSAGE_KINDS, MAX_SECTIONS, PAGE_DEPTH, PAGE_MAX, PAGE_TYPES, pageType, pageUrl, pickFirst } from "./message.mjs";
 import { boardPort, pageFile, pageTaskFolder } from "./page-files.mjs";
 import { DESIGN_GATE, copyDesign, designFiles, designPathOk } from "./design-copy.mjs";
@@ -2343,12 +2343,24 @@ function repairIn(task, mine, { all = mine, next = "a" } = {}) {
   const toReviewing = `sage task ${task.id} set state=reviewing`, cycle = "run the next cycle on that commit";
   const start = {
     reviewing: [], verifying: [], building: [`run ${toReviewing}`],
-    repairing: [`commit the repair of round ${task.round}`, `run ${toReviewing}`, cycle],
+    repairing: [`commit the repair of round ${task.round}`, "wait for CI to pass on that commit", `run ${toReviewing}`, cycle],
     verified: [`the chief runs ${toReviewing}`], "pr-ready": [`the chief runs ${toReviewing}`],
   }[task.state] ?? [`the chief brings ${task.id} from ${task.state} to reviewing`];
   const waits = task.state !== "repairing" && all.some((f) => inThisRound(task, f)) ? [`commit the repair of round ${task.round} if the branch does not have it`, cycle] : [];
   const now = mine.every((f) => inThisRound(task, f)), byHand = mine.filter((f) => inThisRound(task, f) && !Object.hasOwn(BACKS, f.source)).map((f) => `sage finding close ${task.id} ${f.key}`);
   return `${now ? "this" : next} round (${[...start, ...waits, ...byHand, ...(now ? [] : [`sage round ${task.id}`])].join(", then ")})`;
+}
+
+function unseenRepair(view, task, all, added, tip) {
+  const open = all.filter((f) => roundKeys(task).includes(f.key) && f.status === "open" && f.severity !== "low"), rows = view.verdicts(task.id).filter((r) => r.sha && !LINT_KINDS.includes(r.kind));
+  if (!tip || !open.length || !rows.some((r) => r.sha !== tip) || added.some((f) => task.state === "repairing" || isCiFailure(view, f))) return "";
+  const reviewed = open.filter((f) => f.source !== "checks"), confirms = reviewed.map((f) => BACKS[f.source]?.[0]);
+  const looked = (r) => (REVIEWED.includes(r.kind) ? !CLEAN.includes(r.kind) || !confirms.length || confirms.includes(undefined) || confirms.includes(r.kind) : r.kind === "checks-fail");
+  if (rows.some((r) => looked(r) && (r.sha === tip || String(view.row(r.run)?.round) === String(task.round)))) return "";
+  const waits = blockingOf(all, task.id).filter((f) => !f.triage).map((f) => f.key), roles = [...new Set(reviewed.map((f) => f.source))].sort();
+  const steps = ["wait for CI to pass on this head", ...open.filter((f) => f.source === "checks").map((f) => `sage finding close ${task.id} ${f.key}`), ...(task.state === "repairing" ? [`sage task ${task.id} set state=reviewing`] : []),
+    ...(waits.length ? [`triage ${waits.join(", ")}`] : []), `run the cycle on this head${roles.length ? `, with ${roles.join(",")} in it` : ""}`];
+  return `the repair of round ${task.round} is on ${task.id}'s branch (${tip.slice(0, 7)}), and no review has looked at it for ${open.map((f) => f.key).join(",")} yet, so it needs no new round. Next: ${steps.join(", then ")}. Nothing changed.`;
 }
 
 const NAME_RULE = `A task's name is 1 to 4 words of at most ${TASK_NAME_MAX} characters, such as "Board names", and no other open task has it.`;
@@ -3325,6 +3337,8 @@ function logbookView(project, env = process.env, { max = Infinity } = {}) {
     leadRun: (task) => one(rows("runs").filter((r) => r.task === task && r.role === "lead" && r.status === "running")),
     builder: (task) => inBuilderTrial(rows("decisions"), task),
     findings: (task) => rows("findings").filter((f) => f.task === task),
+    runs: (task) => rows("runs").filter((r) => r.task === task),
+    failedHeads: (key) => rows("decisions").filter((d) => d.decision === `${key} fix` && d.why.startsWith(`${LEDGER_PROOF.checks} on `)).map((d) => d.why.split(" ").at(-1)),
     unrecorded(id) {
       const task = one(rows("tasks").filter((t) => t.id === id));
       return !task ? [] : rows("runs").filter((r) => r.task === id && Object.hasOwn(BACKS, r.role)).flatMap((run) => {
@@ -4402,15 +4416,18 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       const fix = all.filter((f) => f.status === "open" && f.triage === "fix" && f.severity !== "low");
       const keys = fix.map((f) => f.key).sort().join(",");
       if (!keys) refuse(`${task.id} has no open findings marked fix that a round takes: a round takes only medium and high findings. ${POLISH}`);
-      const round = Number(task.round) + 1;
+      const round = Number(task.round) + 1, view = logbookView(project, env);
       let limit = config(env, dir).max_rounds + extraOf(task), given;
       const added = fix.filter((f) => !last.includes(f.key)), head = () => (task.branch ? branchTip(project, task.branch, env) : "");
-      if (added.length && takesCiFailure(logbookView(project, env), task) && added.every((f) => Number(f.round) === Number(task.round) && proofOf(dir, f, "fix", undefined, head))) {
+      const owed = extraOf(task) > 0 && round === limit && added.some((f) => isCiFailure(view, f));
+      if (added.length && takesCiFailure(view, task) && added.every((f) => Number(f.round) === Number(task.round) && proofOf(dir, f, "fix", undefined, head))) {
         const joins = added.map((f) => f.key).join(","), roles = [...new Set(all.filter((f) => last.includes(f.key)).map((f) => f.source))].sort().join(",");
         task.keys = [...last, ...added.map((f) => f.key)].sort().join(",");
         write(dir, "tasks", tasks);
         return `${task.id} repairing · round ${task.round} of ${limit} · the CI failure ${joins} joined round ${task.round} · fix ${joins} · when CI passes on the repair's commit, close ${joins}, then move ${task.id} to reviewing: the next cycle, with ${roles}, confirms ${last.join(",")}`;
       }
+      const unseen = held ? "" : unseenRepair(view, task, all, added, head());
+      if (unseen) refuse(unseen);
       if (round > limit) {
         const granted = why && round <= ROUND_CEILING && autopilotOf(dir, opt.chief, env);
         if (!granted && held) refuse(`${task.id} stays held: ${round > ROUND_CEILING ? `round ${round} is past the ${ROUND_CEILING} rounds that the chief may give` : "autopilot is off for this chief's session"}, so only the owner's gate gives round ${round}. Nothing changed.`);
@@ -4426,10 +4443,10 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       }
       const save = () => (write(dir, "tasks", tasks), given && write(dir, "decisions", [...read(dir, "decisions"), given]));
       const cycled = last.filter((k) => !all.some((f) => f.key === k && joinedRound(task, f)));
-      if (last.length && (cycled.length ? cycled : last).every((k) => keys.split(",").includes(k))) {
+      if (last.length && !owed && (cycled.length ? cycled : last).every((k) => keys.split(",").includes(k))) {
         task.state = "replan";
         save();
-        return `${task.id} replan: round ${round - 1} did not fix ${task.keys}. Attack the premise (read skills/principle-attack-the-premise/SKILL.md in the sage plugin's folder), then brief again.`;
+        return `${task.id} replan: round ${round - 1} did not fix ${last.filter((k) => keys.split(",").includes(k)).join(",")}. Attack the premise (read skills/principle-attack-the-premise/SKILL.md in the sage plugin's folder), then brief again.`;
       }
       Object.assign(task, { state: "repairing", round, keys });
       save();
