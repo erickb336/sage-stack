@@ -7,7 +7,7 @@ const PHRASE = {
   "awaiting-you": f => f.asked ? "in design" : "you answered; the chief moves it on",
   briefed: f => f.step ? `${f.step} starts next` : "briefed",
   building: f => `in ${f.step ?? "progress"}`,
-  held: () => "held by the chief",
+  held: f => f.agents ? "goes on hold when the work ends" : "held by the chief",
   reviewing: f => f.made === BUILT ? `built, in review${f.clean === null ? "" : `, ${f.clean} of ${f.required} ${f.required === 1 ? "cycle" : "cycles"} clean`}`
     : f.made ? `${f.made}, in the evidence review${f.clean === null || f.required < 2 ? "" : `, ${f.clean} of ${f.required} reviews clean`}` : "in review",
   repairing: f => f.made && f.step ? `${f.made}, in ${f.step}` : "in repair",
@@ -211,7 +211,7 @@ export const rangeWords = ({ low, high }) => low === high ? spentWords(high) : `
 export const finishWords = finish => finish?.high ? `${rangeWords(finish)} left` : finish?.longer ? "longer than usual" : finish?.unknown ? "likely finish not known" : "no estimate yet";
 export const WENT_DAYS = 30, WENT_NEWEST = 3;
 export const FINISH_FROM = "From finished tasks of the same size in the same project.";
-const DOES = { __proto__: null, repairing: task => task.agents ? "fixing a problem" : "a problem to fix", held: () => "on hold by the chief" };
+const DOES = { __proto__: null, repairing: task => task.agents ? "fixing a problem" : "a problem to fix", held: task => task.agents ? "an agent works" : "on hold by the chief" };
 export const doesMore = task => DOES[task.state]?.(task) ?? null;
 export const doesNow = task => doesMore(task) ?? `in ${stepOf(task)}`;
 const yourWords = act => `you said “${act.words.replace(/[.\s]+$/, "")}”`;

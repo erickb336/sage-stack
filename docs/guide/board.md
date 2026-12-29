@@ -83,7 +83,7 @@ The word at the top right says how fresh the page is: "live", "from 14:05, updat
 - **After your answer,** the next question takes its place. A gray line keeps Undo until the chief takes the answer.
 - **A problem,** for example a [chief that stopped](#needs-you), has its own card, with a link to what you can do. "Nothing moves" shows when no agent works on your started tasks, with a request to copy for the chief.
 - **Since you looked:** the tasks done, the new questions and the stopped projects after your last look in this browser. Each count is a link to them. The newest three tasks stand below, with the first line of the text for users of each pull request, and a green dot on each new one.
-- **Your work now:** only the tasks that move, the next to finish first, each with its [time line](#the-time-line-of-a-task). It also names the time when the last one is likely done. The tasks that wait for you or stand still are counts below the rows, and each count is a link.
+- **Your work now:** only the tasks that move, the next to finish first, each with its [time line](#the-time-line-of-a-task). A task that the chief put on hold is in this list only while an agent works on it. The card also names the time when the last one is likely done, and its counts are links to the tasks that wait for you or stand still.
 - **Projects:** what moves in each project, and what it needs. A click on a project filters the board. The card and the names of the projects show only when the page has more than one project.
 
 **When a look ends:**

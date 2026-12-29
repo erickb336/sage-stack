@@ -5,7 +5,7 @@ import { RunTime } from "./agent.jsx";
 import { Dialog } from "./dialog.jsx";
 import { Icon } from "./icons.jsx";
 import { controlsShown, ofChief } from "./task.jsx";
-import { atLeast, clock, plural, when } from "./time.js";
+import { clock, plural, when } from "./time.js";
 import { Guides } from "./guides.jsx";
 import { says } from "./work.jsx";
 import { byTime, unseen } from "../../sage-core/board-page.mjs";
@@ -64,7 +64,7 @@ function useChiefFilter() {
 const isStopped = chief => ["stopped", "ended"].includes(chiefMark(chief));
 const lookOf = chief => chief.waitsForOwner ? [`${MARKS["needs you"]} waits for you`, "am"] : CHIEF_LOOK[chiefMark(chief)];
 const titleOf = chief => controlsShown(chief.named ? chief.given : chiefName(chief.id, chief.provider));
-const tasksOf = ({ open, blind }) => `${atLeast(open, blind)} ${open === 1 && !blind ? "task" : "tasks"}`;
+const tasksOf = ({ open, blind }) => plural(open, "task", "tasks", blind);
 const mergesOf = chief => chief.autopilot === null || chief.silent ? null : chief.autopilot ? "merges by itself" : "merges after your yes";
 
 function Chief({ item, now, chosen, choose, more }) {

@@ -333,16 +333,16 @@ test("F-T1646-20: without colour, the bars of Plan, Build and Review look differ
   assert.deepEqual(await shapes(".leg"), bars);
 });
 
-test("F-T1646-26: a task on hold says so beside its range on Now, in Time, on a card and in the panel, also at 390 px", async t => {
+test("F-T1646-26, T1677: a task on hold whose agent still works says so beside its range on Now, in Time, on a card and in the panel, also at 390 px", async t => {
   const past = Array.from({ length: 9 }, (_, i) => ({ name: `Past ${i}`, state: "merged", last: 30, runs: [["implementer", 31 + i / 10, 30]] })), held = { state: "held", milestone: "M1", runs: [["implementer", 0.5, null]] };
   const f = await board(t, shop([{ ...held, name: "Alpha" }, { ...held, name: "Beta" }, { name: "Gamma", state: "repairing", runs: [["implementer", 0.2, null]] }, ...past], { milestones: [{ id: "M1", name: "Checkout", goal: "One tap pays.", pilot: "T1" }] }));
   for (const width of [390, 1440]) {
     const page = await open(t, f, { width, height: 844 });
-    for (const hash of ["#now", TIME]) { await page.goto(`${f.origin}/app/${hash}`); await page.locator(".trow").first().waitFor(); for (const [id, words] of [["T1", "on hold by the chief"], ["T3", "fixing a problem"]]) assert.match(await says(page.locator(`.trow[data-task="${key(id)}"]`)), new RegExp(`^${words} · .* left$`), `${hash}, ${width} px`); assert.ok(await fits(page)); }
+    for (const hash of ["#now", TIME]) { await page.goto(`${f.origin}/app/${hash}`); await page.locator(".trow").first().waitFor(); for (const [id, words] of [["T1", "an agent works"], ["T3", "fixing a problem"]]) assert.match(await says(page.locator(`.trow[data-task="${key(id)}"]`)), new RegExp(`^${words} · .* left$`), `${hash}, ${width} px`); assert.ok(await fits(page)); }
     await page.goto(`${f.origin}/app/#work?open=${q(key("T1"))}`);
-    await panel(page).locator(".ptime").filter({ hasText: /on hold by the chief · .* left/ }).waitFor();
+    await panel(page).locator(".ptime").filter({ hasText: /an agent works · .* left/ }).waitFor();
     await page.goto(`${f.origin}/app/#work?open=${q(`m.${key("M1")}`)}`);
-    await panel(page).getByText(/on hold by the chief · .* left/).first().waitFor();
+    await panel(page).getByText(/an agent works · .* left/).first().waitFor();
   }
 });
 

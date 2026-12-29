@@ -21,15 +21,15 @@ const lines = async locator => (await locator.allInnerTexts()).map(text => text.
 test("T1677 Now: each question with its project, what changed today, and only the tasks that move; what waits is a count that links to it", async t => {
   const page = await open(t, await board(t, "question")), others = hero(page).locator(".qrow"), link = name => page.locator("[data-part=work] .rest a", { hasText: name });
   await hero(page).waitFor();
-  assert.deepEqual(await page.locator("main h2").allInnerTexts(), ["Needs you 3 questions", "Projects", "Today", "Your work now 5 move"]);
+  assert.deepEqual(await page.locator("main h2").allInnerTexts(), ["Needs you 3 questions", "Projects", "Today", "Your work now 5 tasks move"]);
   assert.equal(await hero(page).locator(".q").textContent(), "Can a viewer copy a shared list into their own lists?", "the oldest question comes first");
   assert.equal(await hero(page).getByText("Sample shop · Shared lists · asked 3 h ago").count(), 1);
   assert.deepEqual(await lines(others), ["Send crash reports on their own, or ask each time? | Sample notes · 42 min ago", "Approve the design of Start page? | Sample maps · 15 min ago"]);
   assert.equal(await others.first().getAttribute("href"), `#needs?q=${q(key(NOTES, "G1"))}`);
   assert.deepEqual((await lines(rowsOf(page))).map(line => line.split(" | ").slice(0, 3).join(" | ")), ["Price alerts | Sample shop | fixing a problem · no estimate yet", "Slow uploads | Sample maps | no estimate yet", "Search filters | Sample notes | no estimate yet", "Checkout fix | Sample shop | no estimate yet", "Tag colours | Sample notes | no estimate yet"]);
   assert.match((await rowsOf(page).locator(".sr").allTextContents())[0], /^, now in Build\. Build since \d\d:\d\d, Lead since \d\d:\d\d$/);
-  assert.deepEqual([await link("3 wait for you").getAttribute("href"), await link("3 stand still").getAttribute("href")], [`#needs?q=${q(key(SHOP, "G1"))}`, "#work?view=list"]);
-  assert.deepEqual(await lines(page.locator("[data-part=projects] li")), ["Sample maps | 1 moves, 2 with no agent | 1 question", "Sample notes | 2 move, 1 done today | 1 question", "Sample shop | 2 move, 1 with no agent, 2 done today | 1 question"]);
+  assert.deepEqual([await link("3 tasks wait for you").getAttribute("href"), await link("3 tasks stand still").getAttribute("href")], [`#needs?q=${q(key(SHOP, "G1"))}`, "#work?view=list"]);
+  assert.deepEqual(await lines(page.locator("[data-part=projects] li")), ["Sample maps | 1 task moves, 2 with no agent | 1 question", "Sample notes | 2 tasks move, 1 done today | 1 question", "Sample shop | 2 tasks move, 1 with no agent, 2 done today | 1 question"]);
   assert.match((await lines(page.locator("[data-part=since] li")))[0], /^Order emails \| \d\d:\d\d \| Sample shop · Buyers get one email for each order\. Before, some got two\.$/);
   assert.match(await page.title(), /^\(3\) Now/);
 });
@@ -40,12 +40,12 @@ test("T1631 states: calm, no agent at work, a stopped agent, an unread logbook, 
   assert.match(await hero(calm).innerText(), /Nothing needs you\.\s+\d tasks move by themselves\./);
   assert.equal(await calm.locator(".nav .ct").count(), 0);
   const still = await page("still");
-  assert.match(await hero(still).innerText(), /^Nothing moves\.\s+No agent works on your 11 started tasks, and no question waits for you\.\s+Paste the request in the chat of each chief\.\s+No agent works on the started tasks\. Go on with them, or tell me what stops them\.\s+Copy the request\s+See the 11 tasks/);
-  assert.match((await lines(still.locator("[data-part=work]")))[0], /^Your work now none moves \| See all on Work \| Price alerts \| Sample shop · no agent \| Map colours \| Sample maps · last activity 3 days ago/);
+  assert.match(await hero(still).innerText(), /^Nothing moves\.\s+No agent works on your 11 started tasks, and no question waits for you\.\s+Paste the request in the chat of each chief\.\s+No agent works on any started task\. Go on with the work, or tell me what stops it\.\s+Copy the request\s+See the 11 tasks/);
+  assert.match((await lines(still.locator("[data-part=work]")))[0], /^Your work now no task moves \| See all on Work \| Price alerts \| Sample shop · no agent \| Map colours \| Sample maps · last activity 3 days ago/);
   const stopped = await page("stopped");
   assert.equal(await hero(stopped).count(), 0, "a problem never stands beside the words that nothing needs you");
   assert.match(await stopped.locator("[data-part=problems]").innerText(), /^Slow uploads in Sample maps stands still\.\s+The chief gave its last sign at 10:00, so nobody may see it\. 1 task waits: Slow uploads\.\s+See the task and what to do$/);
-  assert.equal(await stopped.locator("[data-part=problems] a").getAttribute("href"), await stopped.locator("[data-part=work] .rest a", { hasText: "5 stand still" }).getAttribute("href"));
+  assert.equal(await stopped.locator("[data-part=problems] a").getAttribute("href"), await stopped.locator("[data-part=work] .rest a", { hasText: "5 tasks stand still" }).getAttribute("href"));
   assert.equal(await stopped.locator(".nav .ct.bad").textContent(), "1 problem");
   const damaged = await page("damaged");
   assert.match(await damaged.locator(".banner").innerText(), /^The board cannot read all of Sample notes\. This page leaves out its agents\.\s+Copy the request$/);
@@ -53,7 +53,7 @@ test("T1631 states: calm, no agent at work, a stopped agent, an unread logbook, 
   assert.deepEqual((await lines(rowsOf(damaged).filter({ hasText: "Crash reports" }))), []);
   assert.equal(await damaged.getByText(/cannot (?:read|say|see)/).count(), 1, "F-T1631-17: the page says it once");
   assert.equal(await damaged.locator(".nav .ct").count(), 0);
-  assert.equal((await lines(damaged.locator("[data-part=projects] li")))[0], "Sample notes | 1 done today | a problem", "the board does not count tasks with no agent when it cannot read the agents");
+  assert.equal((await lines(damaged.locator("[data-part=projects] li")))[0], "Sample notes | 1 task done today | a problem", "the board does not count tasks with no agent when it cannot read the agents");
   const first = await page("first");
   assert.equal(await first.locator("[data-part=start] .q").textContent(), "No project yet. Start one in a chat.");
   assert.deepEqual([await first.locator("[data-part=start] code").textContent(), await first.locator(".ex").count(), await first.locator(".scope").count()], ["sage mode", 2, 0]);
@@ -66,7 +66,7 @@ test("T1631 states: calm, no agent at work, a stopped agent, an unread logbook, 
 const ASK = { question: "Can a viewer copy a shared list?", options: "Yes|No", recommendation: "Yes" }, SENT = { ...ASK, answered: JSON.stringify({ via: "board", at: new Date().toISOString(), answer: "Yes" }) };
 const alpha = { name: "Alpha", state: "building", agents: ["lead", "implementer"] }, beta = { name: "Beta", state: "building", last: 5 }, idle = { ...beta, name: "Alpha" };
 const shopAnd = (tasks, more) => [{ id: SHOP, name: "Sample shop", tasks, ...more }, { id: NOTES, name: "Sample notes", tasks: [{ name: "Search filters", state: "building", agents: ["implementer"] }] }];
-const MOVES = n => `Nothing needs you. | ${n} task${n === 1 ? " moves by itself" : "s move by themselves"}.`, STILL = n => `Nothing moves. | No agent works on your ${n} started task${n === 1 ? "" : "s"}, and no question waits for you.`;
+const MOVES = n => `Nothing needs you. | ${n} task${n === 1 ? " moves by itself" : "s move by themselves"}.`, STILL = n => `Nothing moves. | No agent works on your ${n === 1 ? "started task" : `${n} started tasks`}, and no question waits for you.`;
 const CALM = "Nothing needs you.";
 const TRUTH = [
   ["an agent at work, and a task with none", [alpha, beta], [1, 1], MOVES(1)],
@@ -86,8 +86,8 @@ test("F-T1631-56, F-T1631-63: for each mix of started tasks, the counts, the sen
   for (const [mix, tasks, count, says, more] of TRUTH) {
     const f = await board(t, shopAnd(tasks, more)), [moving, still, done = 0] = count ?? [0, 0], agents = count ? tasks.reduce((n, task) => n + (task.agents?.length ?? 0), 0) : 0, page = await open(t, f, { hash: `#now?p=${SHOP}` });
     const card = async () => (await page.locator(":is([data-part=needs], [data-part=problems]) :is(p:not(.sent), h2.rd)").allInnerTexts()).join(" | "), work = page.locator("[data-part=work]"), counts = async () => [await work.locator(".count").allTextContents(), await work.locator(".rest a", { hasText: "still" }).allTextContents()];
-    const asksToo = mix === "a question while agents work", words = n => count ? n ? `${n} ${n === 1 ? "moves" : "move"}` : "none moves" : n ? `${n}+ ${n === 1 ? "moves" : "move"}` : null;
-    const counted = (n, none, all, stands = none + says.includes("stands still")) => [[words(n)].filter(text => text && (n || all || !asksToo)), stands && (n || !says.startsWith("Nothing moves.")) ? [`${stands} ${stands === 1 ? "stands" : "stand"} still`] : []];
+    const asksToo = mix === "a question while agents work", words = n => count ? n ? `${n} ${n === 1 ? "task moves" : "tasks move"}` : "no task moves" : n ? `${n}+ tasks move` : null;
+    const counted = (n, none, all, stands = none + says.includes("stands still")) => [[words(n)].filter(text => text && (n || all || !asksToo)), stands && (n || !says.startsWith("Nothing moves.")) ? [`${stands} ${stands === 1 ? "task stands" : "tasks stand"} still`] : []];
     await page.locator("[data-part=since]").waitFor();
     assert.ok((await card()).startsWith(says), `${mix}: ${await card()}`);
     assert.deepEqual(await counts(), counted(moving, still), mix);
@@ -95,12 +95,12 @@ test("F-T1631-56, F-T1631-63: for each mix of started tasks, the counts, the sen
     if (says.startsWith("Nothing moves.")) {
       await page.evaluate(() => { navigator.clipboard.writeText = async text => { window.copied = text; }; });
       await request.click();
-      assert.equal(await page.evaluate(() => window.copied), "No agent works on the started tasks. Go on with them, or tell me what stops them.", mix);
+      assert.equal(await page.evaluate(() => window.copied), "No agent works on any started task. Go on with the work, or tell me what stops it.", mix);
     } else if (!says.includes("stands still")) assert.equal(await request.count(), 0, mix);
     await page.locator(".scope [data-project=all]").click();
     await page.locator('.scope [data-project=all][aria-current]').waitFor();
     assert.deepEqual(await counts(), counted(moving + 1, still), `${mix}, all projects`);
-    const row = (await lines(page.locator(`[data-part=projects] [data-project="${SHOP}"]`)))[0], facts = [moving && `${moving} ${moving === 1 ? "moves" : "move"}`, still && `${still} with no agent`, done && `${done} done today`].filter(Boolean).join(", ");
+    const row = (await lines(page.locator(`[data-part=projects] [data-project="${SHOP}"]`)))[0], facts = [moving && `${moving} ${moving === 1 ? "task moves" : "tasks move"}`, still && `${still} ${moving ? "" : still === 1 ? "task " : "tasks "}with no agent`, done && `${done} done today`].filter(Boolean).join(", ");
     assert.ok(row.startsWith(["Sample shop", facts].filter(Boolean).join(" | ")), `${mix}: ${row}`);
     if (count && says.startsWith("Nothing ")) {
       assert.ok((await card()).startsWith(says === CALM ? CALM : MOVES(moving + 1)), `${mix}, all projects: ${await card()}`);
@@ -116,7 +116,7 @@ test("F-T1631-56, F-T1631-63: for each mix of started tasks, the counts, the sen
 
 test("F-T1631-56, F-T1631-63: before an answer, just after it and after its Undo, Now says which tasks move", async t => {
   const works = { ...alpha, asks: ASK, asked: 1 };
-  for (const [tasks, before, after] of [[[works, beta], [], "1 moves"], [[works], [], "1 moves"], [[{ name: "Alpha", state: "awaiting-you", asks: ASK, asked: 1 }], ["none moves"], "none moves"]]) {
+  for (const [tasks, before, after] of [[[works, beta], [], "1 task moves"], [[works], [], "1 task moves"], [[{ name: "Alpha", state: "awaiting-you", asks: ASK, asked: 1 }], ["no task moves"], "no task moves"]]) {
     const f = await board(t, shopAnd(tasks)), page = await openPaired(t, f, SHOP);
     await page.locator(`.scope [data-project="${SHOP}"]`).click();
     await page.locator(`.scope [data-project="${SHOP}"][aria-current]`).waitFor();

@@ -46,6 +46,7 @@ export async function record({ clip, theme, play, frames, fps = FPS, scale = CLI
     const page = await openBoard({ theme, viewport: STAGE, deviceScaleFactor: scale }), context = page.context();
     await context.clock.setFixedTime(now);
     await context.addInitScript(watchClockInBoardPage);
+    await context.addInitScript(() => localStorage.removeItem("board-seen"));
     await context.route(`${base}/**`, async route => {
       if (route.request().url() === `${base}/stage`) return route.fulfill({ contentType: "text/html; charset=utf-8", body: STAGE_PAGE(theme) });
       if (!route.request().isNavigationRequest()) return route.fallback();

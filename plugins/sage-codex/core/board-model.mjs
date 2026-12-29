@@ -142,7 +142,7 @@ function stepLine(task, runs) {
   const allClean = reviewing && judged && cycles.every(clean);
   const failed = reviewing && judged && !allClean ? cycles[at].steps.filter(step => step.status === "failed").map(step => ROLE_WORD[step.role] ?? step.role) : [];
   const designOpen = state === "briefed" && theTool().lateDesign(task, task.decisionRows, gates);
-  let [step, who, started] = PHASE[designOpen ? "framed" : state];
+  let [step, who, started] = PHASE[designOpen ? "framed" : state === "held" && act.case === "works" ? "building" : state];
   if (allClean) [step, who, started] = ["merge", "chief", false];
   if (["verified", "pr-ready"].includes(state) && !reasons.length) who = "chief";
   if (state === "awaiting-you" && answered) who = "chief";
@@ -177,7 +177,7 @@ function stepLine(task, runs) {
       ["briefed", PLANNING.includes(state) ? "wait" : "done"]] });
 
   const doneBuild = build ? task.pr ? `PR ${task.pr}${sha ? `, last commit ${sha}` : ""}.` : task.size === "fix" ? "No pull request." : "Built." : "The report is written.";
-  const buildDetail = { before: doneBuild, after: "" }[place("build")] ?? heldAt ?? (state === "held" ? task.hold === "round" ? `Held after ${plural(Number(task.round) || 0, "repair round")} that did not make it clean.` : "Held by the chief."
+  const buildDetail = { before: doneBuild, after: "" }[place("build")] ?? heldAt ?? (state === "held" && act.case !== "works" ? task.hold === "round" ? `Held after ${plural(Number(task.round) || 0, "repair round")} that did not make it clean.` : "Held by the chief."
     : state === "replan" ? "It needs a new plan." : agentDetail(state === "briefed" ? "Briefed. No agent took the brief yet." : `No agent works on ${NAME.build} now.`));
   steps.push({ key: "build", label: build ? "Build" : "Investigate", status: mark("build"), detail: buildDetail });
 

@@ -20,21 +20,21 @@ function Estimates({ moves }) {
   if (!first) return <p className="muted">No likely finish yet.</p>;
   return <>
     <p className="firstdone">Next done: {controlsShown(first.task.name)}, in <span title={FINISH_FROM}>{rangeWords(first.finish)}</span></p>
-    <p className="muted">{known.length > 1 && <>The last with an estimate: {controlsShown(last.task.name)}, by {clock(last.finish.by, new Date())}. </>}{none > 0 && `${none} ${none === 1 ? "has" : "have"} no estimate.`}</p>
+    <p className="muted">{known.length > 1 && <>The last with an estimate: {controlsShown(last.task.name)}, by {clock(last.finish.by, new Date())}. </>}{none > 0 && `${plural(none, "task has", "tasks have")} no estimate.`}</p>
   </>;
 }
 
 function Work({ page, shown, project, names }) {
   const { rows, questions: [question], problems: [problem] } = page, axis = useAxis(false), link = useNeedsLink(), blind = unseen(shown, "runs"), toList = listLink("work", project, "list");
   const of = (...kinds) => rows.filter(card => kinds.includes(card.kind)), moves = of("moves"), still = of("still", "problem"), asks = of("asks"), other = of("rests", "unseen"), more = moves.length - ROWS;
-  const rest = [[more, "more", "moves", "move", toList], [asks.length, "", "waits for you", "wait for you", link({ q: question?.key })], [still.length, "", "stands still", "stand still", problem ? link({ q: problem.key }) : toList], [other.length, "more", "is started", "are started", toList]].filter(([count]) => count > 0);
+  const rest = [[more, "more task moves", "more tasks move", toList], [asks.length, "task waits for you", "tasks wait for you", link({ q: question?.key })], [still.length, "task stands still", "tasks stand still", problem ? link({ q: problem.key }) : toList], [other.length, "more task is started", "more tasks are started", toList]].filter(([count]) => count > 0);
   return (
     <section className="nc work" aria-labelledby="work-h" data-part="work">
-      <div className="nh"><h2 id="work-h">Your work now{" "}{(moves.length > 0 || !blind && !rows.some(card => card.task.agents)) && <span className="count">{moves.length ? `${atLeast(moves.length, blind)} ${moves.length === 1 ? "moves" : "move"}` : "none moves"}</span>}</h2><a className="lnk" href={listLink("work", project)}>See all on Work</a></div>
+      <div className="nh"><h2 id="work-h">Your work now{" "}{(moves.length > 0 || !blind && !rows.some(card => card.task.agents)) && <span className="count">{moves.length ? plural(moves.length, "task moves", "tasks move", blind) : "no task moves"}</span>}</h2><a className="lnk" href={listLink("work", project)}>See all on Work</a></div>
       {moves.length ? <><Estimates moves={moves} /><Timeline cards={moves.slice(0, ROWS)} axis={axis} names={names} /></>
         : isStill(page) ? <div className="rowsof">{still.slice(0, ROWS).map(({ task, quiet }) => <a key={task.key} className="qrow" href={taskLink(task.key)} data-task={task.key} data-nav><b>{controlsShown(task.name)}</b><span>{[names.get(task.project), quiet ?? "no agent"].filter(Boolean).map(controlsShown).join(" · ")}</span></a>)}</div>
         : (blind || !rest.length) && <p className="muted">{blind ? CANNOT_TELL : "Nothing is started."}</p>}
-      {!isStill(page) && rest.length > 0 && <p className="rest">{rest.map(([count, before, one, many, href]) => <a key={many} href={href}>{[count, before, count === 1 ? one : many].filter(Boolean).join(" ")}</a>)}</p>}
+      {!isStill(page) && rest.length > 0 && <p className="rest">{rest.map(([count, one, many, href]) => <a key={many} href={href}>{plural(count, one, many)}</a>)}</p>}
     </section>
   );
 }
@@ -45,7 +45,7 @@ function Since({ page, all, shown, project, names, now }) {
   return (
     <section className="nc got" aria-labelledby="since-h" data-part="since">
       <h2 id="since-h">{seen === null ? "Today" : <Timed>{now => `Since you looked, ${lookedAt(seen, now)}`}</Timed>}</h2>
-      {counts.length ? <p className="sum">{counts.map(([count, one, many, href, some, tone]) => <a key={one} className={tone} href={href}><b>{atLeast(count, some)}</b> {count === 1 ? one : many}</a>)}</p>
+      {counts.length ? <p className="sum">{counts.map(([count, one, many, href, some, tone]) => <a key={one} className={tone} href={href}><b>{atLeast(count, some)}</b> {count === 1 && !some ? one : many}</a>)}</p>
         : <p className="muted">{unseen(shown, "decisions", "gates") ? CANNOT_TELL : `${seen === null ? "Nothing yet today." : "Nothing new."}${latest.length === LATEST ? " These were the last three." : ""}`}</p>}
       {latest.length > 0 && <Got tasks={latest} all={all} names={names} now={now} />}
       <a className="lnk more" href={results}>{done.length > LATEST ? `See all ${atLeast(done.length, noEnds)}` : "See all results"}</a>
@@ -103,13 +103,13 @@ function TellMe() {
     : choice && <p className="muted" role="status">{choice === "on" ? "This browser tells you when a question comes." : BLOCKED}</p>;
 }
 
-const GO_ON = "No agent works on the started tasks. Go on with them, or tell me what stops them.";
+const GO_ON = "No agent works on any started task. Go on with the work, or tell me what stops it.";
 export const isStill = ({ questions, problems, answered, blind, moving, still }) => !questions.length && !problems.length && !answered && !blind && !moving && still > 0;
 export function Calm({ page, project }) {
   const { moving, still, blind, answered } = page, waiting = page.projects.filter(item => item.still);
   if (isStill(page)) return <>
     <p className="q">Nothing moves.</p>
-    <p>No agent works on your {plural(still, "started task")}, and no question waits for you.</p>
+    <p>No agent works on your {still === 1 ? "started task" : `${still} started tasks`}, and no question waits for you.</p>
     <p className="muted">Paste the request in {waiting.length === 1 ? `the chat of the chief of ${controlsShown(waiting[0].name)}` : "the chat of each chief"}.</p>
     <p className="req">{GO_ON}</p>
     <div className="btns"><CopyRequest text={GO_ON} /><a className="lnk" href={listLink("work", project, "list")}>See the {still === 1 ? "task" : `${still} tasks`}</a></div>
@@ -128,7 +128,7 @@ function Projects({ projects, all }) {
       <ul className="plist">{projects.slice(0, PROJECTS).map(({ key, name, questions, problem, moving, still, done }) => (
         <li key={key}><a href={nowLink(key)} data-project={key}>
           <b>{controlsShown(name)}</b>
-          <span className="muted">{[moving && `${moving} ${moving === 1 ? "moves" : "move"}`, still && `${still} with no agent`, done && !unseen(all.projects.filter(item => item.key === key), "decisions") && `${done} done today`].filter(Boolean).join(", ")}</span>
+          <span className="muted">{[[moving, "moves", "move"], [still, "with no agent"], [!unseen(all.projects.filter(item => item.key === key), "decisions") && done, "done today"]].filter(([count]) => count).map(([count, one, many = one], i) => i ? `${count} ${one}` : plural(count, `task ${one}`, `tasks ${many}`)).join(", ")}</span>
           {questions > 0 ? <span className="am">{plural(questions, "question")}</span> : problem && <span className="rd">{controlsShown(problem)}</span>}
         </a></li>
       ))}</ul>
