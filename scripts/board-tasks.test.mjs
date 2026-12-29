@@ -83,7 +83,7 @@ test("T1061: /app/task/<key> sends one task's panel with its pages, and nothing 
   const panel = await response.json();
   assert.equal(panel.id, "T3");
   assert.deepEqual(panel.files.pages.map(page => page.name), ["limits-design.html", "notes.md"]);
-  assert.deepEqual(panel.runs.map(run => [run.id, run.report]), [["R5", { says: "found no problem", good: true }], ["R6", null], ["R7", null]], "R7's kept report names T2, so it is left out");
+  assert.deepEqual(panel.runs.map(run => [run.id, run.report]), [["R5", { says: "says that all is well, but its report is not clear", good: false }], ["R6", null], ["R7", null]], "R5's report has no FINDINGS, so it never reads as clean; R7's kept report names T2, so it is left out");
   const other = await (await fetch(`${base}/app/task/${b64(KEY("T40"))}`)).json();
   assert.deepEqual([other.files.pages, other.files.designs, other.files.recorded], [null, [], []], "T40 has no pages folder and no files");
 });

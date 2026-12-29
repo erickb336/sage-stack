@@ -1,9 +1,9 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CopyRequest } from "./actions.jsx";
 import { RestoreButton } from "./archive.jsx";
 import { DESIGN, listLink, milestoneLink, opened, placeOfItem, taskLink } from "./address.js";
 import { Ask, ChiefStopped, Due, SentLine, UndoButton, Unsent, bare, subjectOf, unsentOf, useNeedsLink } from "./answers.jsx";
-import { isAnswers, useGate } from "./gate.jsx";
+import { AskBox, Why, useGate } from "./gate.jsx";
 import { Material, designOf, isMaterial } from "./material.jsx";
 import { Calm, Waits, isStill } from "./now.jsx";
 import { Side } from "./side.jsx";
@@ -13,7 +13,6 @@ import { Asked, Timed, mediaHook } from "./use-model.js";
 import { stoppedFor } from "../../sage-core/board-page.mjs";
 import { ANSWERED_ON, isDesign, openChat, problemWords, questionText } from "../../sage-core/state-words.mjs";
 
-const DEFAULT = ["Default", "If you do not answer"];
 function usePlace({ q, file, writes, items, all }) {
   const answered = useMemo(() => new Set(all.answered.map(item => item.key)), [all.answered]), [was, setWas] = useState({ q: null, file: null, key: null, open: null, last: null, chosen: false, answered, order: "" });
   const order = items.map(item => item.key).join("\n"), before = was.order.split("\n");
@@ -32,22 +31,6 @@ function usePlace({ q, file, writes, items, all }) {
   return place;
 }
 
-function plainly(block) {
-  const { t, label, text } = block, body = t === "section" && block.body.flatMap(plainly);
-  if (t === "page" || label === "Due" || isAnswers(block) || body && !body.length) return [];
-  return body ? [{ ...block, body }] : t === "field" ? [{ t: "p", text: DEFAULT.includes(label) ? `If you do not answer: ${text}` : text }] : [block];
-}
-function Blocks({ blocks }) {
-  return blocks.map((block, i) => {
-    if (block.t === "p") return <p key={i}>{inWords(block.text)}</p>;
-    if (block.t === "section") return <Fragment key={i}><h4>{inWords(block.label)}</h4><Blocks blocks={block.body} /></Fragment>;
-    if (block.t === "list" || block.t === "steps") return <ul key={i}>{block.items.map((item, k) => <li key={k}>{inWords(item.text ?? item)}{item.cmd && <pre>{item.cmd.join("\n")}</pre>}{item.see && <p className="muted">{inWords(item.see)}</p>}</li>)}</ul>;
-    if (block.t === "code" || block.t === "picture") return <Fragment key={i}>{block.title && <p>{inWords(block.title)}</p>}<pre>{block.lines.join("\n")}</pre>{block.key && <p className="muted">{inWords(block.key)}</p>}</Fragment>;
-    if (block.t === "table") return <table key={i}>{block.caption && <caption>{inWords(block.caption)}</caption>}<thead><tr>{block.head.map(cell => <th key={cell}>{inWords(cell)}</th>)}</tr></thead><tbody>{block.rows.map((row, k) => <tr key={k}>{row.map((cell, c) => <td key={c}>{inWords(cell)}</td>)}</tr>)}</tbody></table>;
-    return <p key={i} className="muted">The board cannot show one part of this question. Read it in the chief's chat.</p>;
-  });
-}
-
 function Answered({ gate, archived, all }) {
   const onBoard = gate.answered?.via === "board", stop = stoppedFor(all, { logbook: gate.logbook, owner: gate.owner, task: gate.task });
   if (onBoard && !gate.answer) return <div className="sent"><span>You answered on the board at {clock(gate.answered.at)}: <b>{bare(gate.answered.answer)}</b>. {archived ? "The project is archived, so the answer waits until you restore it." : stop ? `Nothing starts until ${openChat(stop.folder)}.` : "The chief picks it up at its next step."}</span>{!archived && <UndoButton logbook={gate.logbook} gate={gate.id} />}</div>;
@@ -59,14 +42,14 @@ function Answered({ gate, archived, all }) {
 const Head = ({ from, on, pill }) => <div className="nh"><span className="muted">{from.filter(Boolean).join(" · ")}{on && <>{from.some(Boolean) && " · "}<a href={on.href}>{on.name}</a></>}</span>{pill && <span className="pill">{pill}</span>}</div>;
 
 function Question({ item, gate, problem, all, task, on, archived, full, told }) {
-  const { need } = item, why = (gate?.message?.blocks ?? []).filter(block => !need.due || block.text !== need.due).flatMap(plainly), design = gate && designOf(gate), link = useNeedsLink();
+  const { need } = item, design = gate && designOf(gate), link = useNeedsLink();
   return <>
     <Head from={[item.name, !on && subjectOf(all, need)]} on={on} pill={archived ? "project archived" : need.askedAt && <Asked at={need.askedAt} />} />
     <h2 className="q">{inWords(questionText(need, item.task))}</h2>
     <Waits all={all} item={item} task={task} />
     <Due need={need} instead={gate?.default} />
     <ChiefStopped need={need} all={all} />
-    {why.length > 0 && <section className="why"><h3 className="lab">Why it asks</h3><Blocks blocks={why} /></section>}
+    <Why gate={gate} need={need} />
     {isDesign(need) && design && <div className="btns"><a className="b" href={link({ q: need.key, open: DESIGN })}>Open the design</a></div>}
     <Ask need={need} task={task} all={all} archived={!!archived} full={full} />
     {told}
@@ -82,6 +65,7 @@ function Closed({ gate, problem, on, told, next }) {
     <Head from={[gate?.project]} on={on} pill={told ? "answered" : null} />
     <h2 className="q">{gate ? inWords(gate.message?.title ?? gate.text) : problem === "gone" ? "This question is not on the board." : problem ? "The board cannot read this question now." : "The board reads this question."}</h2>
     {told}
+    <Why gate={gate} />
     {next && <div className="btns"><a className="b" href={link({ q: next.key })}>Go to the next question</a></div>}
   </>;
 }
@@ -137,7 +121,7 @@ export function Needs({ page, facts, all, project, q, open: asked, elsewhere, th
     </section>}
     {gate?.material.items.length > 0 && <Material gate={gate} q={key} />}
     {open && (!q || key === q) && <Side open={open} facts={facts} all={all} side={side} now={now} theme={theme} question={waitsForIt ? <>
-      {gate && need && <div className="askbox" data-nav><p className="askq">{inWords(questionText(need, item.task))}</p><Ask need={need} all={all} archived={!!archived} full={full} /></div>}
+      {gate && need && <AskBox item={item} all={all} archived={!!archived} full={full} />}
       {told}
     </> : null} />}
   </div>;

@@ -33,13 +33,13 @@ function themeOfFile(event) {
 export function usePage(ready) {
   const [page, setPage] = useState(pageHere), places = useRef(new Map()), beforeJump = useRef(null), shown = useRef(null), last = useRef(null);
   const side = useMemo(() => {
-    let closing = false;
-    const show = () => { closing = false; holdPlace(); setPage(pageHere); };
+    const show = () => { holdPlace(); setPage(pageHere); };
     const go = (hash, state = history.state) => { history.replaceState(state, "", hash); show(); };
     const over = hash => { history.pushState({ trail: [...trail(), pageOf(location.hash).open] }, "", hash); show(); };
-    const back = steps => { if (!closing) { closing = true; history.go(-steps); } };
     const swap = open => go(withOpen(location.hash, open), { ...history.state, panel: undefined });
-    return { show, over, open: key => over(withOpen(location.hash, key)), swap, up: key => openedBefore() === key ? back(1) : swap(key), move: hash => go(hash, null), close: () => trail()[0] === null ? back(trail().length) : go(withOpen(location.hash)) };
+    const base = () => go(withOpen(location.hash), { ...history.state, trail: undefined });
+    const back = (steps, orElse) => { const to = window.navigation?.entries()[navigation.currentEntry.index - steps]; if (to) navigation.traverseTo(to.key); else orElse(); };
+    return { show, over, open: key => over(withOpen(location.hash, key)), swap, up: key => openedBefore() === key ? back(1, () => swap(key)) : swap(key), move: hash => go(hash, null), close: () => trail()[0] === null ? back(trail().length, base) : base() };
   }, []);
   useEffect(() => {
     history.scrollRestoration = "manual";

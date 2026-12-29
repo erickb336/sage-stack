@@ -1,7 +1,7 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readReport, stopReason, withoutOutcome } from "../packages/sage-core/report-reader.mjs";
+import { readReport, reportSays, stopReason, withoutOutcome } from "../packages/sage-core/report-reader.mjs";
 
 const lines = (...l) => l.join("\n");
 const report = (result, findings = "none") => ["STATUS done", `RESULT        ${result}`, "EVIDENCE x", `FINDINGS      ${findings}`, "QUESTIONS none", "NOT VERIFIED none", "BRANCH none"].join("\n");
@@ -184,4 +184,26 @@ for (const core of ["packages/sage-core", "plugins/sage/core", "plugins/sage-cod
 
 test("T1678: the words of a result leave out the outcome and a bare count of findings, and keep each count that is part of a sentence", () => {
   for (const [text, words] of [["FINDINGS: 1 medium, 3 low. The rest holds.", "The rest holds."], ["FINDINGS · 1 high and 2 low\nThe rest holds.", "The rest holds."], ["CLEAN. 1 low and 2 medium points are fixed.", "1 low and 2 medium points are fixed."], ["**PASS.** 4 of 5 pass.", "4 of 5 pass."], ["FINDINGS: 2 low", ""]]) assert.equal(withoutOutcome(text), words, text);
+});
+
+test("F-T1678-49: a report reads as clean only when it is clear and the logbook has no problem of it, and repaired only when no problem of it is open", () => {
+  const two = "\n- K1 medium a.js:1 x\n- K2 low b.js:2 y", row = (status, more) => ({ status, severity: "low", ...more });
+  const said = (result, findings, rows) => { const { says, good = false } = reportSays(`STATUS done\nRESULT ${result}\nEVIDENCE none\nFINDINGS ${findings}\nQUESTIONS none\nNOT VERIFIED none\nBRANCH none\n`, rows); return [says, good]; };
+  for (const [got, says, good = false] of [
+    [said("CLEAN", "none"), "found no problem", true],
+    [said("PASS", "none"), "passed", true],
+    [said("FINDINGS. One serious problem.", "\nF-T9-1 high src/pay.js:12 a payment is sent two times"), "found problems, but its report is not clear"],
+    [said("CLEAN", "\nF-T9-1 high src/pay.js:12 a payment is sent two times"), "says that all is well, but its report is not clear"],
+    [said("PASS", "\nOne test is slow."), "passed, but its report is not clear"],
+    [said("FAIL", "none"), "did not pass, but its report is not clear"],
+    [said("FINDINGS", "\n- K1 low a.js:1 x\n- K2 low b.js:2 a high risk"), "found 2 problems, but its report is not clear"],
+    [said("CLEAN", "none", [row("open")]), "found 1 small problem"],
+    [said("PASS", "none", [row("closed", { severity: "high" })]), "passed and found 1 problem, repaired"],
+    [said("FINDINGS", two, [row("closed"), row("closed")]), "found 2 problems, both repaired"],
+    [said("FINDINGS", two, [row("closed"), row("closed"), row("open")]), "found 3 problems, 2 repaired"],
+    [said("FINDINGS", two, [row("closed"), row("open", { movedTo: "T4" })]), "found 2 problems, 1 repaired, 1 moved to another task"],
+    [said("Failed. The build stops.", "none"), "Failed."],
+    [said("DONE", "none"), "says DONE"],
+  ]) assert.deepEqual(got, [says, good], says);
+  assert.deepEqual(reportSays("The checks still run."), { says: "gives no result" });
 });

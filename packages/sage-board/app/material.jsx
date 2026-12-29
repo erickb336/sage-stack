@@ -60,6 +60,7 @@ export function Shown({ item, name, version, taskKey, theme, side }) {
       else return;
       click.preventDefault();
     }, true);
+    doc.addEventListener("keydown", ({ key }) => { if (key === "Escape") side.close(); });
   };
   return item.frame === "picture" ? <img src={src} alt={name} />
     : item.frame === "pdf" ? <p className="muted">The board does not show a PDF inside the page. Open it in its own tab.</p>

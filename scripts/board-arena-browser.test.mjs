@@ -9,6 +9,7 @@ import { readerUrl } from "../packages/sage-board/reader.mjs";
 import { ARENA_KEY, writeArenaFixture } from "./fixtures/board-arena.mjs";
 import { createBoardServer as createBuiltBoardServer } from "../plugins/sage-codex/board/server.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
+import { quietBoard } from "./fixtures/quiet-board.mjs";
 
 const chromium = requireBrowser();
 
@@ -20,7 +21,7 @@ test("the panel of a task reaches the designs and the scores of arena-only, mixe
   const artifacts = process.env.ARENA_SCREENSHOTS;
   if (artifacts) mkdirSync(artifacts, { recursive: true });
   try {
-    board = createBuiltBoardServer({ sources: fixture.sources, port: await boardCommandPort() });
+    board = quietBoard({ sources: fixture.sources, port: await boardCommandPort() }, { create: createBuiltBoardServer });
     ({ port } = await board.start());
     await board.ready();
     browser = await chromium.launch();
@@ -43,6 +44,7 @@ test("the panel of a task reaches the designs and the scores of arena-only, mixe
         writeFileSync(join(designs, "ordinary", "version.json"), JSON.stringify({ title: "SAMPLE: ordinary design", today: true }));
         writeFileSync(join(designs, "ordinary", "index.html"), "<!doctype html><p>Fictional ordinary prototype</p>");
       }
+      await board.probeAndWait(fixture.logbook);
       const hasArena = !["ordinary", "empty"].includes(state), hasDesign = ["ordinary", "mixed"].includes(state);
       for (const [name, viewport] of [["desktop", { width: 1280, height: 900 }], ["mobile", { width: 390, height: 844 }]]) {
         await page.setViewportSize(viewport);

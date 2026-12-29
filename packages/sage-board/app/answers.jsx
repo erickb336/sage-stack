@@ -62,11 +62,12 @@ export function Unsent({ all, answers }) {
     <span className="btns"><a className="lnk" href={link({ q: answer.need.key })}>See the answer</a><button type="button" className="b" onClick={() => put(answer.need.key, null)}>Close</button></span></NotSent>);
 }
 
-function Leads({ need, option, rows, gate }) {
-  const row = rows?.rows.find(([name]) => answerNames(name, option)), letter = String.fromCharCode(65 + need.options.indexOf(option)), same = name => [option, letter].some(text => text.trim().toLowerCase() === name.trim().toLowerCase());
+export const leadOf = (tables, option) => tables.flatMap(({ head, rows }) => rows.map(row => ({ head, row }))).find(({ row }) => answerNames(row[0], option));
+function Leads({ need, option, tables, gate }) {
+  const lead = tables && leadOf(tables, option), letter = String.fromCharCode(65 + need.options.indexOf(option)), same = name => [option, letter].some(text => text.trim().toLowerCase() === name.trim().toLowerCase());
   const link = useNeedsLink(), drawn = gate?.material.items.find(item => item.answer && same(item.answer));
   return <>
-    {rows ? row && <dl>{row.slice(1).map((cell, i) => <div key={i}><dt>{inWords(rows.head[i + 1])}</dt><dd>{inWords(cell)}</dd></div>)}</dl> : <><i className="sk" /><i className="sk" /></>}
+    {tables ? lead && <dl>{lead.row.slice(1).map((cell, i) => <div key={i}><dt>{inWords(lead.head[i + 1])}</dt><dd>{inWords(cell)}</dd></div>)}</dl> : <><i className="sk" /><i className="sk" /></>}
     {drawn && <a className="lnk" href={link({ q: need.key, open: placeOfItem(need, drawn) })}>See it in {drawn.title}</a>}
   </>;
 }
@@ -87,7 +88,7 @@ function Choices({ need, archived, full, children }) {
       <div className="btns"><button type="button" className="b first" disabled={off || !words.trim()} onClick={event => choose(event, need.options.indexOf(DESIGN_OPTIONS[1]), words)}>Send</button><button type="button" className="b" onClick={() => full.write(null)}>Back</button></div>
     </div>
       : full ? <ul className="opts">{orderOf(need).map(([option, i], place) => <li key={option} className={option === need.recommendation ? "pick" : undefined}>
-        <div><h3>{option}{option === need.recommendation && <span className="pill">the chief's pick</span>}</h3><Leads need={need} option={option} rows={full.rows} gate={full.gate} /></div>{canAnswer && button(option, i, place, "Choose")}
+        <div><h3>{option}{option === need.recommendation && <span className="pill">the chief's pick</span>}</h3><Leads need={need} option={option} tables={full.tables} gate={full.gate} /></div>{canAnswer && button(option, i, place, "Choose")}
       </li>)}</ul>
       : canAnswer && <div className="btns">{orderOf(need).map(([option, i], place) => button(option, i, place))}{children}</div>}
     {archived ? <p className="muted then">Restore the project to answer.</p>

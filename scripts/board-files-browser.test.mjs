@@ -218,3 +218,115 @@ test("F-T1678-40: a panel that opens when the board does not run says so, and do
   await page.locator(`.kc[data-task="${key("T14")}"]`).click();
   assert.equal(await panel(page).getByRole("alert").filter({ hasText: "The board cannot read the rest" }).innerText(), "The board cannot read the rest of this task now. It is not running.");
 });
+
+test("F-T1678-48: one close is enough after any number of links inside a file, also from the panel of a task, twice in a row and with no Navigation API", async t => {
+  const f = await board(t, "each"), file = at("T5/page.html"), inside = page => framed(page).getByRole("link", { name: /^(To part b|Next page)$/ });
+  for (const [name, title] of [["page.html", "Sample page"], ["next.html", "Another page"]]) pageFile("T5", name, `<!doctype html><title>${title}</title><p><a href="#b">To part b</a> <a href="next.html">Next page</a></p><h2 id="b" style="margin-top: 900px">Part b</h2>`);
+  const jump = async page => { await page.keyboard.press("/"); await page.getByRole("combobox").fill("page.html"); await page.getByRole("option", { name: "page.html" }).first().click(); };
+  const task = async page => { await page.locator(`.kc[data-task="${key("T5")}"]`).click(); await panel(page).locator("a.file", { hasText: "Sample page" }).first().click(); };
+  const address = page => page.evaluate(hash => { location.hash = hash; }, file), close = page => page.locator("dialog").getByRole("button", { name: "Close" });
+  const click = page => close(page).click(), esc = async page => { await close(page).focus(); await page.keyboard.press("Escape"); }, twice = page => close(page).evaluate(button => { button.click(); button.click(); });
+  const old = async page => { await page.evaluate(() => Object.defineProperty(window, "navigation", { value: undefined })); await close(page).click(); };
+  for (const [name, opens, closes, back] of [["jump box, Close", jump, click, "#now"], ["jump box, Esc", jump, esc, "#now"], ["task, Close", task, click, "#now"], ["task, two quick closes", task, twice, "#now"], ["address, Close", address, click, "#work"], ["an older browser", task, old]]) {
+    const page = await open(t, f, { hash: "#now" });
+    await page.locator(".nav [data-bar=work]").click();
+    await page.locator(".kc").first().waitFor();
+    await opens(page);
+    for (const link of [0, 1, 0]) await inside(page).nth(link).click();
+    assert.equal(await hashOf(page), file, name);
+    await closes(page);
+    await closed(page);
+    await nextFrame(page);
+    assert.equal(await hashOf(page), "#work", name);
+    if (back) { await page.goBack(); assert.equal(await hashOf(page), back, `${name}: Back in the browser`); }
+    await page.context().close();
+  }
+  const page = await open(t, f, { hash: "#work" });
+  await task(page);
+  await inside(page).first().click();
+  await page.locator("dialog").getByRole("button", { name: "‹ Shared lists" }).click();
+  await shows(page, "Shared lists");
+  assert.equal(await hashOf(page), at("T5"), "the name at the top leads back to the task");
+});
+
+const field = (label, text) => ({ t: "field", label, text }), answers = (rows, pick = 0) => ({ t: "table", head: ["Answer", "Next", "Cost"], rows, pick });
+const BATCH = { kind: "question", title: "Two choices for shared lists", blocks: [field("Where", "The plan of the shared list."), field("Approve", "Two rules."), field("Choice", "Each choice has its own answers."),
+  { t: "section", label: "Question 1: Copies", body: [{ t: "p", text: "Can a viewer copy the list?" }, answers([["Yes, as a private list", "The plan adds a button.", "1 to 2 h"], ["No", "Viewers only read.", "none"]])] },
+  { t: "section", label: "Question 2: Old lists", body: [{ t: "p", text: "What happens to the old lists?" }, answers([["Delete them", "All old lists go for good.", "small"], ["Keep them", "Nothing changes.", "none"]])] },
+  field("Default", "The task waits."), field("Due", "No date"), field("Next", "The chief builds it.")] };
+const asks = (options, message, more) => root => {
+  const dir = join(root, SHOP);
+  if (message) write(join(dir, "gates/G5.json"), JSON.stringify({ message }));
+  editTable(dir, "gates", rows => rows.map(row => row.id === "G5" ? { ...row, question: message?.title ?? row.question, options, recommendation: options.split("|")[0], ...more } : row));
+};
+const PICKED = "Accept all your picks|I answer each one", ROW = /Delete them\s+the chief's pick\s+All old lists go for good\.\s+small/;
+
+test("F-T1678-61: a question with two choices shows each answer with its pick above the buttons, on Needs you, in the panel of its task and after the answer", async t => {
+  const f = await board(t, "each", { edit: asks(PICKED, BATCH) }), page = await openPaired(t, f, SHOP, `#needs?q=${q(key("G5"))}`), above = async (text, button) => { const [one, two] = await Promise.all([text.boundingBox(), button.boundingBox()]); return one.y + one.height <= two.y; };
+  const why = page.locator("#ask .why");
+  await why.waitFor();
+  assert.match(await why.innerText(), ROW);
+  assert.match(await why.innerText(), /Question 1: Copies\s+Can a viewer copy the list\?[^]*Yes, as a private list\s+the chief's pick[^]*Question 2: Old lists/);
+  assert.ok(await above(why, page.locator("#ask .opts")));
+  await page.setViewportSize({ width: 390, height: 900 });
+  await nextFrame(page);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "no scroll to the side at 390 px");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${f.origin}/app/${at("T5")}`);
+  await panel(page).locator(".askbox .why").waitFor();
+  assert.match(await panel(page).locator(".askbox").innerText(), ROW);
+  assert.ok(await above(panel(page).locator(".askbox .why"), panel(page).getByRole("button", { name: "Accept all your picks" })));
+  editTable(join(f.logbooks, SHOP), "gates", rows => rows.map(row => row.id === "G5" ? { ...row, answer: "Accept all your picks", answered: JSON.stringify({ at: f.now.toISOString(), via: "chat" }) } : row));
+  await page.goto(`${f.origin}/app/#needs?q=${q(key("G5"))}`);
+  await page.locator("#ask").getByText("Answered first in").waitFor();
+  assert.match(await why.innerText(), ROW);
+  assert.doesNotMatch(await why.innerText(), /If you do not answer/);
+});
+
+test("F-T1678-61: an answer table goes away only when each of its rows stands beside its option, and a question with one choice says nothing twice", async t => {
+  const one = rows => ({ ...BATCH, blocks: [field("Choice", "Can a viewer copy the list?"), answers(rows)] }), YES = ["Yes", "The plan adds a button.", "1 h"], NO = ["No", "Viewers only read.", "none"];
+  for (const [name, message, tables] of [["each row", one([YES, NO]), 0], ["one row more", one([YES, NO, ["Later", "The list waits.", "none"]]), 1], ["the same names in two choices", { ...BATCH, blocks: [1, 2].map(n => ({ t: "section", label: `Question ${n}: Copies`, body: [answers([YES, ["No", `Rule ${n} goes.`, "none"]])] })) }, 1]]) {
+    const f = await board(t, "each", { edit: asks("Yes|No", message) }), page = await open(t, f, { hash: `#needs?q=${q(key("G5"))}` });
+    await page.locator("#ask .opts dl").first().waitFor();
+    assert.equal(await page.locator("#ask table").count(), tables, name);
+    await page.goto(`${f.origin}/app/${at("T5")}`);
+    await panel(page).locator(".folds").waitFor();
+    await nextFrame(page);
+    assert.equal(await panel(page).locator(".askbox .why").count(), tables, `${name}, in the panel of the task`);
+    await page.context().close();
+  }
+});
+
+test("F-T1678-61: in the panel of a design, a question with one choice has a link to why it asks", async t => {
+  const f = await board(t, "each", { edit: asks("Approve|Approve with your words|New version", null, { kind: "design" }) });
+  pageFile("T5", "designs/v1/version.json", JSON.stringify({ about: "Version 1." }));
+  const page = await open(t, f, { hash: at("T5/design") });
+  await panel(page).getByRole("link", { name: "Why it asks" }).click();
+  await page.locator("#ask .why").waitFor();
+  assert.equal(await hashOf(page), `#needs?q=${q(key("G5"))}`);
+});
+
+test("F-T1678-49: the row, the report and the panel of the agent never say that a report is clean when it is not", async t => {
+  const texts = { R911: "STATUS done\nRESULT FINDINGS. One serious problem.\nEVIDENCE none\nFINDINGS\nF-T9-1 high src/pay.js:12 a payment is sent two times\nQUESTIONS none\nNOT VERIFIED none\nBRANCH none\n", R912: "The checks still run. I wait for them.\n" };
+  const says = { R911: "found problems, but its report is not clear", R912: "gives no result" };
+  const f = await board(t, "each", { edit: root => {
+    const dir = join(root, SHOP);
+    editTable(dir, "runs", rows => { const own = rows.find(row => row.task === "T9" && row.role === "code-reviewer"); return [...rows, ...Object.keys(texts).map(id => ({ ...own, id, status: "done", ended: new Date(Date.parse(own.started) + 600_000).toISOString() }))]; });
+    for (const [id, text] of Object.entries(texts)) write(join(dir, `reports/${id}.md`), text);
+  } });
+  for (const [id, text] of Object.entries(says)) {
+    const page = await open(t, f, { hash: at("T9") }), row = panel(page).locator(`a.said[href$="${id}"]`), result = panel(page).locator("section", { hasText: "Its result" });
+    assert.ok((await row.innerText()).toLowerCase().includes(text), id);
+    assert.equal(await row.locator(".gd").count(), 0, `${id}: not in green`);
+    await row.click();
+    await framed(page).getByText(`It ${text}.`).waitFor();
+    assert.ok((await framed(page).locator("main").innerText()).includes(id === "R911" ? "a payment is sent two times" : "I wait for them."), id);
+    await framed(page).locator("main").click();
+    await page.keyboard.press("Escape");
+    await closed(page);
+    await page.goto(`${f.origin}/app/${at(`T9/${id}`)}`);
+    await result.waitFor();
+    assert.ok((await result.innerText()).includes(`It ${text}.`), id);
+    await page.context().close();
+  }
+});

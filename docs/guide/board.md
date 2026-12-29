@@ -147,6 +147,7 @@ The page shows one question in full, and the list of all that waits for you. The
 - **After your answer,** the next question opens. The line "Sent" in the list has Undo until the chief takes the answer.
 - **A due time** shows in amber under the question and in the list, when the chief gave one. The answer that the chief takes without you stands beside it.
 - **Why it asks** has the reasons and the facts of the chief. It stands under the question, above the answers.
+- **A question with more than one choice** has a table for each choice there, with what each answer leads to and the chief's pick. The panel of its task shows the same tables above the buttons.
 - **To read first** has the pages that the question names, then the design, the pages of its task and what the agent found. A page opens over the question, with the answers under it.
 - **A design question** names its version when the task has more than one design question open. The button "Open the design" shows it, and "Approve with your words" opens a field for your words. The question stays while this field or a page is open, also when an earlier answer did not arrive: a line under the question says so.
 - **A chief that stopped** is one problem, with its started tasks. Open a chat in the folder that the page names, and paste the text that "Copy the request" copies: that chat takes up the tasks. A question of this chief says that nothing starts until you open the chat, and a merge says to ask for it there.
@@ -256,7 +257,7 @@ It shows, in this order:
 - the agents at work now. When none works, it gives a request to copy: "No agent works on task T13 "Map colours" in Sample shop. Go on with it, or tell me what stops it.";
 - for a done task, what changed for you;
 - what it is for, with the criteria and which ones are checked;
-- its reports, one row each. The row says what the agent found, before you open it;
+- its reports, one row each. The row says what the agent found, before you open it. "Its report is not clear" means that the board cannot read all of it, so open the report;
 - its design and its newest files;
 - its [agents over time](#the-agents-of-a-task-over-time), in one small picture;
 - what comes before and after it, and an open branch that changes the same file. This is only a note: the second one to merge may need one more step;
@@ -290,7 +291,7 @@ A file opens in the panel too: from a task, an agent, a question or the jump box
 
 - **A report** starts with its result, then has each problem with its state now, for example "Repaired". The numbers of the pull request and the agent stand only in its last line.
 - **A brief or a Markdown page** opens as text, with its parts.
-- **A page in HTML, a prototype, a picture or a text file** opens as it is. A prototype has the name of its version, for example "Version 2 prototype".
+- **A page in HTML, a prototype, a picture or a text file** opens as it is. A prototype has the name of its version, for example "Version 2 prototype". After a click inside a page in HTML or a prototype, the keys go to that page, so close it with the cross.
 - **A PDF** opens in its own tab.
 - **"Open in its own tab"** opens any file in full.
 

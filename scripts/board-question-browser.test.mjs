@@ -340,6 +340,7 @@ test("T1156 F-T1156-40, -46, -47, T1159 F-T1159-52: an answer sent while the Arc
   await choose(ask(page), "A: yes").waitFor();
 
   await page.goto(linkOf(w, "G2"));
+  await page.evaluate(() => new Promise(done => setTimeout(done, 500)));
   await choose(ask(page), "send them").click();
   await page.locator(".qlist").getByText(/^Sent\. .+: you chose “send them”\./).waitFor();
   w.config("archived=yes");

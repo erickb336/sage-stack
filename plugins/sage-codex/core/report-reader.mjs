@@ -110,20 +110,24 @@ export function readReport(text, { requireComplete = false } = {}) {
   return { result, severities, findings, unreadable: Boolean(problem), ...(problem && { problem }) };
 }
 
-const GIVEN = /^(\W*)(?:done|ready|clean|pass(?:ed)?|findings|fail(?:ed)?)\b([*_]*)[ \t]*(?:[.:,;·—–-]+([*_]*)\s*|\n+|$)/i, SENTENCE = /.+?(?:[.!?](?=\s|$)|$)/g, COUNTS = /^(?:\d+ (?:high|medium|low)\b(?:[,;·]| and)? ?)+(?:[.:]\s*|\n+|$)/i, ADDRESS = /https?:\/\/|\b[0-9a-f]{20,}\b/;
+const GIVEN = /^(\W*)(?:done|ready|clean|pass(?:ed)?|findings|fail)\b([*_]*)[ \t]*(?:[.:,;·—–-]+([*_]*)\s*|\n+|$)/i, SENTENCE = /.+?(?:[.!?](?=\s|$)|$)/g, COUNTS = /^(?:\d+ (?:high|medium|low)\b(?:[,;·]| and)? ?)+(?:[.:]\s*|\n+|$)/i, ADDRESS = /https?:\/\/|\b[0-9a-f]{20,}\b/;
 export const withoutOutcome = text => cap(String(text ?? "").trim().replace(GIVEN, (all, before, closed, closes) => closed || closes ? "" : before).replace(COUNTS, "").trim());
 export function firstSentence(text) {
   const said = plainWords(withoutOutcome(text)).split("\n").map(line => line.trim()).filter(line => line && !line.startsWith("|")).flatMap(line => line.match(SENTENCE)).map(item => item.trim());
   return cap(said.find(item => !ADDRESS.test(item)) ?? said[0] ?? "");
 }
-const OUTCOME = { __proto__: null, PASS: "passed", FAIL: "did not pass" }, STATES = [["closed", "repaired"], ["dismissed", "set aside"], ["moved", "moved to another task"]];
+const OUTCOME = { __proto__: null, PASS: "passed", FAIL: "did not pass" }, UNCLEAR = { __proto__: null, CLEAN: "says that all is well", FINDINGS: "found problems" }, STATES = [["closed", "repaired"], ["dismissed", "set aside"], ["moved", "moved to another task"]];
 export function reportSays(text, rows = []) {
-  const { result, findings } = readReport(text), count = findings.length;
-  if (!RESULT_WORDS.includes(result)) return { says: firstSentence(fieldsOf(text, REPORT_FIELDS).filter(({ name }) => name === "RESULT").flatMap(({ rest, lines }) => [rest, ...lines]).join("\n")), sentence: true };
-  const small = findings.every(({ severity }) => severity === "low") ? "small " : "", found = count ? `found ${count} ${small}problem${count === 1 ? "" : "s"}` : OUTCOME[result] ? null : "found no problem";
-  const states = STATES.map(([status, word]) => [rows.filter(row => (row.movedTo ? "moved" : row.status) === status).length, word]).filter(([n]) => n), all = states.length === 1 && states[0][0] >= count;
-  const now = count ? all ? [["", "both "][count - 1] ?? "all "] + states[0][1] : states.map(([n, word]) => `${n} ${word}`).join(", ") : "";
-  return { says: [[OUTCOME[result], found].filter(Boolean).join(" and "), now].filter(Boolean).join(", "), good: !count && result !== "FAIL" };
+  const { result, findings, unreadable } = readReport(text), count = Math.max(findings.length, rows.length), outcome = OUTCOME[result];
+  if (!RESULT_WORDS.includes(result)) {
+    const said = fieldsOf(text, REPORT_FIELDS).filter(({ name }) => name === "RESULT").flatMap(({ rest, lines }) => [rest, ...lines]).join("\n").trim(), first = firstSentence(said);
+    return first ? { says: first, sentence: true } : { says: said ? `says ${said.split("\n")[0]}` : "gives no result" };
+  }
+  const small = !unreadable && [...findings, ...rows].every(({ severity }) => severity === "low") ? "small " : "";
+  const found = count ? `found ${count} ${small}problem${count === 1 ? "" : "s"}` : unreadable ? UNCLEAR[result] : outcome ? null : "found no problem";
+  const states = STATES.map(([status, word]) => [rows.filter(row => (row.movedTo ? "moved" : row.status) === status).length, word]).filter(([n]) => n), all = states.length === 1 && states[0][0] === count;
+  const now = all ? [["", "both "][count - 1] ?? "all "] + states[0][1] : states.map(([n, word]) => `${n} ${word}`).join(", ");
+  return { says: [[outcome, found].filter(Boolean).join(" and "), now, unreadable && "but its report is not clear"].filter(Boolean).join(", "), good: !count && !unreadable && result !== "FAIL" };
 }
 
 function proofLine(finding, text) {

@@ -6,6 +6,7 @@ import { AGENTS, DESIGN, isGuide, isWide, milestoneLink, opened, releaseLink, ta
 import { Ask, ChiefStopped, Due, SentLine, Unsent, unsentOf } from "./answers.jsx";
 import { Archived } from "./archive.jsx";
 import { Dialog } from "./dialog.jsx";
+import { SpareWhy } from "./gate.jsx";
 import { GuideSide } from "./guides.jsx";
 import { Frame, Problems, Section, Skeleton, Text } from "./frame.jsx";
 import { AgentsOverTime, AgentsStrip } from "./lanes.jsx";
@@ -29,6 +30,7 @@ function Answers({ all, facts, mine, archived }) {
       {item.need.askedAt && <p className="muted"><Asked at={item.need.askedAt} /></p>}
       <Due need={item.need} />
       <ChiefStopped need={item.need} all={all} />
+      <SpareWhy need={item.need} at={all.at} />
       <Ask need={item.need} all={all} archived={archived} />
     </div>)}
     {all.answered.filter(mine).map(item => <SentLine key={item.key} item={item} all={all} />)}
