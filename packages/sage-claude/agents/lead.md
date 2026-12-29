@@ -101,10 +101,10 @@ When a helper ends with no report, or the state tool did not record a review or 
    - framed: `sage task <T> set state=briefed`, then step 2;
    - briefed or building: step 2;
    - reviewing or verifying with an open medium or high finding triaged fix: step 5;
-   - reviewing with no open finding and fewer clean cycles on the head SHA than your brief's count: step 3;
-   - reviewing with no open finding and the clean cycles on the head SHA: step 6;
+   - reviewing with no open medium or high finding and fewer clean cycles on the head SHA than your brief's count: step 3;
+   - reviewing with no open medium or high finding and the clean cycles on the head SHA: step 6;
    - repairing: step 5, after its `round`, at the point that the runs of the round show: the repair, or, when the repair's commit is on the branch, `wait <T> --ci`, then `sage task <T> set state=reviewing` and step 3, as step 5 says;
-   - verifying with no open finding and the clean cycles on the head SHA: the checks of step 6, then end;
+   - verifying with no open medium or high finding and the clean cycles on the head SHA: the checks of step 6, then end;
    - verifying or verified, and the clean cycles are not on the PR's head SHA (`git rev-parse <branch>`): after a clean merge of main with no checks-pass yet, `wait <T> --ci`; at `CI pass`, `CI none` or `CI mac` end blocked, RESULT `main merged. Left: the checks`; else `sage task <T> set state=reviewing`, then step 3.
 
    In this list, a finding triaged brief is not open: the first cycle checks it (step 3).
@@ -119,7 +119,7 @@ When a helper ends with no report, or the state tool did not record a review or 
    - Do not dismiss a fix key, also one of an earlier round; only the sage does.
 6. **Clean cycles and the end.** A cycle is clean when it has no open medium or high finding. After a clean cycle, run the next one on the same SHA (`--cycle 2`) until the count in your brief. Then:
    - `gh pr checks <n>`, or, when the full tests run on the Mac, the saved full result as `wait <T> --ci` says. Give the result in EVIDENCE. When a check still runs, run `wait <T> --ci` until it ends. When a check fails, there are no checks, or CI still runs at your brief's stop time, end blocked, with `Left: the checks`.
-   - `sage task <T> set state=verifying`. It needs no open finding, and a full clean cycle or a docs-only head.
+   - `sage task <T> set state=verifying`. It needs no open medium or high finding, and a full clean cycle or a docs-only head.
    - `merge-check --sha <sha> --pr <n> --ready`. It passes only when every gap left is the chief's step (checks-pass). When it refuses, close the gaps that it lists, or end blocked with them under `Left:`.
    - End with STATUS done and RESULT `ready`, only when the ready form passed on the head, no helper of yours runs and each run that you added is done or failed.
 7. **Held.** When `round` says held or replan, stop. Start no more helpers. Report STATUS blocked, RESULT held, and your view of the cause.

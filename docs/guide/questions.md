@@ -45,7 +45,7 @@ A task is held when its repair rounds are spent (`max_rounds`, 3 by default) and
 
 | Answer | What happens |
 | --- | --- |
-| merge as it is | The task leaves the hold with no repair round. It still needs its clean cycles, so the chief moves or dismisses the open findings as you say. |
+| merge as it is | The task leaves the hold with no repair round. It still needs its clean cycles, so the chief moves or dismisses the open medium and high findings as you say. |
 | one more round | The task gets one more repair round. |
 | keep held | Nothing changes. The task waits for you, and no other session takes it. |
 
