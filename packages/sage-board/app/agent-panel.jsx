@@ -2,21 +2,20 @@ import { age, ordinal, runTokens, span } from "./agent.jsx";
 import { DESIGN, taskLink } from "./address.js";
 import { Frame, Problems, Section, Skeleton, Text } from "./frame.jsx";
 import { FileLine } from "./material.jsx";
-import { chiefName, controlsShown, inWords } from "./task.jsx";
+import { chiefName, inWords } from "./task.jsx";
 import { clock } from "./time.js";
 import { Timed, pathOf, useAnswer } from "./use-model.js";
 import { unseen } from "../../sage-core/board-page.mjs";
-import { agentDoes, agentNote, agentWord, cap, isStopped, runWord } from "../../sage-core/state-words.mjs";
+import { agentDoes, agentNote, agentWord, cap, isStopped, runWord, sentence } from "../../sage-core/state-words.mjs";
 
 const hasEnded = run => isStopped(run) || !["running", "queued"].includes(run.status);
-const sentence = text => text.replace(/[^.!?…]$/, "$&.");
 function State({ run, failure, now }) {
   const why = failure ?? run.why, said = why ? ` ${sentence(cap(inWords(why)))}` : "", [, tone] = agentNote(run) ?? [], since = <Timed>{now => age(run, Date.parse(now))}</Timed>, does = agentDoes(run.role);
   const [state, note] = run.status === "queued" ? [`It waits for a free place, ${ordinal(run.place ?? 0)} in the queue.`]
     : isStopped(run) ? [`It stopped, and left no report.${said}`]
     : run.status === "running" ? [<>At work for {since}.</>, said]
     : run.status === "failed" ? [`It stopped at ${clock(run.ended, now)}, after ${age(run)}.${said || " It left no reason."}`]
-    : [`${run.status === "done" ? "Done" : cap(runWord(run.status).text)} at ${clock(run.ended, now)}, after ${age(run)}.`];
+    : [`${run.status === "done" ? "Done" : run.status === "question" ? "It ended with a question" : cap(runWord(run.status).text)} at ${clock(run.ended, now)}, after ${age(run)}.`];
   return <p className={tone || "muted"}>{state}{does && <span className="muted"> {does}</span>}{note}</p>;
 }
 
@@ -31,13 +30,13 @@ function Late({ about, task, chief, now }) {
   const files = [run.brief && ["brief", "What it was asked, in full"], run.report && ["report", "Its report, in full"], design && [DESIGN, "Its design"]].filter(Boolean);
   return <>
     {(goal || unread) && <Section label="What it was asked to do">{goal ? <Text text={goal} /> : <p className="muted">{`The board cannot read what it was asked. ${unread}`}</p>}</Section>}
-    {result ? <Section label="Its result"><Text text={result} />{status && <p className="muted">It reported: {inWords(status)}</p>}</Section> : reportUnread ? <Section label="Its result"><p className="muted">The board cannot read its report. {reportUnread}</p></Section> : ended && !run.report && !isStopped(run) && <Section label="Its result"><p className="muted">It ended with no report in the logbook.</p></Section>}
-    <Section label="Files">{files.length > 0 && <ul>{files.map(([thing, name]) => <FileLine key={thing} href={taskLink(task.key, thing === DESIGN ? DESIGN : `${thing}/${run.id}`)}>{name}</FileLine>)}</ul>}{!ended && <p className="muted">Its report comes here when it ends.</p>}{ended && !files.length && <p className="muted">The logbook keeps no file of this agent.</p>}</Section>
+    {reportUnread ? <Section label="Its result"><p className="muted">The board cannot read its report. {reportUnread}</p></Section> : run.report ? <Section label="Its result">{!run.report.sentence && <p>It {inWords(run.report.says)}.</p>}{result && <Text text={result} />}{status && <p className="muted">It reported: {inWords(status)}</p>}</Section> : ended && !isStopped(run) && <Section label="Its result"><p className="muted">It left no report.</p></Section>}
+    {(files.length > 0 || !ended) && <Section label="Files">{files.length > 0 && <ul>{files.map(([thing, name]) => <FileLine key={thing} href={taskLink(task.key, thing === DESIGN ? DESIGN : `${thing}/${run.id}`)}>{name}</FileLine>)}</ul>}{!ended && <p className="muted">Its report comes here when it ends.</p>}</Section>}
     <div className="folds">
       <details><summary>Cost</summary><dl className="kv"><div><dt>Agent time</dt><dd>{run.status === "queued" ? "not started" : <Timed>{now => span((run.ended ? Date.parse(run.ended) : Date.parse(now)) - Date.parse(run.started))}</Timed>}</dd></div><div><dt>Tokens</dt><dd>{runTokens(run) ?? "counted when it ends"}</dd></div></dl></details>
       {log.length > 0 && <details><summary>History</summary><History log={log} now={now} /></details>}
     </div>
-    <p className="lab side-facts">{[`Agent ${run.id}`, run.model, chief ? chiefName(chief) : run.chief].filter(Boolean).map((part, i, all) => <span key={part}>{controlsShown(part)}{i < all.length - 1 && " · "}</span>)}</p>
+    <p className="lab side-facts">{[`Agent ${run.id}`, run.model, chief ? chiefName(chief) : run.chief].filter(Boolean).map((part, i, all) => <span key={part}>{part}{i < all.length - 1 && " · "}</span>)}</p>
   </>;
 }
 

@@ -1,26 +1,29 @@
-import { headingId, pageFile, pageTaskFolder, pageType } from "../core/index.mjs";
-import { listPages } from "./pages.mjs";
-import { designsOf, pageBlockFile } from "./reader.mjs";
+import { LONG_WIDTH, agentWord, designName, fileKind, frameLines, headingId, pageFile, pageTaskFolder, pageType } from "../core/index.mjs";
+import { listPages, pageTitle } from "./pages.mjs";
+import { designsOf, pageBlockFile, runFiles } from "./reader.mjs";
 
 export const MAX = 8;
 const RUN = /^R[1-9]\d*$/, TASK = /^T[1-9]\d*$/;
 const ASKERS = ["designer", "pe", "investigate"];
-const PICTURE = /\.(?:png|jpe?g|gif|webp|svg)$/i;
 const time = at => Date.parse(at) || 0;
-const kindOf = file => /\.md$/.test(file) ? "page" : /\.html$/.test(file) ? "prototype" : PICTURE.test(file) ? "picture" : "file";
 
-const arenaTitle = designs => {
-  const count = designs.filter(design => design.name !== designs.find(({ label }) => label === "Final")?.name).length;
-  return `Arena · ${count} ${count === 1 ? "candidate" : "candidates"}${count < designs.length ? " and the final" : ""}`;
+const SHAPE = {
+  __proto__: null,
+  section: block => ({ ...block, body: shownBlocks(block.body) }),
+  picture: block => block.frame === undefined ? block : { ...block, lines: frameLines(block.frame, LONG_WIDTH).lines },
+  toggle: ({ after, today }) => ({ t: "section", label: "After and today", body: [after, today].flatMap((side, i) => side.map(item => ({ t: "picture", title: `${i ? "Today" : "After"}: ${item.title}`, lines: item.lines }))) }),
+  changes: ({ rows }) => ({ t: "table", head: ["Place", "Today", "After", "Why"], rows: rows.map(({ where, today, after, why }) => [where, today, after, why]) }),
 };
+const LISTS = { __proto__: null, section: ["body"], table: ["head", "rows"], list: ["items"], steps: ["items"], code: ["lines"], picture: ["lines"] };
+const fits = block => (LISTS[block.t] ?? []).every(name => Array.isArray(block[name])) && (block.t !== "table" || block.rows.every(Array.isArray));
+export const shownBlocks = blocks => (Array.isArray(blocks) ? blocks : []).map(block => { const shown = SHAPE[block?.t]?.(block) ?? block; return shown?.t && fits(shown) ? shown : { t: "unknown" }; });
 
 function fileItem(owner, logbook, file, extra) {
-  if (!pageType(file)) return null;
-  const folder = pageTaskFolder(logbook, owner.id), gone = !folder || !pageFile(folder, file);
-  return { task: owner.id, file, kind: kindOf(file), title: file.split("/").at(-1), ...extra, ...(gone && { gone: true }) };
+  const folder = pageType(file) && pageTaskFolder(logbook, owner.id);
+  return folder && pageFile(folder, file) ? { task: owner.id, file, kind: fileKind(file), ...extra } : null;
 }
 
-export function gateMaterial({ model, task, gate, message }) {
+export function gateMaterial({ model, dir, task, gate, message }) {
   const logbook = task.project.slice(task.project.indexOf("/") + 1), items = [], seen = new Set();
   const add = item => {
     const id = item && `${item.task}/${item.file ?? item.kind}`;
@@ -33,22 +36,18 @@ export function gateMaterial({ model, task, gate, message }) {
     if (!block.file || !pageType(block.file)) continue;
     const owner = TASK.test(id) && model.tasks.find(item => item.project === task.project && item.id === id);
     const answer = typeof block.answer === "string" ? block.answer : undefined, part = typeof block.part === "string" && /\.md$/.test(block.file) ? block.part : undefined;
-    const title = typeof block.title === "string" && block.title.trim() ? block.title.trim() : block.file;
-    add(owner ? { ...fileItem(owner, logbook, block.file, { group: "named", answer, ...(part && { at: headingId(part) }) }), title }
-      : { task: id, file: block.file, group: "named", kind: "page", unknown: true, title });
+    add(owner && fileItem(owner, logbook, block.file, { answer, ...(part && { at: headingId(part) }), ...(typeof block.title === "string" && block.title.trim() && { title: block.title.trim() }) }));
   }
   const folder = pageTaskFolder(logbook, task.id), designs = designsOf(folder), versions = designs.filter(version => !version.arena);
   if (designs.length) {
     const [newest] = versions.length ? versions.filter(version => version.newest) : designs;
-    add({ task: task.id, group: "task", kind: "design", title: versions.length ? `Design · ${versions.length} ${versions.length === 1 ? "version" : "versions"}` : arenaTitle(designs) });
-    if (newest.prototype) add({ ...fileItem(task, logbook, newest.prototype, { group: "task" }), title: `${newest.label} prototype` });
+    add({ task: task.id, kind: "design", title: designName(versions.length, designs.length) });
+    if (newest.prototype) add(fileItem(task, logbook, newest.prototype, { title: "The prototype" }));
   }
   const pages = folder ? listPages(folder).pages.filter(page => /\.md$/.test(page.name) && !page.name.startsWith("designs/")) : [];
-  for (const page of pages.sort((a, b) => b.at - a.at || a.name.localeCompare(b.name))) add(fileItem(task, logbook, page.name, { group: "task" }));
+  for (const page of pages.sort((a, b) => b.at - a.at || a.name.localeCompare(b.name))) add(fileItem(task, logbook, page.name));
   const run = gate.run ? RUN.test(gate.run) && task.runs.find(run => run.id === gate.run) : [...task.runs].filter(item => ASKERS.includes(item.role) && RUN.test(item.id)).sort((a, b) => time(b.started) - time(a.started))[0];
-  if (run) for (const kind of ["report", "brief"]) {
-    add({ task: task.id, file: `${kind}/${run.id}`, group: "run", kind, title: `${kind === "report" ? "Report" : "Brief"} of ${run.id}` });
-  }
-  const shown = item => !item.gone && !item.unknown, asking = items.filter(item => item.group === "run"), present = items.filter(item => item.group !== "run" && shown(item)), kept = new Set(present.slice(0, MAX - asking.length));
-  return { items: [...items.filter(item => item.group !== "run" && (kept.has(item) || !shown(item))), ...asking], more: present.length - kept.size };
+  if (run && runFiles(dir, folder, task, run).report) add({ task: task.id, file: `report/${run.id}`, kind: "report", title: `What the ${agentWord(run.role)} found` });
+  const asking = items.filter(item => item.kind === "report"), others = items.filter(item => item.kind !== "report"), kept = others.slice(0, MAX - asking.length).map(item => ({ ...item, title: item.title ?? pageTitle(pageTaskFolder(logbook, item.task), item.file) }));
+  return { items: [...kept, ...asking], more: others.length - kept.length };
 }

@@ -79,7 +79,7 @@ The word at the top right says how fresh the page is: "live", "from 14:05, updat
 
 ### Now
 
-- **Needs you:** the oldest question, with its answers in a paired browser, the chief's pick first. A question that you cannot answer here says where to do it. Each other question is one row below it.
+- **Needs you:** the oldest question, with its answers in a paired browser, the chief's pick first. A question that you cannot answer here says where to do it. Each other question is one row below it, and a click on it shows the full text.
 - **After your answer,** the next question takes its place. A gray line keeps Undo until the chief takes the answer.
 - **A problem,** for example a [chief that stopped](#needs-you), has its own card. The card says where to paste the request, "Copy the request" copies it and then shows the copied text, and a link opens the tasks. "Nothing moves" shows when no agent works on your started tasks, with a request to copy for the chief.
 - **Since you looked:** the tasks done, the new questions and the stopped projects after your last look in this browser. Each count is a link to them, and a chief with no sign of life for 8 hours counts as stopped. The newest three tasks stand below, with the first line of the text for users of each pull request, and a green dot on each new one.
@@ -97,7 +97,7 @@ The word at the top right says how fresh the page is: "live", "from 14:05, updat
 On Now, when nothing needs you, or in the menu, choose **Tell me when a question comes**. The browser asks you once to allow it. From then on, it shows a notification with the project and the question, and a click opens that question.
 
 - It comes only while the board is open in a tab and no tab of the board is in view. With no open tab, nothing comes.
-- Each question comes once. Several questions in one minute come as one notification with a count.
+- Each question comes once, also a second merge question of the same task. Several questions in one minute come as one notification with a count.
 - The same place in the menu turns it off at once. When the browser blocks notifications, the menu says so. Allow them for the page in the settings of the browser.
 
 ### The time line of a task
@@ -146,8 +146,10 @@ The page shows one question in full, and the list of all that waits for you. The
 - **Each answer** says what it leads to and what it costs, with the chief's pick first. One click on "Choose" sends it, in a [paired browser](#act-from-the-board).
 - **After your answer,** the next question opens. The line "Sent" in the list has Undo until the chief takes the answer.
 - **A due time** shows in amber under the question and in the list, when the chief gave one. The answer that the chief takes without you stands beside it.
-- **To read first** has the pages that the question names, then the design and the pages of its task. A page opens over the question, with the answers under it.
-- **A design question** has the button "Open the design". "Approve with your words" opens a field for your words. The question stays while this field or a page is open, also when an earlier answer did not arrive: a line under the question says so.
+- **Why it asks** has the reasons and the facts of the chief. It stands under the question, above the answers.
+- **A question with more than one choice** has a table for each choice there, with what each answer leads to and the chief's pick. The panel of its task shows the same tables above the buttons.
+- **To read first** has the pages that the question names, then the design, the pages of its task and what the agent found. A page opens over the question, with the answers under it.
+- **A design question** names its version when the task has more than one design question open. The button "Open the design" shows it, and "Approve with your words" opens a field for your words. The question stays while this field or a page is open, also when an earlier answer did not arrive: a line under the question says so.
 - **A chief that stopped** is one problem, with its started tasks. Open a chat in the folder that the page names, and paste the text that "Copy the request" copies: that chat takes up the tasks. A question of this chief says that nothing starts until you open the chat, and a merge says to ask for it there.
 - **Another problem** says what happened, and gives a request to copy for the chief.
 
@@ -213,8 +215,6 @@ A task keeps its column when it waits for you. Its card turns amber, says "Needs
 
 In Up next, the priority comes first, then the tasks that others wait for. A long column shows its first cards. "Show 4 more, 2 with no agent" says what is below, and a card of the first three groups is never there.
 
-"Same file as Shared limits" is only a note: two open branches change one file, and the second one to merge may need one more step.
-
 **The list** shows each task in one line, by step, milestone, priority or chief. It also has the older tasks, and those that you stopped. The old copy of a task that [moved to a shared logbook](#a-shared-project-on-the-board) comes last.
 
 <img alt="The list of the page Work, with SAMPLE DATA: the groups Needs you, Ready to merge and more, with one line for each task: its name, its step, its pull request and what it waits for." src="../assets/board-work-list.png" width="100%">
@@ -243,7 +243,7 @@ The address keeps the view, so a reload, Back and a bookmark open it again.
 
 ### A task, a milestone or a release
 
-A click on a task opens it beside the page, so you keep your place. This is the panel.
+A click on a task opens it beside the page. This is the panel. The left edge of the page stays where it is, and the card that you opened stays in view.
 
 Esc, Back or a click on the cross closes it, and the focus goes back to the row that you opened. The arrows at its top go to the next task on the page.
 
@@ -256,11 +256,12 @@ It shows, in this order:
 - the question that waits for you, which you can [answer there](#act-from-the-board), or the problem with a request to copy for the chief;
 - the agents at work now. When none works, it gives a request to copy: "No agent works on task T13 "Map colours" in Sample shop. Go on with it, or tell me what stops it.";
 - for a done task, what changed for you;
-- its design and its newest files;
 - what it is for, with the criteria and which ones are checked;
+- its reports, one row each. The row says what the agent found, before you open it. "Its report is not clear" means that the board cannot read all of it, so open the report;
+- its design and its newest files;
 - its [agents over time](#the-agents-of-a-task-over-time), in one small picture;
-- what comes before and after it, and an open branch that changes the same file;
-- your earlier answers, the cost, and "All files and history", one click away.
+- what comes before and after it, and an open branch that changes the same file. This is only a note: the second one to merge may need one more step;
+- your earlier answers, the cost, and "All files and history", one click away. The history has one sentence for each event.
 
 The line at the top names the milestone and the release of the task. A click opens each one in the same place:
 
@@ -288,8 +289,9 @@ With the keyboard, Tab goes to the lines, the up and down arrow keys move betwee
 
 A file opens in the panel too: from a task, an agent, a question or the jump box. The button at the top left goes back to where you were, for example "‹ Sample shared limits". When you open it from the question that waits for it, the answers stand under it.
 
-- **A brief, a report or a Markdown page** opens as text, with its parts.
-- **A page in HTML, a prototype, a picture or a text file** opens as it is. A prototype has the name of its version, for example "Version 2 prototype".
+- **A report** starts with its result, then has each problem with its state now, for example "Repaired". The numbers of the pull request and the agent stand only in its last line.
+- **A brief or a Markdown page** opens as text, with its parts.
+- **A page in HTML, a prototype, a picture or a text file** opens as it is. A prototype has the name of its version, for example "Version 2 prototype". After a click inside a page in HTML or a prototype, the keys go to that page, so close it with the cross.
 - **A PDF** opens in its own tab.
 - **"Open in its own tab"** opens any file in full.
 

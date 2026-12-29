@@ -10,7 +10,7 @@ import { boardOverview, taskPanel } from "../packages/sage-core/board-overview.m
 import { renderTaskText } from "../packages/sage-core/board-render.mjs";
 import { readBoardSources } from "../packages/sage-core/board-reader.mjs";
 import { loadBoardApp } from "../packages/sage-board/server.mjs";
-import { budgetOf } from "../packages/sage-board/reader.mjs";
+import { briefAbout, budgetOf } from "../packages/sage-board/reader.mjs";
 import { ABOUT, appTables, writeTasksLogbook } from "./fixtures/board-app.mjs";
 import { quietBoard } from "./fixtures/quiet-board.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
@@ -57,7 +57,7 @@ test("T1061: the stream lists every task with its priority, kind, chief tag and 
 test("T1061: the panel gives the clean-cycle count, the log, the decisions and the artifacts", t => {
   const panel = taskPanel(modelOf(world(t).sources), KEY("T3"));
   assert.deepEqual(panel.cycles, { required: 1, clean: 0, reviews: true });
-  assert.deepEqual(panel.log.map(event => event.text), ["Tester started", "review-clean · cycle 1 on bbbbbbb", "Code reviewer ended: done", "checks-pass · cycle 1 on bbbbbbb", "Code reviewer started", "Builder ended: done", "Builder started", "state reviewing · the PR is open", "task added · framed"], "newest first");
+  assert.deepEqual(panel.log.map(event => event.text), ["The tester started.", "The code review passed.", "The code reviewer finished.", "The automatic checks passed.", "The code reviewer started.", "The builder finished.", "The builder started.", "Its review started.", "The task was added."], "newest first");
   assert.deepEqual(panel.decisions, [{ id: "G6", question: "Keep one limit for both providers?", answer: "A: yes", pending: null, recommendation: "A: yes", waits: false, at: "2026-11-13T04:00:00.000Z" }]);
   assert.deepEqual(panel.artifacts.map(item => [item.label, item.run, item.url]), [["Limits design note", "R7", "https://github.com/sample-owner/sample-app/pull/12"]]);
   assert.equal(panel.prUrl, "https://github.com/sample-owner/sample-app/pull/12", "from the PR observation's repository");
@@ -83,7 +83,7 @@ test("T1061: /app/task/<key> sends one task's panel with its pages, and nothing 
   const panel = await response.json();
   assert.equal(panel.id, "T3");
   assert.deepEqual(panel.files.pages.map(page => page.name), ["limits-design.html", "notes.md"]);
-  assert.deepEqual(panel.runs.map(run => [run.id, run.report]), [["R5", true], ["R6", false], ["R7", false]], "R7's kept report names T2, so it is left out");
+  assert.deepEqual(panel.runs.map(run => [run.id, run.report]), [["R5", { says: "says that all is well, but its report is not clear", good: false }], ["R6", null], ["R7", null]], "R5's report has no FINDINGS, so it never reads as clean; R7's kept report names T2, so it is left out");
   const other = await (await fetch(`${base}/app/task/${b64(KEY("T40"))}`)).json();
   assert.deepEqual([other.files.pages, other.files.designs, other.files.recorded], [null, [], []], "T40 has no pages folder and no files");
 });
@@ -139,12 +139,12 @@ test("T1061 (F-T1061-29): a throw while the task route builds its answer is a 50
   assert.equal((await next.json()).id, "T3");
 });
 
-test("T1062 F-T1062-5, F-T1062-6: a queued run shows once in the task's log, as queued with its place", t => {
+test("T1062 F-T1062-5, F-T1062-6: a queued run shows once in the task's log, as an agent that waits", t => {
   const { sources } = world(t, { agents: true });
   const model = modelOf(sources), panel = taskPanel(model, KEY("T41"));
-  assert.deepEqual(panel.log.filter(event => event.who === "R33").map(event => [event.at, event.text]), [[new Date(Date.parse(NOW) - 2 * 60_000).toISOString(), "Builder queued for an agent slot, place 3"]],
+  assert.deepEqual(panel.log.filter(event => event.who === "R33").map(event => [event.at, event.text]), [[new Date(Date.parse(NOW) - 2 * 60_000).toISOString(), "The builder waits for a free place."]],
     "one line, when it was queued: no 'started' and no 'ended' for a run that has not started");
-  assert.deepEqual(taskPanel(model, KEY("T2")).log.filter(event => event.who === "R24").map(event => event.text), ["Tester queued for an agent slot, place 1"]);
+  assert.deepEqual(taskPanel(model, KEY("T2")).log.filter(event => event.who === "R24").map(event => event.text), ["The tester waits for a free place."]);
 });
 
 test("T1062, T1515, T1645: the stream's agents are the running and queued runs, and the failed runs that need a look; no ended run travels", t => {
@@ -195,8 +195,8 @@ test("T1062 F-T1062-11, F-T1062-14: a failed run shows its reason, and a lapsed 
   const model = modelOf(sources), run = boardOverview(model).agents[0].runs.find(item => item.id === "R38");
   assert.deepEqual([run.look, run.why], [true, "no agent started within 10 minutes of its admission"]);
   const log = taskPanel(model, KEY("T40")).log;
-  assert.deepEqual(log.filter(event => event.who === "R38").map(event => event.text), ["Tester ended: stopped · failed", "Tester admitted from the queue, but its agent did not start"]);
-  assert.deepEqual(log.filter(event => event.who === "R39").map(event => event.text), ["Code reviewer ended: done", "Code reviewer started after its place in the queue"]);
+  assert.deepEqual(log.filter(event => event.who === "R38").map(event => event.text), ["The tester stopped before the end.", "The tester got a place, but it did not start."]);
+  assert.deepEqual(log.filter(event => event.who === "R39").map(event => event.text), ["The code reviewer finished.", "The code reviewer started."]);
 });
 
 const claudeSource = (tables, more = []) => ({ id: "claude", label: "claude", provider: null, config: {}, diagnostics: [], hooks: { present: false, slots: [], helpers: [], problem: null },
@@ -230,23 +230,26 @@ test("T1080 (F-T1080-10, F-T1080-18): an agent shows the result of a kept report
   writeFileSync(join(w.logbook, "kept", "R6.json"), JSON.stringify({ task: "T3", run: "R6", role: "qa", sha: "", text, at: NOW }));
   assert.ok(readFileSync(join(w.logbook, "kept", "R6.json")).length > 1 << 20, "its JSON file is over 1 MiB");
   const about = await (await fetch(`${await serve(t, w.sources)}/app/run/${b64(KEY("T3"))}/R6`)).json();
-  assert.deepEqual([about.status, about.result], ["done", "CLEAN. A long report."]);
+  assert.deepEqual([about.status, about.result], [null, "A long report."]);
 });
 
 test("T1083: /app/task/<key> gives the task panel its parts: your request, the brief's goal, criteria and budget, and the cost", async t => {
   const w = world(t, { agents: true, about: true }), base = await serve(t, w.sources);
   const page = await (await fetch(`${base}/app/task/${b64(KEY("T2"))}`)).json();
   assert.equal(page.request, ABOUT.request);
-  assert.deepEqual([page.brief.state, page.brief.run, page.brief.goal], ["kept", "R20", ABOUT.goal], "the goal comes from the lead's brief");
+  assert.equal(page.brief.goal, ABOUT.goal, "the goal comes from the lead's brief");
   assert.deepEqual(page.brief.criteria, [{ text: ABOUT.criteria[0], by: "R45" }, { text: ABOUT.criteria[1], by: null }, { text: ABOUT.criteria[2], by: null }], "a line is met only when a passing QA or review report names it");
   assert.deepEqual([page.brief.budget.ms, page.brief.budget.tokens], [2 * 3_600_000, 1_500_000], "About 2 hours of agent time and 1.5 M tokens");
   assert.equal(page.cost.runs, page.runs.length);
   assert.equal(page.cost.peak, Math.max(...page.runs.map(run => run.peak ?? 0)), "an old row's count is its peak context, and the task shows the largest");
   const other = await (await fetch(`${base}/app/task/${b64(KEY("T40"))}`)).json();
-  assert.deepEqual([other.request, other.brief.state, other.brief.run], [null, "missing", "R25"], "no request; the lead R25's brief is not kept");
-  assert.match(other.brief.why, /^The logbook keeps no brief of R25/);
-  const none = await (await fetch(`${base}/app/task/${b64(KEY("T4"))}`)).json();
-  assert.deepEqual([none.brief.state, none.brief.why, none.cost.runs], ["none", "No agent has run on this task yet, so there is no brief.", 0]);
+  assert.deepEqual([other.request, other.brief], [null, {}], "F-T1678-8, -18, -34, -37: no request and no kept brief, so the panel has no text about the logbook");
+});
+
+test("F-T1678-33: the cost of a task names a budget only when one lead had the task, because the budget is of one lead", t => {
+  const w = world(t, { agents: true, about: true }), lead = { id: "R20", role: "lead", started: NOW }, budget = runs => briefAbout(w.logbook, { id: "T2" }, runs).budget;
+  assert.equal(budget([lead]).tokens, 1_500_000);
+  assert.equal(budget([{ ...lead, id: "R19", started: "2026-01-01T00:00:00.000Z" }, lead]), null);
 });
 
 test("T1083: a failing or unnamed report meets no line, and a brief that the board cannot read says so", async t => {
@@ -255,9 +258,7 @@ test("T1083: a failing or unnamed report meets no line, and a brief that the boa
   const base = await serve(t, w.sources), read = async () => (await (await fetch(`${base}/app/task/${b64(KEY("T2"))}`)).json()).brief;
   assert.deepEqual((await read()).criteria.map(line => line.by), [null, null, null], "a FAIL report names the line, but meets nothing");
   rmSync(join(w.logbook, "briefs", "R20.md")); mkdirSync(join(w.logbook, "briefs", "R20.md"));
-  const brief = await read();
-  assert.deepEqual([brief.state, brief.run], ["unread", "R20"]);
-  assert.match(brief.why, /^The board cannot read the brief of R20 now\. It is a folder, not a file\./);
+  assert.deepEqual(await read(), { why: "The board cannot read the goal of this task now. It is a folder, not a file." });
 });
 
 test("T1083 (F-T1083-2): a passing report meets a line only in its RESULT or EVIDENCE, never under NOT VERIFIED or QUESTIONS", async t => {

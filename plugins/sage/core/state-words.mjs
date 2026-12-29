@@ -23,19 +23,21 @@ const ENDS = { __proto__: null, merged: "done", concluded: "done", abandoned: "s
 const OPEN = Object.keys(PHRASE).filter(state => !ENDS[state]);
 const AGENT = {
   __proto__: null,
-  lead: ["lead", "runs the task and its checks"],
-  designer: ["designer", "draws the first screens"],
-  pe: ["engineering checker", "checks the plan before anyone builds it"],
-  "arena-judge": ["judge", "compares the versions and picks the best"],
-  implementer: ["builder", "writes the change and its tests"],
-  investigate: ["researcher", "looks for the cause"],
-  "code-reviewer": ["code reviewer", "reads the change for mistakes"],
-  "security-reviewer": ["security reviewer", "looks for ways to misuse the change"],
-  "ux-reviewer": ["screen reviewer", "compares the screens with the design"],
-  qa: ["tester", "uses the app as a person would"],
-  "evidence-review": ["report checker", "checks that a report proves what it says"],
+  lead: ["lead", "runs the task and its checks", "The lead's report"],
+  designer: ["designer", "draws the first screens", "Design"],
+  pe: ["engineering checker", "checks the plan before anyone builds it", "Check of the plan"],
+  "arena-judge": ["judge", "compares the versions and picks the best", "Comparison"],
+  implementer: ["builder", "writes the change and its tests", "Build"],
+  investigate: ["researcher", "looks for the cause", "Research"],
+  "code-reviewer": ["code reviewer", "reads the change for mistakes", "Code review"],
+  "security-reviewer": ["security reviewer", "looks for ways to misuse the change", "Security review"],
+  "ux-reviewer": ["screen reviewer", "compares the screens with the design", "Screen review"],
+  qa: ["tester", "uses the app as a person would", "Test"],
+  "evidence-review": ["report checker", "checks that a report proves what it says", "Check of the report"],
 };
-export const agentWord = role => AGENT[role]?.[0] ?? role;
+export const agentWord = role => AGENT[role]?.[0] ?? controlsShown(role);
+export const designName = (versions, all) => versions === 1 || all === 1 ? "The design" : versions ? `The design, ${versions} versions` : `${all} designs to compare`;
+export const reportName = role => AGENT[role]?.[2] ?? `Report of the ${agentWord(role)}`;
 export const agentDoes = role => AGENT[role] ? `It ${AGENT[role][1]}.` : null;
 export const cap = text => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 const MARKED = /((?<!\/)\*{2,3}|`+|(?<![\p{L}\p{N}])__(?!\w+__)|(?<![\p{L}\p{N}*/])\*(?=[\p{L}\p{N}\p{Pi}"'(`_])|(?<![\p{L}\p{N}_])_(?!_))(?=\S)(.*?\S)(?!(?<=\/)\*)\1(?![\p{L}\p{N}])/gu, LONG_LINE = 2000;
@@ -63,7 +65,7 @@ export function taskWord(card) {
   return { word: state === "framed" ? "not started" : "in progress", reason: problems[0]?.text ?? `${cap(phraseOf(card))}.` };
 }
 
-const sentence = text => text.replace(/[^.?!]$/, "$&.");
+export const sentence = text => text.replace(/[^.?!…]$/, "$&.");
 const IN_CHAT = "Answer in the chief's chat.";
 const lostRow = (project, need) => `In ${project}: ${sentence(need.question)} Repair the logbook, then tell me what you changed.`;
 const repairRequest = project => `The board cannot read the logbook of ${project}. Repair the logbook, then tell me what you changed.`;
@@ -135,7 +137,7 @@ export const PRIORITIES = ["P0", "P1", "P2", "P3"];
 export const WORDS = ["not started", "waiting", "needs you", "in progress", "done", "stopped"];
 export const LOOK_AT_IT = "Look at it", STOPPED_NO_REPORT = "Stopped without a report", ACTIVITY_UNKNOWN = "activity unknown";
 export const FLAGS = ["failed", "blocked", LOOK_AT_IT, STOPPED_NO_REPORT];
-export const UNKNOWN = "unknown", MILESTONE_UNKNOWN = "Milestone unknown", CANNOT_TELL = "The board cannot tell.";
+export const UNKNOWN = "unknown", CANNOT_TELL = "The board cannot tell.";
 export const MARKS = { __proto__: null, "not started": "○", waiting: "⧗", "needs you": "?", "in progress": "▶", done: "✓", stopped: "■", problem: "!", unknown: "◌", milestone: "◫", release: "◎", "cannot start": "⊘" };
 export const KINDS = { design: ["◇", "Design"], ui: ["▢", "UI"], orchestration: ["⋈", "Orchestration"], optimization: ["↗", "Optimization"], "bug-fix": ["✱", "Bug fix"], logbook: ["≡", "Logbook"], docs: ["¶", "Docs"], security: ["▲", "Security"], providers: ["⊞", "Providers"], checks: ["⊨", "Checks"], eval: ["⌖", "Eval"] };
 
@@ -146,6 +148,10 @@ const joined = (c, before, after) => JOINS.test(before.slice(-1)) && JOINS.test(
   || c === "\u200d" && PICTURE.test(before) && /^\p{Extended_Pictographic}/u.test(after);
 export const markKept = (c, before, after) => /[\u200c\u200d]/.test(c) ? joined(c, before, after)
   : /[\u{fe00}-\u{fe0f}\u{e0100}-\u{e01ef}]/u.test(c) && (/[\p{Extended_Pictographic}\p{Ideographic}]$/u.test(before) || /[#*0-9]$/.test(before) && after[0] === "\u20e3");
+const hex = c => c.codePointAt(0).toString(16).padStart(4, "0");
+export const controlsShown = (text, keepLines = false) => String(text ?? "").replace(/\u{1f3f4}[\u{e0030}-\u{e0039}\u{e0061}-\u{e007a}]{2,6}\u{e007f}|[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu, (c, at, all) =>
+  c.length > 2 || keepLines && "\n\r\t".includes(c) || markKept(c, all.slice(Math.max(0, at - 40), at), all.slice(at + c.length, at + c.length + 2)) ? c
+  : ({ "\n": "\\n", "\r": "\\r", "\t": "\\t" })[c] ?? (c.length > 1 ? `\\u{${hex(c)}}` : `\\u${hex(c)}`));
 export const headingId = text => `h-${String(text).toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "part"}`;
 export const SCRIPT_PAGE_NOTE = "This page runs its own scripts in a sandbox. They cannot read the board, your files or other pages, but they can send the text of this page to another site.";
 export const OBJECTS = {
@@ -256,7 +262,7 @@ export const START_PHRASE = "sage mode";
 const verb = (count, one, many) => count === 1 ? one : many;
 export const isDesign = need => need.design || need.kind === "design";
 export function questionText(need, task) {
-  return !task ? need.question : isDesign(need) ? `Approve the design of ${task}?` : needRow(need).say?.(task, need) ?? need.question;
+  return !task ? need.question : isDesign(need) ? `Approve the design of ${task}${need.version ? `, ${need.version.charAt(0).toLowerCase()}${need.version.slice(1)}` : ""}?` : needRow(need).say?.(task, need) ?? need.question;
 }
 const askOf = ({ need, name, task }) => {
   const text = questionText(need, task);
@@ -289,7 +295,7 @@ const PROBLEM = {
   source: () => ({ say: "The board cannot say what needs you." }),
   board: ({ read }) => ({ say: `The board cannot say ${read ? "for sure " : ""}what needs you.` }),
   chief: chiefProblem,
-  task: ({ name, task }) => ({ project: name, say: `${task.name} cannot go on.`, more: `${cap(task.says)}.`, copy: `Look at task ${task.id} "${task.name}" in ${name}. The board says: ${task.says}. Repair it, or tell me what stops it.` }),
+  task: ({ name, task }) => ({ project: name, say: `${task.name} cannot go on.`, more: `${cap(task.says)}.`, copy: `Look at task ${task.id} "${task.name}" in ${name}. The board says: ${task.says}. Repair it, or tell me what stops it.`, next: "Paste the request in the chief's chat." }),
   need: ({ name, need, task, text }) => {
     const { say, more, request } = needRow(need);
     return { project: name, say: say?.(task) ?? sentence(need.question), more: more ?? text, copy: request?.(name, need) };
@@ -375,3 +381,33 @@ export function guideRequest(act, guide, use, day) {
   return act === "remove" ? `Remove ${what} from sage. ${known} Before you remove it, find each text that names it. Show me what changes before you merge.`
     : `Update ${what} of sage.${use.counted && unusedIn([guide]).length ? ` ${known} Find out why, then propose the new text, or who gets it.` : `\nWhat I want to change: …\nIf I name no change, propose a clearer text. ${known}`} Show me the old and the new text side by side before you merge.`;
 }
+
+const ENDED_AS = { __proto__: null, merged: "The change was merged.", concluded: "The task ended with its report.", abandoned: "The task was stopped for good.", designing: "Its design started.", building: "Its build started.", reviewing: "Its review started.", verifying: "Its last checks started.", held: "The chief put it on hold." };
+const problems = did => [`A problem was ${did}.`, count => `${count} problems were ${did}.`];
+const DECIDED = [
+  [/^task added$/, () => "The task was added."],
+  [/^F-\S+ closed$/, () => problems("repaired")],
+  [/^F-\S+ dismiss/, () => problems("set aside")],
+  [/^F-\S+ (?:fix$|opened again|brief → fix|not confirmed)/, () => problems("sent to repair")],
+  [/^F-\S+ moved to (T\d+)/, ([, id], nameOf) => problems(`moved to ${nameOf(id)}`)],
+  [/^PR \S+ → ([1-9]\d*)$/, ([, number]) => `${prName(number)} was opened.`],
+  [/^(?:state|walked .*→) (\w+)$/, ([, state]) => ENDED_AS[state]],
+  [/^held → \w+:/, () => "It went on after your answer."],
+  [/^waits .+ → (T[\dT,]+)$/, ([, ids], nameOf) => `It waits for ${andOf(ids.split(",").map(nameOf))}.`],
+  [/^(?:T\d+ (?:claimed|taken) by|pick-up from)/, () => "A chief took it up."],
+  [/^T\d+ (?:unclaimed|offered)/, () => "Its chief offered it to another chief."],
+  [/^round \d+ given/, () => "The chief gave it one more repair round."],
+  [/^added ([a-z-]+)$/, ([, step]) => `The chief added a step: ${[step, `${step}er`].map(role => AGENT[role]?.[2]).find(Boolean) ?? step}.`],
+  [/^name (.+) → (.+)$/, ([, , name]) => `The chief gave it the name “${name}”.`],
+  [/^(?!Autopilot merge)[A-Z](?!-)(?!-?\d)\S*(?: \S+){4}/, ([, ], nameOf, text) => `The chief decided: ${text.length > 200 ? `${text.slice(0, 200).replace(/\s+\S*$/, "")}…` : text}`],
+];
+export function decisionWords({ decision, why }, nameOf) {
+  const text = String(decision ?? "").trim(), answer = /^(?:the user's|owner'?s?) (?:own words|answer$)/.test(why ?? "") && / → (.+)$/s.exec(text)?.[1];
+  if (answer) return `You answered “${answer.split(" → ").at(-1)}”.`;
+  for (const [form, say] of DECIDED) { const found = form.exec(text); if (found) return say(found, nameOf, text) ?? null; }
+  return null;
+}
+const CHECKED = { __proto__: null, "review-clean": "The code review passed.", "security-clean": "The security review passed.", "ux-clean": "The screen review passed.", "evidence-clean": "The check of the report passed.", "qa-pass": "The test passed.", "qa-fail": "The test did not pass.", "checks-pass": "The automatic checks passed.", "checks-fail": "The automatic checks failed.", "lint-pass": "The quick checks passed.", findings: "A review found problems." };
+export const checkWords = kind => CHECKED[kind] ?? null;
+const RUN_END = { __proto__: null, failed: "stopped before the end", blocked: "could not go on", question: "ended with a question" };
+export const runEnd = status => RUN_END[status] ?? "finished";

@@ -428,7 +428,7 @@ const M2 = `${WORK}?open=${q(`m.${key("M2")}`)}`, STUCK = /Milestone 2: Sharing 
 test("F-T1644-34: a milestone's panel shows its problem, also when you open it from Now, and in an archived project", async t => {
   const page = await open(t, await board(t, "each", { edit: logbooks => { editTable(join(logbooks, SHOP), "gates", rows => rows.filter(row => row.id !== "G5")); stuck(logbooks); } }), { hash: "#now" });
   await page.locator("[data-part=problems]", { hasText: "Milestone 2: Sharing is stuck." }).getByRole("link", { name: "See what to do" }).click();
-  await page.getByRole("link", { name: "The milestone: Sharing" }).click();
+  await page.locator("#ask .nh").getByRole("link", { name: "Sharing" }).click();
   await shows(page, "Sharing");
   assert.match(await visible(panel(page).locator(".askbox.bad")), STUCK);
   const put = await open(t, await board(t, "each", { edit: logbooks => { stuck(logbooks); archive(logbooks); } }), { hash: M2 });

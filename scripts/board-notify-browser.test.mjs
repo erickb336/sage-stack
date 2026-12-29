@@ -91,3 +91,26 @@ test("T1677: a refused permission is said on Now and in the menu, with how to ch
   await minute(first);
   assert.deepEqual(await notices(first), []);
 });
+
+test("F-T1678-43: a second merge question of the same task gives a notification again, and the first one stays one", async t => {
+  const { f, first } = await tabs(t, "granted"), count = number => first.locator(".nav [data-bar=needs] .ct", { hasText: number });
+  const edit = (table, change) => editTable(join(f.logbooks, SHOP), table, change), checked = minutes => ({ task: "T2", pr: "21", sha: "ab".repeat(20), kind: "checks-pass", cycle: "1", run: "", at: new Date(f.now - minutes * 60_000).toISOString() });
+  await first.getByRole("button", { name: TELL }).click();
+  await view(first, false);
+  edit("runs", rows => rows.filter(run => run.task !== "T2"));
+  edit("ledger", rows => [...rows, checked(9)]);
+  edit("tasks", rows => rows.map(task => task.id === "T2" ? { ...task, state: "verified" } : task));
+  await count("1").waitFor();
+  await minute(first); await minute(first);
+  assert.equal((await notices(first)).length, 1);
+  edit("tasks", rows => rows.map(task => task.id === "T2" ? { ...task, state: "building" } : task));
+  await count("1").waitFor({ state: "detached" });
+  await minute(first);
+  edit("ledger", rows => [...rows, checked(1)]);
+  edit("tasks", rows => rows.map(task => task.id === "T2" ? { ...task, state: "verified" } : task));
+  await count("1").waitFor();
+  await minute(first);
+  const [once, again] = await notices(first);
+  assert.match(once[1], /^Merge PR 21, Checkout fix, into main\?/);
+  assert.deepEqual(again, once, "the second question is new");
+});

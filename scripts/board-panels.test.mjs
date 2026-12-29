@@ -1,6 +1,6 @@
 import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
-import fs, { mkdirSync, readFileSync, readdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, { linkSync, mkdirSync, readFileSync, readdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import test from "node:test";
@@ -13,6 +13,7 @@ import { boardFacts, find, placeOf } from "../packages/sage-core/board-page.mjs"
 import { agentDoes, plainWords } from "../packages/sage-core/state-words.mjs";
 import { writeTasksLogbook } from "./fixtures/board-app.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
+import { editTable } from "./fixtures/logbook-edit.mjs";
 import { NOW, releasesSource, releasesTables } from "./fixtures/board-releases.mjs";
 import { quietBoard } from "./fixtures/quiet-board.mjs";
 
@@ -29,7 +30,8 @@ async function serve(t, edit, { sample, ...options } = {}) {
   const { port } = await server.start();
   await server.ready();
   const get = async (path, options) => { const reply = await fetch(`http://127.0.0.1:${port}${path}`, options), body = await reply.text(); return { status: reply.status, body, data: reply.headers.get("content-type")?.includes("json") ? JSON.parse(body) : null }; };
-  return Object.assign(get, { server, book, pages: id => join(dir, "worktrees", "sample-app-abc123", "pages", id) });
+  const model = async () => { let text = ""; for await (const part of (await fetch(`http://127.0.0.1:${port}/app/events`)).body.pipeThrough(new TextDecoderStream())) { text += part; const [, data] = /\nevent: model\ndata: (.*)\n/.exec(text) ?? []; if (data) return JSON.parse(data); } };
+  return Object.assign(get, { server, book, model, pages: id => join(dir, "worktrees", "sample-app-abc123", "pages", id) });
 }
 const row = (book, table, cells) => readFileSync(join(book, `${table}.tsv`), "utf8").split("\n")[0].split("\t").map(column => cells[column] ?? "").join("\t");
 const encoded = key => Buffer.from(key).toString("base64url");
@@ -68,7 +70,7 @@ test("T1645: one address names each thing that a panel opens, over the page wher
 test("T1645: an agent's own read gives its task's goal, its result, its files and its history; a run or a task that is not there is a plain 404", async t => {
   const get = await serve(t), { status, data } = await get(runPath(T3, "R5"));
   assert.equal(status, 200);
-  assert.deepEqual([data.run.id, data.run.role, data.run.model, data.run.report], ["R5", "code-reviewer", "opus", true]);
+  assert.deepEqual([data.run.id, data.run.role, data.run.model, data.run.report], ["R5", "code-reviewer", "opus", { says: "found 2 problems", good: false }]);
   assert.match(data.result, /The limit change works and its tests pass\./);
   assert.equal((await get(runPath(T3, "R7"))).data.goal.length > 0, true, "the goal comes from the kept brief");
   assert.ok(data.log.length > 0 && data.log.every(event => event.at && event.text));
@@ -77,23 +79,26 @@ test("T1645: an agent's own read gives its task's goal, its result, its files an
   assert.equal((await get(runPath(T3, "R5"), { headers: { "sec-fetch-site": "cross-site" } })).status, 403);
 });
 
-for (const name of ["reports", "briefs", "kept", "gates"]) test(`T1631 finding 5, F-T1645-22: a ${name} folder that is a link shows nothing from outside the logbook`, async t => {
+for (const name of ["reports", "briefs", "kept", "gates"]) test(`T1631 finding 5, F-T1645-22, F-T1678-19: a ${name} folder that is a link, a file of it with a second name outside, and a logbook that becomes a link show nothing from outside the logbook`, async t => {
   const said = `STATUS done\nRESULT ${NOTE}\nGOAL ${NOTE}\n`, files = { reports: { "R5.md": said }, briefs: { "R7.md": `GOAL        ${NOTE}\n` }, kept: { "R5.json": JSON.stringify({ task: "T3", run: "R5", text: said }) }, gates: { "G4.json": JSON.stringify({ text: NOTE, message: { kind: "question", title: NOTE, blocks: [{ t: "p", text: NOTE }] } }) } }[name];
   const setUp = linked => ({ dir, book }) => {
     const outside = join(dir, "outside");
     if (name === "kept") renameSync(join(book, "reports"), join(dir, "no-reports"));
     mkdirSync(join(book, name), { recursive: true });
     for (const [file, text] of Object.entries(files)) writeFileSync(join(book, name, file), text);
-    if (linked) { renameSync(join(book, name), outside); symlinkSync(outside, join(book, name)); }
+    if (linked === "folder") { renameSync(join(book, name), outside); symlinkSync(outside, join(book, name)); }
+    if (linked === "file") { mkdirSync(outside); for (const file of Object.keys(files)) linkSync(join(book, name, file), join(outside, file)); }
   };
   const addresses = [runPath(T3, "R5"), runPath(T3, "R7"), ...["report/R5", "brief/R7"].map(page => `/read/${encoded(T3)}/${page}`), `/app/gate/${encoded(`${BOOK}/G4`)}`];
   const showing = async linked => {
-    const get = await serve(t, setUp(linked)), pages = await Promise.all(addresses.map(address => get(address)));
-    assert.ok(pages.every(({ status }) => status === 200));
+    const get = await serve(t, setUp(linked));
+    if (linked === "logbook") { renameSync(get.book, `${get.book}-outside`); symlinkSync(`${get.book}-outside`, get.book); }
+    const pages = await Promise.all(addresses.map(address => get(address)));
+    if (linked !== "logbook") assert.ok(pages.every(({ status }) => status === 200));
     return pages.filter(({ body }) => body.includes(NOTE)).length;
   };
   assert.ok(await showing(false) > 0, "the sample file shows when its folder is in the logbook");
-  assert.equal(await showing(true), 0);
+  for (const linked of ["folder", "file", "logbook"]) assert.equal(await showing(linked), 0, linked);
 });
 
 test("T1645: the jump box's read finds a file and an earlier agent by its words, and takes no other question", async t => {
@@ -148,7 +153,26 @@ test("F-T1645-38: the jump box finds a design one time, and it opens with its ve
   assert.deepEqual((await get("/app/find?q=index.html")).data, []);
 });
 
-test("F-T1645-19: a change of the logbook reads the texts of what you got again only when a text changed", async t => {
+test("F-T1678-21, F-T1678-26: What you got shows the new text, also after the next change of another task, when a text was changed in place in for-users or in the pages folder", async t => {
+  const get = await serve(t, ({ book }) => {
+    mkdirSync(join(book, "for-users"), { recursive: true });
+    editTable(book, "runs", rows => [...rows, { id: "R901", task: "T21", role: "lead", round: "0", status: "done", started: NOW, ended: NOW }]);
+  });
+  const say = text => { writeFileSync(join(get.book, "for-users", "T20.md"), `${text}\n`); writeFileSync(join(get.pages("T21"), "R901-report.md"), `STATUS done\nRESULT ${text}\n`); };
+  const rename = async name => { editTable(get.book, "tasks", rows => rows.map(row => row.id === "T1" ? { ...row, title: name } : row)); await get.server.probeAndWait(get.book); };
+  const shown = async () => { const { got } = await get.model(); return ["T20", "T21"].map(id => got.find(({ key }) => key === `${BOOK}/${id}`).text); };
+  mkdirSync(get.pages("T21"), { recursive: true });
+  say("The first text.");
+  await rename("first");
+  assert.deepEqual(await shown(), ["The first text.", "The first text."]);
+  say("The second text.");
+  for (const name of ["second", "third"]) {
+    await rename(name);
+    assert.deepEqual(await shown(), ["The second text.", "The second text."], name);
+  }
+});
+
+test("F-T1645-19: a change of the logbook reads again only the text of what you got that changed", async t => {
   const files = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`T${1001 + i}.md`, `Sample change ${i}.\n`]));
   const get = await serve(t, ({ book }) => { mkdirSync(join(book, "for-users"), { recursive: true }); for (const [file, text] of Object.entries(files)) writeFileSync(join(book, "for-users", file), text);
     const tasks = readFileSync(join(book, "tasks.tsv"), "utf8").split("\n").filter(line => /^T10[012]\d\t.*\tmerged\t/.test(line)).map(line => line.split("\t")[0]), at = new Date(Date.parse(NOW) - 3_600_000).toISOString();
@@ -163,7 +187,8 @@ test("F-T1645-19: a change of the logbook reads the texts of what you got again 
   writeFileSync(join(get.book, "for-users", "new.tmp"), "Another text.\n");
   renameSync(join(get.book, "for-users", "new.tmp"), join(get.book, "for-users", "T1002.md"));
   await change("A third name", "A fourth name");
-  assert.ok(reads().opened >= 20);
+  const changed = reads().opened - again;
+  assert.ok(changed > 0 && changed < 5, `only the text that changed, not ${changed}`);
 });
 
 test("F-T1645-26: each role of sage says in one line what it does; an unknown role says nothing", () => {
@@ -177,10 +202,18 @@ test("F-T1645-26: each role of sage says in one line what it does; an unknown ro
 test("F-T1645-28, F-T1645-29: the full report and brief name the role as the panel does, and the result shows no Markdown marks", async t => {
   const get = await serve(t, ({ book }) => writeFileSync(join(book, "reports", "R5.md"), "STATUS done\nRESULT The **Pay** button pays once.\nFINDINGS none\n"));
   const report = (await get(`/read/${encoded(T3)}/report/R5`)).body, brief = (await get(`/read/${encoded(T3)}/brief/R7`)).body;
-  assert.match(report, /<h1>Report of R5 · code reviewer<\/h1>/);
-  assert.match(report, /<dd>Code reviewer<\/dd>/);
-  assert.match(report, /<p class="lead">The Pay button pays once\.<\/p>/);
+  assert.match(report, /<h1>Code review<\/h1>/);
+  assert.match(brief, /<h1>What the builder was asked<\/h1>/);
+  assert.match(report, /The <strong>Pay<\/strong> button pays once\./);
   for (const page of [report, brief]) assert.doesNotMatch(page, /code-reviewer|>implementer|· implementer/);
+});
+
+test("F-T1678-24: a result that starts with bold words shows no leftover mark", async t => {
+  for (const [result, shown] of [["**PASS**. All points hold.", "All points hold."], ["**Two buttons** pay once.", "Two buttons pay once."]]) {
+    const get = await serve(t, ({ book }) => writeFileSync(join(book, "reports", "R5.md"), `STATUS done\nRESULT ${result}\nFINDINGS none\n`));
+    assert.equal(plainWords((await get(runPath(T3, "R5"))).data.result), shown);
+    assert.doesNotMatch((await get(`/read/${encoded(T3)}/report/R5`)).body, /\*\*/);
+  }
 });
 
 test("F-T1645-17, F-T1645-40: an ended agent has its chief; a report over the read limit says so", async t => {
@@ -224,5 +257,8 @@ test("T1631 finding 7: What you got shows the first line of a kept text without 
   const dir = tempDir("sage-board-got-", t);
   mkdirSync(join(dir, "for-users"));
   writeFileSync(join(dir, "for-users", "T1.md"), "- **One tap** pays, and `Undo` stays.\n");
-  assert.equal(gotLine(dir, null, { id: "T1", state: "merged", runs: [] }), "One tap pays, and Undo stays.");
+  const got = () => gotLine(dir, null, { id: "T1", state: "merged", runs: [] });
+  assert.equal(got(), "One tap pays, and Undo stays.");
+  writeFileSync(join(dir, "for-users", "T1.md"), "# Release notes\n\n| Before | After |\n| --- | --- |\n| two taps | one tap |\n\nThe Pay button works with one tap.\n");
+  assert.equal(got(), "The Pay button works with one tap.", "F-T1678-2: no heading and no row of a table is the news");
 });

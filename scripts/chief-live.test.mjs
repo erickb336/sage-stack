@@ -748,7 +748,7 @@ test("T1173: the board model marks a running run of a stopped session lost, and 
   assert.deepEqual(project.chiefs.map(({ id, session, reason, lost }) => ({ id, session, reason, lost })), [{ id: "C1", session: "stopped", reason: "ended", lost: 1 }, { id: "C2", session: "live", reason: null, lost: 0 }]);
   const agents = model.agents.projects.flatMap((one) => one.agents);
   assert.deepEqual(agents.sort((a, b) => a.runId.localeCompare(b.runId)).map(({ runId, flag }) => [runId, flag?.level ?? null, flag?.text ?? null]), [["R1", "red", "Stopped without a report"], ["R2", null, null]], "T1224: a run of a stopped chief is red, before any other fact");
-  assert.equal(agents[0].why, "its chief C1 stopped, so no agent works on it; the logbook still says running");
+  assert.equal(agents[0].why, "its chief C1 stopped, so no agent works on it");
   const overview = boardOverview(model), shown = overview.agents.flatMap((book) => book.runs).find((one) => one.id === "R1");
   assert.deepEqual([shown.flag.text, shown.look], ["Stopped without a report", true], "the Agents page shows the same flag, and counts it");
   const ended = new Date(now - 10 * MINUTE), hhmm = `${String(ended.getHours()).padStart(2, "0")}:${String(ended.getMinutes()).padStart(2, "0")}`;

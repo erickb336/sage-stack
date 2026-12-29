@@ -1,6 +1,6 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { NOW_STATES, PICK } from "./fixtures/board-now.mjs";
@@ -59,7 +59,8 @@ test("T1639 Needs you: every open question in the order of Now, the chief's pick
   assert.deepEqual((await ask(page).locator(".opts li").allInnerTexts()).map(text => text.split("\n").filter(Boolean)), [
     [PICK, "the chief's pick", "Next", "The plan adds a \"Copy to my lists\" button.", "Cost", "1 to 2 h more agent time"], ["No", "Next", "Viewers can only read the list.", "Cost", "No extra time"]]);
   await ask(page).getByText("Shared lists waits for this.").waitFor();
-  assert.deepEqual(await page.locator(".mat li").allInnerTexts(), ["The plan", "Prototype", "The task: Shared lists"]);
+  assert.deepEqual(await page.locator(".mat li").allInnerTexts(), ["The plan", "Prototype"]);
+  assert.equal(await ask(page).locator(".nh a").innerText(), "Shared lists", "the name of the task opens it");
   assert.equal(await ask(page).locator("button[data-key]").count(), 0, "a browser that is not paired reads");
   await ask(page).getByText(/^This browser only reads\. Pair it once, then answer here\./).waitFor();
   await list(page).getByRole("link", { name: CRASH }).click();
@@ -419,7 +420,7 @@ test("T1639 keys: g with n, i, w, a or r opens each page; the switch in Keys tur
 test("T1639 repaint: a change in another task touches nothing on Needs you, and its message is small", async t => {
   const f = await board(t, "large"), page = await open(t, f, { hash: "#needs" });
   await page.locator("#ask .opts li").first().waitFor();
-  await page.locator(".inbox h2").filter({ hasText: /^(?:To read first|Look closer)$/ }).waitFor();
+  await page.locator("#ask .sk").first().waitFor({ state: "detached" });
   await f.server.idle(); await nextFrame(page);
   const task = await page.evaluate(() => { const { tasks } = window.boardModel, one = tasks.find(item => item.state === "building"); return one.key; }), [, folder, id] = task.split("/");
   await page.evaluate(() => { window.touched = []; new MutationObserver(all => window.touched.push(...all.map(item => item.target.className || item.target.nodeName))).observe(document.querySelector(".inbox"), { subtree: true, childList: true, characterData: true, attributes: true }); });
@@ -544,7 +545,7 @@ test("F-T1639-20: on Now an answer by click or tap leaves a clean card: no box, 
 });
 
 test("F-T1639-11: the links of a question and of an answer keep the project filter", async t => {
-  const withDrawing = root => { const file = join(root, NOTES, "gates/G1.json"), gate = JSON.parse(readFileSync(file, "utf8")); gate.message.blocks.push({ t: "page", title: "The box", task: "T1", file: "box.html", answer: "Ask each time" }); writeFileSync(file, JSON.stringify(gate)); };
+  const withDrawing = root => { const file = join(root, NOTES, "gates/G1.json"), gate = JSON.parse(readFileSync(file, "utf8")); gate.message.blocks.push({ t: "page", title: "The box", task: "T1", file: "box.html", answer: "Ask each time" }); writeFileSync(file, JSON.stringify(gate)); const pages = join(process.env.SAGE_WORKTREES, NOTES, "pages", "T1"); mkdirSync(pages, { recursive: true }); writeFileSync(join(pages, "box.html"), "<p>The box</p>"); };
   const f = await board(t, "question", { edit: withDrawing }), page = await openPaired(t, f, ALL, `#work?p=${NOTES}&open=${q(key(NOTES, "T1"))}`), kept = async hash => assert.equal(await hashOf(page), hash), at = `#needs?p=${NOTES}&q=${q(key(NOTES, "G1"))}`;
   await side(page).getByRole("link", { name: "Read it first" }).click();
   await ready(page);
@@ -580,7 +581,7 @@ test("F-T1639-13: a held Enter answers once and opens nothing of the next questi
   await page.keyboard.down("Enter");
   await shows(page, CRASH);
   await ready(page);
-  await ask(page).getByRole("link", { name: "Read the full question" }).waitFor();
+  await ask(page).locator(".nh a").waitFor();
   for (let i = 0; i < 3; i++) await page.keyboard.down("Enter");
   await nextFrame(page);
   assert.deepEqual([new URL(page.url()).pathname, posts], ["/app/", [`shared/${SHOP}`]]);
@@ -605,23 +606,13 @@ test("F-T1639-14: the open jump box makes its index again when a name changes, a
   await page.getByRole("option", { name: /^Zebra/ }).waitFor();
 });
 
-test("F-T1639-15: a question with no kept message has no link to the reader, and the link of the others follows the theme", async t => {
-  const f = await board(t, "question", { edit: root => rmSync(join(root, SHOP, "gates/G1.json")) }), page = await open(t, f, { hash: "#needs" }), full = ask(page).getByRole("link", { name: "Read the full question" });
-  await page.locator(".mat").waitFor();
+test("F-T1639-15, T1678: a question with no kept message shows its answers, with no empty part above them", async t => {
+  const f = await board(t, "question", { edit: root => rmSync(join(root, SHOP, "gates/G1.json")) }), page = await open(t, f, { hash: "#needs" });
+  await ask(page).locator(".opts li").first().waitFor();
   await ask(page).locator(".sk").first().waitFor({ state: "detached" });
-  assert.equal(await full.count(), 0);
+  assert.equal(await ask(page).getByText("Why it asks").count(), 0);
   await page.keyboard.press("j");
   await shows(page, CRASH);
-  for (const [flips, theme] of [[1, "light"], [2, null]]) {
-    await page.getByRole("button", { name: "Board menu" }).click();
-    for (let i = 0; i < flips; i++) await page.getByRole("button", { name: /^Light or dark/ }).click();
-    await page.keyboard.press("Escape");
-    await full.click();
-    await page.waitForURL("**/read/**");
-    assert.equal(new URL(page.url()).searchParams.get("theme"), theme);
-    await page.goBack();
-    await shows(page, CRASH);
-  }
 });
 
 test("F-T1639-16, -19: the jump box finds a milestone by its number, and says how many matches it leaves out", async t => {

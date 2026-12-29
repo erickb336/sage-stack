@@ -105,7 +105,7 @@ test("T308, T1224: a helper whose process ended with no report, while the logboo
     { lead: sha256("another lead"), run: "R6", stopped: true, at: ago(5) },
   ] }));
   assert.deepEqual(rows(model).map(brief), [`R6 work ${LOOK}`, "R3 work none", `R4 work ${STOPPED} under R3`, `R5 work ${LOOK} under R3`]);
-  assert.equal(rows(model).find(agent => agent.runId === "R4").why, "its process ended at 11:46 UTC with no report; the logbook still says running");
+  assert.equal(rows(model).find(agent => agent.runId === "R4").why, "its process ended at 11:46 UTC with no report");
 });
 
 test("T308, T1224: Codex agents come from the logbook only and say Codex: activity unknown, never Look at it, even with no news for a day", () => {
@@ -157,7 +157,7 @@ test("T1224 (F-T1224-2, F-T1224-4): the step line, the task panel, the chat task
   const cases = [
     ["T1", "R1", "stale", LOOK, "Look at it. For the builder (run R1), no note for 20 min, and past 30 min, the usual top length of an implementer run here."],
     ["T2", "R2", "stale", LOOK, "Look at it. For the designer (run R2), no agent slot holds this run: the hook frees a slot after 60 min with no activity. Ask the chief to check the run."],
-    ["T3", "R4", "lost", STOPPED, "The lead is at work on the build. Stopped without a report. For the tester (run R4), its process ended at 11:46 UTC with no report; the logbook still says running."],
+    ["T3", "R4", "lost", STOPPED, "The lead is at work on the build. Stopped without a report. For the tester (run R4), its process ended at 11:46 UTC with no report."],
   ];
   for (const [id, runId, status, flag, now] of cases) {
     const card = model.tasks.find(item => item.id === id), row = rows(model.agents).find(agent => agent.runId === runId), text = flag.replace(/^\w+ /, "");

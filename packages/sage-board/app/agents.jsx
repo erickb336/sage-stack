@@ -4,7 +4,7 @@ import { listLink, taskLink } from "./address.js";
 import { RunTime } from "./agent.jsx";
 import { Dialog } from "./dialog.jsx";
 import { Icon } from "./icons.jsx";
-import { controlsShown, ofChief } from "./task.jsx";
+import { ofChief } from "./task.jsx";
 import { clock, plural, when } from "./time.js";
 import { Guides } from "./guides.jsx";
 import { says } from "./work.jsx";
@@ -18,7 +18,7 @@ const Agent = memo(function Agent({ run }) {
   const [note, tone] = noteOf(run);
   return (
     <a className="hp" href={taskLink(run.task.key, run.id)} data-run={run.id} data-nav>
-      <span>{controlsShown(cap(agentWord(run.role)))}{run.candidate && <span className="muted"> · candidate {controlsShown(run.candidate)}</span>}</span>
+      <span>{cap(agentWord(run.role))}{run.candidate && <span className="muted"> · candidate {run.candidate}</span>}</span>
       <span className="lab"><RunTime run={run} /></span>
       {note && <span className={tone || "muted"}>{note}</span>}
     </a>
@@ -28,8 +28,8 @@ const Agent = memo(function Agent({ run }) {
 const Head = memo(function Head({ task, step, place, text, tone }) {
   return (
     <a className="ahead" href={taskLink(task.key)} data-task={task.key} data-nav>
-      <h2>{controlsShown(task.name)}</h2><span className="pill">{step}</span>
-      <span className="muted">{place && `${controlsShown(place)} · `}<span className={tone}>{controlsShown(text)}</span></span>
+      <h2>{task.name}</h2><span className="pill">{step}</span>
+      <span className="muted">{place && `${place} · `}<span className={tone}>{text}</span></span>
     </a>
   );
 });
@@ -37,7 +37,7 @@ const Head = memo(function Head({ task, step, place, text, tone }) {
 function TaskCard({ card, runs, bad, place }) {
   const [most, setMost] = useState(ROWS), hidden = runs.length - most;
   return (
-    <section className={bad ? "nc bad" : "nc"} aria-label={controlsShown(card.task.name)}>
+    <section className={bad ? "nc bad" : "nc"} aria-label={card.task.name}>
       <Head task={card.task} step={card.step} place={place} text={says(card)} tone={card.question ? "am" : card.kind === "problem" ? "rd" : undefined} />
       {runs.slice(0, most).map(run => <Agent key={run.key} run={run} />)}
       {hidden > 0 && <button type="button" className="kmore" onClick={() => setMost(most + SOME)}>Show {plural(Math.min(SOME, hidden), "more agent")}{hidden > SOME && ` of ${hidden}`}</button>}
@@ -63,7 +63,7 @@ function useChiefFilter() {
 
 const isStopped = chief => ["stopped", "ended"].includes(chiefMark(chief));
 const lookOf = chief => chief.waitsForOwner ? [`${MARKS["needs you"]} waits for you`, "am"] : CHIEF_LOOK[chiefMark(chief)];
-const titleOf = chief => controlsShown(chief.named ? chief.given : chiefName(chief.id, chief.provider));
+const titleOf = chief => chief.named ? chief.given : chiefName(chief.id, chief.provider);
 const tasksOf = ({ open, blind }) => plural(open, "task", "tasks", blind);
 const mergesOf = chief => chief.autopilot === null || chief.silent ? null : chief.autopilot ? "merges by itself" : "merges after your yes";
 
@@ -73,7 +73,7 @@ function Chief({ item, now, chosen, choose, more }) {
     <li>
       <button type="button" className="chf" aria-pressed={chosen} data-chief={chief.key} onClick={() => choose(chosen ? null : chief.key)}>
         <span className="nh"><b>{titleOf(chief)}</b><span className={`lab ${tone}`}>{look}</span></span>
-        <span className="muted">{[chief.named && chiefName(chief.id, chief.provider), place && controlsShown(place), tasksOf(item), isStopped(chief) ? `since ${clock(stoppedAt(chief), now)}` : chief.silent ? `last sign ${clock(chief.heartbeat, now)}` : mergesOf(chief)].filter(Boolean).join(" · ")}</span>
+        <span className="muted">{[chief.named && chiefName(chief.id, chief.provider), place, tasksOf(item), isStopped(chief) ? `since ${clock(stoppedAt(chief), now)}` : chief.silent ? `last sign ${clock(chief.heartbeat, now)}` : mergesOf(chief)].filter(Boolean).join(" · ")}</span>
       </button>
       <button type="button" className="lnk" aria-label={`More and rename: ${titleOf(chief)}`} aria-haspopup="dialog" onClick={() => more(chief.key)}>More and rename</button>
     </li>
@@ -99,7 +99,7 @@ function ChiefPanel({ item, now, chosen, choose, onClose }) {
   const facts = [
     ["State", <><span className={tone}>{look}</span>{isStopped(chief) && ` since ${clock(stoppedAt(chief), now)}. Any free session can take its tasks, but not one that waits for your word.`}</>],
     chief.named && ["Chief", chiefName(chief.id, chief.provider)],
-    place && ["Project", controlsShown(place)],
+    place && ["Project", place],
     ["Started", chief.startedAt ? when(chief.startedAt) : UNKNOWN],
     ["Last act", chief.heartbeat ? clock(chief.heartbeat, now) : UNKNOWN],
     ["Tasks", `${tasksOf(item)} open`],

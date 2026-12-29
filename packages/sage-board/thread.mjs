@@ -2,12 +2,12 @@ import { lstatSync, readFileSync, readdirSync, writeSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMainThread, parentPort, workerData } from "node:worker_threads";
-import { AGENT_QUIET_MS, DONE_MS, applyParts, boardRead, readCache, readChange, readHookNotes, readBoardSources, readOutside, outsideRound, gitInOutsideReader, buildBoardModel, cardCache, boardOverview, jsonCell, logbookBytes, modelDelta, modelParts, modelText, taskPanel, landingRule, pageTaskFolder } from "../sage-core/index.mjs";
+import { AGENT_QUIET_MS, DONE_MS, applyParts, boardRead, readCache, readChange, readHookNotes, readBoardSources, readOutside, outsideRound, gitInOutsideReader, buildBoardModel, cardCache, boardOverview, jsonCell, logbookBytes, modelDelta, modelParts, modelText, taskPanel, fileKind, landingRule, pageTaskFolder } from "../sage-core/index.mjs";
 import { filesAndAgents, findRow } from "./find.mjs";
 import { guidesAnswer } from "./guides.mjs";
-import { gateMaterial } from "./material.mjs";
-import { changedAt, failureOf, listPages } from "./pages.mjs";
-import { briefAbout, changeText, designsOf, gateTitle, gotLine, guidePage, logbookDir, notFoundPage, readJson, readerPage, recordedPages, runAbout, runFiles } from "./reader.mjs";
+import { gateMaterial, shownBlocks } from "./material.mjs";
+import { changedAt, listPages, pageTitle } from "./pages.mjs";
+import { briefAbout, changeText, designsOf, failureOf, gateTitle, gotFiles, gotLine, guidePage, logbookDir, notFoundPage, readJson, readerPage, recordedPages, runAbout, runFiles } from "./reader.mjs";
 
 const MARKDOWN = await import("./markdown.mjs").then(module => module.renderMarkdown, () => null);
 export const GATE = /^G[1-9]\d*$/, LOGBOOK = /^([A-Za-z0-9_-]{1,80})\/([a-z0-9-]+-[0-9a-f]{6})$/;
@@ -23,7 +23,7 @@ const hookShape = notes => JSON.stringify([notes.present, notes.problem, notes.s
 const json = (status, value) => ({ status, type: JSON_TYPE, body: JSON.stringify(value) });
 const text = (status, words) => ({ status, type: PLAIN, body: `${words}\n` });
 
-const DISK_REMEASURE_MS = 60_000, MB = 1_000_000;
+const TITLES = 8, DISK_REMEASURE_MS = 60_000, MB = 1_000_000;
 
 export const folderIdentity = info => `${info.dev}:${info.ino}:${info.birthtimeMs}`;
 
@@ -80,12 +80,11 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
     return Math.round(total / MB);
   }
   const got = new WeakMap();
-  function gotOf(task, books) {
-    const dir = logbookDir(configured, task), was = got.get(task);
-    if (!books.has(dir)) books.set(dir, dir && ["for-users", "reports", "kept"].map(name => changedAt(join(dir, name))).join());
-    if (was?.at === books.get(dir)) return was.text;
-    const text = gotLine(dir, pageTaskFolder(task.project.slice(task.project.indexOf("/") + 1), task.id), task);
-    if (text) got.set(task, { at: books.get(dir), text });
+  function gotOf(task) {
+    const dir = logbookDir(configured, task), folder = pageTaskFolder(task.project.slice(task.project.indexOf("/") + 1), task.id), at = gotFiles(dir, folder, task).map(changedAt).join(), was = got.get(task);
+    if (was?.at === at) return was.text;
+    const text = gotLine(dir, folder, task);
+    if (text) got.set(task, { at, text });
     return text;
   }
   let sent = null;
@@ -150,13 +149,15 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
       const next = diagnostics.length ? { ...built, stale: true, oldRead: !own, diagnostics, changing }
         : changing.length && !own ? { ...built, stale: false, oldRead: "changing", changing: changing.map(item => ({ project: item.project, at: built.at })) }
         : { ...built, stale: false };
-      const overview = { ...boardOverview(next), disk: diskOf(read ?? []) }, books = new Map();
-      overview.got = next.tasks.filter(task => ["merged", "concluded"].includes(task.state) && task.completedAt > Date.parse(next.at) - DONE_MS).map(task => ({ key: task.key, text: gotOf(task, books) }));
+      const overview = { ...boardOverview(next), disk: diskOf(read ?? []) };
+      overview.got = next.tasks.filter(task => ["merged", "concluded"].includes(task.state) && task.completedAt > Date.parse(next.at) - DONE_MS).map(task => ({ key: task.key, text: gotOf(task) }));
       for (const book of overview.agents) for (const run of book.runs) if (run.status === "failed") {
         if (ended()) return;
         const task = next.tasks.find(item => item.key === run.task.key), row = task?.runs.find(item => item.id === run.id), dir = task && logbookDir(configured, task);
         if (row) run.why = failureOf({ dir, task, run: row })?.text ?? null;
       }
+      const designs = overview.needs.filter(need => need.design), same = need => designs.filter(other => other.task.key === need.task.key).length > 1;
+      for (const need of designs) if (same(need)) need.version = versionOf(next.tasks.find(task => task.key === need.task.key), need.gate);
       const { at: _at, ...content } = overview, parts = modelParts(content), body = modelText(parts), tasks = {};
       for (const task of next.tasks) tasks[`${task.project.slice(task.project.indexOf("/") + 1)}/${task.id}`] ??= task.key;
       const facts = {
@@ -188,11 +189,16 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
     else { const change = delta && JSON.parse(delta); sent = change && sent?.seq === change.from ? { seq, parts: applyParts(sent.parts, change) } : null; }
   }
 
+  function versionOf(task, gate) {
+    const path = String(readJson(logbookDir(configured, task) ?? "", "gates", `${gate}.json`)?.design ?? "");
+    return designsOf(pageTaskFolder(task.project.slice(task.project.indexOf("/") + 1), task.id)).find(({ name }) => `${path}/`.startsWith(`designs/${name}/`))?.label ?? null;
+  }
+  const titled = (folder, list) => { for (const page of list.pages.filter(({ name }) => ["page", "prototype"].includes(fileKind(name)) && !name.startsWith("designs/")).sort((a, b) => b.at - a.at).slice(0, TITLES)) page.title = pageTitle(folder, page.name); return list; };
   function taskAnswer(key) {
     const panel = model && taskPanel(model, key);
     if (!panel) return text(404, "This task is not on the board.");
     const task = model.tasks.find(item => item.key === key), dir = logbookDir(configured, task);
-    const folder = pageTaskFolder(panel.logbook, task.id), files = { ...folder ? listPages(folder) : { pages: null, more: false }, designs: designsOf(folder), recorded: recordedPages(task, folder) };
+    const folder = pageTaskFolder(panel.logbook, task.id), files = { ...folder ? titled(folder, listPages(folder)) : { pages: null, more: false }, designs: designsOf(folder), recorded: recordedPages(task, folder) };
     const runs = panel.runs.map(run => ({ ...run, ...runFiles(dir, folder, task, run), ...(run.status === "failed" && { failure: failureOf({ dir, task, run: task.runs.find(item => item.id === run.id) }) }) }));
     const change = task.state === "merged" ? changeText(dir, folder, task, panel.runs) : undefined;
     return json(200, { ...panel, runs, files, brief: briefAbout(dir, task, panel.runs), ...(change !== undefined && { change }) });
@@ -210,12 +216,11 @@ export function serve(port, { configured, providerRoots = [], reader = false, du
     const task = GATE.test(id) && model?.tasks.find(item => item.project === logbook && item.gateRows?.some(gate => gate.id === id));
     if (!task) return text(404, "This question is not on the board.");
     const gate = task.gateRows.find(row => row.id === id), source = configured.find(item => item.id === task.source);
-    const kept = source && LOGBOOK.test(logbook) ? readJson(join(source.path, logbook.slice(logbook.indexOf("/") + 1)), "gates", `${id}.json`) : null;
+    const dir = source && LOGBOOK.test(logbook) ? join(source.path, logbook.slice(logbook.indexOf("/") + 1)) : null, kept = dir ? readJson(dir, "gates", `${id}.json`) : null, message = kept?.message?.kind === "question" ? kept.message : null;
     const answered = jsonCell(gate.answered), picked = jsonCell(gate.picked), need = model.needsOwner.flatMap(item => item.reasons).find(reason => reason.key === key);
     return json(200, { key, id, logbook, task: { key: task.key, id: task.id, title: task.title }, project: task.projectName, default: gate.default || null, answer: gate.answer || null, answered: answered && { at: String(answered.at ?? ""), via: String(answered.via ?? ""), answer: answered.answer == null ? null : String(answered.answer) },
       picked: picked && { at: String(picked.at ?? ""), chief: String(picked.chief ?? "") }, owner: (gate.kind === "replace" && gate.chief) || task.owner?.id || gate.chief || null, text: need?.text ?? gateTitle(gate),
-      message: kept?.message?.kind === "question" ? kept.message : null,
-      material: gateMaterial({ model, task, gate, message: kept?.message?.kind === "question" ? kept.message : null }) });
+      message: message && { ...message, blocks: shownBlocks(message.blocks) }, material: gateMaterial({ model, dir, task, gate, message }) });
   }
 
   function guidesOf(key) {

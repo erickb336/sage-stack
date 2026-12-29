@@ -3,7 +3,7 @@ import { ENDED, milestoneName } from "./milestone-rules.mjs";
 import { basename } from "node:path";
 import { failedNow, isOpen, rowState } from "./board-model.mjs";
 import { isSilent, needsLook } from "./agent-flag.mjs";
-import { agentWord, cap, hasStopped, isKnown, milestoneSentence, runWord, taskSentence, waitText } from "./state-words.mjs";
+import { agentWord, cap, checkWords, decisionWords, hasStopped, isKnown, milestoneSentence, runEnd, runWord, taskSentence, waitText } from "./state-words.mjs";
 import { measureTotals, runMeasure } from "./usage.mjs";
 import { plainName } from "./shared-root.mjs";
 import { DAY, time } from "./board-page.mjs";
@@ -150,7 +150,7 @@ export function boardOverview(model) {
   const needs = [...tasks.filter(task => task.visible && isKnown(task.state)).flatMap(gateNeeds), ...(model.milestoneNeeds ?? []).map(milestoneNeed)]
     .sort((a, b) => (time(a.askedAt) ?? Infinity) - (time(b.askedAt) ?? Infinity) || 0);
 
-  const milestones = model.milestones.map(milestone => ({ key: milestone.key, id: milestone.id, name: milestone.name || milestoneName({ id: milestone.id }), goal: milestone.goal || null, project: milestone.group, need: milestone.need && milestoneNeed(milestone.need) }));
+  const milestones = model.milestones.map(milestone => ({ key: milestone.key, id: milestone.id, name: milestone.name || milestoneName({ id: milestone.id }), goal: milestone.goal || null, project: milestone.group, ...(["changing", "dropped"].includes(milestone.state) && { said: cap(`${milestoneSentence(milestone).says}.`) }), need: milestone.need && milestoneNeed(milestone.need) }));
 
   const releases = (model.releases ?? []).flatMap(book => book.releases.map(({ name, goal, milestones, singles }) => ({ key: `${book.key}/${name}`, name, goal: goal || null, project: book.group, milestones, singles })));
 
@@ -188,23 +188,24 @@ const LOG_MAX = 200;
 const lines = text => String(text ?? "").split(LINE).map(line => line.trim()).filter(Boolean);
 const firstLine = text => lines(text)[0] ?? "";
 
-function logOf(task) {
-  const events = [
-    ...(task.decisionRows ?? []).map(row => ({ at: row.at, who: "chief", text: `${row.decision}${row.why ? ` · ${row.why}` : ""}` })),
-    ...task.runs.flatMap(run => run.status === "queued" ? [{ at: run.started, who: run.id, text: `${cap(agentWord(run.role))} queued for an agent slot${run.place ? `, place ${run.place}` : ""}` }] : [
-      { at: run.started, who: run.id, text: failedDecision(task, run) === LAPSED ? `${cap(agentWord(run.role))} admitted from the queue, but its agent did not start` : `${cap(agentWord(run.role))} started${run.admitted ? " after its place in the queue" : ""}` },
-      ...(run.status === "running" ? [] : [{ at: run.ended, who: run.id, text: `${cap(agentWord(run.role))} ended: ${runWord(run.status).text}` }]),
-    ]),
-    ...task.ledger.map(row => ({ at: row.at, who: row.run || "CI", text: `${row.kind}${row.cycle ? ` · cycle ${row.cycle}` : ""}${row.sha ? ` on ${String(row.sha).slice(0, 7)}` : ""}` })),
-  ].map(event => ({ ...event, at: iso(event.at) }));
-  return events.sort((a, b) => (time(b.at) ?? -Infinity) - (time(a.at) ?? -Infinity));
+const MINUTE = 60_000, minuteOf = at => Math.floor(time(at) / MINUTE);
+function logOf(task, names) {
+  const nameOf = nameIn(task, names), events = [
+    ...(task.decisionRows ?? []).map(row => ({ at: row.at, who: "chief", said: decisionWords(row, nameOf) })),
+    ...task.runs.flatMap(run => { const who = `The ${agentWord(run.role)}`; return run.status === "queued" ? [{ at: run.started, who: run.id, said: `${who} waits for a free place.` }]
+      : [{ at: run.started, who: run.id, said: failedDecision(task, run) === LAPSED ? `${who} got a place, but it did not start.` : `${who} started.` }, ...run.status === "running" ? [] : [{ at: run.ended, who: run.id, said: `${who} ${runEnd(run.status)}.` }]]; }),
+    ...task.ledger.map(row => ({ at: row.at, who: row.run || "CI", said: checkWords(row.kind) })),
+  ].filter(({ said }) => said).map(({ at, who, said }) => { const [text, many] = [said].flat(); return { at: iso(at), who, text, many, count: 1 }; }).sort((a, b) => (time(b.at) ?? -Infinity) - (time(a.at) ?? -Infinity));
+  const log = [];
+  for (const event of events) { const was = log.at(-1); if (event.many && was?.many && was.text === event.text && minuteOf(was.at) === minuteOf(event.at)) was.count++; else log.push(event); }
+  return log.map(({ at, who, text, many, count }) => ({ at, who, text: count > 1 ? many(count) : text }));
 }
 
 export function taskPanel(model, key) {
   const task = model.tasks.find(item => item.key === key);
   if (!task) return null;
   const chiefs = (model.projects ?? []).flatMap(project => project.chiefs ?? []);
-  const log = logOf(task), waiting = new Set(task.reasons.map(reason => reason.gateId)), agents = new Map(everyAgent(model.agents).filter(agent => agent.task?.key === key).map(agent => [agent.runId, agent]));
+  const log = logOf(task, namesOf(model)), waiting = new Set(task.reasons.map(reason => reason.gateId)), agents = new Map(everyAgent(model.agents).filter(agent => agent.task?.key === key).map(agent => [agent.runId, agent]));
   return {
     ...taskRow(task, chiefs, namesOf(model)),
     at: model.at,

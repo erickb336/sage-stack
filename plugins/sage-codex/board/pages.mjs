@@ -1,15 +1,15 @@
 import { createHash } from "node:crypto";
 import { lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { KEPT_FILE_MAX, PAGE_POLICY, PAGE_TYPES, REPORT_FIELDS, SCRIPT_PAGE_NOTE, SWITCH_SCRIPT, runFailure, fieldsOf, pageFile, pageTaskFolder, pageType } from "../core/index.mjs";
-import { readJson, readerUrl } from "./reader.mjs";
+import { PAGE_POLICY, PAGE_TYPES, SCRIPT_PAGE_NOTE, SWITCH_SCRIPT, cap, fileKind, pageFile, pageTaskFolder, pageType, plainWords } from "../core/index.mjs";
+import { readerUrl } from "./reader.mjs";
 
 const SCAN = 2000, LIST = 200;
 const SWITCH = `'sha256-${createHash("sha256").update(SWITCH_SCRIPT).digest("base64")}'`;
 const rest = (folder = "", ancestors = "'none'") => `default-src 'none'; style-src 'unsafe-inline'; img-src data:${folder && ` ${folder}`}; font-src data:; media-src data:; base-uri 'none'; form-action 'none'; frame-ancestors ${ancestors}`;
 const pagePolicy = (script, folder, ancestors) => `sandbox${script ? " allow-scripts" : ""}; script-src ${script || SWITCH}; ${rest(folder, ancestors)}`;
 const INDEX_POLICY = `script-src 'none'; ${rest()}`;
-const PICTURES = new Set(["png", "jpg", "gif", "webp", "svg"].map((type) => PAGE_TYPES[type]));
+const PICTURES = new Set(Object.keys(PAGE_TYPES).filter((type) => fileKind(`.${type}`) === "picture").map((type) => PAGE_TYPES[type]));
 const PLAIN = "text/plain; charset=utf-8";
 
 export const pagesRequest = (url) => typeof url === "string" && /^\/pages(?:[/?]|$)/.test(url);
@@ -76,6 +76,12 @@ export function listPages(folder) {
   return { pages: names.flatMap(({ name }) => { const page = pageFile(folder, name); return page ? [{ name, ...page }] : []; }), more };
 }
 
+const TITLE = { __proto__: null, page: /^#[ \t]+(.+?)[ \t#]*$/m, prototype: /<title>\s*([^<]+?)\s*<\/title>/i }, HEAD = 8192;
+export function pageTitle(folder, file) {
+  const form = TITLE[fileKind(file)], [, said] = form?.exec(pageFile(folder, file, true)?.bytes.subarray(0, HEAD).toString("utf8")) ?? [];
+  return plainWords(said).replaceAll("&amp;", "&") || cap(file.split("/").at(-1).replace(/\.\w+$/, "").replace(/[-_]+/g, " "));
+}
+
 const sizeText = (n) => n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`;
 
 function indexHtml(logbook, task, folder, read) {
@@ -130,10 +136,3 @@ export function servePages(request, response, { onMac, facts, reader = true }) {
   if (html && dest === "document" && ownScript(bytes.toString("utf8"))) return send(200, type, frameHtml(target.logbook, target.task, target.file), `default-src 'none'; style-src 'unsafe-inline'; frame-src ${own}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`, true);
   return send(200, type, bytes, pagePolicy(html && switchOnly(bytes) && SWITCH, own));
 }
-
-const resultOf = data => fieldsOf(data.text, REPORT_FIELDS).find(item => item.name === "RESULT")?.rest.slice(0, 300) || null;
-
-export const failureOf = ({ dir, task, run }) => runFailure(task, run, () => {
-  const data = dir && /^R[1-9]\d*$/.test(run.id) ? readJson(dir, "kept", `${run.id}.json`, KEPT_FILE_MAX) : null;
-  return data?.task === task.id && data.run === run.id && typeof data.text === "string" ? resultOf(data) : null;
-});

@@ -306,3 +306,23 @@ test("F-T1077-34: a heading's id is the one that a link in GitHub's form names",
   assert.equal(words.headingId("Step 2: run it"), words.headingId("step-2-run-it"));
   assert.equal(words.headingId("a_b c"), words.headingId("a_b-c"));
 });
+
+test("T1678 B8: the history has one sentence for each event that a person can use, and no raw record", () => {
+  const said = (decision, why = "") => { const found = words.decisionWords({ decision, why }, id => ({ T9: "Checkout fix", T17: "Price labels" })[id] ?? id); return Array.isArray(found) ? [found[0], found[1](2)] : found; };
+  for (const [decision, sentence] of [
+    ["task added", "The task was added."],
+    ["F-T1-3 closed", ["A problem was repaired.", "2 problems were repaired."]],
+    ["F-T1-3 dismissed", ["A problem was set aside.", "2 problems were set aside."]],
+    ["F-T1-3 moved to T9", ["A problem was moved to Checkout fix.", "2 problems were moved to Checkout fix."]],
+    ["PR none → 41", "PR 41 was opened."],
+    ["state building", "Its build started."],
+    ["walked briefed → building → reviewing", "Its review started."],
+    ["waits none → T9,T17", "It waits for Checkout fix and Price labels."],
+    ["name Old name → New name", "The chief gave it the name “New name”."],
+    ["Keep the old keys for one more month", "The chief decided: Keep the old keys for one more month"],
+    [`page /sample/pages/T3/notes.md sha256 ${"cd".repeat(32)}`, null], ["F-T1-3 brief → polish list", null], ["state unknown-word", null], ["", null],
+  ]) assert.deepEqual(said(decision), sentence, decision);
+  assert.equal(said("layout → The first one", "owner answer"), "You answered “The first one”.");
+  for (const kind of ["review-clean", "qa-fail", "checks-pass"]) assert.match(words.checkWords(kind), /^The .+ (?:passed|did not pass)\.$/);
+  assert.equal(words.checkWords("sample-kind"), null);
+});

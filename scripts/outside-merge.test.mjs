@@ -9,7 +9,6 @@ import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
 import { boardOverview, taskPanel } from "../packages/sage-core/board-overview.mjs";
 import * as claude from "../plugins/sage/skills/sage/sage.mjs";
 import { tool as codex } from "../plugins/sage-codex/skills/sage/sage.mjs";
-import { readerPage, readerUrl } from "../packages/sage-board/reader.mjs";
 import { editTable } from "./fixtures/logbook-edit.mjs";
 import { QUESTION } from "./fixtures/question-message.mjs";
 import { backedSage } from "./verdict-backing.mjs";
@@ -200,13 +199,9 @@ test("T710: the task's open question asks nobody after the record and stays not 
   assert.match(w.as("status"), /^gates +0 open$/m);
   assert.deepEqual(claude.ownGates(w.project, {}, w.env).open, []);
   assert.deepEqual(taskPanel(w.board(), `claude/sample-abc123/${id}`).decisions.map(({ id, answer, pending, waits }) => ({ id, answer, pending, waits })), [{ id: gate, answer: null, pending: null, waits: false }]);
-  const page = (gateId) => readerPage({ model: w.board(), configured: [], url: readerUrl(`claude/sample-abc123/${id}`, "question", gateId), origin: "http://127.0.0.1:5000", render: String }).rest;
-  assert.match(page(gate), /Not answered, and no longer asked\./);
-  assert.doesNotMatch(page(gate), /Answer on the board/);
   const later = ask(w, id);
   editTable(w.dir, "gates", (all) => all.map((row) => (row.id === later ? { ...row, at: "2099-01-01T00:00:00Z" } : row)));
   assert.deepEqual(needs(), [later]);
-  assert.match(page(later), /Answer on the board/);
 });
 
 test("T710: the open findings stay open, and the answer names them with the command that moves one, which then works", (t) => {

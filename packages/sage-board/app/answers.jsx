@@ -1,7 +1,7 @@
 import { useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { PairLine, paired, post, useAccess } from "./actions.jsx";
 import { DESIGN, needsLink, placeOfItem, taskLink } from "./address.js";
-import { controlsShown, inWords } from "./task.jsx";
+import { inWords } from "./task.jsx";
 import { clock } from "./time.js";
 import { Filter, LinkLost } from "./use-model.js";
 import { stoppedFor } from "../../sage-core/board-page.mjs";
@@ -28,7 +28,7 @@ export function useNeedsLink() {
   return params => needsLink({ project, ...params });
 }
 
-export const subjectOf = (model, { milestone, task }) => controlsShown((model.milestones.find(item => item.key === milestone) ?? task)?.name);
+export const subjectOf = (model, { milestone, task }) => (model.milestones.find(item => item.key === milestone) ?? task)?.name;
 function withSent(model, answers) {
   const asked = new Set(model.projects.filter(project => !project.archived).map(project => project.key)), open = ({ need }) => asked.has(need.project) && model.needs.some(item => item.key === need.key);
   const shown = [...answers.values()].filter(answer => !answer.refused && open(answer)), refused = [...answers.values()].filter(answer => answer.refused);
@@ -49,10 +49,10 @@ export function useAnswers(model) {
 
 const orderOf = need => need.options.map((option, i) => [option, i]).sort(([a], [b]) => (b === need.recommendation) - (a === need.recommendation));
 
-export const bare = text => controlsShown(text).replace(/\.$/, "");
+export const bare = text => text.replace(/\.$/, "");
 function NotSent({ answer, name, children }) {
   const { text, refused } = answer;
-  return <div className="unsent" role="alert"><p><b>{refused.pending ? "Maybe not sent" : "Not sent"}: {bare(text)}{name && ` for ${name}`}.</b> {controlsShown(refused.text)}</p>{children}</div>;
+  return <div className="unsent" role="alert"><p><b>{refused.pending ? "Maybe not sent" : "Not sent"}: {bare(text)}{name && ` for ${name}`}.</b> {refused.text}</p>{children}</div>;
 }
 
 export const unsentOf = ({ refused }, shown) => refused.filter(({ need }) => !shown.includes(need.key));
@@ -62,12 +62,13 @@ export function Unsent({ all, answers }) {
     <span className="btns"><a className="lnk" href={link({ q: answer.need.key })}>See the answer</a><button type="button" className="b" onClick={() => put(answer.need.key, null)}>Close</button></span></NotSent>);
 }
 
-function Leads({ need, option, rows, gate }) {
-  const row = rows?.rows.find(([name]) => answerNames(name, option)), letter = String.fromCharCode(65 + need.options.indexOf(option)), same = name => [option, letter].some(text => text.trim().toLowerCase() === name.trim().toLowerCase());
+export const leadOf = (tables, option) => tables.flatMap(({ head, rows }) => rows.map(row => ({ head, row }))).find(({ row }) => answerNames(row[0], option));
+function Leads({ need, option, tables, gate }) {
+  const lead = tables && leadOf(tables, option), letter = String.fromCharCode(65 + need.options.indexOf(option)), same = name => [option, letter].some(text => text.trim().toLowerCase() === name.trim().toLowerCase());
   const link = useNeedsLink(), drawn = gate?.material.items.find(item => item.answer && same(item.answer));
   return <>
-    {rows ? row && <dl>{row.slice(1).map((cell, i) => <div key={i}><dt>{inWords(rows.head[i + 1])}</dt><dd>{inWords(cell)}</dd></div>)}</dl> : <><i className="sk" /><i className="sk" /></>}
-    {drawn && <a className="lnk" href={link({ q: need.key, open: placeOfItem(need, drawn) })}>See it in {controlsShown(drawn.title)}</a>}
+    {tables ? lead && <dl>{lead.row.slice(1).map((cell, i) => <div key={i}><dt>{inWords(lead.head[i + 1])}</dt><dd>{inWords(cell)}</dd></div>)}</dl> : <><i className="sk" /><i className="sk" /></>}
+    {drawn && <a className="lnk" href={link({ q: need.key, open: placeOfItem(need, drawn) })}>See it in {drawn.title}</a>}
   </>;
 }
 
@@ -76,7 +77,7 @@ function Choices({ need, archived, full, children }) {
   const canAnswer = writes === "paired" && !archived, off = lost || full?.reading, choose = (event, option, text, asked = need) => { if (isDoubleClick(event)) return; send(asked, option, text); full?.write(null); };
   const button = (option, i, place, label) => {
     const digit = place < 3 ? place + 1 : undefined;
-    return <button type="button" key={option} className={`b${option === need.recommendation ? " first" : ""}`} disabled={off} data-key={digit} aria-label={label && `${label}: ${controlsShown(option)}`} onClick={event => isDesign(need) && option === DESIGN_OPTIONS[1] ? isDoubleClick(event) || full.write("") : choose(event, i)}>{label ?? controlsShown(option)}{digit && <kbd aria-hidden="true">{digit}</kbd>}</button>;
+    return <button type="button" key={option} className={`b${option === need.recommendation ? " first" : ""}`} disabled={off} data-key={digit} aria-label={label && `${label}: ${option}`} onClick={event => isDesign(need) && option === DESIGN_OPTIONS[1] ? isDoubleClick(event) || full.write("") : choose(event, i)}>{label ?? option}{digit && <kbd aria-hidden="true">{digit}</kbd>}</button>;
   };
   const refused = last?.refused && <NotSent answer={last}>{canAnswer && last.refused.again && <button type="button" className="b" disabled={off} onClick={event => choose(event, last.option, last.words, last.need)}>Try again</button>}</NotSent>;
   if (isDesign(need) && !full) return <>{refused}<div className="btns">{children}</div></>;
@@ -87,7 +88,7 @@ function Choices({ need, archived, full, children }) {
       <div className="btns"><button type="button" className="b first" disabled={off || !words.trim()} onClick={event => choose(event, need.options.indexOf(DESIGN_OPTIONS[1]), words)}>Send</button><button type="button" className="b" onClick={() => full.write(null)}>Back</button></div>
     </div>
       : full ? <ul className="opts">{orderOf(need).map(([option, i], place) => <li key={option} className={option === need.recommendation ? "pick" : undefined}>
-        <div><h3>{controlsShown(option)}{option === need.recommendation && <span className="pill">the chief's pick</span>}</h3><Leads need={need} option={option} rows={full.rows} gate={full.gate} /></div>{canAnswer && button(option, i, place, "Choose")}
+        <div><h3>{option}{option === need.recommendation && <span className="pill">the chief's pick</span>}</h3><Leads need={need} option={option} tables={full.tables} gate={full.gate} /></div>{canAnswer && button(option, i, place, "Choose")}
       </li>)}</ul>
       : canAnswer && <div className="btns">{orderOf(need).map(([option, i], place) => button(option, i, place))}{children}</div>}
     {archived ? <p className="muted then">Restore the project to answer.</p>
@@ -121,10 +122,10 @@ export function Due({ need, instead }) {
 }
 export function ChiefStopped({ need, all }) {
   const stop = stoppedFor(all, need);
-  return stop && <p className="warnline"><b>{controlsShown(stoppedHead(stop, at => clock(at, all.at)))}</b>{!nextStep(need) && ` Your answer will be saved, but nothing starts until ${controlsShown(openChat(stop.folder))}.`}</p>;
+  return stop && <p className="warnline"><b>{stoppedHead(stop, at => clock(at, all.at))}</b>{!nextStep(need) && ` Your answer will be saved, but nothing starts until ${openChat(stop.folder)}.`}</p>;
 }
 
 export function SentLine({ item, all }) {
   const stop = !item.sending && stoppedFor(all, item);
-  return <p className="sent" role="status" data-answered={item.key}><span><b>{stop ? "Saved" : answerState(item).line}.</b> {subjectOf(all, item)}: you chose “{bare(item.answer)}”.{stop && ` Nothing starts until ${controlsShown(openChat(stop.folder))}.`}</span><UndoButton logbook={item.logbook} gate={item.gateId} disabled={item.sending} onDone={result => result.ok && put(item.key, null)} /></p>;
+  return <p className="sent" role="status" data-answered={item.key}><span><b>{stop ? "Saved" : answerState(item).line}.</b> {subjectOf(all, item)}: you chose “{bare(item.answer)}”.{stop && ` Nothing starts until ${openChat(stop.folder)}.`}</span><UndoButton logbook={item.logbook} gate={item.gateId} disabled={item.sending} onDone={result => result.ok && put(item.key, null)} /></p>;
 }

@@ -69,7 +69,7 @@ test("T1645 with the keyboard only: a release opens its milestone, that opens a 
   await step(panel(page).getByRole("link", { name: /^Sharing/ }), "Sharing");
   assert.match(await page.locator("dialog .side-of").textContent(), /◎ 1\.0 › Milestone$/);
   await step(panel(page).getByRole("link", { name: /^Shared lists/ }), "Shared lists");
-  await step(panel(page).getByRole("link", { name: /^Design/ }), "Design of Shared lists");
+  await step(panel(page).getByRole("link", { name: "The design" }), "Design of Shared lists");
   await page.getByRole("button", { name: "‹ Shared lists" }).focus();
   await page.keyboard.press("Enter");
   await shows(page, /^Shared lists$/);
@@ -117,7 +117,7 @@ test("F-T1645-49, F-T1645-53: on Needs you from the bar, with no question in the
   pagesOf("T9", { "notes.md": "# Sample notes\n" });
   design("v1", "A list of sample rows.");
   for (const [width, height] of [[1440, 900], [390, 844]]) {
-    const page = await open(t, f, { width, height }), link = page.getByRole("link", { name: "The task: Shared lists" });
+    const page = await open(t, f, { width, height }), link = page.locator("#ask .nh").getByRole("link", { name: "Shared lists" });
     await onNeeds(page);
     for (const back of ["Escape", "u", "Back"]) {
       await link.focus();
@@ -128,7 +128,7 @@ test("F-T1645-49, F-T1645-53: on Needs you from the bar, with no question in the
       await closed(page);
       assert.deepEqual([await hashOf(page), await link.evaluate(one => one === document.activeElement)], ["#needs", true], `${width} px, ${back}`);
     }
-    for (const [words, name, title] of [["Checkout fix", /^Checkout fix/, "Checkout fix"], ["Checkout fix lead", /^Lead/, "Lead"], ["M1", /^Checkout,/, "Checkout"], ["1.0", /^◎ 1\.0/, "1.0"], ["notes.md", /^notes\.md/, "notes.md"], ["Shared lists design", /^Design/, "Design of Shared lists"]]) {
+    for (const [words, name, title] of [["Checkout fix", /^Checkout fix/, "Checkout fix"], ["Checkout fix lead", /^Lead/, "Lead"], ["M1", /^Checkout,/, "Checkout"], ["1.0", /^◎ 1\.0/, "1.0"], ["notes.md", /^notes\.md/, "Sample notes"], ["Shared lists design", /^Design/, "Design of Shared lists"]]) {
       await jumpTo(page, words, name);
       await shows(page, title);
       await page.reload();
@@ -147,19 +147,19 @@ test("F-T1645-53: under a file on Needs you stand the answers of the question th
   design("v1", "A list of sample rows.");
   const page = await openPaired(t, f, SHOP, ofShared), posts = [], go = async hash => { await page.evaluate(to => { location.hash = to; }, hash); await panel(page).locator("h2").waitFor(); };
   page.on("request", request => request.method() === "POST" && posts.push(request.url()));
-  for (const [thing, title] of [["T5/plan.md", "plan.md"], ["T5/designs/v1/screen.svg", "screen.svg"], ["design", "Design of Shared lists"]]) {
+  for (const [thing, title] of [["T5/plan.md", "The plan"], ["T5/designs/v1/screen.svg", "screen.svg"], ["design", "Design of Shared lists"]]) {
     await go(`${ofShared}&open=${thing === "design" ? thing : q(key(thing))}`);
     await shows(page, title);
     await panel(page).locator(".askq").waitFor();
     assert.deepEqual(await asksIn(panel(page)), [asks], thing);
   }
   await go(`#question?key=${q(key("G5"))}&open=${q("T9/notes.md")}`);
-  await shows(page, "notes.md");
+  await shows(page, "Sample notes");
   assert.deepEqual(await asksIn(panel(page)), []);
   await page.evaluate(to => { location.hash = to; }, ofShared);
   await closed(page);
   await jumpTo(page, "notes.md", /^notes\.md/);
-  await shows(page, "notes.md");
+  await shows(page, "Sample notes");
   assert.deepEqual(await asksIn(panel(page)), []);
   await page.evaluate(() => document.activeElement.blur());
   await page.keyboard.press("1");
@@ -170,7 +170,7 @@ test("F-T1645-53: under a file on Needs you stand the answers of the question th
   await closed(page);
   assert.equal(await hashOf(page), ofShared);
   await go(`#needs?q=${q(key("G99"))}&open=${q(key("T9/notes.md"))}`);
-  await shows(page, "notes.md");
+  await shows(page, "Sample notes");
   await go(`#needs?q=${q(key("G99"))}&open=design`);
   await shows(page, "This task is not on the board");
 });
@@ -315,7 +315,7 @@ test("T1645: with the link to the files slow, the jump box shows the names that 
   release();
   await box.fill("plan.md");
   await page.getByRole("option", { name: /^plan\.md/ }).first().click();
-  await shows(page, "plan.md");
+  await shows(page, "The plan");
   assert.ok((await hashOf(page)).startsWith("#work?open="));
 });
 

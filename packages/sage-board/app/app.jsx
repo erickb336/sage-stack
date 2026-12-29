@@ -12,12 +12,11 @@ import { Panel } from "./menu.jsx";
 import { Needs } from "./needs.jsx";
 import { Loading, Now, Start } from "./now.jsx";
 import { useNotify } from "./notify.js";
-import { openPanel } from "./panel.js";
+import { openPanel, useHeldPlace } from "./panel.js";
 import { ProjectFilter, projectNamed } from "./projects.jsx";
 import { Results } from "./results.jsx";
 import { useLook } from "./seen.js";
 import { Side } from "./side.jsx";
-import { controlsShown } from "./task.jsx";
 import { clock } from "./time.js";
 import { Filter, LinkLost, mediaHook, useModel, useStep } from "./use-model.js";
 import { usePage } from "./use-page.js";
@@ -59,7 +58,7 @@ function Banner({ read, project, now }) {
     : !model ? null
     : model.oldRead && <><b>Not updated since {time(model.at)}.</b> {oldReadWords(model.oldRead)}</>;
   const missing = model ? missingOf(model, project) : [];
-  return text || missing.length > 0 ? <div className="banner fail" role="alert"><AlertIcon /><div>{text}{link === "lost" && !notice && <> <CopyButton text="show board" /></>}{missing.map(({ head, text, copy }) => <div className="miss" key={head}><p><b>{controlsShown(head)}</b> {controlsShown(text)}</p>{copy && <CopyRequest text={copy} />}</div>)}</div></div> : null;
+  return text || missing.length > 0 ? <div className="banner fail" role="alert"><AlertIcon /><div>{text}{link === "lost" && !notice && <> <CopyButton text="show board" /></>}{missing.map(({ head, text, copy }) => <div className="miss" key={head}><p><b>{head}</b> {text}</p>{copy && <CopyRequest text={copy} />}</div>)}</div></div> : null;
 }
 
 function useHeld(waiting) {
@@ -79,7 +78,7 @@ function Bar({ page, scope, asked, problems }) {
   );
 }
 
-const useWide = mediaHook("(min-width: 1240px)");
+const useWide = mediaHook("(min-width: 1280px)");
 
 export function App() {
   const read = useModel("/app/events"), { link, notice } = read, step = useStep(), all = useAnswers(read.model), [page, side] = usePage(!!all), wide = useWide();
@@ -90,6 +89,7 @@ export function App() {
   const questions = everywhere?.questions.length ?? 0, problems = everywhere?.problems.length ?? 0;
   useReadAhead(everywhere?.questions);
   useLook();
+  useHeldPlace(page);
   useNotify(everywhere?.questions);
   useKeys(open && all ? { ...side, key: open } : null);
   useEffect(() => { document.title = `${questions ? `(${questions}) ` : ""}${page.name} · sage board`; }, [questions, page.name]);
