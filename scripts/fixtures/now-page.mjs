@@ -68,7 +68,7 @@ export async function open(t, { origin, now }, { hash = "", width = 1440, height
   t.after(() => assert.deepEqual(problems, [], "no script error on the page"));
   await page.clock.setFixedTime(now);
   await page.goto(`${origin}/app/${hash}`);
-  await page.locator("main").waitFor();
+  await page.locator(hold ? "main" : "main:not([aria-busy])").waitFor();
   return page;
 }
 

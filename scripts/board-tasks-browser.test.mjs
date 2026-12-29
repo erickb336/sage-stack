@@ -41,7 +41,7 @@ async function open(t, options = {}, path = "/app/#now") {
   page.on("pageerror", error => problems.push(String(error)));
   page.on("console", message => { if (message.type() === "error" || /Content Security Policy|Refused to/.test(message.text())) problems.push(message.text()); });
   await page.goto(`${base}${path}`);
-  await page.locator("main h1").waitFor();
+  await page.locator("main:not([aria-busy])").waitFor();
   return { page, base, requests, problems, logbook: join(dir, "logbooks", "sample-app-abc123") };
 }
 

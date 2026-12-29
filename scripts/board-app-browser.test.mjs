@@ -37,7 +37,7 @@ async function open(t, { viewport = { width: 1440, height: 1000 }, clock = false
   if (clock) await page.clock.install();
   if (init) await page.addInitScript(init);
   await page.goto(`${base}${path}`);
-  await page.locator(".scope").waitFor();
+  await page.locator("main:not([aria-busy])").waitFor();
   return { page, base, project, server, requests, problems };
 }
 

@@ -161,7 +161,7 @@ test("T1678 F-T1678-1, F-T1678-5, F-T1678-31: no page and no panel shows a hidde
   let marks = 0;
   for (const hash of ["#now", "#needs", "#work", "#work?view=list", "#work?view=time", "#work?view=order", "#agents", "#results", at("T9"), at("T5"), `#work?open=${q(`${key("T9")}/agents`)}`, `#work?open=${q(`m.${key("M1")}`)}`]) {
     await page.goto(`${f.origin}/app/${hash}`);
-    await page.locator("h1").waitFor();
+    await page.locator("main:not([aria-busy])").waitFor();
     if (hash.includes("open=")) await panel(page).locator(".sk").first().waitFor({ state: "detached" });
     await nextFrame(page);
     assert.deepEqual(await raw(), [], hash);

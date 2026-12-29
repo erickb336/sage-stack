@@ -88,7 +88,8 @@ export function App() {
   useEffect(() => { document.title = `${questions ? `(${questions}) ` : ""}${page.name} · sage board`; }, [questions, page.name]);
   if (stopped) return <Stopped at={stopped} />;
   const start = here?.start && !project && !page.q && !all.refused.length, beside = open && all && (path === "work" || isGuide(open)) && !start && wide && !isWide(open);
-  const body = !all ? link === "connecting" && !notice && (path === "work" ? <WorkLoading view={page.view} /> : <Loading path={path} />)
+  const waits = !all && link === "connecting" && !notice;
+  const body = !all ? waits && (path === "work" ? <WorkLoading view={page.view} /> : <Loading path={path} />)
     : start ? <Start archived={all.projects.length > 0} />
     : path === "work" ? <Work facts={facts} page={page} project={project} />
     : path === "agents" ? <Agents key={project?.key} view={page.view} page={here} all={all} facts={facts} project={project?.key} now={now} />
@@ -106,7 +107,7 @@ export function App() {
           <JumpButton />
           <button type="button" className="icb" aria-label="Menu" aria-haspopup="dialog" onClick={() => openPanel("menu")}><Icon name="menu" /></button>
         </header>
-        <main className={link === "lost" ? "main old" : "main"} id="main" tabIndex={-1}>
+        <main className={link === "lost" ? "main old" : "main"} id="main" tabIndex={-1} aria-busy={waits || undefined}>
           <div className="under">
             <h1 tabIndex={-1}>{page.name}</h1>
             {everywhere?.projects.length > 0 && <ProjectFilter projects={everywhere.projects} chosen={project} page={page} />}

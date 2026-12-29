@@ -82,7 +82,7 @@ async function openBoard(t, { write, copy = false, path = "/app/#now" } = {}) {
   page.on("pageerror", error => problems.push(String(error)));
   page.on("console", message => { if (message.type() === "error" || /Content Security Policy|Refused to/.test(message.text())) problems.push(message.text()); });
   await page.goto(`${origin}${path}`);
-  await page.locator("main h1").waitFor();
+  await page.locator("main:not([aria-busy])").waitFor();
   const pairText = async () => {
     const lines = [];
     await runBoardCli(["board", "--pair", "--config", config], { output: line => lines.push(line), env, input: { isTTY: true } });

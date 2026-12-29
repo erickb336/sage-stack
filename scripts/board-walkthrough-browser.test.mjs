@@ -64,7 +64,7 @@ async function open(t, w, path, { width = 1440, height = 900 } = {}) {
   const page = await context.newPage();
   page.on("pageerror", error => problems.push(String(error)));
   await page.goto(`${w.base}${path}`);
-  await page.locator("main h1").first().waitFor();
+  await page.locator("main:not([aria-busy])").waitFor();
   return { page, problems };
 }
 const shoot = async (page, name) => { if (!SHOTS) return; mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: join(SHOTS, name) }); };

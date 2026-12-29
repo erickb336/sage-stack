@@ -90,7 +90,7 @@ test("T1159 (F-T1159-50): on a phone the board's shell is compact and never cove
   const page = await context.newPage();
   for (const [name, path] of [["now", "/app/#now"], ["work", "/app/#work"], ["needs", `/app/#needs?q=${encodeURIComponent(KEY("G4"))}`], ["results", "/app/#results"]]) {
     await page.goto(`${base}${path}`);
-    await page.locator("main h1").waitFor();
+    await page.locator("main:not([aria-busy])").waitFor();
     const shell = await page.evaluate(() => {
       const top = document.querySelector("header.top"), box = element => element.getBoundingClientRect();
       return { bottom: Math.round(box(top).bottom), third: Math.floor(innerHeight / 3), position: getComputedStyle(top).position, small: [...document.querySelectorAll(".nav a, header.top button")].filter(item => item.getClientRects().length && box(item).height < 44).map(item => item.textContent) };
