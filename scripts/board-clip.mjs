@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,20 +6,21 @@ import { fileURLToPath } from "node:url";
 import { STAGE, STAGE_PAGE, drawStage, installFilmInBoardPage } from "./board-clip-stage.mjs";
 import { still, story } from "./board-clip-films.mjs";
 import { tabs, tabsStill } from "./board-tabs-films.mjs";
-import { ffmpegCommand, filmBoard } from "./board-tour.mjs";
+import { requireWebpTools, writeWebp } from "./board-clip-webp.mjs";
+import { filmBoard } from "./board-tour.mjs";
 import { clipLogbook } from "./fixtures/board-clip-data.mjs";
 import { tabsLogbook } from "./fixtures/board-tabs-data.mjs";
 import { isMain } from "./is-main.mjs";
 
 const ASSETS = fileURLToPath(new URL("../docs/assets", import.meta.url));
-const FPS = 30, MINUTE = 60_000;
+const FPS = 15, FRAME_TIME = Math.floor(1000 / FPS), CLIP_SCALE = 1080 / STAGE.width, STILL_SCALE = 2, MINUTE = 60_000;
 export const CLIPS = {
   story: { page: "work", ready: ".kan [data-task]", sample: clipLogbook, files: {
-    "board-story-dark.avif": { theme: "dark", play: story }, "board-story-light.avif": { theme: "light", play: story },
+    "board-story-dark.webp": { theme: "dark", play: story }, "board-story-light.webp": { theme: "light", play: story },
     "board-still-dark.png": { theme: "dark", play: still }, "board-still-light.png": { theme: "light", play: still },
   } },
   tabs: { page: "now", ready: "#root [data-part=needs] .b:enabled", sample: tabsLogbook, now: new Date("2027-01-14T12:14:00Z"), files: {
-    "board-tabs-dark.avif": { theme: "dark", play: tabs }, "board-tabs-light.avif": { theme: "light", play: tabs },
+    "board-tabs-dark.webp": { theme: "dark", play: tabs }, "board-tabs-light.webp": { theme: "light", play: tabs },
     "board-tabs-still.png": { theme: "dark", play: tabsStill },
   } },
 };
@@ -29,12 +29,6 @@ It films the real board with sample data, and writes the files of each clip in d
 ${Object.entries(CLIPS).map(([name, { files }]) => `  ${name.padEnd(5)}  ${Object.keys(files).join(", ")}`).join("\n")}`;
 const frameFile = (folder, number) => join(folder, `${String(number).padStart(4, "0")}.png`);
 
-export function avifCommand(env = process.env) {
-  const { ffmpeg } = ffmpegCommand(env), probe = spawnSync(ffmpeg, ["-hide_banner", "-h", "encoder=libsvtav1"], { encoding: "utf8" });
-  if (!/^Encoder libsvtav1 /m.test(probe.stdout ?? "")) throw new Error(`The clip needs an ffmpeg with the AV1 encoder libsvtav1, and ${ffmpeg} has none. Install one that has it (macOS: brew install ffmpeg), or give its path in FFMPEG.`);
-  return ffmpeg;
-}
-
 function watchClockInBoardPage() {
   const every = window.setInterval, listen = EventSource.prototype.addEventListener;
   window.minuteCalls = [];
@@ -42,14 +36,14 @@ function watchClockInBoardPage() {
   EventSource.prototype.addEventListener = function (name, call) { listen.call(this, name, event => { call(event); if (event.data) window.readAt = JSON.parse(event.data).at ?? window.readAt; }); };
 }
 
-export async function record({ clip, theme, play, frames, fps = FPS, browserPath }) {
+export async function record({ clip, theme, play, frames, fps = FPS, scale = CLIP_SCALE, browserPath }) {
   let onAnswer = () => {}, clock;
   mkdirSync(frames, { recursive: true });
   return filmBoard({
     browserPath, now: clip.now, writeSample: (dir, now) => clip.sample(join(dir, "logbooks"), now),
     server: now => { clock = now; return { clock: () => clock.toISOString(), write: async () => { await onAnswer(); return { code: 0, text: "" }; } }; },
   }, async ({ base, now, sample: book, server, openBoard, checkFrame }) => {
-    const page = await openBoard({ theme, viewport: STAGE, deviceScaleFactor: 2 }), context = page.context();
+    const page = await openBoard({ theme, viewport: STAGE, deviceScaleFactor: scale }), context = page.context();
     await context.clock.setFixedTime(now);
     await context.addInitScript(watchClockInBoardPage);
     await context.route(`${base}/**`, async route => {
@@ -86,20 +80,14 @@ export async function record({ clip, theme, play, frames, fps = FPS, browserPath
   });
 }
 
-export function encode({ ffmpeg, frames, out, fps = FPS }) {
-  const done = spawnSync(ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-threads", "2", "-framerate", String(fps), "-i", join(frames, "%04d.png"),
-    "-c:v", "libsvtav1", "-preset", "4", "-crf", "32", "-g", "9999", "-pix_fmt", "yuv420p10le", "-svtav1-params", "tune=0:lp=2:enable-overlays=0:scd=0", "-loop", "0", "-an", out], { encoding: "utf8" });
-  if (done.status !== 0) throw new Error(`ffmpeg could not write ${out}: ${done.stderr || done.error}`);
-}
-
 async function main(names) {
-  const ffmpeg = avifCommand();
+  requireWebpTools();
   for (const clip of names.map(name => CLIPS[name])) for (const [name, { theme, play }] of Object.entries(clip.files)) {
-    const frames = mkdtempSync(join(tmpdir(), "sage-clip-frames-")), out = join(ASSETS, name), moves = name.endsWith(".avif");
+    const frames = mkdtempSync(join(tmpdir(), "sage-clip-frames-")), out = join(ASSETS, name), moves = name.endsWith(".webp");
     try {
-      const count = await record({ clip, theme, play, frames });
-      if (moves) encode({ ffmpeg, frames, out }); else copyFileSync(frameFile(frames, count - 1), out);
-      console.log(`✓ docs/assets/${name}: ${moves ? `${count} frames, ${(count / FPS).toFixed(2)} s, ` : ""}${(statSync(out).size / 1e6).toFixed(2)} MB`);
+      const count = await record({ clip, theme, play, frames, scale: moves ? CLIP_SCALE : STILL_SCALE });
+      if (moves) writeWebp({ files: Array.from({ length: count }, (_, number) => frameFile(frames, number)), frameTime: FRAME_TIME, out }); else copyFileSync(frameFile(frames, count - 1), out);
+      console.log(`✓ docs/assets/${name}: ${moves ? `${count} frames, ${(count * FRAME_TIME / 1000).toFixed(2)} s, ` : ""}${(statSync(out).size / 1e6).toFixed(2)} MB`);
     } finally { rmSync(frames, { recursive: true, force: true }); }
   }
 }
