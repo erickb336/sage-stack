@@ -19,19 +19,16 @@ export const CHECKOUT_FACTS = {
       return `git could not read it (${e?.code ?? (typeof e?.status === "number" ? `exit ${e.status}` : e?.signal ?? e?.message)})${e?.status === 128 ? ": the folder is not a git clone, or it lacks a head (fetch origin)" : ""}`;
     }
   },
-  nearby(checkout, from, head) {
-    try {
-      const main = defaultBranch(checkout)?.sha;
-      return !!main && ownPatchId(checkout, main, from, 3) !== ownPatchId(checkout, main, head, 3);
-    } catch { return false; }
-  },
 };
 
-const ownPatchId = (project, main, sha, context) => {
+const MOVED_BY_MAIN = /\n(?:index [^\n]*(?=\n--- )|@@ [^\n]*)/g;
+const CONTEXT = /\n(?: [^\n]*(?:\n\\ [^\n]*)?|(?=\n))/g;
+
+export function ownDiff(project, main, sha) {
   const base = readLocalGit(project, ["merge-base", main, sha]).toString().trim();
-  const diff = readLocalGit(project, ["diff-tree", "-r", "-p", `-U${context}`, "--binary", "--no-color", "--no-ext-diff", "--no-textconv", base, sha]);
-  return readLocalGit(project, ["patch-id", "--stable"], diff).toString().split(" ")[0];
-};
+  const near = readLocalGit(project, ["diff-tree", "-r", "-p", "-U3", "--full-index", "--no-color", "--no-ext-diff", "--no-textconv", base, sha]).toString("latin1").replace(MOVED_BY_MAIN, "");
+  return { own: near.replace(CONTEXT, ""), near };
+}
 
 function cleanMergesOfMain(project, from, head, found, mergedInto) {
   const out = (args, input) => readLocalGit(project, args, input).toString();
@@ -59,7 +56,7 @@ function cleanMergesOfMain(project, from, head, found, mergedInto) {
     if (tree === "old git") return "this Git has no --attr-source option, so it cannot read the merge with the attributes of main (update Git)";
     if (tree !== out(["rev-parse", "--verify", `${commit}^{tree}`]).trim()) return `${commit} is not the clean merge of its parents (it resolves a conflict or adds an edit)`;
   }
-  const [before, after] = [ownPatchId(project, main, from, 0), ownPatchId(project, main, head, 0)];
-  if (!before) return `${from} has no diff of its own from ${name}`;
-  return before === after ? "" : "the pull request's own diff changed (its changed lines, git diff -U0, are not the same)";
+  const [before, after] = [from, head].map((sha) => ownDiff(project, main, sha));
+  if (!before.own) return `${from} has no diff of its own from ${name}`;
+  return before.own === after.own ? { nearby: before.near !== after.near } : "the pull request's own diff changed (its changed lines, git diff -U0, are not the same)";
 }
