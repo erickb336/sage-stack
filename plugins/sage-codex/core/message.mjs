@@ -3,6 +3,7 @@ import { OBJECTS, UNKNOWN, WORDS, milestoneWord, releaseWord, taskWord } from ".
 import { nameProblem } from "./logbook-fields.mjs";
 
 export const WIDTH = 46, LONG_WIDTH = 66;
+export const NO_DATE = "No date";
 export const INCIDENT_STATUS = ["Investigating", "Identified", "Monitoring", "Resolved"];
 const QUESTION_HEAD = ["Answer", "Next", "Cost"];
 const REPORT_HEAD = ["Work", "For you", "Evidence", "Cost", "Needs you"];
@@ -11,7 +12,7 @@ const LESSON_HEAD = ["Kept in", "Holds", "State"];
 export const KINDS = {
   progress: { head: "PROGRESS", use: "While a task runs: one short note when it moves to a new step, with nothing for the owner to do.",
     parts: ["Where", "?Since", "Changes", "Next", "Estimate", "?Cost", "Needs you", "?page"] },
-  question: { head: "QUESTION", use: "When work waits for the owner's choice. The title is the question. Ask it on the choice card when the card rule above allows it, else in this text form. Each part starts with a ### heading on its own line. The answers are a numbered list, never a table. A batch puts each question in a section “Question <n>: <short title>”, with its own answers.", tableHead: QUESTION_HEAD, pick: true, card: true,
+  question: { head: "QUESTION", use: `When work waits for the owner's choice. The title is the question. Ask it on the choice card when the card rule above allows it, else in this text form. Each part starts with a ### heading on its own line. The answers are a numbered list, never a table. Due gives the time, or starts with “${NO_DATE}”. A batch puts each question in a section “Question <n>: <short title>”, with its own answers.`, tableHead: QUESTION_HEAD, pick: true, card: true,
     parts: ["Where", "Approve", "Choice", "table+", "Default", "Due", "?Judged by", "?Weak points", "Next", "?page"] },
   report: { head: "REPORT", use: "When work ends: a pull request merged, or a study concluded. The title says what happened and what it needs. The table of the pieces of work goes under its own ### Changes heading. Weak points names each open fragile-pattern finding and its structural option.", tableHead: REPORT_HEAD, tableLabel: "Changes",
     parts: ["Where", "?Why", "picture*", "table", "Not checked", "Weak points", "Estimate", "Needs you", "?page"] },
@@ -41,6 +42,11 @@ export const KINDS = {
 
 export const headOf = (msg) => `${KINDS[msg.kind].head}${msg.status ? ` · ${msg.status}` : ""}`;
 
+const DUE_MAX = 160;
+export function dueOf(message) {
+  const text = message?.blocks?.find?.(block => block?.t === "field" && block.label === "Due")?.text, line = typeof text === "string" ? text.replace(/\s+/gu, " ").trim() : "", points = [...line];
+  return !line || line.toLowerCase().startsWith(NO_DATE.toLowerCase()) ? null : points.length > DUE_MAX ? `${points.slice(0, DUE_MAX - 1).join("").trimEnd()}…` : line;
+}
 const ANSWER_MAX = 40, PART_MAX = 200;
 const isText = (v) => typeof v === "string" && v.trim() !== "";
 const texts = (v) => Array.isArray(v) && v.every((s) => typeof s === "string");

@@ -332,9 +332,11 @@ test("T1217: the digest leaves out the backlog, the sessions, the pick-ups, the 
 });
 
 test("T1217: a chief that stopped with open work is one line under Needs you; a live chief has no line", () => {
-  const needs = partOf(digest(), "Needs you").split("\n");
-  assert.deepEqual(needs.filter(line => /chief/i.test(line)), ["- A Claude chief stopped at 07:33 with 2 open tasks. A free session may take each one that does not wait for your word. To move one now, tell any chat to take it."]);
+  assert.doesNotMatch(digest(), /chief stopped/, "framed tasks of a stopped chief are up next, not a problem");
   const sources = digestSources();
+  for (const task of sources[0].projects[0].tables.tasks) if (["T1150", "T1151"].includes(task.id)) task.state = "building";
+  const needs = partOf(digest(sources), "Needs you").split("\n");
+  assert.deepEqual(needs.filter(line => /chief/i.test(line)), ["- A Claude chief stopped at 07:33 with 2 started tasks. A free session may take each one that does not wait for your word. To move one now, tell any chat to take it."]);
   sources[0].projects[0].chiefLive.C1 = { at: Date.parse(DIGEST_NOW) - 60_000 };
   assert.ok(!/chief stopped/.test(digest(sources)), "C1 is live now: no line");
 });
@@ -347,8 +349,8 @@ test("T1217: task, gate, milestone, chief and PR ids show only on the Ref line, 
   const lines = text.split("\n"), ref = lines.at(-1);
   const id = /\b(?:[TGMRC][1-9]\d*|PR \d+)\b|c0ffee1/;
   assert.deepEqual(lines.slice(0, -1).filter(line => id.test(line)), [], "no id above the Ref line");
-  assert.ok(lines.includes("- Board-only links. The board cannot tell if autopilot is on, so review and merge its PR."), lines.join("\n"));
-  assert.equal(ref, "Ref: sage-stack T1205 PR 645 T1210 claude/sage-stack-aaaaaa/G236 C1 T1206 PR 640 T1204 T1199 PR 641 T1190 PR 630 M7 · sample-shop T88 claude/sample-shop-bbbbbb/G62 T89");
+  assert.ok(lines.includes("- Board-only links. The board cannot tell if autopilot is on, so the merge waits for you."), lines.join("\n"));
+  assert.equal(ref, "Ref: sage-stack T1205 PR 645 T1210 claude/sage-stack-aaaaaa/G236 T1206 PR 640 T1204 T1199 PR 641 T1190 PR 630 M7 · sample-shop T88 claude/sample-shop-bbbbbb/G62 T89");
 });
 
 test("T1217: project headings appear only for multiple active projects, with the rest counted as quiet", () => {

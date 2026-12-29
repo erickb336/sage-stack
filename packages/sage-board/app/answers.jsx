@@ -2,23 +2,21 @@ import { useContext, useEffect, useMemo, useState, useSyncExternalStore } from "
 import { PairLine, paired, post, useAccess } from "./actions.jsx";
 import { DESIGN, needsLink, placeOfItem, taskLink } from "./address.js";
 import { controlsShown, inWords } from "./task.jsx";
+import { clock } from "./time.js";
 import { Filter, LinkLost } from "./use-model.js";
-import { DESIGN_OPTIONS, WORDS_MAX, answerNames, answerState, isDesign, nextStep, withWords } from "../../sage-core/state-words.mjs";
+import { stoppedFor } from "../../sage-core/board-page.mjs";
+import { DESIGN_OPTIONS, WORDS_MAX, answerNames, answerState, isDesign, nextStep, openChat, stoppedHead, withWords } from "../../sage-core/state-words.mjs";
 
 const DOUBLE_CLICK_TIME = 500;
-let sent = new Map(), sends = 0;
+let sent = new Map(), sentAt = -Infinity;
+const isDoubleClick = () => performance.now() - sentAt < DOUBLE_CLICK_TIME;
 const listeners = new Set(), listen = fn => { listeners.add(fn); return () => listeners.delete(fn); };
 const put = (key, answer) => { sent = new Map(sent); if (answer) sent.set(key, answer); else sent.delete(key); listeners.forEach(fn => fn()); };
 const useSent = () => useSyncExternalStore(listen, () => sent);
-function useSettled() {
-  const last = useSyncExternalStore(listen, () => sends), [settledAfter, settle] = useState(null);
-  useEffect(() => { const timer = setTimeout(settle, DOUBLE_CLICK_TIME, last); return () => clearTimeout(timer); }, [last]);
-  return settledAfter === last;
-}
 
 async function send(need, option, words) {
   const answer = { need, option, words, text: words === undefined ? need.options[option] : withWords(words), at: new Date().toISOString(), sending: true };
-  sends++;
+  sentAt = performance.now();
   put(need.key, answer);
   const result = await post("answer", { logbook: need.logbook, gate: need.gate, option: option + 1, digest: need.digest, ...(words !== undefined && { words }) });
   const { again, pending, first } = result.json;
@@ -37,7 +35,7 @@ function withSent(model, answers) {
   if (!shown.length) return { ...model, refused };
   const keys = new Set(shown.map(({ need }) => need.key));
   return { ...model, refused, needs: model.needs.filter(need => !keys.has(need.key)),
-    answered: [...model.answered, ...shown.map(({ need, text, at, sending }) => ({ key: need.key, gateId: need.gate, logbook: need.logbook, task: need.task, milestone: need.milestone, project: need.project, answer: text, at, sending }))] };
+    answered: [...model.answered, ...shown.map(({ need, text, at, sending }) => ({ key: need.key, gateId: need.gate, logbook: need.logbook, task: need.task, milestone: need.milestone, project: need.project, owner: need.owner, answer: text, at, sending }))] };
 }
 
 export function useAnswers(model) {
@@ -75,11 +73,11 @@ function Leads({ need, option, rows, gate }) {
 }
 
 function Choices({ need, archived, full, children }) {
-  const writes = useAccess(), lost = useContext(LinkLost), last = useSent().get(need.key), settled = useSettled(), words = full?.words ?? null;
-  const canAnswer = writes === "paired" && !archived, off = !settled || lost || full?.reading, choose = (option, text, asked = need) => { send(asked, option, text); full?.write(null); };
+  const writes = useAccess(), lost = useContext(LinkLost), last = useSent().get(need.key), words = full?.words ?? null;
+  const canAnswer = writes === "paired" && !archived, off = lost || full?.reading, choose = (option, text, asked = need) => { if (isDoubleClick()) return; send(asked, option, text); full?.write(null); };
   const button = (option, i, place, label) => {
     const digit = place < 3 ? place + 1 : undefined;
-    return <button type="button" key={option} className={`b${option === need.recommendation ? " first" : ""}`} disabled={off} data-key={digit} aria-label={label && `${label}: ${controlsShown(option)}`} onClick={() => isDesign(need) && option === DESIGN_OPTIONS[1] ? full.write("") : choose(i)}>{label ?? controlsShown(option)}{digit && <kbd aria-hidden="true">{digit}</kbd>}</button>;
+    return <button type="button" key={option} className={`b${option === need.recommendation ? " first" : ""}`} disabled={off} data-key={digit} aria-label={label && `${label}: ${controlsShown(option)}`} onClick={() => isDesign(need) && option === DESIGN_OPTIONS[1] ? isDoubleClick() || full.write("") : choose(i)}>{label ?? controlsShown(option)}{digit && <kbd aria-hidden="true">{digit}</kbd>}</button>;
   };
   const refused = last?.refused && <NotSent answer={last}>{canAnswer && last.refused.again && <button type="button" className="b" disabled={off} onClick={() => choose(last.option, last.words, last.need)}>Try again</button>}</NotSent>;
   if (isDesign(need) && !full) return <>{refused}<div className="btns">{children}</div></>;
@@ -101,8 +99,8 @@ function Choices({ need, archived, full, children }) {
   </>;
 }
 
-export function Ask({ need, task, archived = false, full }) {
-  const writes = useAccess(), next = nextStep(need), link = useNeedsLink();
+export function Ask({ need, task, all, archived = false, full }) {
+  const writes = useAccess(), next = nextStep(need, stoppedFor(all, need)), link = useNeedsLink();
   const design = need.gate && isDesign(need) && !full;
   const more = design ? <a className="b first" href={link({ q: need.key, open: DESIGN })}>Open the design to answer</a>
     : need.gate && !full && <a className="lnk" href={link({ q: need.key })}>{writes === "paired" && !next ? "See the costs first" : "Read the full question"}</a>;
@@ -112,13 +110,22 @@ export function Ask({ need, task, archived = false, full }) {
 
 export function UndoButton({ logbook, gate, disabled = false, onDone }) {
   const [said, setSaid] = useState(null), [busy, setBusy] = useState(false), lost = useContext(LinkLost);
-  const undo = async () => { setBusy(true); const result = await post("undo", { logbook, gate }); setSaid(result); onDone?.(result); if (!result.ok) setBusy(false); };
+  const undo = async event => { if (event.detail > 1) return; setBusy(true); const result = await post("undo", { logbook, gate }); setSaid(result); onDone?.(result); if (!result.ok) setBusy(false); };
   return <>
     <button type="button" className="btn" disabled={disabled || busy || lost} onClick={undo}>{busy ? "Taking it back" : "Undo"}</button>
     {said && !said.ok && <span className="refused" role="alert">{said.text}</span>}
   </>;
 }
 
+export function Due({ need, instead }) {
+  return need.due ? <p className="due">Due: {inWords(need.due)}{/[.…]$/.test(need.due) ? "" : "."}{instead && <> Without your answer: “{bare(instead)}”.</>}</p> : null;
+}
+export function ChiefStopped({ need, all }) {
+  const stop = stoppedFor(all, need);
+  return stop && <p className="warnline"><b>{controlsShown(stoppedHead(stop, at => clock(at, all.at)))}</b>{!nextStep(need) && ` Your answer will be saved, but nothing starts until ${controlsShown(openChat(stop.folder))}.`}</p>;
+}
+
 export function SentLine({ item, all }) {
-  return <p className="sent" role="status" data-answered={item.key}><span>{answerState(item).line}: <b>{controlsShown(item.answer)}</b> for {subjectOf(all, item)}</span><UndoButton logbook={item.logbook} gate={item.gateId} disabled={item.sending} onDone={result => result.ok && put(item.key, null)} /></p>;
+  const stop = !item.sending && stoppedFor(all, item);
+  return <p className="sent" role="status" data-answered={item.key}><span>{stop ? <><b>Saved.</b> {subjectOf(all, item)}: you chose “{bare(item.answer)}”. Nothing starts until {controlsShown(openChat(stop.folder))}.</> : <>{answerState(item).line}: <b>{controlsShown(item.answer)}</b> for {subjectOf(all, item)}</>}</span><UndoButton logbook={item.logbook} gate={item.gateId} disabled={item.sending} onDone={result => result.ok && put(item.key, null)} /></p>;
 }

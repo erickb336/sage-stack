@@ -19,7 +19,7 @@ function read(t, state) {
 const factsOf = raw => boardFacts(boardOverview(raw), { now: NOW.getTime(), clock });
 const columns = ({ cards }) => Object.fromEntries(["Up next", "Plan", "Build", "Review", "Done"].map(step => [step, cards.filter(card => card.step === step).map(card => [card.task.name, card.tag, card.text, card.quiet].filter(Boolean).join(" | "))]));
 const shop = tasks => [{ id: "sample-shop-5a0b1c", name: "Sample shop", tasks }];
-const cardOf = (t, task, edit = () => {}) => { const raw = read(t, shop([task])); edit(raw.tasks[0]); return factsOf(raw).cards[0]; };
+const cardOf = (t, task) => factsOf(read(t, shop([task]))).cards[0];
 
 test("T1644: each state is in its column with its mark, and a column starts with what needs you, then a problem, a repair, what moves and what no agent works on", t => {
   const still = "no agent works on it now";
@@ -47,22 +47,17 @@ test("T1644: each open state, with an agent, with no agent and with a question: 
   assert.deepEqual([design.step, design.tag, design.rank], ["Plan", "Needs you", 0], "a design that waits for you needs you, also when the logbook has no question for it");
 });
 
-test("T1644: Ready to merge shows only when the merge check agrees; a check that did not run or that refuses says so", t => {
-  const checked = mergeCheck => card => { card.reasons = []; card.needs = []; card.mergeCheck = mergeCheck; };
-  const tagOf = (state, mergeCheck) => { const { step, tag, task } = cardOf(t, { name: "Alpha", state, agents: ["qa"] }, checked(mergeCheck)); return [step, tag, task.merge ?? null]; };
-  for (const state of ["verified", "pr-ready"]) {
-    assert.deepEqual(tagOf(state, { ok: true }), ["Review", "Ready to merge", null]);
-    assert.deepEqual(tagOf(state, null), ["Review", "Checks passed", null]);
-    assert.deepEqual(tagOf(state, { ok: false, text: "The merge check refuses this head." }), ["Review", "Checks passed", "The merge check refuses this head."]);
-  }
+test("T1644: with autopilot off, the merge waits for you, and the question says that the merge check did not run", t => {
   const merge = cardOf(t, { name: "Alpha", state: "verified" });
-  assert.deepEqual([merge.tag, questionText(merge.question.need, merge.question.task)], ["Needs you", "Merge Alpha into main? The board has not checked it."], "with autopilot off, the merge waits for you");
+  assert.deepEqual([merge.tag, questionText(merge.question.need, merge.question.task)], ["Needs you", "Merge Alpha into main? The board has not checked it."]);
+  assert.match(merge.question.need.question, /^Autopilot is off, so the merge waits for you\. The merge check is not checked/);
 });
 
-test("T1644: a state that the board does not know goes to Up next and says so, and the other tasks keep their place", t => {
-  const model = boardOverview(read(t, "each")), facts = boardFacts({ ...model, tasks: model.tasks.map(task => task.name === "Search filters" ? { ...task, state: "sideways" } : task) }, { now: NOW.getTime(), clock });
-  const card = facts.cards.find(({ task }) => task.name === "Search filters");
-  assert.deepEqual([card.step, card.text], ["Up next", "state not known"]);
+test("T1644: a state that the board does not know goes to Up next and says so, also with an agent at work", t => {
+  for (const agents of [[], ["implementer"]]) {
+    const card = cardOf(t, { name: "Alpha", state: "sideways", agents });
+    assert.deepEqual([card.step, card.tag, card.text], ["Up next", "A problem", "state not known"]);
+  }
 });
 
 test("T1644: in Up next the priority comes first, then the task that more tasks wait for", t => {

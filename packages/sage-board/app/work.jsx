@@ -75,8 +75,8 @@ function sameFileAs(task, rows) {
   return first && more.length ? `${first} and ${more.length} more` : first;
 }
 function cardProps(card, { names, rows }) {
-  const { task, tag, tone, text, quiet, question, problem } = card;
-  return { task, place: placeText(task, names.get(task.project)), look: looks(card), tag, tone, ask: question && questionText(question.need, question.task), same: sameFileAs(task, rows), text, askedAt: !problem && question?.need.askedAt, quiet };
+  const { task, tag, tone, text, quiet, question } = card;
+  return { task, place: placeText(task, names.get(task.project)), look: looks(card) || (tone === "gd" ? "good" : ""), tag, tone, ask: question && questionText(question.need, question.task), same: sameFileAs(task, rows), text, askedAt: question?.need.askedAt, quiet };
 }
 
 function useMoved(cards) {
@@ -165,15 +165,16 @@ const STEP_GROUPS = [
   [DONE_TODAY, "", card => card.today],
   ["Done earlier", "", card => card.end],
   ["Stopped or cannot start", "rd", card => card.rank === PROBLEM],
-  ["Ready to merge", "", card => card.task.ready],
+  ["On hold", "", card => card.task.act.case === "held"],
+  ["Ready to merge", "", card => card.tone === "gd" && card.tag],
+  ["Fixing a problem", "", card => card.task.state === "repairing"],
   ["No agent works on it now", "", card => card.kind === "still"],
-  ["Fixing a problem", "rd", card => card.task.state === "repairing"],
   ["In review", "", card => card.step === "Review"],
   ["Building", "", card => card.step === "Build"],
   ["Planning", "", card => card.step === "Plan"],
   [UP_NEXT, "", () => true],
 ];
-const SHOWN_AS = ["Needs you", "Stopped or cannot start", "Ready to merge", "Fixing a problem", "In review", "Building", "Planning", "No agent works on it now", UP_NEXT, DONE_TODAY, "Done earlier", "Stopped by you", MOVED];
+const SHOWN_AS = ["Needs you", "Stopped or cannot start", "Ready to merge", "Fixing a problem", "In review", "Building", "Planning", "No agent works on it now", "On hold", UP_NEXT, DONE_TODAY, "Done earlier", "Stopped by you", MOVED];
 const stepGroup = card => STEP_GROUPS.find(([, , fits]) => fits(card))[0];
 const last = (list, value) => list.indexOf(value) + 1 || list.length + 1;
 const GROUPINGS = {

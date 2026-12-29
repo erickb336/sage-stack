@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { buildBoardModel, milestoneWord, releaseWord, renderBoardText, renderTaskText, taskWord } from "../packages/sage-core/index.mjs";
 import { FLAGS, KINDS, MARKS as MARKS_TABLE, OBJECTS, STEPS, WORDS, chiefName, milestoneSentence, prName, runWord, shown, taskSentence } from "../packages/sage-core/state-words.mjs";
 import * as words from "../packages/sage-core/state-words.mjs";
+import { withAutopilot } from "./fixtures/board-chiefs.mjs";
 import { readFileSync } from "node:fs";
 import { NOW as MILESTONES_NOW, milestonesSource } from "./fixtures/board-milestones.mjs";
 
@@ -12,12 +13,12 @@ const task = (id, state, extra = {}) => ({ id, title: "Sample", size: "small", r
 const observation = (kind, data) => ({ id: "O1", task: "T1", kind, source: "sample recorder", basis: "observed", observedAt: now, recordedAt: now, data });
 const gate = (answer = "") => ({ id: "G1", task: "T1", question: "Sample: which layout?", recommendation: "the first", answer });
 const clean = ["checks-pass", "review-clean", "qa-pass"].map(kind => ({ task: "T1", pr: "41", sha: head, kind, cycle: "1", at: now }));
-const autopilot = on => [observation("pr", { number: 41, head, state: "open" }), observation("mode", { autopilot: on })];
+const opened = [observation("pr", { number: 41, head, state: "open" })];
 const failed = kind => [...clean, { task: "T1", pr: "41", sha: head, kind, cycle: "1", at: now }];
 const passes = () => ({ ok: true, reason: "" });
 const refuses = () => ({ ok: false, reason: "T1 has open findings: F-T1-1. Fix them." });
-const model = ({ row, others = [], gates = [], ledger = [], records = [], landing = passes }) =>
-  buildBoardModel([{ id: "one", label: "one", diagnostics: [], config: {}, projects: [{ key: "one/sample-abcdef", name: "sample-abcdef", diagnostics: [], tables: { tasks: [row, ...others], gates, ledger, decisions: [] }, observations: { version: 1, records } }] }], { now, landing });
+const model = ({ row, others = [], gates = [], ledger = [], records = [], landing = passes, autopilot }) =>
+  buildBoardModel([(autopilot === undefined ? source => source : withAutopilot)({ id: "one", label: "one", diagnostics: [], config: {}, projects: [{ key: "one/sample-abcdef", name: "sample-abcdef", diagnostics: [], tables: { tasks: [row, ...others], gates, ledger, decisions: [] }, observations: { version: 1, records } }] }, autopilot, now)], { now, landing });
 
 const CASES = [
   ["framed: no agent works on it", { row: task("T1", "framed") }, "not started"],
@@ -39,17 +40,17 @@ const CASES = [
   ["replan with no open gate", { row: task("T1", "replan") }, "in progress"],
   ["replan with an open gate", { row: task("T1", "replan"), gates: [gate()] }, "needs you"],
   ["verifying", { row: task("T1", "verifying", { pr: "41" }) }, "in progress"],
-  ["verified, autopilot on", { row: task("T1", "verified", { pr: "41" }), ledger: clean, records: autopilot(true) }, "in progress"],
-  ["PE: verified, autopilot off", { row: task("T1", "verified", { pr: "41" }), ledger: clean, records: autopilot(false) }, "needs you"],
-  ["PE: verified, autopilot unknown", { row: task("T1", "verified", { pr: "41" }), ledger: clean, records: autopilot(true).slice(0, 1) }, "needs you"],
-  ["pr-ready, autopilot on", { row: task("T1", "pr-ready", { pr: "41" }), ledger: clean, records: autopilot(true) }, "in progress"],
-  ["PE: pr-ready, autopilot off", { row: task("T1", "pr-ready", { pr: "41" }), ledger: clean, records: autopilot(false) }, "needs you"],
-  ["F5: verified, the merge check refuses the head", { row: task("T1", "verified", { pr: "41" }), ledger: clean, records: autopilot(false), landing: refuses }, "in progress"],
-  ["F5: pr-ready, the merge check refuses the head", { row: task("T1", "pr-ready", { pr: "41" }), ledger: clean, records: autopilot(true), landing: refuses }, "in progress"],
-  ["F5: verified, refused, QA failed, autopilot on", { row: task("T1", "verified", { pr: "41" }), ledger: failed("qa-fail"), records: autopilot(true), landing: refuses }, "in progress"],
-  ["F5: verified, refused, QA failed, autopilot off", { row: task("T1", "verified", { pr: "41" }), ledger: failed("qa-fail"), records: autopilot(false), landing: refuses }, "in progress"],
-  ["F5: pr-ready, refused, checks failed, autopilot on", { row: task("T1", "pr-ready", { pr: "41" }), ledger: failed("checks-fail"), records: autopilot(true), landing: refuses }, "in progress"],
-  ["F5: pr-ready, refused, checks failed, autopilot off", { row: task("T1", "pr-ready", { pr: "41" }), ledger: failed("checks-fail"), records: autopilot(false), landing: refuses }, "in progress"],
+  ["verified, autopilot on", { row: task("T1", "verified", { pr: "41" }), ledger: clean, records: opened, autopilot: true }, "in progress"],
+  ["PE: verified, autopilot off", { row: task("T1", "verified", { pr: "41" }), ledger: clean, records: opened, autopilot: false }, "needs you"],
+  ["PE: verified, autopilot unknown", { row: task("T1", "verified", { pr: "41" }), ledger: clean, records: opened }, "needs you"],
+  ["pr-ready, autopilot on", { row: task("T1", "pr-ready", { pr: "41" }), ledger: clean, records: opened, autopilot: true }, "in progress"],
+  ["PE: pr-ready, autopilot off", { row: task("T1", "pr-ready", { pr: "41" }), ledger: clean, records: opened, autopilot: false }, "needs you"],
+  ["F5: verified, the merge check refuses the head", { row: task("T1", "verified", { pr: "41" }), ledger: clean, records: opened, autopilot: false, landing: refuses }, "in progress"],
+  ["F5: pr-ready, the merge check refuses the head", { row: task("T1", "pr-ready", { pr: "41" }), ledger: clean, records: opened, autopilot: true, landing: refuses }, "in progress"],
+  ["F5: verified, refused, QA failed, autopilot on", { row: task("T1", "verified", { pr: "41" }), ledger: failed("qa-fail"), records: opened, autopilot: true, landing: refuses }, "in progress"],
+  ["F5: verified, refused, QA failed, autopilot off", { row: task("T1", "verified", { pr: "41" }), ledger: failed("qa-fail"), records: opened, autopilot: false, landing: refuses }, "in progress"],
+  ["F5: pr-ready, refused, checks failed, autopilot on", { row: task("T1", "pr-ready", { pr: "41" }), ledger: failed("checks-fail"), records: opened, autopilot: true, landing: refuses }, "in progress"],
+  ["F5: pr-ready, refused, checks failed, autopilot off", { row: task("T1", "pr-ready", { pr: "41" }), ledger: failed("checks-fail"), records: opened, autopilot: false, landing: refuses }, "in progress"],
   ["verified with no build: the chief concludes it", { row: task("T1", "verified", { route: "investigate,evidence-review" }) }, "in progress"],
   ["merged", { row: task("T1", "merged", { pr: "41" }) }, "done"],
   ["concluded", { row: task("T1", "concluded", { route: "investigate,evidence-review" }) }, "done"],
@@ -66,36 +67,36 @@ const SENTENCES = {
   "framed with a wait that is never met: it cannot start": ["⊘", "cannot start, because T2 was stopped"],
   "designing": ["⧗", "in design"],
   "PE: designing with an unmet wait": ["⧗", "in design"],
-  "awaiting-you with no gate": ["⧗", "in design"],
-  "awaiting-you with an open gate": ["⧗", "in design"],
+  "awaiting-you with no gate": ["⧗", "waits for your answer"],
+  "awaiting-you with an open gate": ["⧗", "waits for your answer"],
   "F2: awaiting-you after the owner answered": ["⧗", "you answered; the chief moves it on"],
   "briefed": ["⧗", "the build starts next"],
   "F3: briefed with an unmet wait": ["⧗", "waits for T2"],
   "building": ["⧗", "in the build"],
   "F4: held by the chief, no open gate": ["⧗", "held by the chief"],
   "F4: held after repair rounds, no open gate yet": ["⧗", "held by the chief"],
-  "F4: held after repair rounds, with an open gate": ["⧗", "held by the chief"],
+  "F4: held after repair rounds, with an open gate": ["⧗", "waits for your answer"],
   "reviewing": ["⧗", "built, in review"],
   "repairing": ["⧗", "built, in repair round 1 of 3"],
   "replan with no open gate": ["⧗", "the chief makes a new plan"],
-  "replan with an open gate": ["⧗", "the chief makes a new plan"],
+  "replan with an open gate": ["⧗", "waits for your answer"],
   "verifying": ["⧗", "the last checks before the merge"],
-  "verified, autopilot on": ["⧗", "ready to merge"],
-  "PE: verified, autopilot off": ["⧗", "ready to merge"],
-  "PE: verified, autopilot unknown": ["⧗", "ready to merge"],
-  "pr-ready, autopilot on": ["⧗", "ready to merge"],
-  "PE: pr-ready, autopilot off": ["⧗", "ready to merge"],
-  "F5: verified, the merge check refuses the head": ["!", "checks passed"],
-  "F5: pr-ready, the merge check refuses the head": ["!", "checks passed"],
-  "F5: verified, refused, QA failed, autopilot on": ["!", "checks passed"],
-  "F5: verified, refused, QA failed, autopilot off": ["!", "checks passed"],
-  "F5: pr-ready, refused, checks failed, autopilot on": ["!", "checks passed"],
-  "F5: pr-ready, refused, checks failed, autopilot off": ["!", "checks passed"],
+  "verified, autopilot on": ["⧗", "ready to merge. It merges by itself"],
+  "PE: verified, autopilot off": ["⧗", "ready to merge. Autopilot is off, so the merge waits for you"],
+  "PE: verified, autopilot unknown": ["⧗", "ready to merge. The board cannot tell if autopilot is on, so the merge waits for you"],
+  "pr-ready, autopilot on": ["⧗", "ready to merge. It merges by itself"],
+  "PE: pr-ready, autopilot off": ["⧗", "ready to merge. Autopilot is off, so the merge waits for you"],
+  "F5: verified, the merge check refuses the head": ["!", "the merge check refused it, so the chief repairs it"],
+  "F5: pr-ready, the merge check refuses the head": ["!", "the merge check refused it, so the chief repairs it"],
+  "F5: verified, refused, QA failed, autopilot on": ["!", "the merge check refused it, so the chief repairs it"],
+  "F5: verified, refused, QA failed, autopilot off": ["!", "the merge check refused it, so the chief repairs it"],
+  "F5: pr-ready, refused, checks failed, autopilot on": ["!", "the merge check refused it, so the chief repairs it"],
+  "F5: pr-ready, refused, checks failed, autopilot off": ["!", "the merge check refused it, so the chief repairs it"],
   "verified with no build: the chief concludes it": ["⧗", "ready to conclude"],
   "merged": ["✓", "merged"],
   "concluded": ["✓", "concluded"],
   "abandoned": ["■", "stopped for good"],
-  "an open gate on any state that has not ended": ["⧗", "in the build"],
+  "an open gate on any state that has not ended": ["⧗", "waits for your answer"],
   "a done task with an open gate keeps its word": ["✓", `merged ${new Date(now).getDate()} Oct`],
   "a stopped task with an open gate keeps its word": ["■", "stopped for good"],
 };
@@ -135,7 +136,7 @@ test("T1257: a route with no build step never says built or build; a build route
   assert.deepEqual(["briefed", "building", "reviewing", "repairing", "verifying", "verified"].map(investigate),
     ["the investigation starts next", "in the investigation", "report written, in the evidence review", "report written, in repair round 1 of 3", "the last checks before the conclusion", "ready to conclude"]);
   for (const state of ["framed", "designing", "briefed", "building", "held", "reviewing", "repairing", "replan", "verifying", "verified", "pr-ready", "concluded", "abandoned"]) assert.doesNotMatch(investigate(state), /\bbuil[dt]\b|merge/, state);
-  const large = { row: task("T1", "reviewing", { pr: "41", size: "large" }), ledger: clean, records: autopilot(true).slice(0, 1) };
+  const large = { row: task("T1", "reviewing", { pr: "41", size: "large" }), ledger: clean, records: opened };
   assert.equal(sentenceOf(large).says, "built, in review, 1 of 2 cycles clean");
   const runs = ["implementer", "lead"].map((role, i) => ({ id: `R${i + 1}`, task: "T1", role, round: "0", status: "running", started: now }));
   const agents = buildBoardModel([{ id: "one", label: "one", diagnostics: [], config: {}, projects: [{ key: "one/sample-abcdef", name: "sample-abcdef", diagnostics: [], tables: { tasks: [task("T1", "building")], runs }, observations: { version: 1, records: [] } }] }], { now });
@@ -157,11 +158,11 @@ test("T1257: a milestone reads as its counts, and says if it needs you", () => {
 test("T1002: the reason says what the owner answers, what the task waits for, or the refusal (F5)", () => {
   const reason = fixture => taskWord(cardOf(fixture)).reason;
   assert.equal(reason({ row: task("T1", "building"), gates: [gate()] }), "Sample: which layout?");
-  assert.equal(reason({ row: task("T1", "verified", { pr: "41" }), ledger: clean, records: autopilot(false) }), "Autopilot is off, so review and merge PR 41.");
+  assert.equal(reason({ row: task("T1", "verified", { pr: "41" }), ledger: clean, records: opened, autopilot: false }), "Autopilot is off, so the merge waits for you.");
   assert.equal(reason({ row: task("T1", "framed", { waits: "T2" }), others: [task("T2", "building")] }), "Waits for T2 (in progress).");
   assert.match(reason({ row: task("T1", "framed", { waits: "T2" }), others: [task("T2", "abandoned")] }), /cannot start/);
-  assert.equal(reason({ row: task("T1", "verified", { pr: "41" }), ledger: clean, records: autopilot(false), landing: refuses }), "The merge check refuses aaaaaaa. T1 has open findings: F-T1-1. Fix them.");
-  assert.equal(reason({ row: task("T1", "verified", { pr: "41" }), ledger: failed("qa-fail"), records: autopilot(true), landing: refuses }), "The merge check refuses aaaaaaa. T1 has open findings: F-T1-1. Fix them.");
+  assert.equal(reason({ row: task("T1", "verified", { pr: "41" }), ledger: clean, records: opened, autopilot: false, landing: refuses }), "The merge check refuses aaaaaaa. T1 has open findings: F-T1-1. Fix them.");
+  assert.equal(reason({ row: task("T1", "verified", { pr: "41" }), ledger: failed("qa-fail"), records: opened, autopilot: true, landing: refuses }), "The merge check refuses aaaaaaa. T1 has open findings: F-T1-1. Fix them.");
 });
 
 test("T1002: a state that the state tool does not write has no word, also one named like an Object key", () => {

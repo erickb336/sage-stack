@@ -66,14 +66,16 @@ function writeWalkthrough(root, stage, now) {
   const moved = JSON.parse(JSON.stringify(STAGES[stage]).replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z/g, at => new Date(Date.parse(at) + shift).toISOString()));
   mkdirSync(dir, { recursive: true });
   for (const name of ["tasks", "runs", "findings", "ledger", "gates", "decisions", "milestones"]) {
-    const rows = moved[name] ?? [], columns = [...TABLES[name], ...new Set(rows.flatMap(row => Object.keys(row)).filter(key => !TABLES[name].includes(key)))];
+    const rows = (moved[name] ?? []).map(row => name === "tasks" ? { ...row, chief: "C1" } : row), columns = [...TABLES[name], ...new Set(rows.flatMap(row => Object.keys(row)).filter(key => !TABLES[name].includes(key)))];
     writeFileSync(join(dir, `${name}.tsv`), [columns.join("\t"), ...rows.map(row => columns.map(column => row[column] ?? "").join("\t"))].join("\n") + "\n");
   }
   writeFileSync(join(dir, "config.json"), JSON.stringify({ name: "Ramen Finder (sample)" }));
   bindCheckout(root, join(root, "ramen-finder"), "ramen-finder-a1b2c3", now);
   if (stage === "merged") { mkdirSync(join(dir, USERS_FOLDER)); writeFileSync(join(dir, USERS_FOLDER, "T1.md"), `${KEPT_USERS_TEXT_OF_PR_41}\n`); }
   writeFileSync(join(root, "projects.tsv"), `logbook\tat\thow\nramen-finder-a1b2c3\t${now}\tinit\n`);
-  writeFileSync(join(dir, "observations.json"), JSON.stringify({ version: 1, records: [{ id: "O1", task: "T1", kind: "mode", source: "chief", basis: "reported", observedAt: now, recordedAt: now, data: { session: "sample-session", autopilot: false } }] }));
+  writeFileSync(join(dir, "chiefs.tsv"), `id\tprovider\tnative\tat\nC1\tclaude\tsample-session\t${now}\n`);
+  mkdirSync(join(dir, "live"));
+  writeFileSync(join(dir, "live", "C1.json"), JSON.stringify({ at: now, sageMode: true, autopilot: false }));
 }
 
 async function serve(dir, sources) {

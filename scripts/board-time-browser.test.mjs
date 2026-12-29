@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { measureContrast } from "./fixtures/contrast.mjs";
 import { editTable } from "./fixtures/logbook-edit.mjs";
-import { board, hashOf, minutesLater, nextFrame, open, openPaired, repainted } from "./fixtures/now-page.mjs";
+import { board, doubleClickTime, hashOf, minutesLater, nextFrame, open, openPaired, repainted } from "./fixtures/now-page.mjs";
 
 const SHOP = "sample-shop-5a0b1c", NOTES = "sample-notes-6b1c2d", key = (id, project = SHOP) => `shared/${project}/${id}`, q = encodeURIComponent;
 const TIME = "#work?view=time", WEEK = "#work?view=week", ORDER = "#work?view=order";
@@ -38,6 +38,7 @@ test("T1646 Now: Next to finish names the range that ends first and the two afte
     await next.locator("[data-task]").first().waitFor();
     assert.deepEqual(await next.locator("[data-task]").evaluateAll(all => all.map(link => link.dataset.task.split("/").at(-1))), ["T2", "T4", "T5"], at);
     assert.equal(await next.locator(".sr").textContent(), "15 to 50 min left: ");
+    assert.deepEqual([(await next.innerText()).includes("From finished tasks"), await next.locator(".big").getAttribute("title")], [false, "From finished tasks of the same size in the same project."], "F-T1648-212: the basis of the range is its help text");
     assert.equal(await item(page, "T2").first().locator(".sr").textContent(), ", now in Review. Plan 15 min, Build 39 min, Review since 11:30, Lead since 10:36");
     for (const hash of ["#now", TIME, WEEK, ORDER]) {
       await page.goto(`${f.origin}/app/${hash}`);
@@ -62,10 +63,10 @@ test("F-T1646-9: when no task has a range, Next to finish says why with the same
     [[{ ...waits, asks: sent }], `${NONE}1 task has your answer. The last activity was 2 h ago.`],
     [[{ name: "Later", state: "framed" }], `${NOT_YET}It shows when an agent starts.`],
     [[{ ...waits, last: undefined, agents: ["lead"] }], `${NOT_YET}1 task waits for you.`],
-    [[{ ...quiet, state: "held" }], `${NONE}1 task is on hold by the chief. The last activity was 30 min ago.`],
-    [[{ ...quiet, state: "held" }, { ...quiet, state: "held" }, quiet, waits], `${NONE}1 task waits for you, 2 are on hold by the chief and 1 waits for an agent. The last activity was 30 min ago.`],
-    [[new_, waits], `${NOT_YET}1 task waits for you and 1 has too few finished tasks to compare with.`],
-    [[long, { ...new_, size: "large" }, ...past], `${NOT_YET}1 task has too few finished tasks to compare with and 1 takes longer than usual.`],
+    [[{ ...quiet, state: "held" }], `${NONE}1 task is on hold. The last activity was 30 min ago.`],
+    [[{ ...quiet, state: "held" }, { ...quiet, state: "held" }, quiet, waits], `${NONE}1 task waits for you, 2 are on hold and 1 waits for an agent. The last activity was 30 min ago.`],
+    [[new_, waits], `${NOT_YET}1 task waits for you and 1 has no estimate yet.`],
+    [[long, { ...new_, size: "large" }, ...past], `${NOT_YET}1 task has no estimate yet and 1 takes longer than usual.`],
   ];
   const idOf = i => `sample-shop-${i.toString(16)}a0b1c`;
   const f = await board(t, mixes.map(([tasks], i) => ({ id: idOf(i), name: `Sample shop ${i}`, tasks, chief: "quiet" }))), page = await open(t, f), next = page.locator("[data-part=next]");
@@ -276,12 +277,14 @@ test("T1646 and T1639: an answer has the same words on Now, on a card, in Order,
   for (const view of [ORDER, TIME, "#work"]) {
     await page.goto(`${f.origin}/app/${view}`);
     await item(page, "T1").click();
+    await doubleClickTime(page);
     await panel(page).locator("button[data-key]:enabled").first().click();
     await item(page, "T1").filter({ hasText: "answer on its way" }).waitFor();
     await panel(page).getByText("Your answer is on its way.").waitFor();
     give({ ok: false, again: true, text: "The board did not get it." });
     await panel(page).getByText("Not sent").waitFor();
     await item(page, "T1").filter({ hasText: view === TIME ? "waits for you" : "Needs you" }).waitFor();
+    await doubleClickTime(page);
     await panel(page).getByRole("button", { name: "Try again" }).click();
     await item(page, "T1").filter({ hasText: "answer on its way" }).waitFor();
     give({ ok: true });
@@ -419,10 +422,10 @@ test("F-T1646-1, F-T1646-4: names such as constructor and a state that the board
   for (const hash of ["#now", "#work", "#work?view=list", TIME, WEEK, ORDER, "#agents", "#results", `#work?open=${q(key("T1"))}`, `#work?open=${q(key("T2"))}`, `#run?key=${q(key("T1"))}&run=R1`]) {
     const page = await open(t, f, { hash });
     await page.locator("h1").first().waitFor();
-    assert.equal(await page.getByText("cannot read").count(), hash.includes("T2") ? 1 : 0, hash);
+    assert.equal(await page.getByText("cannot read").count(), hash === "#now" || hash.includes("T2") ? 1 : 0, hash);
     if (hash === "#work") {
       await item(page, "T4").waitFor();
-      assert.deepEqual([await lines(item(page, "T2")), await lines(item(page, "T3"))], [["Odd state | Sample shop | state not known | PR 21"], ["New state | Sample shop | state not known | PR 22"]]);
+      assert.deepEqual([await lines(item(page, "T2")), await lines(item(page, "T3"))], [["A problem | Odd state | Sample shop | state not known | PR 21"], ["A problem | New state | Sample shop | state not known | PR 22"]]);
     }
     if (hash === "#work?view=list") {
       await page.getByRole("button", { name: "Milestone", exact: true }).click();

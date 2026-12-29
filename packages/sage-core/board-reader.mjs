@@ -2,13 +2,14 @@ import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, readdir
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { createHash } from "node:crypto";
 import { validateObservations } from "./observations.mjs";
-import { logbookSettings } from "./logbook-fields.mjs";
+import { boardAnswer, logbookSettings } from "./logbook-fields.mjs";
 import { MILESTONE_ID, TASK_ID, checkMilestones, renameRows } from "./milestone-rules.mjs";
 import { BINDING_COLUMNS, LOGBOOK_FOLDER, bindingRow, checkoutLine, githubRemote, gone, linkedRows, ownerOf, plainName } from "./shared-root.mjs";
 import { CHIEF, chiefsWhole } from "./chiefs.mjs";
 import { LIVE_FOLDER, NAMES_FILE, chiefNames, liveRecord } from "./chief-live.mjs";
 import { MOVES } from "./shared-root.mjs";
 import { DESIGNS_FOLDER, MANIFEST } from "./design-copy.mjs";
+import { dueOf } from "./message.mjs";
 import { CHECKOUT_FACTS } from "./checkout-facts.mjs";
 import { USERS_FOLDER } from "./pull-request.mjs";
 
@@ -322,12 +323,23 @@ function readLogbook(directory, project, budget, { now, bound, chiefs = true, du
     } catch (error) { project.diagnostics.push(`artifact ${record.id}: ${error.code ?? error.message}`); }
   }
   try { project.designs = approvedDesigns(directory, budget, project); } catch (error) { project.designs = []; project.warnings.push(`${DESIGNS_FOLDER}: ${error.code ?? error.message}`); }
+  project.dues = duesOf(directory, project.tables);
   duringRead?.(project.key, attempt);
   const after = lstatSync(directory);
   if (after.dev !== before.dev || after.ino !== before.ino || !after.isDirectory() || after.isSymbolicLink()) {
     project.tables = {}; project.contents = {}; project.observations = { version: 1, records: [] }; project.diagnostics.push("project changed during the read");
   }
   return project;
+}
+
+const DUES_MAX = 4 * 1048576;
+function duesOf(directory, { gates = [] }) {
+  const root = join(directory, "gates"), dues = {}, budget = { remaining: DUES_MAX, over: [] };
+  for (const { id } of gates.filter(gate => !gate.answer && !boardAnswer(gate) && /^G[1-9]\d*$/.test(gate.id))) try {
+    const due = realFolder(root) && parsed(join(root, `${id}.json`), budget, text => dueOf(parseJson(text)?.message));
+    if (due) dues[id] = due;
+  } catch {}
+  return dues;
 }
 
 function artifactContent(name, data) {

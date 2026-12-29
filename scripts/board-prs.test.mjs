@@ -25,13 +25,13 @@ function rows(t, change = null) {
   return id => tasks.find(task => task.id === id);
 }
 
-const pick = task => ({ ready: !!task.ready, prUrl: task.prUrl, ci: task.ci, cycles: task.cycles, repairs: task.repairs.map(repair => repair.text) });
+const pick = task => ({ act: task.act.case, prUrl: task.prUrl, ci: task.ci, cycles: task.cycles, repairs: task.repairs.map(repair => repair.text) });
 
 test("T1063: each row with a PR carries its GitHub link, clean cycles, CI state from the ledger, if it is ready to merge, and what the chief repairs", t => {
   const row = rows(t);
-  assert.deepEqual(pick(row("T5")), { ready: true, prUrl: `${REPOSITORY}/pull/14`, ci: "pass", cycles: { required: 1, clean: 1, reviews: true }, repairs: [] }, "verified, the merge check passes and autopilot is on: ready to merge");
-  assert.deepEqual(pick(row("T3")), { ready: false, prUrl: `${REPOSITORY}/pull/12`, ci: "pass", cycles: { required: 1, clean: 0, reviews: true }, repairs: [] }, "in review: CI passes, QA still runs");
-  assert.deepEqual(pick(row("T8")), { ready: false, prUrl: `${REPOSITORY}/pull/17`, ci: "fail", cycles: { required: 1, clean: 0, reviews: true }, repairs: ["Checks failed on the recorded PR head; the chief repairs it."] });
+  assert.deepEqual(pick(row("T5")), { act: "merges", prUrl: `${REPOSITORY}/pull/14`, ci: "pass", cycles: { required: 1, clean: 1, reviews: true }, repairs: [] }, "verified, the merge check passes and autopilot is on: it merges by itself");
+  assert.deepEqual(pick(row("T3")), { act: "works", prUrl: `${REPOSITORY}/pull/12`, ci: "pass", cycles: { required: 1, clean: 0, reviews: true }, repairs: [] }, "in review: CI passes, QA still runs");
+  assert.deepEqual(pick(row("T8")), { act: "idle", prUrl: `${REPOSITORY}/pull/17`, ci: "fail", cycles: { required: 1, clean: 0, reviews: true }, repairs: ["Checks failed on the recorded PR head; the chief repairs it."] });
   assert.equal(row("T6").ci, null, "no checks verdict on the PR's head: CI is not known, not passing");
   assert.equal(row("T7").ci, null, "repairing: the ledger has no verdict on a new head yet");
   assert.equal(row("T7").prUrl, null, "no PR record names its repository, so the board makes no link");
@@ -60,9 +60,9 @@ const verdict = (task, pr, sha, kind, cycle, at) => ({ task, pr, sha, kind, cycl
 
 test("T1081: a later checks pass on the same head, in another cycle, clears the checks failure: the row says CI passes and does not need you", t => {
   const row = rows(t, logbook => editTable(logbook, "ledger", list => [...list, verdict("T8", "17", "f".repeat(40), "checks-pass", "2", "2026-11-13T11:00:00.000Z")]));
-  assert.deepEqual({ ci: row("T8").ci, repairs: row("T8").repairs, needsYou: row("T8").needsYou }, { ci: "pass", repairs: [], needsYou: false });
+  assert.deepEqual({ ci: row("T8").ci, repairs: row("T8").repairs, row: row("T8").row }, { ci: "pass", repairs: [], row: "waits" });
   const failing = rows(t);
-  assert.deepEqual({ ci: failing("T8").ci, repairs: failing("T8").repairs.length, needsYou: failing("T8").needsYou }, { ci: "fail", repairs: 1, needsYou: false }, "without the later pass, the failure stays: the chief repairs it, so it does not need you (T1120 S8)");
+  assert.deepEqual({ ci: failing("T8").ci, repairs: failing("T8").repairs.length, row: failing("T8").row }, { ci: "fail", repairs: 1, row: "waits" }, "without the later pass, the failure stays: the chief repairs it, so it does not need you (T1120 S8)");
 });
 
 test("T1081: a merged task counts every clean cycle that the ledger records, also when the configured count is lower now", t => {
@@ -71,8 +71,8 @@ test("T1081: a merged task counts every clean cycle that the ledger records, als
   assert.deepEqual(rows(t)("T9").cycles, { required: 1, clean: 1, reviews: true });
 });
 
-test("F-T1381-1, F-T1381-14: a verified PR in a logbook with no checkout needs you, because the merge check is not checked: the row names the missing checkout, never a refusal or a read that goes on", t => {
+test("F-T1381-1, F-T1381-14: a verified PR in a logbook with no checkout: the merge check did not run, which is no reason to ask you: the row names the missing checkout, never a refusal or a read that goes on", t => {
   const row = rows(t, (logbook, root) => rmSync(join(root, "bindings.tsv")));
-  assert.equal(row("T5").needsYou, true);
+  assert.deepEqual([row("T5").act.case, row("T5").row], ["merges", "waits"]);
   assert.match(row("T5").merge, /^The merge check is not checked yet on [0-9a-f]{7}: the board knows no checkout of this project, so it cannot read the commits that the check needs\.$/);
 });

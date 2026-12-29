@@ -89,6 +89,7 @@ async function answering(t, { crashRecommend = "yes", design = true, more = 0 } 
 }
 
 const hero = page => page.locator("[data-part=needs]"), choices = page => page.locator("button[data-key]:not([disabled])");
+const doubleClickTime = page => page.evaluate(() => new Promise(done => setTimeout(done, 500)));
 const until = async (page, check) => { for (let i = 0; i < 50 && !check(); i++) await page.waitForTimeout(100); return check(); };
 
 test("T1216 J1, T1631: one click on a choice on Now answers the question, with Undo, the next question takes its place, and the answer is the same record as on Needs you", async t => {
@@ -114,6 +115,7 @@ test("T1216 J1, T1631: one click on a choice on Now answers the question, with U
 
   await page.goto(`${w.origin}/app/#needs?q=${encodeURIComponent(w.key("G3"))}`);
   await page.locator("#ask .q", { hasText: "Send crash reports on their own?" }).waitFor();
+  await doubleClickTime(page);
   await choices(page).first().click();
   const onPage = await until(page, () => w.answered("G3"));
   assert.deepEqual(Object.keys(onNow).sort(), Object.keys(onPage).sort(), "Now writes the same record as Needs you");
@@ -132,6 +134,7 @@ test("T1631: an answer that the logbook refuses stays on Now with its words, say
   assert.equal(await hero(page).locator(".q").textContent(), "Can a viewer copy a shared list?", "the question stays");
   assert.equal(w.answered("G1"), null);
   w.refuse(false);
+  await doubleClickTime(page);
   await unsent.getByRole("button", { name: "Try again" }).click();
   assert.equal((await until(page, () => w.answered("G1")))?.answer, "yes");
   await unsent.waitFor({ state: "detached" });
@@ -175,6 +178,7 @@ test("F-T1631-16: when the reply of a saved answer is lost, the answer shows as 
   const lost = new Promise(done => { lose = done; });
   await page.unroute("**/api/answer");
   await page.route("**/api/answer", async route => { tries++; await route.fetch({ headers: { ...await route.request().allHeaders(), "sec-fetch-site": "same-origin" } }); await route.abort(); lose(); });
+  await doubleClickTime(page);
   await unsent.getByRole("button", { name: "Try again" }).click();
   await lost;
   assert.equal((await until(page, () => w.answered("G1")))?.answer, "yes");
@@ -182,6 +186,7 @@ test("F-T1631-16: when the reply of a saved answer is lost, the answer shows as 
   assert.deepEqual([tries, await unsent.count()], [1, 0]);
   await page.unroute("**/api/answer");
   await page.route("**/api/answer", route => route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ ok: false, first: "yes", text: "Another answer came first: \"yes\". The first answer counts." }) }));
+  await doubleClickTime(page);
   await choices(page).first().click();
   await page.locator(`[data-answered="${w.key("G2")}"] button:enabled`).waitFor();
   assert.equal(await unsent.count(), 0, "the same answer is there already, so nothing was refused");
@@ -217,6 +222,7 @@ for (const width of WIDTHS) test(`T1216 J1 at ${width} px: a design question has
   const design = page.getByRole("dialog");
   await design.locator("iframe").waitFor();
   await shot(page, `design-${width}`);
+  await doubleClickTime(page);
   await design.getByRole("button", { name: "Choose: Approve", exact: true }).click();
   const answer = await until(page, () => w.answered("G2"));
   assert.deepEqual([answer?.via, answer?.answer], ["board", "Approve"]);
@@ -358,7 +364,7 @@ test("F-T1216-22: a merge that waits for its check names its pull request, its n
   await page.goto(`${origin}/app/#now?p=${encodeURIComponent(view.tasks.find(item => item.key === task).project)}`);
   await hero(page).locator(".q", { hasText: /^Merge .+ into main\? The board has not checked it\.$/ }).waitFor();
   const text = await hero(page).innerText();
-  assert.match(text, /waits for this\. Its pull request is PR 41\./);
+  assert.match(text, /The board cannot tell if autopilot is on, so the merge waits for you\..* Its pull request is PR 41\./);
   assert.match(text, /Merge it in the chief's chat\. The chief runs the merge check first/);
   assert.doesNotMatch(text, /asked/, "no ask time for a row that is not a question");
   assert.equal(await hero(page).getByRole("link", { name: "See the checks first" }).getAttribute("href"), `#work?open=${encodeURIComponent(task)}`);
@@ -460,6 +466,7 @@ test("F-T1631-9 Now: 1, 2 and 3 answer only the question that is selected or has
   const third = await next(second);
   assert.deepEqual(await hints(page), ["1", "2"], "the next question after an answer has the focus");
   await page.getByRole("link", { name: "See the costs first" }).focus();
+  await doubleClickTime(page);
   await page.keyboard.press("1");
   assert.equal((await until(page, () => w.answered(gates[third])))?.answer, "yes", "1 answers from a link in the card");
 });
@@ -524,7 +531,7 @@ test("F-T1398-18, F-T1398-19, T1397: a double click or a double press of 1 answe
     const select = async () => { await page.evaluate(() => document.activeElement.blur()); if (level === "now") await page.keyboard.press("j"); else await choice.focus(); };
     const words = () => question.locator(level === "now" ? ".q" : ".askq").textContent();
     const next = async shown => { for (let i = 0; i < 50 && await words() === shown; i++) await page.waitForTimeout(100); };
-    const settle = async () => { for (let i = 0; i < 50 && !await choice.count(); i++) { await page.clock.runFor(LONGER_THAN_ANY_SETTLE); await page.waitForTimeout(100); } await choice.waitFor(); };
+    const settle = async () => { await page.clock.runFor(LONGER_THAN_ANY_SETTLE); for (let i = 0; i < 50 && !await choice.count(); i++) { await page.clock.runFor(LONGER_THAN_ANY_SETTLE); await page.waitForTimeout(100); } await choice.waitFor(); };
     const gateOf = text => text === "Can a viewer copy a shared list?" ? "G1" : text === "Send crash reports on their own?" ? "G2" : `G${Number(/number (\d+)/.exec(text)[1]) + 2}`;
     for (const [how, gap] of PRESSES) {
       await settle();
@@ -563,6 +570,7 @@ test("F-T1395-29 keys: when the recommended choice is not first in the logbook, 
   await hero(page).locator(".q", { hasText: "Send crash reports on their own?" }).waitFor();
   await choices(page).first().waitFor();
   assert.deepEqual(await choices(page).allTextContents(), ["no1", "yes2"], "Now: the recommended choice first, each with its key");
+  await doubleClickTime(page);
   await page.keyboard.press("1");
   assert.equal((await until(page, () => w.answered("G2")))?.answer, "no", "1 records the first button that shows: option 2 in the logbook");
   await page.locator(`[data-answered="${w.key("G2")}"]`).getByRole("button", { name: "Undo" }).click();
@@ -571,6 +579,7 @@ test("F-T1395-29 keys: when the recommended choice is not first in the logbook, 
   await choices(page).first().waitFor();
   assert.deepEqual(await choices(page).allTextContents(), ["no1", "yes2"], "the panel shows the same order");
   await choices(page).first().focus();
+  await doubleClickTime(page);
   await page.keyboard.press("2");
   assert.equal((await until(page, () => w.answered("G2")))?.answer, "yes", "2 records the second button that shows: option 1 in the logbook");
 });

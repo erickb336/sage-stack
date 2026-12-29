@@ -124,8 +124,8 @@ test("T1299 (F-T1299-3, -4, -2, -5): after a restart the top bar names the saved
   await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
   assert.equal(await reading.locator("h2").textContent(), "Sample shared limits", "F-T1299-5: the first read still runs, so the rest of the task waits, as on a first start");
   await page.evaluate(() => window.boardSources.at(-1).dispatchEvent(new Event("error")));
-  await top.filter({ hasText: "not updated since" }).waitFor();
-  assert.equal(await top.textContent(), `not updated since ${await shown(SAVED_READ_AT)}`, `F-T1299-2: a lost link over the saved read names the time of that read, not the time the link dropped: ${await top.textContent()}`);
+  await top.filter({ hasText: "not running" }).waitFor();
+  await page.locator(".banner", { hasText: `You see it as it was at ${await shown(SAVED_READ_AT)}.` }).waitFor();
   free(holds);
   await page.locator(".side .folds").waitFor();
   await top.filter({ hasText: /^live$/ }).waitFor();
@@ -186,8 +186,8 @@ test("F-T1065-5, -8, -11, T1054: ages count from the time now, not from the last
   await page.clock.fastForward("02:00:00");
   await asked.filter({ hasText: "asked 5 h ago" }).waitFor();
   await server.close();
-  await page.locator(".banner", { hasText: /You see the last read, from .*\d\d:\d\d\. It tries again by itself\./ }).waitFor();
-  assert.match(await page.locator("header .live").textContent(), /^not updated since .*\d\d:\d\d$/);
+  await page.locator(".banner", { hasText: /You see it as it was at .*\d\d:\d\d\. To start it, type show board in a chief's chat\./ }).waitFor();
+  assert.match(await page.locator("header .live").textContent(), /^not running$/);
   assert.equal(await page.locator(".trow").count(), 4, "the last data stays");
 });
 

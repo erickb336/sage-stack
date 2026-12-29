@@ -1,4 +1,5 @@
 import { tempDir } from "./test-env.mjs";
+import { withAutopilot } from "./fixtures/board-chiefs.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -178,26 +179,21 @@ test("T1421: autopilot's merge goes through the shared merge answer, which both 
 });
 
 const now = "2026-12-10T12:00:00Z", head = "c".repeat(40);
-const board = (landing, autopilot = true) => buildBoardModel([{ id: "one", label: "one", diagnostics: [], config: {}, projects: [{ key: "one/sample-abcdef", name: "sample-abcdef", diagnostics: [],
+const board = (landing, autopilot = true) => buildBoardModel([withAutopilot({ id: "one", label: "one", diagnostics: [], config: {}, projects: [{ key: "one/sample-abcdef", name: "sample-abcdef", diagnostics: [],
   tables: { tasks: [{ id: "T1", title: "Sample", size: "small", risk: "", route: "build,code-review,qa", state: "verified", branch: "sage/t1", pr: "41", round: "0", keys: "" }],
     ledger: ["checks-pass", "review-clean", "qa-pass"].map((kind) => ({ task: "T1", pr: "41", sha: head, kind, cycle: "1", at: now })) },
-  observations: { version: 1, records: [{ id: "O1", task: "T1", kind: "mode", source: "sample recorder", basis: "observed", observedAt: now, recordedAt: now, data: { autopilot } }] } }] }], { now, landing });
+  observations: { version: 1, records: [] } }] }, autopilot, now)], { now, landing });
 
 test("T1421: the board shows a waits-for-review row, not a question for you, when the merge check waits for a teammate's approval", () => {
   const card = board(() => ({ ok: false, review: true, scope: "all", reason: "waits for review: sample" })).tasks[0];
   assert.deepEqual(card.reasons, [], "nothing for the owner to do");
   assert.deepEqual(card.problems, [], "nothing for the chief to repair");
-  assert.deepEqual(taskWord(card), { word: "waiting", reason: "Waits for review: clean on ccccccc, and a teammate approves PR 41 on GitHub. Nothing for you to do now." });
-  assert.equal(card.loop.now.text, "Waits for review: clean on ccccccc, and a teammate approves PR 41 on GitHub. Nothing for you to do now.");
+  assert.deepEqual(taskWord(card), { word: "waiting", reason: "Waits for review: clean on ccccccc, and a teammate approves PR 41 on GitHub." });
+  assert.equal(card.loop.now.text, "Waits for review: clean on ccccccc, and a teammate approves PR 41 on GitHub.");
   const row = boardOverview(board(() => ({ ok: false, review: true, scope: "all", reason: "waits for review: sample" }))).tasks.find((task) => task.id === "T1");
-  assert.deepEqual([row.row, row.says, row.needsYou, row.merge], ["waits", "waits for review", false, card.loop.now.text], "the row waits, says why, and does not ask the owner");
-  const offModel = board(() => ({ ok: false, review: true, scope: "all", reason: "waits for review: sample" }), false), off = offModel.tasks[0];
-  const merge = "Autopilot is off, so after a teammate approves PR 41 on GitHub, review and merge it.";
-  assert.deepEqual(off.reasons.map(({ kind, text }) => [kind, text]), [["merge", merge]], "with autopilot off, the owner merges after the approval, and the board says so");
-  assert.deepEqual(taskWord(off), { word: "needs you", reason: merge });
-  assert.doesNotMatch(`${off.loop.now.text} ${off.mergeCheck.text}`, /Nothing for you to do now/);
-  const offPage = boardOverview(offModel), offRow = offPage.tasks.find((task) => task.id === "T1");
-  assert.deepEqual([offRow.needsYou, offPage.needs.map((need) => need.question)], [true, [merge]]);
+  assert.deepEqual([row.row, row.says, row.act.who, row.merge], ["waits", "waits for review", "teammate", card.loop.now.text], "the row waits, says why, and does not ask the owner");
+  const off = boardOverview(board(() => ({ ok: false, review: true, scope: "all", reason: "waits for review: sample" }), false));
+  assert.deepEqual([off.needs, off.tasks.find((task) => task.id === "T1").says], [[], "waits for review"], "with autopilot off, nobody asks the owner to merge before a teammate approves");
   const ready = board(() => ({ ok: true, scope: "all", reason: "" })).tasks[0];
   assert.deepEqual([taskWord(ready).word, ready.loop.now.text], ["in progress", "Verified. Autopilot merges PR 41."], "a pull request that does not wait is ready to merge, as before");
   const refused = board(() => ({ ok: false, scope: "all", reason: "T1 refused." })).tasks[0];

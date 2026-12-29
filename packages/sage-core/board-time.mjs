@@ -22,7 +22,7 @@ function spansOf(task, at) {
   for (const run of task.runs) {
     const from = time(run.started);
     if (from === null || run.status === "queued") continue;
-    add(spans.get(markOf(run)) ?? other, from, run.status !== "running" ? time(run.ended) ?? from : isSilent(task, run) ? time(task.lastActivity) : Infinity);
+    add(spans.get(markOf(run)) ?? other, from, run.status !== "running" ? time(run.ended) ?? from : isSilent(run) ? time(task.lastActivity) : Infinity);
   }
   for (const gate of task.gateRows) {
     const from = time(gate.at), to = time(jsonCell(gate.answered)?.at) ?? time(jsonCell(gate.picked)?.at) ?? (openGate(gate, task) ? Infinity : null);

@@ -1,4 +1,5 @@
 import "./test-env.mjs";
+import { withAutopilot } from "./fixtures/board-chiefs.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -366,7 +367,7 @@ test("T314 R1043-4: the board refuses a display name that is not in the composed
 
 const line = card => card.loop.steps.map(step => `${step.label}: ${step.status}`);
 const passes = () => ({ ok: true, reason: "" });
-const oneTask = (row, tables = {}, records = [], config = {}, landing = passes) => buildBoardModel([{ ...source("one", [row], tables, records), config }], { now, landing }).tasks[0];
+const oneTask = (row, tables = {}, records = [], config = {}, landing = passes, autopilot = null) => buildBoardModel([{ ...withAutopilot(source("one", [row], tables, records), autopilot, now), config }], { now, landing }).tasks[0];
 
 test("T305: the step line and the Now and Next lines follow the fixed rule of each state on a build route", () => {
   const running = role => ({ runs: [{ id: "R7", task: "T1", role, status: "running", started: "2026-10-08T19:20:00Z" }] });
@@ -386,12 +387,12 @@ test("T305: the step line and the Now and Next lines follow the fixed rule of ea
   assert.equal(building.loop.steps[1].detail, "The builder (run R7) is at work. It started 40 min ago.");
   assert.deepEqual([building.loop.now.text, building.loop.next], ["The builder is at work on the build.", "Review cycle 1 of 1, when the PR opens."]);
   const clean = { ledger: ["checks-pass", "review-clean", "qa-pass"].map(kind => ({ task: "T1", pr: "41", sha: head, kind, cycle: "1", at: now })) };
-  const verified = oneTask(task("T1", "verified", { pr: "41" }), clean, [observation("mode", { autopilot: false })]);
+  const verified = oneTask(task("T1", "verified", { pr: "41" }), clean, [], {}, passes, false);
   assert.deepEqual(line(verified), ["Plan: done", "Build: done", "Review 1 of 1: done", "Merge: need"]);
-  assert.deepEqual([verified.loop.now, verified.loop.next], [{ needs: true, text: "Autopilot is off, so review and merge PR 41." }, "Done after the merge."]);
+  assert.deepEqual([verified.loop.now, verified.loop.next], [{ needs: true, text: "Autopilot is off, so the merge waits for you." }, "Done after the merge."]);
   const unknown = oneTask(task("T1", "verified", { pr: "41" }), clean);
-  assert.equal(unknown.loop.now.text, "The board cannot tell if autopilot is on, so review and merge PR 41.", "R1075-4: plain words, not 'Autopilot state is unknown'");
-  const auto = oneTask(task("T1", "verified", { pr: "41" }), clean, [observation("mode", { autopilot: true })]);
+  assert.equal(unknown.loop.now.text, "The board cannot tell if autopilot is on, so the merge waits for you.", "R1075-4: plain words, not 'Autopilot state is unknown'");
+  const auto = oneTask(task("T1", "verified", { pr: "41" }), clean, [], {}, passes, true);
   assert.deepEqual([line(auto).at(-1), auto.loop.now.text, auto.reasons], ["Merge: idle", "Verified. Autopilot merges PR 41.", []]);
   const merged = oneTask(task("T1", "merged", { pr: "41" }), clean);
   assert.deepEqual([line(merged), merged.loop.now.text, merged.loop.next], [["Plan: done", "Build: done", "Review 1 of 1: done", "Merge: done"], "Merged.", null]);
@@ -399,16 +400,16 @@ test("T305: the step line and the Now and Next lines follow the fixed rule of ea
 
 test("T280, T1099: a verified task that needs you shows its Merge step as needs you, and a refused merge keeps its reason on the Merge step while a question holds the task", () => {
   const clean = { ledger: ["checks-pass", "review-clean", "qa-pass"].map(kind => ({ task: "T1", pr: "41", sha: head, kind, cycle: "1", at: now })) };
-  const verified = (landing, autopilot = true, tables = clean) => oneTask(task("T1", "verified", { pr: "41" }), tables, [observation("mode", { autopilot })], {}, landing);
+  const verified = (landing, autopilot = true, tables = clean) => oneTask(task("T1", "verified", { pr: "41" }), tables, [], {}, landing, autopilot);
   const noHead = verified(() => assert.fail("never check an unknown head"), false, {});
   assert.match(noHead.loop.now.text, /not checked.*does not know the last commit of PR 41/);
   const deny = () => ({ ok: false, reason: "T1 has open findings: F-T1-1. Fix them." });
-  for (const refused of [oneTask(task("T1", "pr-ready", { pr: "41" }), clean, [observation("mode", { autopilot: false })], {}, deny), verified(deny)]) {
+  for (const refused of [oneTask(task("T1", "pr-ready", { pr: "41" }), clean, [], {}, deny, false), verified(deny)]) {
     assert.deepEqual([refused.mergeCheck.ok, refused.reasons, refused.loop.steps.at(-1).status], [false, [], "blocked"]);
     assert.match(refused.loop.now.text, /refuses aaaaaaa.*open findings/);
     assert.equal(refused.loop.steps.at(-1).detail, refused.loop.now.text);
   }
-  const noCheck = verified(null);
+  const noCheck = verified(null, false);
   assert.match(noCheck.loop.now.text, /not checked on aaaaaaa.*cannot run/);
   assert.equal(taskWord(noCheck).word, "needs you");
   assert.equal(line(noCheck).at(-1), "Merge: need", "the step agrees with the task's word, not 'waiting'");
@@ -464,7 +465,7 @@ test("R1073-1, R1073-2, R1076-5: Next after a gate names the step that waits for
   assert.deepEqual([answered.loop.now, answered.loop.next, answered.reasons], [{ needs: false, stale: false, text: "Held by the chief. You answered gate G3, so the chief moves it on." }, "The build goes on, or the chief briefs it again.", []]);
   const rounds = oneTask(task("T1", "held", { hold: "round", round: "3" }));
   assert.deepEqual([rounds.loop.now.text, rounds.loop.next, rounds.reasons], ["Held after 3 repair rounds that did not make it clean.", "The chief decides how it goes on. If it needs you, its question shows in Needs you.", []]);
-  const kept = oneTask(task("T1", "held", { hold: "round", round: "3" }), gate("keep held"));
+  const kept = oneTask(task("T1", "held", { hold: "round", round: "3" }), { gates: [{ ...gate("keep held").gates[0], kind: "hold" }] });
   assert.deepEqual([kept.loop.now.text, kept.loop.next], ["Held after 3 repair rounds that did not make it clean. You answered gate G3: keep held.", "It waits for you."], "T1367: after the answer keep held, the board does not say that the chief moves the task on");
   assert.equal(taskWord(rounds).word, "in progress", "T1099 (F-T1099-61): a held task with no question is not the owner's, so its Next line does not say that the chief asks you");
   const replan = oneTask(task("T1", "replan", { round: "2" }));
