@@ -1031,7 +1031,7 @@ function compareRetainedReport(input, env = process.env) {
 }
 
 const blockingOf = (findings, id) => findings.filter((f) => f.task === id && f.status === "open" && f.severity !== "low");
-const fixOrPolish = (f) => (f.severity === "low" ? "" : "fix");
+const fixUnlessLow = (f) => (f.severity === "low" ? "" : "fix");
 const joinsBrief = (task, source) => builds(task) && earlier(task.state, "building") && TEAM.has(source) && Object.hasOwn(BACKS, source);
 const briefItem = (task, f) => `${f.key} (${f.severity}, ${f.source}${list(task.route).some((b) => VERDICT[b] === BACKS[f.source]?.[0]) ? "" : ", not on the route: add it to the first cycle"})`;
 const briefText = (findings, task, head = " · in the brief:") => ((items) => (items.length ? `${head} ${items.map((f) => briefItem(task, f)).join(", ")}` : ""))(findings.filter((f) => f.task === task.id && f.status === "open" && f.triage === "brief"));
@@ -1282,9 +1282,9 @@ function addVerdict(dir, tasks, task, { kind, sha, cycle, run }, decided) {
   const by = run ? read(dir, "runs").find((r) => r.id === run) : undefined, role = by?.role, all = read(dir, "findings"), found = FOUND.includes(kind);
   const checked = all.filter((f) => f.task === task.id && f.status === "open" && f.triage === "brief" && f.source === role && BACKS[role]?.includes(kind));
   for (const f of checked) {
-    if (found) f.triage = fixOrPolish(f);
+    if (found) f.triage = fixUnlessLow(f);
     else f.status = "closed";
-    decided.push({ at: now(), task: task.id, decision: `${f.key} ${found ? `brief → ${f.triage || "polish list"}` : "closed"}`, why: `${run}'s ${kind} verdict on ${sha.slice(0, 7)}, the first ${role} verdict after the build, ${found ? "did not confirm" : "confirmed"} the moved-in fix` });
+    decided.push({ at: now(), task: task.id, decision: `${f.key} ${found ? `brief → ${f.triage || "no triage"}` : "closed"}`, why: `${run}'s ${kind} verdict on ${sha.slice(0, 7)}, the first ${role} verdict after the build, ${found ? "did not confirm" : "confirmed"} the moved-in fix` });
   }
   const fixes = confirmFixes(dir, task, all, { kind, sha, run, role }, decided), linked = run && BACKS[role]?.includes(kind) ? linkReported(dir, task, run, all) : [];
   for (const f of found && by ? unrepairedOf(dir, task, all.filter((f) => f.task === task.id && ofRun(f, run) && !fixes.includes(f)), by, sha) : []) {
@@ -1301,7 +1301,7 @@ function addVerdict(dir, tasks, task, { kind, sha, cycle, run }, decided) {
   const brief = (rows, end) => (rows.length ? ` · ${keys(rows)} moved in before the build${end(rows.length === 1)}` : "");
   return `${back ? " · reviewing" : ""}${!found ? brief(checked, () => ": closed, confirmed fixed")
     : brief(checked.filter((f) => f.triage === "fix"), (one) => ` and ${one ? "is" : "are"} not confirmed: a fix now, for ${repairIn(task, checked)}`)
-      + brief(checked.filter((f) => f.triage !== "fix"), (one) => ` and ${one ? "is" : "are"} not confirmed: low, so ${one ? "it stays" : "they stay"} on the polish list`)}`
+      + brief(checked.filter((f) => f.triage !== "fix"), (one) => ` and ${one ? "is" : "are"} not confirmed: low, so ${one ? "it stays" : "they stay"} open`)}`
     + `${closed.length ? ` · fixed: ${keys(closed)} closed` : ""}${kept.length ? ` · not confirmed: ${keys(kept)}, for ${repairIn(task, kept, { next: "the next" })}${first.length ? `, after the triage of ${keys(first)}` : ""}` : ""}`;
 }
 
@@ -2336,7 +2336,7 @@ function holdOutcome(dir, gates, g, answer, project, env) {
 
 const missing = (what, ids) => refuse(`no ${what}. ${ids.length ? `The latest: ${ids.slice(-10).join(", ")}.` : "There is none yet."}`);
 
-const POLISH = "A low finding stays open on the task's polish list and never blocks a merge; dismiss it with a reason (sage finding triage <T> <K> dismiss --reason \"<r>\"), or move it to a follow-up task (sage finding move <T> <K> --to \"<title>\", the chief).";
+const LOW_ENDS = "A low finding ends with its task: it stays open as a record and never blocks a merge.";
 const roundKeys = (task) => String(task.keys ?? "").split(",").filter(Boolean);
 const inThisRound = (task, f) => roundKeys(task).includes(f.key) && (Number(f.round) < Number(task.round) || joinedRound(task, f));
 function repairIn(task, mine, { all = mine, next = "a" } = {}) {
@@ -4474,7 +4474,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
       const all = read(dir, "findings").filter((f) => f.task === task.id), last = roundKeys(task);
       const fix = all.filter((f) => f.status === "open" && f.triage === "fix" && f.severity !== "low");
       const keys = fix.map((f) => f.key).sort().join(",");
-      if (!keys) refuse(`${task.id} has no open findings marked fix that a round takes: a round takes only medium and high findings. ${POLISH}`);
+      if (!keys) refuse(`${task.id} has no open findings marked fix that a round takes: a round takes only medium and high findings. ${LOW_ENDS}`);
       const round = Number(task.round) + 1, view = logbookView(project, env);
       let limit = config(env, dir).max_rounds + extraOf(task), given;
       const added = fix.filter((f) => !last.includes(f.key)), head = () => (task.branch ? branchTip(project, task.branch, env) : "");
@@ -4630,7 +4630,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         const t = need(more[1], "fix, dismiss or ask");
         if (!["fix", "dismiss", "ask"].includes(t)) refuse("triage is fix, dismiss or ask");
         if (t === "dismiss" && f.status === "closed") refuse(`${f.key} is closed: a closed finding is a fix, so it is not dismissed. A new head confirms it.`);
-        if (t === "fix" && f.severity === "low") refuse(`${f.key} is low, and a low finding never joins a repair round. ${POLISH} To repair it in a round, the chief raises it first (sage finding add ${id} --key ${f.key} --severity medium), then triages it fix. Nothing changed.`);
+        if (t === "fix" && f.severity === "low") refuse(`${f.key} is low, and a low finding never joins a repair round. ${LOW_ENDS} To repair it in a round, the chief raises it first (sage finding add ${id} --key ${f.key} --severity medium), then triages it fix. Nothing changed.`);
         if (opt.gate !== undefined) ownerGate(dir, id, f.key, t === "dismiss" && opt.proof === undefined ? "dismiss" : "", opt.gate);
         const proof = proofOf(dir, f, t, opt.proof, () => { const branch = taskOf(dir, id).task.branch; return branch ? branchTip(project, branch, env) : ""; });
         const reason = proof && proof.outcome === "not reproduced" ? `not reproduced in ${opt.proof}${opt.reason ? `: ${opt.reason}` : ""}` : opt.reason;
@@ -4642,7 +4642,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         if (by) Object.assign(f, { triage: t, by });
         else delete Object.assign(f, { triage: t }).by;
       } else if (sub === "close") {
-        if (f.triage === "brief") refuse(`${f.key} is in the brief of ${id}: the first ${f.source} verdict on its build closes it when clean, or makes it ${f.severity === "low" ? "a polish item" : "a fix"}. Nothing changed.`);
+        if (f.triage === "brief") refuse(`${f.key} is in the brief of ${id}: the first ${f.source} verdict on its build closes it when clean, or ${f.severity === "low" ? "leaves it open" : "makes it a fix"}. Nothing changed.`);
         if (f.triage !== "fix" && f.triage !== "ask") refuse(`${f.key} is not triaged as fix or ask`);
         f.status = "closed";
         write(dir, "decisions", [...read(dir, "decisions"), { at: now(), task: id, decision: `${f.key} closed`, why: `finding close of a ${f.triage} finding` }]);
@@ -4672,7 +4672,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
           if (bar) throw Object.assign(new Refusal(bar), { code: "other-chief" });
         }
         const was = f.key, from = reportersOf(f);
-        delete Object.assign(f, { task: to.id, key: nextId(dir, `F-${to.id}-`), round: to.round, triage: joinsBrief(to, f.source) ? "brief" : fixOrPolish(f), reason: `moved from ${was}`, run: "" }).again;
+        delete Object.assign(f, { task: to.id, key: nextId(dir, `F-${to.id}-`), round: to.round, triage: joinsBrief(to, f.source) ? "brief" : fixUnlessLow(f), reason: `moved from ${was}`, run: "" }).again;
         write(dir, "findings", findings);
         const reopened = into !== undefined && ["verified", "pr-ready"].includes(to.state) ? to.state : "";
         write(dir, "decisions", [...read(dir, "decisions"), { at: now(), task: id, decision: `${was} moved to ${to.id} as ${f.key}: ${f.summary}`, why: `${into === undefined ? "the follow-up task" : "the open task"}${from.length ? ` (from ${from.join(",")}, ${f.severity})` : ""}: ${to.title}${reason ? ` · ${reason}` : ""}`, ...(opt.gate !== undefined && { by: opt.gate }) }, ...(reopened ? [{ at: now(), task: to.id, decision: `${reopened} → reviewing`, why: `${f.key} moved in from ${id}` }] : [])]);
@@ -4703,7 +4703,7 @@ function act(cmd, pos, opt, dir, env, skip, project) {
         const reviews = CLEAN.filter((k) => k !== "qa-pass");
         const fits = kind === "qa-fail" ? ["qa-pass"] : reviews.filter((k) => list(task.route).some((b) => VERDICT[b] === k));
         const clean = fits.length === 1 ? fits[0] : `this review's clean verdict (${(fits.length ? fits : reviews).join(", ")})`;
-        refuse(`${task.id} has no open medium or high finding, so ${kind} is refused. If this review found a medium or high problem, record it first: sage finding add ${task.id} --source <role> --severity <medium or high> --summary "<the problem>", then ${kind} again. If it found only low ones, its cycle is clean: record ${clean}. An open low finding never blocks a merge; it stays on the task's polish list.`);
+        refuse(`${task.id} has no open medium or high finding, so ${kind} is refused. If this review found a medium or high problem, record it first: sage finding add ${task.id} --source <role> --severity <medium or high> --summary "<the problem>", then ${kind} again. If it found only low ones, its cycle is clean: record ${clean}. An open low finding never blocks a merge.`);
       }
       if (builds(task) && !opt.sha) refuse(`${task.id} has a build block, so each verdict names its commit: add --sha with the full 40-character SHA (git rev-parse <branch>)`);
       if (!builds(task) && opt.sha) refuse(`${task.id} has no build block, so its verdicts name no commit: leave out --sha`);

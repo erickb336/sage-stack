@@ -53,7 +53,9 @@ Only your answer lifts a hold. With autopilot on, the chief can give itself more
 
 ## A finding that needs you
 
-A review or QA finding has a severity. A medium or high finding blocks the merge, so the lead fixes it in a repair round. A low finding never blocks a merge: it stays on the task's polish list, or moves to a follow-up task.
+A review or QA finding has a severity. A medium or high finding blocks the merge, so the lead fixes it in a repair round.
+
+A low finding stays on its task as a record: it blocks nothing and gets no follow-up task. The chief makes an exception only when a user would meet the problem in normal use, or when an open task will change that place anyway.
 
 The chief asks you before a medium or high finding moves to a follow-up task or is dismissed, because then it no longer blocks the merge. Answer "move" or "dismiss": an answer such as "keep" clears nothing.
 

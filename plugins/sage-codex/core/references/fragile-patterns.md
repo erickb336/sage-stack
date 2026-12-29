@@ -40,4 +40,4 @@ In a project that is not sage, each role checks pattern 4 only.
   - Any other pattern is low. Name the structural option in its summary.
 - **Chief:** in the report to the owner, name each open `fragile-pattern` finding of the task under Weak points, with its structural option.
 
-A pattern that a task only moves or deletes is not a new pattern. A pattern that is there now, in code that the change does not touch, is a low finding for a follow-up task, not a reason for a repair round.
+A pattern that a task only moves or deletes is not a new pattern. A pattern that is there now, in code that the change does not touch, is a low finding.

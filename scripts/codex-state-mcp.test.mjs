@@ -518,7 +518,7 @@ test("F-T552-1, T1411: a round takes only medium and high findings, and a lead l
   const w = await reviewingWorld(t), { lead } = w;
   await add(w, "low", "b.js:2 slow");
   await triage(w, "F-T1-1", "fix", await proofCheck(w, { "F-T1-1": "reproduced" }));
-  assert.match((await triage(w, "F-T1-2")).error ?? "", /^sage: F-T1-2 is low, and a low finding never joins a repair round\. A low finding stays open on the task's polish list/);
+  assert.match((await triage(w, "F-T1-2")).error ?? "", /^sage: F-T1-2 is low, and a low finding never joins a repair round\. A low finding ends with its task/);
   assert.match(await lead("round", { task: "T1" }), /^T1 repairing · round 1 of 3 · fix F-T1-1 · /);
   assert.equal((await lead("task_set", { task: "T1", fields: { state: "reviewing" } })).denied, "sage: the head of T1's branch cannot be read, so T1 stays at repairing", "fail closed");
 });
@@ -1263,7 +1263,7 @@ test("each tool writes the Codex logbook in CODEX_HOME/sage, and returns each re
     "sage: unknown: bogus. Risks: auth, data, schema, money, secrets, input. Blocks: design, arena, pe, build, code-review, security-review, ux-review, qa, investigate, evidence-review");
   assert.match((await call("task_add", { name: tname(), title: "bad", size: "huge", priority: "P2" })).error, /^Input validation error: .*size/);
   assert.match((await call("task_add", { name: tname(), title: "bad", size: "small", colour: "red", priority: "P2" })).error, /^Input validation error: .*colour/);
-  const scale = "A task needs a priority: P0 the owner's current focus and what blocks it; P1 next: function or safety bugs, work in flight, pre-pilot items; P2 later: polish, hardening lows, follow-ups; P3 parked but kept.";
+  const scale = "A task needs a priority: P0 the owner's current focus and what blocks it; P1 next: function or safety bugs, work in flight, pre-pilot items; P2 later: polish, hardening, follow-ups; P3 parked but kept.";
   for (const input of [{ title: "none", size: "small" }, { title: "bad", size: "small", priority: "P4" }]) {
     const { error } = await call("task_add", input);
     assert.match(error, /^Input validation error: .*priority/);

@@ -136,7 +136,7 @@ function project({ size = "small", config = [], framed = false, add = [], file, 
   };
   send({ hook_event_name: "UserPromptSubmit", prompt: "sage mode" });
   chief("init");
-  if (config.length) chief("config", ...config);
+  for (const setting of config) chief("config", setting);
   chief("task", "add", "--name", tname(), "--priority", "P2", "--title", "example", "--size", size, ...add.flatMap((block) => ["--add", block, "--why", "a-screen-first"]));
   if (!framed) chief("task", "T1", "set", "state=briefed", ...(size === "large" ? ["--why", "the test skips the design step"] : []));
   chief("run", "add", "T1", "--role", "lead");
@@ -263,7 +263,7 @@ function play(lines, p) {
   return { ran, sage, moves, printed: last };
 }
 
-const EXAMPLES = [["A worked example", { framed: true, file: "CLAUDE.md", contents: "Use the name the customer recognizes.\n" }, WORKED_EXAMPLE], ["An example that ends blocked", { config: ["max_agents=2"] }, BLOCKED_EXAMPLE], ["An example in Claude Code", { checks: ["fail"], origin: "https://github.com/o/r.git" }, CI_REPAIR]];
+const EXAMPLES = [["A worked example", { framed: true, file: "CLAUDE.md", contents: "Use the name the customer recognizes.\n" }, WORKED_EXAMPLE], ["An example that ends blocked", { config: ["max_agents=2", "tests=mac"] }, BLOCKED_EXAMPLE], ["An example in Claude Code", { checks: ["fail"], origin: "https://github.com/o/r.git" }, CI_REPAIR]];
 
 test("T301: each example of the lead file runs through the hook, from lead-T1's start to a passing merge check, and the examples run every command that the file teaches", () => {
   const ran = [];
@@ -402,19 +402,19 @@ test("T301 F-T301-55: a high finding of the next cycle that the lead calls a rep
   assert.match(next, /^T1 repairing · round 2 of 3 · fix F-T1-2 · after the repair's commit/, "the next round fixes it");
 });
 
-test("T1411 cut 3: a low finding of a cycle never joins a round: the round takes only the medium one, the lead's triage of the low one to fix is refused, and the open low finding blocks no merge", () => {
+test("T1411 cut 3: a low finding of a cycle never joins a round: the round takes only the medium one, the lead's triage of the low one to fix is refused, and the open low finding, which the lead names in its ready report, blocks no merge", () => {
   const p = project();
   play([...REPAIRED("low")], p);
-  assert.deepEqual(findingOf(p, "F-T1-2").slice(-3), ["", "", "open"], "the low finding stays open with no triage: the polish list");
+  assert.deepEqual(findingOf(p, "F-T1-2").slice(-3), ["", "", "open"], "the low finding stays open with no triage");
   const tried = p.run("sage", ["finding", "triage", "T1", "F-T1-2", "fix"]);
-  assert.match(tried.stderr, /F-T1-2 is low, and a low finding never joins a repair round\. A low finding stays open on the task's polish list and never blocks a merge; dismiss it with a reason/, "the refusal names the polish list and the dismissal");
+  assert.match(tried.stderr, /F-T1-2 is low, and a low finding never joins a repair round\. A low finding ends with its task: it stays open as a record and never blocks a merge\./, "the refusal says what happens to it");
   const { printed } = play([leadSays("sage task <T> set state=reviewing", "After its commit is on the branch"),
     "$ sage run add T1 --role code-reviewer", "→ R7 running · code-reviewer on T1", "$ sage run add T1 --role qa", "→ R8 running · qa on T1", "> R7 sage:code-reviewer", "> R8 sage:qa",
-    "< R7 CLEAN: none\n- F-T1-1 fixed", "< R8 PASS: none", "$ gh pr checks 12", "→ build pass", "$ sage task T1 set state=verifying", "< lead-T1 ready: none",
+    "< R7 CLEAN: none\n- F-T1-1 fixed", "< R8 PASS: none", "$ gh pr checks 12", "→ build pass", "$ sage task T1 set state=verifying", "< lead-T1 ready: - F-T1-2 low a.mjs:2 the log line has no label",
     "! sage verdict T1 --sha <sha> --kind checks-pass --cycle 1 --pr 12", "! sage task T1 set state=verified", "! sage merge-check --sha <sha> --pr 12"], p);
   assert.match(printed, /^T1 may merge/, "the open low finding blocks no merge");
-  assert.equal(findingOf(p, "F-T1-2").at(-1), "open", "it stays on the polish list");
-  assert.match(BLOCKED_STEP, /\*\*A low finding\*\* never joins a round/, "step 6 says so to the sage");
+  assert.equal(findingOf(p, "F-T1-2").at(-1), "open", "it stays open");
+  assert.match(BLOCKED_STEP, /\*\*A low finding\*\* ends with its task/, "step 6 says so to the sage");
 });
 
 const REPLAN_BLOCKED = () => [...REPAIRED(), "< lead-T1 blocked: none", "! sage run done R1 --status blocked --tokens 1", sageSays("sage task <T> set state=reviewing"),

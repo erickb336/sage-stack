@@ -252,15 +252,15 @@ test("T1369 (4): a finding moved into a building task stays a fix as today, and 
   }
 });
 
-test("F-T1488-2: a moved low finding is never triaged fix: at building or later it arrives on the polish list, and a brief one stays there when its role's first cycle finds problems", () => {
+test("F-T1488-2: a moved low finding is never triaged fix: at building or later it arrives with no triage, and a brief one stays open when its role's first cycle finds problems", () => {
   const late = movedIn({ into: "building", severity: "low" });
-  assert.equal(late.triage("F-T2-1"), undefined, "moved in at building: no triage, on the polish list");
+  assert.equal(late.triage("F-T2-1"), undefined, "moved in at building: no triage");
   assert.match(late.asLead.ok(...late.review("code-reviewer", "review-clean").verdict), /^T2 review-clean · /, "a low finding asks for no round first");
   const early = movedIn({ severity: "low" });
   assert.equal(early.triage("F-T2-1"), "brief");
   const code = early.review("code-reviewer", "findings", { findings: "\n- K1 medium a.js:1 another bad value", row: "another bad value" });
-  assert.match(early.asLead.ok(...code.verdict), / · F-T2-1 moved in before the build and is not confirmed: low, so it stays on the polish list$/);
-  assert.equal(early.triage("F-T2-1"), undefined, "the low brief item is on the polish list, not a fix");
+  assert.match(early.asLead.ok(...code.verdict), / · F-T2-1 moved in before the build and is not confirmed: low, so it stays open$/);
+  assert.equal(early.triage("F-T2-1"), undefined, "the low brief item stays open, not a fix");
   early.ok("finding", "triage", "T2", "F-T2-2", "fix");
   assert.match(early.ok("round", "T2"), / · fix F-T2-2 · /, "the round takes only the medium finding");
 });
