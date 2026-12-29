@@ -358,6 +358,11 @@ test("F-T957-1: through the launcher, a review child's stop keeps its report in 
   const book = ok("logbook");
   assert.ok(book.startsWith(`${s.env.SAGE_HOME}/`), book);
   assert.equal(JSON.parse(readFileSync(join(book, "kept", `${run}.json`), "utf8")).text, report);
+  const lost = ok("run", "add", "T1", "--role", "qa").split(" ")[0], other = join(s.dir, "lost.jsonl");
+  writeFileSync(other, JSON.stringify({ type: "session_meta", payload: { id: "01a1726e-0000-7000-8000-000000000002", agent_path: `/root/sage_qa_t1_${lost.toLowerCase()}` } }) + "\n");
+  const late = s.launch("SubagentStop", { hook_event_name: "SubagentStop", session_id: "s1", transcript_path: transcript, agent_transcript_path: other, cwd: project, stop_hook_active: false, last_assistant_message: report });
+  assert.match(JSON.parse(late.stdout).systemMessage, new RegExp(`^sage: ${lost}'s report is kept, but sage recorded no verdict: `), "T1672: the hook missed its start");
+  assert.equal(JSON.parse(readFileSync(join(book, "kept", `${lost}.json`), "utf8")).text, report);
 });
 
 test("F-T957-3, F-T957-11: hooks install with no hooks file makes one, and names no backup and no other hooks", (t) => {
