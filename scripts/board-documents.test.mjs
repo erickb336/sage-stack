@@ -92,7 +92,7 @@ test("T1064: a report shows each finding that the hook reads, with the hook's se
   assert.deepEqual(statesOf(html).map(line => line.split(".")[0]), ["Serious", "Serious", "Medium", "Small"]);
 });
 
-test("T1064, F-T1678-19, -23: each reason why a file does not show has its own words: at work, no copy, a link, a folder, too large, gone from the folder", t => {
+test("T1064: each reason why a file does not show has its own words: at work, no copy, a link, a folder, too large, gone from the folder", t => {
   const w = world(t), said = (...args) => read(w, ...args).text;
   assert.match(said("T3", "report", "R6"), /The tester works on it \(30 min\)\. Its report comes when it ends\./);
   assert.match(said("T3", "report", "R7"), /The builder left no report\./, "R7's kept report names another task, so it is not R7's");
@@ -408,7 +408,7 @@ test("T1077: the reader links another page's heading in GitHub's form", t => {
   assert.match(read(w, "T3", "page", "news.md").html, /<h2 id="h-whats-new">/, "F-T1077-34: that the other page's heading has");
 });
 
-test("T1678 A12, B31: a file in the panel has the colours of the board in both themes, and one table says the kind of each file that the board serves", t => {
+test("T1678 A12, B31, F-T1678-23: a file in the panel has the colours of the board in both themes, and one table says the kind of each file that the board serves", t => {
   const css = readFileSync(join(ROOT, "packages/sage-board/app/board.css"), "utf8"), own = /<style>([\s\S]*?)<\/style>/.exec(read(world(t), "T3", "report", "R5").html)[1];
   const tokens = (text, block) => new Map([...block.exec(text)[1].matchAll(/(--[\w-]+):\s*([^;}]+)/g)].map(([, name, value]) => [name, value.replace(/\s+/g, "")]));
   for (const theme of [/^:root\s*\{([^}]*)\}/m, /:root\[data-theme="?light"?\]\s*\{([^}]*)\}/]) {

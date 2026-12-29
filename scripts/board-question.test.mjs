@@ -95,7 +95,7 @@ test("T1121 G189: a question lists no page of the tasks that its task waits for;
   assert.deepEqual(material(w).items.slice(0, 2).map(item => [item.task, item.file, item.title]), [["T10", "designs/v2/notes.md", "Design notes of v2"], ["T3", "retry-design.md", "Retry design"]]);
 });
 
-test("T1121 R6, T1678: a recorded run that the logbook does not have, and a run with no report, give no row; with no recorded run, the newest designer, pe or investigate run stands in", t => {
+test("T1121 R6, F-T1678-36: a recorded run that the logbook does not have, and a run with no report, give no row; with no recorded run, the newest designer, pe or investigate run stands in", t => {
   const w = world(t), reports = () => material(w).items.filter(item => item.kind === "report").map(item => item.title);
   reportOf(w, "R8");
   assert.deepEqual(reports(), ["What the designer found"]);

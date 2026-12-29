@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { editTable } from "./fixtures/logbook-edit.mjs";
 import { board, hashOf, nextFrame, open, openPaired } from "./fixtures/now-page.mjs";
 
-const SHOP = "sample-shop-5a0b1c", LONG = "w".repeat(148), HIDDEN = "\u202E", q = encodeURIComponent, key = id => `shared/${SHOP}/${id}`, at = id => `#work?open=${q(key(id))}`;
+const SHOP = "sample-shop-5a0b1c", LONG = "w".repeat(148), HIDDEN = "\u202E", q = encodeURIComponent, key = id => `shared/${SHOP}/${id}`, at = id => `#work?open=${q(key(id))}`, SHARING = `#work?open=${q(`m.${key("M2")}`)}`;
 const panel = page => page.locator(".side"), shows = (page, name) => panel(page).locator("h2").filter({ hasText: name }).waitFor(), closed = page => page.locator("dialog").waitFor({ state: "detached" });
 const write = (file, text) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); };
 const pageFile = (task, name, text) => write(join(process.env.SAGE_WORKTREES, SHOP, "pages", task, name), text);
@@ -168,4 +168,53 @@ test("T1678 F-T1678-1, F-T1678-5, F-T1678-31: no page and no panel shows a hidde
     marks += (await page.locator("body").innerText()).split("\\u202e").length - 1;
   }
   assert.ok(marks > 10, `the marks show, ${marks}`);
+});
+
+test("F-T1678-10: the panel of a done task keeps the place of its first part when the text of the change arrives", async t => {
+  const f = await board(t, "each"), page = await open(t, f, { hash: "#work" }), first = () => panel(page).locator("section h3").first().evaluate(one => [one.textContent, Math.round(one.getBoundingClientRect().top)]);
+  let answer;
+  await page.route("**/app/task/**", route => { answer = () => route.continue(); });
+  await page.goto(`${f.origin}/app/${at("T15")}`);
+  await panel(page).locator(".sk").first().waitFor();
+  const before = await first();
+  answer();
+  await panel(page).getByText("Buyers get one email for each order.").waitFor();
+  assert.deepEqual([before, before[0]], [await first(), "What changed for you"]);
+});
+
+test("F-T1678-15: the panel of a milestone says that you asked for changes, or that you dropped it", async t => {
+  for (const [answer, says] of [["change", "You asked for changes."], ["drop", "You dropped it."]]) {
+    const f = await board(t, "each", { edit: root => editTable(join(root, SHOP), "gates", rows => rows.map(row => row.id === "G92" ? { ...row, answer } : row)) }), page = await open(t, f, { hash: SHARING });
+    await shows(page, "Sharing");
+    assert.ok((await panel(page).innerText()).includes(says), answer);
+  }
+});
+
+test("F-T1678-39: the panel of a task that cannot start says where to paste its request", async t => {
+  const page = await open(t, await board(t, "each"), { hash: at("T2") });
+  assert.match(await panel(page).locator(".askbox.bad").innerText(), /Gift notes cannot go on\.[^]*Paste the request in the chief's chat\.\s+Copy the request/);
+});
+
+test("F-T1678-32: an agent that ended with a question says so, and does not say that it needs you", async t => {
+  const f = await board(t, "each", { edit: root => editTable(join(root, SHOP), "runs", rows => { const own = rows.find(row => row.task === "T9"); return [...rows, { ...own, id: "R901", role: "qa", status: "question", ended: new Date(Date.parse(own.started) + 600_000).toISOString() }]; }) });
+  const page = await open(t, f, { hash: at("T9/R901") });
+  await panel(page).locator(".folds").waitFor();
+  assert.match(await panel(page).innerText(), /It ended with a question at \d\d:\d\d, after 10 min\./);
+  assert.equal(await panel(page).getByText("Needs you").count(), 0);
+});
+
+test("F-T1678-41: the panel of a task whose chief stopped says what happened, with no word about the logbook", async t => {
+  const page = await open(t, await board(t, "flags"), { hash: `#work?open=${q("shared/sample-notes-6b1c2d/T1")}` });
+  await panel(page).locator(".folds").waitFor();
+  const said = await panel(page).innerText();
+  assert.match(said, /Its chief C1 stopped, so no agent works on it/);
+  assert.doesNotMatch(said, /logbook/);
+});
+
+test("F-T1678-40: a panel that opens when the board does not run says so, and does not say that it tries again", async t => {
+  const f = await board(t, "each"), page = await open(t, f, { hash: "#work" });
+  await f.server.close();
+  await page.getByText("The board is not running.").waitFor();
+  await page.locator(`.kc[data-task="${key("T14")}"]`).click();
+  assert.equal(await panel(page).getByRole("alert").filter({ hasText: "The board cannot read the rest" }).innerText(), "The board cannot read the rest of this task now. It is not running.");
 });

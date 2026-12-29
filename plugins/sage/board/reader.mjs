@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
-import { join, posix } from "node:path";
+import { basename, dirname, join, posix } from "node:path";
 import { BRIEF_FIELDS, KEPT_FILE_MAX, PAGE_MAX, REPORT_FIELDS, agentWord, briefSections, cap, chiefName, controlsShown, fieldsOf, fileKind, headingId, keptUsersText, optionsOf, pageFile, pageTaskFolder, pageType, plainFile, plainWords, prName, readReport, reportName, reportSays, runFailure, runWord, spentWords, taskPanel, withoutOutcome } from "../core/index.mjs";
 import { STARTERS, guideText, startText } from "./guides.mjs";
 
@@ -140,7 +140,7 @@ function whyNot(file, max) {
     : !info.isFile() || info.nlink > 1 ? "The board opens only a regular file with one name." : info.size > max ? `The file is over ${max >> 20} MiB, so the reader does not show it.` : NOT_NOW;
 }
 function readText(dir, sub, name, max = TEXT_MAX) {
-  const file = join(real(dir), sub, name), got = plainFile(file, max, true), why = got ? null : whyNot(file, max);
+  const file = join(real(dirname(dir)), basename(dir), sub, name), got = plainFile(file, max, true), why = got ? null : whyNot(file, max);
   if (why) throw unread(why);
   return got?.bytes.toString("utf8");
 }

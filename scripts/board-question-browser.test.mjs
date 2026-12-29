@@ -112,8 +112,9 @@ test("T1121, T1639: Needs you shows the question with what each answer leads to 
   await ask(page).getByRole("heading", { name: TITLE }).waitFor();
   await choose(ask(page), "A: yes").waitFor();
   assert.deepEqual(await ask(page).locator(".opts li").allInnerTexts().then(all => all.map(text => text.split("\n").filter(Boolean).slice(0, 6))), [["A: yes", "the chief's pick", "Next", "The chief adds the copy action.", "Cost", "About 1 to 2 h of agent time."], ["B: no", "Next", "The chief builds view only.", "Cost", "No extra cost now.", "Choose"]]);
-  assert.match(await ask(page).locator(".why").innerText(), /^Why it asks\s+The sample task[^]*The rule for viewers\.[^]*If you do not answer: The task waits\./, "F-T1678-17: why it asks, and what happens with no answer");
-  assert.ok(await page.evaluate(() => document.querySelector("#ask .why").getBoundingClientRect().bottom <= document.querySelector("#ask .opts").getBoundingClientRect().top), "above the answers");
+  const [reason, answers] = await Promise.all([ask(page).getByText("The rule for viewers.").boundingBox(), ask(page).locator(".opts").boundingBox()]);
+  assert.ok(reason.y + reason.height <= answers.y, "F-T1678-17: why it asks stands above the answers");
+  assert.match(await ask(page).locator(".why").innerText(), /^Why it asks\s+The sample task[^]*The rule for viewers\.[^]*If you do not answer: The task waits\./, "why it asks, and what happens with no answer");
   assert.deepEqual(await page.locator(".mat li").allInnerTexts(), ["Design notes", "The design", "The prototype", "Hostile sample"]);
   await w.shot("needs-view");
 
@@ -210,10 +211,19 @@ test("T1121 F-T1121-2, T1156 F-T1156-26, -50: in a framed page, a link to anothe
   await popup.close();
   await doc.getByRole("link", { name: "a safe page" }).click();
   await heading(page).filter({ hasText: /^Design notes$/ }).waitFor();
-  assert.equal(page.url(), linkOf(w, "G1", "T1/notes.md"), "F-T1678-28: the address names the file that is open");
+  assert.equal(page.url(), linkOf(w, "G1", "T1/notes.md"), "the address names the file that is open");
   await doc.getByRole("link", { name: "back to the hostile page" }).click();
   await heading(page).filter({ hasText: /^Hostile sample$/ }).waitFor();
   assert.deepEqual(w.writes, []);
+});
+
+test("F-T1678-28: a link in a page of a question opens the other file as itself: the address and the link to its own tab are of that file", async t => {
+  const w = await openBoard(t), { page } = w, doc = panel(page).frameLocator("iframe");
+  await page.goto(linkOf(w, "G1", "T1/hostile.md"));
+  await doc.getByRole("link", { name: "a safe page" }).click();
+  await doc.getByText("The notes of the sample design.").waitFor();
+  assert.equal(page.url(), linkOf(w, "G1", "T1/notes.md"));
+  assert.match(await panel(page).getByRole("link", { name: "Open in its own tab" }).getAttribute("href"), /\/page\/notes\.md$/);
 });
 
 test("T1121 F-T1121-20, T1156 F-T1156-27, -30, T1645: in the design over a question, the notes open in the panel with the question under them, the prototype opens in its own tab, and Back and a reload keep the place", async t => {

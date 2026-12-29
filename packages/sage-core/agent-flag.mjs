@@ -16,8 +16,8 @@ export function usualTop(durations) {
 
 export function agentFlag({ at, provider = "", role = "agent", chiefStopped = null, ended = false, endedAt = null, noSlot = false, stale = false, since = null, noteAt = null, startedAt = null, usual = null, waits = false }) {
   const flag = (level, text, why) => ({ level, text, why });
-  if (chiefStopped) return flag("red", STOPPED_NO_REPORT, `its chief ${chiefStopped} stopped, so no agent works on it; the logbook still says running`);
-  if (ended) return flag("red", STOPPED_NO_REPORT, `its process ended${endedAt ? ` at ${new Date(endedAt).toISOString().slice(11, 16)} UTC` : ""} with no report; the logbook still says running`);
+  if (chiefStopped) return flag("red", STOPPED_NO_REPORT, `its chief ${chiefStopped} stopped, so no agent works on it`);
+  if (ended) return flag("red", STOPPED_NO_REPORT, `its process ended${endedAt ? ` at ${new Date(endedAt).toISOString().slice(11, 16)} UTC` : ""} with no report`);
   const name = String(provider ?? "").toLowerCase();
   if (NO_NOTES.includes(name)) return flag("calm", `${title(name)}: ${ACTIVITY_UNKNOWN}`, `${title(name)} sends no activity notes yet${stale ? `; no news since ${since}` : ""}`);
   if (noSlot) return flag("amber", LOOK_AT_IT, "no agent slot holds this run: the hook frees a slot after 60 min with no activity. Ask the chief to check the run.");
