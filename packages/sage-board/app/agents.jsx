@@ -137,7 +137,7 @@ function Stops({ stops }) {
 
 function mergesSay(chiefs) {
   const known = chiefs.filter(({ chief }) => chief.autopilot !== null && !chief.silent && !isStopped(chief)), asking = known.filter(({ chief }) => asks(chief));
-  return !known.length ? "" : !asking.length ? " Merges are automatic." : asking.length === known.length ? " Each merge waits for your yes." : ` Merges are automatic, but not in ${andOf([...new Set(asking.map(({ title }) => title))])}.`;
+  return !known.length ? "" : !asking.length ? " Merges are automatic." : asking.length === known.length ? " Each merge waits for your yes." : ` Merges are automatic, but not in ${andOf([...new Set(asking.map(({ chief, title, call }) => known.some(other => !asks(other.chief) && other.chief.project === chief.project) ? `${title} (${call})` : title))])}.`;
 }
 
 function Nobody({ still, blind, chief, project }) {

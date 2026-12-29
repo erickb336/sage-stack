@@ -224,7 +224,7 @@ Its columns are the task, its project, its step, its priority, its pull request 
 
 The old copy of a task that [moved to a shared logbook](#a-shared-project-on-the-board) comes last.
 
-<img alt="The list of the page Work, with SAMPLE DATA: the groups Needs you, Ready to merge and more, with one line for each task: its name, its step, its pull request and what it waits for." src="../assets/board-work-list.png" width="100%">
+<img alt="The list of the page Work, with SAMPLE DATA: the groups Needs you, Ready to merge and more, with one line for each task: its name, project, step, priority, pull request and state." src="../assets/board-work-list.png" width="100%">
 
 **The filter** finds a task by any word on its card, on its line or in the title of its group, and by a word of its result. It also finds its number, pull request, priority, kind or chief: `T32`, `#28`, `P0`, `bug-fix`, `Codex`.
 
@@ -374,8 +374,8 @@ A click on an agent opens it in the panel: how long it has worked or how it ende
 
 ## Results
 
-<img alt="The page Results with SAMPLE DATA: what you got today, yesterday, this week and last week, the tasks done each week with the agent time and the tokens, and the cost of the project." src="../assets/board-results-light.png#gh-light-mode-only" width="100%">
-<img alt="The page Results with SAMPLE DATA: what you got today, yesterday, this week and last week, the tasks done each week with the agent time and the tokens, and the cost of the project." src="../assets/board-results.png#gh-dark-mode-only" width="100%">
+<img alt="The page Results with SAMPLE DATA: what you got today, yesterday and last week, the number of tasks done in each week, then the tasks, the agent time and the tokens of this week so far." src="../assets/board-results-light.png#gh-light-mode-only" width="100%">
+<img alt="The page Results with SAMPLE DATA: what you got today, yesterday and last week, the number of tasks done in each week, then the tasks, the agent time and the tokens of this week so far." src="../assets/board-results.png#gh-dark-mode-only" width="100%">
 
 - **What you got:** each task that was done in the last 7 days, the newest first, with what changed for you. A green dot marks each one that came [after your last look](#now). The older tasks are in the list of Work.
 - **Tasks done each week:** the last 8 weeks, with the number on each bar. The week that still runs has an empty bar and says "so far". A click on a bar chooses that week.
