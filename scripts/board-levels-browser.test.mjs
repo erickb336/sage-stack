@@ -440,8 +440,8 @@ test("F-T1631-9 Now: 1, 2 and 3 answer only the question that is selected or has
   await choices(page).first().waitFor();
   const before = await places();
   await quiet("nothing selected");
-  await page.locator("[data-part=work] .trow").first().focus();
-  await quiet("a task selected");
+  await hero(page).locator(".qrow").first().focus();
+  await quiet("the row of another question selected");
   await hero(page).getByRole("link", { name: "Read it first" }).focus();
   assert.deepEqual(await hints(page), ["1", "2"], "the focus is in the card");
   await page.evaluate(() => document.activeElement.blur());

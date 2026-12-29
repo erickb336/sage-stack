@@ -170,7 +170,7 @@ test("T1137: Archive from the list of projects asks first, names what the logboo
   await w.shot("t1137-list-archived");
   await again.getByRole("button", { name: "Restore harbor" }).click();
   await page.getByText("harbor is restored.").waitFor();
-  assert.equal(await page.getByRole("dialog").count(), 0, "F-T1156-39: Restore closes the list");
+  await page.getByRole("dialog").waitFor({ state: "detached" });
   assert.equal(w.archived("harbor"), false);
   await page.waitForFunction(() => document.activeElement?.matches('.banner[role="status"]') && document.activeElement.textContent.startsWith("harbor is restored."))
     .catch(async () => assert.fail(`F-T1159-37, -38, F-T1168-6: after Restore the focus should be on the note "harbor is restored.", but it is on ${await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 120))}`));
