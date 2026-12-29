@@ -114,15 +114,15 @@ See what your agents do in all your projects, and answer their questions with on
 <picture>
   <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme:dark)" srcset="docs/assets/board-still-dark.png">
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/board-still-light.png">
-  <source media="(prefers-color-scheme: dark)" type="image/avif" srcset="docs/assets/board-story-dark.avif">
-  <source type="image/avif" srcset="docs/assets/board-story-light.avif">
+  <source media="(prefers-color-scheme: dark)" type="image/webp" srcset="docs/assets/board-story-dark.webp">
+  <source type="image/webp" srcset="docs/assets/board-story-light.webp">
   <img alt="Sample data: a request becomes a card, agents move it across the board, you answer one question with a click, and it is merged." src="docs/assets/board-still-light.png" width="100%">
 </picture>
 </p>
 
 The other four pages answer your next questions:
 
-<p><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/board-tabs-still.png"><source media="(prefers-color-scheme: dark)" type="image/avif" srcset="docs/assets/board-tabs-dark.avif"><source type="image/avif" srcset="docs/assets/board-tabs-light.avif"><img alt="Sample data: what finishes next, what needs you, who does what, and what you got." src="docs/assets/board-tabs-still.png" width="100%"></picture></p>
+<p><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/board-tabs-still.png"><source media="(prefers-color-scheme: dark)" type="image/webp" srcset="docs/assets/board-tabs-dark.webp"><source type="image/webp" srcset="docs/assets/board-tabs-light.webp"><img alt="Sample data: what finishes next, what needs you, who does what, and what you got." src="docs/assets/board-tabs-still.png" width="100%"></picture></p>
 
 Send `show board` in a chief's chat and click the link. Watch the [tour](docs/assets/board-tour.mp4) (50 seconds, sample data) or read the [guide](docs/guide/board.md).
 
