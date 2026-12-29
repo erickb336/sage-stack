@@ -3,7 +3,7 @@ import { basename, isAbsolute } from "node:path";
 import { READ_LIMIT, githubRepository, hookProvider, outsideCounts } from "./board-reader.mjs";
 import { HOLD_OPTIONS, LINE, PRIORITIES, TASK_KINDS, boardAnswer, findingMoveOf, gateDigest, openGate, maxAgents, mayRun, optionsOf, proposalOf, queueOrder } from "./logbook-fields.mjs";
 import { ENDED, MET, breakdownGate, dead, endedByMerge, gateLines, lostWhy, milestoneName, milestoneWordOf, namedText, progressOf, progressText, releasesOf, shownGraph, shownMilestoneState, shownWaits, waitGraph, waitsOf } from "./milestone-rules.mjs";
-import { MOVED_COPY, TABLE_FACTS, agentWord, chiefName, heldWords, isKnown, taskWord } from "./state-words.mjs";
+import { MOVED_COPY, TABLE_FACTS, agentWord, chiefName, heldWords, isKnown, spentWords, taskWord } from "./state-words.mjs";
 import { AGENT_QUIET_MS, agentFlag, agentFlagAt, flagRank, isSilent, needsLook, usualTop } from "./agent-flag.mjs";
 import { boardChiefs } from "./chief-live.mjs";
 import { SIDES, keptHold, toldTo } from "./pickup.mjs";
@@ -78,13 +78,12 @@ const dayMonth = ms => { const at = new Date(ms); return `${at.getUTCDate()} ${M
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const cap = text => text.charAt(0).toUpperCase() + text.slice(1);
 const and = list => list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)}` : list[0] ?? "";
-const STALE_MS = 86400000;
+const STALE_MS = 86400000, NO_START = "start time unknown";
 function clockOf(started, now, lastActivity) {
   const start = time(started);
-  if (start === null) return { clock: { text: "start time unknown", stale: false }, until: Infinity };
+  if (start === null) return { clock: { text: NO_START, stale: false }, until: Infinity };
   const minutes = Math.max(0, Math.floor((now - start) / 60000)), next = start + (minutes + 1) * 60000;
-  if (minutes < 60) return { clock: { text: `${minutes} min`, stale: false }, until: next };
-  if (minutes < 24 * 60) return { clock: { text: `${Math.floor(minutes / 60)} h ${minutes % 60} min`, stale: false }, until: next };
+  if (minutes < 24 * 60) return { clock: { text: spentWords(minutes), stale: false }, until: next };
   const last = Math.max(start, time(lastActivity) ?? start), stale = now - last >= STALE_MS;
   return { clock: { text: `since ${dayMonth(start)}`, stale, ...(stale && { since: dayMonth(last) }) }, until: stale ? Infinity : last + STALE_MS };
 }
@@ -153,7 +152,7 @@ function stepLine(task, runs) {
   const reviewName = i => build ? `review cycle ${i} of ${required}` : required > 1 ? `evidence review ${i} of ${required}` : "the evidence review";
   const NAME = { __proto__: null, plan: task.state === "designing" || designOpen ? "the design" : "the plan", build: build ? "the build" : "the investigation", review: reviewName(at + 1), repair: `repair round ${round} of ${rounds}`, merge: build ? "the merge" : "the conclusion" };
   const actor = list => and([...new Set(list.map(run => `the ${agentWord(run.role)}`))]);
-  const ago = run => { const clock = run.clock.text; return /^\d/.test(clock) ? `${clock} ago` : clock.startsWith("since ") ? `on ${clock.slice(6)}` : "at a time that is not recorded"; };
+  const ago = run => { const clock = run.clock.text; return clock.startsWith("since ") ? `on ${clock.slice(6)}` : clock === NO_START ? "at a time that is not recorded" : `${clock} ago`; };
   const runText = run => needsLook(run.flag) ? `For the ${agentWord(run.role)} (run ${run.id}), ${run.flag.why}${/[.?!]$/.test(run.flag.why) ? "" : "."}`
     : `The ${agentWord(run.role)} (${run.evidence?.data.provider ? `${run.evidence.data.provider}, ` : ""}run ${run.id}) is at work. It started ${ago(run)}.${run.flag ? ` ${cap(run.flag.why)}.` : ""}`;
   const queueText = run => `The ${agentWord(run.role)} (run ${run.id}) waits for an agent slot: place ${run.place} in the project's queue. It starts when a running agent ends.`;
@@ -397,7 +396,7 @@ function card(source, project, group, task, now, graph, landing, waits, moved, b
   const result = { key: `${project.key}/${task.id}`, source: source.id, sourceLabel: source.label, providerStandIn: standInOf(source, project), repository: githubRepository(pr?.data.repository) ?? githubRepository(project.repository), lastActivity, headBasis, project: project.key, group: group.key, projectName: group.name, archived: group.archived, milestone: task.milestone ? { key: `${project.key}/${task.milestone}`, id: task.milestone, name: milestone?.name ?? null, pilot: milestone?.pilot === task.id } : null, waits, waitLine: moved ? null : waitLine(task, waits), priority: PRIORITIES.includes(task.priority) ? task.priority : "", kind: TASK_KINDS.includes(task.kind) ? task.kind : "", ...Object.fromEntries(["id", "title", "size", "risk", "route", "state", "branch", "pr", "round", "keys", "hold", "approvals", "request"].map(field => [field, task[field] ?? ""])), prEvidence: pr, currentHead: head, completedAt, boardAnswers, visible: !DONE.includes(task.state) || completedAt !== null && completedAt <= now && completedAt >= now - DONE_MS, agents, inferredWork: inferred, cycles, carriedFrom: carry?.from ?? null, requiredCycles: required, maxRounds: positive(source.config?.max_rounds) ?? 3, reasons: oldCopyAsksNothing ? NONE : reasons, problems, failedRun: failedRun?.id ?? null, boss, told: toldWords(task, rows(project, "decisions", task), allGates), offer: SIDES.includes(task.offer) && task.offer !== chiefOf(task.chief)?.provider ? task.offer : null, runs, ledger, gates: oldCopyAsksNothing ? NONE : gates, findings, decisions: rows(project, "decisions", task).slice(-10), decisionRows: rows(project, "decisions", task), gateRows: allGates, peOpen: theTool().peOpen(task, rows(project, "decisions", task), runs), brief, briefFields: briefFields(brief), projectCheck, mergeCheck: merge, loop: null, changedFiles: files && { ...files.data, observedAt: files.observedAt }, mayConflict: [], runClocks: Object.fromEntries(runs.filter(run => run.status === "running").map(run => [run.id, run.clock])), goneRun: writer?.checkoutGone ? writer.id : null, artifacts: records.filter(record => record.kind === "artifact").map(record => ({ ...record, content: project.contents?.[record.id] ?? null })), diagnostics: [...project.diagnostics], ...holderOf(project, task, label), ...movedIn(project, task), ...(moved && { moved }) };
   if (DONE.includes(task.state) && completedAt !== null) { soon(completedAt); soon(completedAt + DONE_MS + 1); }
   result.act = actOf(result, runs);
-  if (["merge", "unsure"].includes(result.act.case)) result.reasons = [...result.reasons, { kind: "merge", unchecked: !merge.ok, text: `${result.act.case === "merge" ? "Autopilot is off" : "The board cannot tell if autopilot is on"}, so the merge waits for you.${merge.ok ? "" : ` ${merge.text}`}` }];
+  if (["merge", "unsure"].includes(result.act.case)) result.reasons = [...result.reasons, { kind: "merge", unchecked: !merge.ok, at: verdicts.at(-1)?.at, text: `${result.act.case === "merge" ? "Autopilot is off" : "The board cannot tell if autopilot is on"}, so the merge waits for you.${merge.ok ? "" : ` ${merge.text}`}` }];
   result.word = taskWord(result).word;
   return { base: result, until: outsideCounts().uses > used ? now : outside ? Math.min(until, now + OUTSIDE_MS) : until };
 }

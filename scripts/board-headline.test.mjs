@@ -32,7 +32,7 @@ const rungOf = label => Object.entries(HEADLINE_LABELS).find(([, words]) => labe
 const headline = model => { const { label, say } = headlineOf(model, clock); return { rung: rungOf(label), label, say }; };
 const page = (model, project = null, now = Date.parse(model.at)) => nowOf(boardFacts({ answered: [], ...model }, { now, clock }), project);
 const problem = model => page(model).problems[0];
-const hasProblem = model => page(model).projects[0].problem;
+const hasProblem = model => page(model).projects[0].problem !== null;
 function calm(edit = () => {}) {
   const tables = appTables(NOW);
   tables.gates = tables.gates.filter(gate => !["G4", "G5"].includes(gate.id));
@@ -175,11 +175,11 @@ test("F-T1374-84, F-T1374-88, owner G438, G439: every task state, kind of item, 
   for (const copy of ["own", "moved"]) for (const state of TASK_STATES) for (const session of ["live", "ended"]) for (const kind of Object.keys(ITEMS).filter(name => name !== "none")) {
     cases++;
     const board = matrixBoard(state, kind, session, copy), own = copy === "own" && !ENDED_STATES.includes(state), ready = SHOWN["merge-refused"](state), asks = own && state === "awaiting-you";
-    const works = kind === "flagged run" && session === "live" && own && !ready, other = kind === "stopped run", T2 = session === "ended" && !(other && copy === "own");
+    const other = kind === "stopped run", T2 = session === "ended" && !(other && copy === "own");
     const moved = copy === "moved" && session === "ended", stands = moved || own && !asks && state !== "framed" && session === "ended" && !(ready && kind !== "merge-refused"), merge = own && ready && kind !== "merge-refused";
-    const want = { asked: asks || merge, problems: T2 || stands ? 1 : 0, tasks: Number(T2) + Number(stands), moves: works || kind === "flagged run" && session === "live" && own, shows: SHOWN[kind](state, copy), oldAsks: 0 };
+    const want = { asked: asks || merge, problems: T2 || stands ? 1 : 0, tasks: Number(T2) + Number(stands), moves: kind === "flagged run" && session === "live" && own && !asks && !merge, shows: SHOWN[kind](state, copy), oldAsks: 0 };
     const now = page(board.model), got = { asked: board.model.needs.some(need => needRow(need).rung === "question"), problems: now.problems.length, tasks: now.problems.flatMap(item => item.tasks).length,
-      moves: now.rows.some(row => row.task.key === board.card.key && row.count === "moves"), shows: board.shows, oldAsks: copy === "moved" ? board.model.needs.length : 0 };
+      moves: now.rows.some(row => row.task.key === board.card.key && row.kind === "moves"), shows: board.shows, oldAsks: copy === "moved" ? board.model.needs.length : 0 };
     if (JSON.stringify(got) !== JSON.stringify(want)) failures.push(`${copy} x ${state} x ${kind} x ${session}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
   }
   assert.equal(cases, TASK_STATES.length * 6 * 2 * 2);
@@ -454,7 +454,7 @@ test("T1631 Now: the order of the rows, the words of each, and the counts", () =
     ["Sample crash reports", "asks", "waits for you", "Plan"],
     ["Sample shared limits", "moves", "no estimate yet", "Review"],
   ]);
-  assert.deepEqual([now.moving, now.still, now.next], [1, 0, 2], "a task counts in one place: a question and a problem are no task with no agent; one that waits for another and has no agent is not started");
+  assert.deepEqual([now.moving, now.still], [1, 0], "a task counts in one place: a question and a problem are no task with no agent; one that waits for another and has no agent is not started");
 });
 
 test("T1631 Now: a started task with no agent comes last, says so, and names its last activity after one day", () => {
@@ -477,7 +477,7 @@ test("T1631 Now: done today starts at midnight, not 24 hours ago, and leaves out
   const midnight = new Date(2026, 10, 13).getTime(), hour = 3_600_000, when = hours => new Date(midnight + hours * hour).toISOString();
   const model = shown([book(quiet())]), done = { T1: when(-1), T20: when(1), T21: when(2) };
   const tasks = model.tasks.map(task => done[task.id] ? { ...task, doneAt: done[task.id], ...task.id === "T20" && { state: "abandoned" } } : task);
-  assert.deepEqual(page({ ...model, tasks }, null, midnight + 5 * hour).done.map(task => task.id), ["T21"]);
+  assert.deepEqual(page({ ...model, tasks }, null, midnight + 5 * hour).projects.map(project => project.done), [1]);
 });
 
 test("T1631 Now: a sent answer leaves the questions and keeps its row, which says that the answer is sent", () => {

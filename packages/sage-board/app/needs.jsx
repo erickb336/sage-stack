@@ -14,18 +14,19 @@ import { stoppedFor } from "../../sage-core/board-page.mjs";
 import { ANSWERED_ON, isDesign, openChat, problemWords, questionText } from "../../sage-core/state-words.mjs";
 
 function usePlace({ q, file, writes, items, all }) {
-  const answered = useMemo(() => new Set(all.answered.map(item => item.key)), [all.answered]), [was, setWas] = useState({ q: null, file: null, key: null, open: null, last: null, answered, order: "" });
+  const answered = useMemo(() => new Set(all.answered.map(item => item.key)), [all.answered]), [was, setWas] = useState({ q: null, file: null, key: null, open: null, last: null, chosen: false, answered, order: "" });
   const order = items.map(item => item.key).join("\n"), before = was.order.split("\n");
-  const isOpen = key => items.some(item => item.key === key), back = items.find(item => was.answered.has(item.key)), movesOn = was.open === "at once" || was.open && answered.has(was.key);
+  const isOpen = key => items.some(item => item.key === key), asks = key => items.some(item => item.key === key && !item.say), after = before.slice(before.indexOf(was.key) + 1), back = items.find(item => was.answered.has(item.key)), movesOn = was.open === "at once" || was.open && answered.has(was.key);
   const here = all.answered.some(item => item.key === was.key && "sending" in item), stays = was.key && ([was.q, was.key].includes(q) || !q && was.file) && (writes === was.key || (file || was.file) && !here);
   let { key } = was;
   if (!stays) {
     if (q !== was.q) key = q ?? items[0]?.key ?? null;
-    else if (back) key = back.key;
-    else if (!isOpen(key) && (!key || movesOn)) key = before.slice(before.indexOf(key) + 1).find(isOpen) ?? items[0]?.key ?? null;
+    else if (back && !was.chosen) key = back.key;
+    else if (!isOpen(key) && (!key || movesOn)) key = after.find(asks) ?? (asks(items[0]?.key) ? items[0].key : after.find(isOpen) ?? items[0]?.key ?? null);
   }
   const item = items.find(item => item.key === key), open = item ? item.need?.gate ? "after my answer" : "at once" : key === was.key ? was.open : null;
-  const place = { q, file, key, open, last: key !== was.key && answered.has(was.key) ? was.key : was.last, ...stays ? { answered: was.answered, order: was.order } : { answered, order } };
+  const moved = key !== was.key && answered.has(was.key);
+  const place = { q, file, key, open, last: moved ? was.key : was.last, chosen: !moved && (was.chosen || q !== was.q && q !== was.key), ...stays ? { answered: was.answered, order: was.order } : { answered, order } };
   if (Object.keys(place).some(name => place[name] !== was[name])) setWas(place);
   return place;
 }

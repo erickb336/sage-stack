@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { join, posix } from "node:path";
-import { BRIEF_FIELDS, KEPT_FILE_MAX, LONG_WIDTH, agentWord, answerNames, boardAnswer, cap, chiefName, headingId, markKept, prName, runWord, PAGE_MAX, REPORT_FIELDS, WIDTH, briefSections, fieldsOf, frameLines, keptUsersText, optionsOf, pageFile, pageTaskFolder, pageType, plainFile, plainWords, readReport, taskPanel } from "../sage-core/index.mjs";
+import { BRIEF_FIELDS, KEPT_FILE_MAX, LONG_WIDTH, agentWord, answerNames, boardAnswer, cap, chiefName, headingId, markKept, prName, runWord, spentWords, PAGE_MAX, REPORT_FIELDS, WIDTH, briefSections, fieldsOf, frameLines, keptUsersText, optionsOf, pageFile, pageTaskFolder, pageType, plainFile, plainWords, readReport, taskPanel } from "../sage-core/index.mjs";
 import { STARTERS, guideText, startText } from "./guides.mjs";
 
 const marksShown = text => String(text ?? "").replace(/\p{Cf}/gu, (c, at, all) => markKept(c, all.slice(Math.max(0, at - 40), at), all.slice(at + c.length, at + c.length + 2)) ? c : `[U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}]`);
@@ -387,7 +387,7 @@ export function readerPage({ model, configured, url, origin, render }) {
       if (problem) return { crumb: run.id, title: `Report of ${run.id}`, head, body: note(`<b>The board cannot read this report.</b> ${esc(problem)}`, "fail") };
       if (text === undefined && run.status === "queued") return { crumb: run.id, title: `Report of ${run.id}`, head, body: note(`<b>Not written yet.</b> ${esc(cap(agentWord(run.role)))} ${esc(run.id)} waits for an agent slot. The board shows the report when the run ends; reload this page then.`, "need") };
       if (text === undefined) return run.status === "running"
-        ? { crumb: run.id, title: `Report of ${run.id}`, head, body: note(`<b>Not written yet.</b> ${esc(cap(agentWord(run.role)))} ${esc(run.id)} runs (${minutes(run.started, model.at)} min). The board shows the report when the run ends; reload this page then.`, "need") }
+        ? { crumb: run.id, title: `Report of ${run.id}`, head, body: note(`<b>Not written yet.</b> ${esc(cap(agentWord(run.role)))} ${esc(run.id)} runs (${spentWords(minutes(run.started, model.at))}). The board shows the report when the run ends; reload this page then.`, "need") }
         : { crumb: run.id, title: `Report of ${run.id}`, head, body: became + note(`<b>Not kept.</b> The logbook keeps no report of ${esc(run.id)}. sage keeps reports only for newer runs and for reviews; this run is older, or its report was not kept.`) };
       const result = of("RESULT"), findings = readReport(text).findings;
       const runRows = (task.findings ?? []).filter(entry => entry.run === run.id || String(entry.key).startsWith(`${run.id}-`));
@@ -425,7 +425,7 @@ export function readerPage({ model, configured, url, origin, render }) {
       const versions = designVersions(folder).filter(plainVersion), designer = task.runs.find(item => item.role === "designer" && item.status === "running");
       const head = [["Task", taskLink], ["Versions", versions.length ? esc(`${versions[0].name} to ${versions.at(-1).name}`) : "none"]];
       if (!versions.length) return { crumb: "Design", title: `Design of ${task.id}`, head, body: note(designer
-        ? `<b>Not written yet.</b> Designer ${esc(designer.id)} runs (${minutes(designer.started, model.at)} min). The board shows the design when the run saves it in designs/&lt;version&gt;/; reload this page then.`
+        ? `<b>Not written yet.</b> Designer ${esc(designer.id)} runs (${spentWords(minutes(designer.started, model.at))}). The board shows the design when the run saves it in designs/&lt;version&gt;/; reload this page then.`
         : `<b>No design versions.</b> This task's pages folder has no designs/&lt;version&gt;/ folder.`, designer ? "need" : ""), missing: !designer };
       const today = versions.filter(item => item.today).at(-1) ?? versions.at(-1), byName = name => versions.find(item => item.name === name);
       const gates = task.gateRows ?? [];
@@ -455,7 +455,7 @@ ${decisions.length ? decisions.map(gate => `<div class="decision"><p><b>${esc(ga
       const judge = task.runs.filter(item => item.role === "arena-judge").at(-1);
       const head = [["Task", taskLink], ["Judge", judge ? esc(judge.id) : "not recorded"], ["Chief", chief(judge)], ["Judged", esc(final?.at ? when(final.at, model.at) : "not recorded")]];
       if (!candidates.length && !final) return { crumb: "Arena", title: `Arena of ${task.id}`, head, body: note(judge?.status === "running"
-        ? `<b>Not written yet.</b> ${esc(cap(agentWord(judge.role)))} ${esc(judge.id)} runs (${minutes(judge.started, model.at)} min). The board shows the arena when the judge saves its scores and the final; reload this page then.`
+        ? `<b>Not written yet.</b> ${esc(cap(agentWord(judge.role)))} ${esc(judge.id)} runs (${spentWords(minutes(judge.started, model.at))}). The board shows the arena when the judge saves its scores and the final; reload this page then.`
         : "<b>No arena recorded.</b> No design version of this task names a candidate or the judge's final.", judge?.status === "running" ? "need" : ""), missing: judge?.status !== "running" };
       const f = final?.final, best = (f?.rubric.length ?? 0) * (f?.max ?? 5);
       const assessed = candidates.map(run => {

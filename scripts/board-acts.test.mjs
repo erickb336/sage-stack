@@ -61,14 +61,14 @@ test("row 6: a teammate's missing review asks no question, also when autopilot i
   for (const record of [live(), live({ autopilot: false }), ended()]) assert.deepEqual(says(one("T1", { ...checked(), chiefs: { C1: record } }, { landing: () => ({ ok: false, review: true, reason: "needs a review" }) })), ["review", "Waits for review", "", "a teammate approves it on GitHub", 0, 0]);
 });
 
-test("row 7: with autopilot off, the merge is one question with a live, a quiet and a stopped chief, and comes after the questions with answers", () => {
+test("row 7: with autopilot off, the merge is one question with a live, a quiet and a stopped chief, and stands in the order of the time that it became ready", () => {
   for (const record of [live(), quiet(), live({ at: Date.parse(at(9)) }), ended()]) {
     const shown = one("T1", { ...checked(), chiefs: { C1: { ...record, autopilot: false } } }), [{ need }] = shown.page.questions;
     assert.deepEqual(says(shown), ["merge", ...YOU, 1, 0]);
-    assert.deepEqual([questionText(need, "Sample T1"), need.question], ["Merge Sample T1 into main?", "Autopilot is off, so the merge waits for you."]);
+    assert.deepEqual([questionText(need, "Sample T1"), need.question], ["Merge PR 30, Sample T1, into main?", "Autopilot is off, so the merge waits for you."]);
   }
-  const { task: ready, ledger } = verified("T1"), { page } = board(book({ chiefs: { C1: live({ autopilot: false }) }, tasks: [ready, task("T2", "building")], ledger, gates: [gate("G1", "T2", { at: at(0.1) })] }));
-  assert.deepEqual(page.questions.map(({ need }) => need.kind), ["gate", "merge"]);
+  const { task: ready, ledger } = verified("T1"), order = asked => board(book({ chiefs: { C1: live({ autopilot: false }) }, tasks: [ready, task("T2", "building")], ledger, gates: [gate("G1", "T2", { at: at(asked) })] })).page.questions.map(({ need }) => [need.kind, need.askedAt]);
+  assert.deepEqual([order(0.1), order(2)], [[["merge", at(1)], ["gate", at(0.1)]], [["gate", at(2)], ["merge", at(1)]]]);
 });
 
 test("F-T1648-217, F-T1648-230: the merge question of a stopped or a missing chief has one step, in the chat that the owner opens; a chief with a chat keeps its own", () => {
@@ -169,7 +169,7 @@ test("a task offered to the other provider waits for its chat, and is no problem
 
 test("F-T1648-106: a task in a state that the board does not know is a problem, never up next or moving", () => {
   const shown = one("T1", { tasks: [task("T1", "dreaming")], runs: [run("R1", "T1")] });
-  assert.deepEqual([shown.task.act.case, shown.kind, shown.page.moving, shown.page.next, shown.page.problems.length], ["odd", "problem", 0, 0, 1]);
+  assert.deepEqual([shown.task.act.case, shown.kind, shown.page.moving, shown.page.problems.length], ["odd", "problem", 0, 1]);
   assert.equal(headlineOf(shown.model, clock).label, "Problem");
 });
 

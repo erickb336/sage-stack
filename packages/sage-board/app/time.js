@@ -11,6 +11,12 @@ export function clock(at, now = at) {
   if (Number.isNaN(date.getTime())) return "a time not recorded";
   return date.toDateString() === new Date(now).toDateString() ? hour.format(date) : `${day.format(date)} ${hour.format(date)}`;
 }
+export function lookedAt(at, now) {
+  const date = new Date(at), yesterday = new Date(now);
+  if (date.toDateString() === yesterday.toDateString()) return ago(date.toISOString(), now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  return date.toDateString() === yesterday.toDateString() ? `yesterday ${hour.format(date)}` : clock(date, now);
+}
 export function ago(from, to) {
   const minutes = Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 60000));
   if (!Number.isFinite(minutes)) return null;

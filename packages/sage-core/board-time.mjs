@@ -1,9 +1,9 @@
 import { isSilent } from "./agent-flag.mjs";
 import { jsonCell, openGate } from "./logbook-fields.mjs";
-import { DONE_MS, time } from "./board-page.mjs";
+import { DONE_MS, EACH, time } from "./board-page.mjs";
 import { markOf, stepOf } from "./state-words.mjs";
 
-const MINUTE = 60_000, EACH = 5, PAST_MIN = 8, LOW = 0.2, HIGH = 0.8, NEWEST_FIRST = ["Review", "Build", "Plan"], KINDS = ["Plan", "Build", "Review", "Lead", "Wait"];
+const MINUTE = 60_000, PAST_MIN = 8, LOW = 0.2, HIGH = 0.8, NEWEST_FIRST = ["Review", "Build", "Plan"], KINDS = ["Plan", "Build", "Review", "Lead", "Wait"];
 
 export function union(spans) {
   const joined = [];
@@ -25,8 +25,8 @@ function spansOf(task, at) {
     add(spans.get(markOf(run)) ?? other, from, run.status !== "running" ? time(run.ended) ?? from : isSilent(run) ? time(task.lastActivity) : Infinity);
   }
   for (const gate of task.gateRows) {
-    const from = time(gate.at), to = time(jsonCell(gate.answered)?.at) ?? time(jsonCell(gate.picked)?.at) ?? (openGate(gate, task) ? Infinity : null);
-    if (from !== null && to !== null) add(spans.get("Wait"), from, to);
+    const from = time(gate.at), to = time(jsonCell(gate.answered)?.at) ?? time(jsonCell(gate.picked)?.at) ?? (openGate(gate, task) && !gate.ended ? Infinity : null);
+    if (from !== null && to === Infinity) spans.get("Wait").push([Math.min(from, at), to]); else if (from !== null && to !== null) add(spans.get("Wait"), from, to);
   }
   return { spans, other };
 }
@@ -38,10 +38,9 @@ function workOf(task, at) {
   return new Map(from.map(([step, own]) => [step, lengthOf(worked, Math.min(...own.map(([start]) => start)), at)]));
 }
 
-export function likelyFinish(totals, worked) {
-  const left = totals.filter(total => total > worked).map(total => total - worked), minutes = share => Math.max(EACH, Math.round(left[Math.ceil(left.length * share) - 1] / MINUTE / EACH) * EACH);
-  if (totals.length >= PAST_MIN && !left.length) return { longer: true };
-  return left.length < PAST_MIN ? null : { low: minutes(LOW), high: Math.max(minutes(LOW) + EACH, minutes(HIGH)) };
+function likelyFinish(totals, start) {
+  const minutes = share => Math.round((start + totals[Math.ceil(totals.length * share) - 1]) / MINUTE / EACH) * EACH;
+  return totals.length < PAST_MIN ? null : { low: minutes(LOW), high: Math.max(minutes(LOW) + EACH, minutes(HIGH)) };
 }
 
 const pastKept = new WeakMap();
@@ -64,7 +63,7 @@ export function timesOf(tasks, rows, at) {
   const done = tasks.filter((task, i) => rows[i].ended && !task.moved && task.state !== "abandoned" && task.completedAt !== null), working = rows.filter(row => row.agents > 0 && !row.ended);
   const totals = working.length ? totalsOf(done) : new Map(), byKey = new Map(tasks.map(task => [task.key, task]));
   const finishes = working.map(row => {
-    const task = byKey.get(row.key), work = workOf(task, at), step = [stepOf(row), ...NEWEST_FIRST].find(name => work.has(name)), finish = likelyFinish(totals.get(likeOf(task, step)) ?? [], work.get(step));
+    const task = byKey.get(row.key), work = workOf(task, at), step = [stepOf(row), ...NEWEST_FIRST].find(name => work.has(name)), finish = likelyFinish(totals.get(likeOf(task, step)) ?? [], at - work.get(step));
     return finish && { key: row.key, ...finish };
   }).filter(Boolean);
   const times = [...tasks.filter((task, i) => !rows[i].ended), ...done.filter(task => task.completedAt > at - DONE_MS)].map(task => ({ key: task.key, bars: barsOf(task, at) })).filter(({ bars }) => bars.length);

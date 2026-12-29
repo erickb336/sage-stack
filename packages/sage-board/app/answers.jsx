@@ -48,7 +48,6 @@ export function useAnswers(model) {
 }
 
 const orderOf = need => need.options.map((option, i) => [option, i]).sort(([a], [b]) => (b === need.recommendation) - (a === need.recommendation));
-export const hasPick = need => !!need.options?.includes(need.recommendation);
 
 export const bare = text => controlsShown(text).replace(/\.$/, "");
 function NotSent({ answer, name, children }) {
@@ -100,10 +99,10 @@ function Choices({ need, archived, full, children }) {
 }
 
 export function Ask({ need, task, all, archived = false, full }) {
-  const writes = useAccess(), next = nextStep(need, stoppedFor(all, need)), link = useNeedsLink();
+  const next = nextStep(need, stoppedFor(all, need)), link = useNeedsLink();
   const design = need.gate && isDesign(need) && !full;
   const more = design ? <a className="b first" href={link({ q: need.key, open: DESIGN })}>Open the design to answer</a>
-    : need.gate && !full && <a className="lnk" href={link({ q: need.key })}>{writes === "paired" && !next ? "See the costs first" : "Read the full question"}</a>;
+    : need.gate && !full && <a className="lnk" href={link({ q: need.key })}>Read it first</a>;
   if (next && !design) return <div className="btns"><b>{next}</b>{more || !full && task && <a className="lnk" href={taskLink(task.key)}>{task.pr ? "See the checks first" : "Open the task"}</a>}</div>;
   return <Choices key={need.key} need={need} archived={archived} full={full}>{more}</Choices>;
 }
@@ -127,5 +126,5 @@ export function ChiefStopped({ need, all }) {
 
 export function SentLine({ item, all }) {
   const stop = !item.sending && stoppedFor(all, item);
-  return <p className="sent" role="status" data-answered={item.key}><span>{stop ? <><b>Saved.</b> {subjectOf(all, item)}: you chose “{bare(item.answer)}”. Nothing starts until {controlsShown(openChat(stop.folder))}.</> : <>{answerState(item).line}: <b>{controlsShown(item.answer)}</b> for {subjectOf(all, item)}</>}</span><UndoButton logbook={item.logbook} gate={item.gateId} disabled={item.sending} onDone={result => result.ok && put(item.key, null)} /></p>;
+  return <p className="sent" role="status" data-answered={item.key}><span><b>{stop ? "Saved" : answerState(item).line}.</b> {subjectOf(all, item)}: you chose “{bare(item.answer)}”.{stop && ` Nothing starts until ${controlsShown(openChat(stop.folder))}.`}</span><UndoButton logbook={item.logbook} gate={item.gateId} disabled={item.sending} onDone={result => result.ok && put(item.key, null)} /></p>;
 }

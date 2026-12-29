@@ -1,12 +1,11 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { post, useAccess } from "./actions.jsx";
 import { listLink, taskLink } from "./address.js";
-import { span } from "./agent.jsx";
+import { RunTime } from "./agent.jsx";
 import { Dialog } from "./dialog.jsx";
 import { Icon } from "./icons.jsx";
 import { controlsShown, ofChief } from "./task.jsx";
 import { atLeast, clock, plural, when } from "./time.js";
-import { Timed } from "./use-model.js";
 import { Guides } from "./guides.jsx";
 import { says } from "./work.jsx";
 import { byTime, unseen } from "../../sage-core/board-page.mjs";
@@ -20,7 +19,7 @@ const Agent = memo(function Agent({ run }) {
   return (
     <a className="hp" href={taskLink(run.task.key, run.id)} data-run={run.id} data-nav>
       <span>{controlsShown(cap(agentWord(run.role)))}{run.candidate && <span className="muted"> · candidate {controlsShown(run.candidate)}</span>}</span>
-      <span className="lab">{run.status !== "queued" && <Timed>{now => run.ended ? clock(run.ended, now) : span(Date.parse(now) - Date.parse(run.started))}</Timed>}</span>
+      <span className="lab"><RunTime run={run} /></span>
       {note && <span className={tone || "muted"}>{note}</span>}
     </a>
   );
@@ -150,7 +149,7 @@ function AtWork({ all, facts, project, now }) {
       <div>
         {chief && <p className="only">Only the tasks of {titleOf(chief)}. <button type="button" className="lnk" onClick={() => choose(null)}>Show all tasks</button></p>}
         {cards.length ? <div className="acards">{cards.slice(0, most).map(({ card, runs, bad }) => <TaskCard key={card.task.key} card={card} runs={runs} bad={bad} place={names.get(card.task.project)} />)}</div>
-          : <Nobody still={own.filter(card => card.count === "still").length} blind={blind} chief={chief} project={project} />}
+          : <Nobody still={own.filter(card => card.kind === "still").length} blind={blind} chief={chief} project={project} />}
         {hidden > 0 && <button type="button" className="kmore" onClick={() => setMost(most + SOME)}>Show {plural(Math.min(SOME, hidden), "more task")}{hidden > SOME && ` of ${hidden}`}</button>}
       </div>
     </div>

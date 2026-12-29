@@ -1,4 +1,4 @@
-import { ACTIVITY_UNKNOWN, LOOK_AT_IT, STOPPED_NO_REPORT } from "./state-words.mjs";
+import { ACTIVITY_UNKNOWN, LOOK_AT_IT, STOPPED_NO_REPORT, spentWords } from "./state-words.mjs";
 import { article } from "./role-policy.mjs";
 
 export const AGENT_QUIET_MS = 15 * 60_000;
@@ -8,7 +8,6 @@ const NO_NOTES = ["codex"];
 const LEVELS = ["red", "amber"];
 
 const title = text => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
-const span = ms => { const m = Math.max(0, Math.floor(ms / 60_000)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`; };
 
 export function usualTop(durations) {
   const sorted = durations.filter(ms => Number.isFinite(ms) && ms >= 0).sort((a, b) => a - b);
@@ -25,7 +24,7 @@ export function agentFlag({ at, provider = "", role = "agent", chiefStopped = nu
   const quiet = noteAt === null ? null : Math.max(0, at - noteAt);
   if (stale && !(quiet !== null && quiet < DAY)) return flag("amber", LOOK_AT_IT, `no news since ${since}, so ask the chief to check it`);
   if (!waits && quiet !== null && quiet >= AGENT_QUIET_MS && usual !== null && startedAt !== null && at - startedAt > usual) {
-    return flag("amber", LOOK_AT_IT, `no note for ${span(quiet)}, and past ${span(usual)}, the usual top length of ${article(role)} run here`);
+    return flag("amber", LOOK_AT_IT, `no note for ${spentWords(quiet / 60_000)}, and past ${spentWords(usual / 60_000)}, the usual top length of ${article(role)} run here`);
   }
   return null;
 }

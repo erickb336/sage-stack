@@ -72,7 +72,7 @@ export const NEEDS = {
   __proto__: null,
   gate: { rung: "question" },
   design: { rung: "question" },
-  merge: { rung: "question", next: "Merge it in the chief's chat. The chief runs the merge check first.", there: "say there to merge it", say: (task, need) => `Merge ${task} into main?${need.unchecked ? " The board has not checked it." : ""}` },
+  merge: { rung: "question", next: "Merge it in the chief's chat. The chief runs the merge check first.", there: "say there to merge it", say: (task, need) => `Merge ${need.pr ? `${prName(need.pr)}, ${task},` : task} into main?${need.unchecked ? " The board has not checked it." : ""}` },
   move: { rung: "question" },
   lost: { rung: "problem", say: () => "The approval of a milestone is lost.", request: lostRow }, stuck: { rung: "problem", next: IN_CHAT },
   missing: { rung: "problem", say: () => "A milestone is missing from the logbook.", request: lostRow }, orphan: { rung: "problem", say: () => "A task is missing from the logbook.", request: lostRow },
@@ -201,12 +201,13 @@ export const NO_AGENT = "no agent works on it now";
 export const isKnown = state => state === "framed" || !!STEP[state];
 export const STEP_OF_ROLE = { __proto__: null, designer: "Plan", pe: "Plan", "arena-judge": "Plan", implementer: "Build", investigate: "Build", "code-reviewer": "Review", "security-reviewer": "Review", "ux-reviewer": "Review", qa: "Review", "evidence-review": "Review" };
 export const markOf = run => run.candidate ? "Plan" : run.role === "lead" ? "Lead" : STEP_OF_ROLE[run.role];
-const inUnit = (minutes, high, round) => minutes < 60 || high <= 60 ? [minutes, "min"] : minutes < 2880 ? [round(minutes / 6) / 10, "h"] : [round(minutes / 144) / 10, "days"];
-export const rangeOf = ({ low, high }) => [inUnit(low, high, Math.floor), inUnit(high, high, Math.ceil)];
-export function rangeWords(finish) {
-  const [[low, unit], [high, last]] = rangeOf(finish);
-  return `${low}${unit === last ? "" : ` ${unit}`} to ${high} ${last}`;
+const LONG_TIME = 600;
+export function spentWords(minutes, round = Math.floor) {
+  if (minutes < 60) return minutes < 1 ? "under 1 min" : `${Math.floor(minutes)} min`;
+  const rest = Math.floor(minutes % 60);
+  return minutes >= LONG_TIME || !rest ? `${round(minutes / 60)} h` : `${Math.floor(minutes / 60)} h ${String(rest).padStart(2, "0")}`;
 }
+export const rangeWords = ({ low, high }) => low === high ? spentWords(high) : `${high < 60 ? low : spentWords(low)} to ${spentWords(high, Math.ceil)}`;
 export const finishWords = finish => finish?.high ? `${rangeWords(finish)} left` : finish?.longer ? "longer than usual" : finish?.unknown ? "likely finish not known" : "no estimate yet";
 export const WENT_DAYS = 30, WENT_NEWEST = 3;
 export const FINISH_FROM = "From finished tasks of the same size in the same project.";
