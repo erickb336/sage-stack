@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, writeFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { closeSync, existsSync, fstatSync, linkSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { REPORT_FIELDS, TEAM, missingFields, stopReason } from "sage-core";
+import { REPORT_FIELDS, TEAM, VERDICT_ROLES, briefSections, leadStopped, missingBriefFields, missingFields, proofAssignment, stopReason } from "sage-core";
 import { tool } from "../skills/sage/sage.mjs";
-import { modeDirectory, readState } from "./hook-state.mjs";
+import { briefProject, modeDirectory, readState, saveState } from "./hook-state.mjs";
 import { finishProof } from "./proof-copy.mjs";
 
 const UNREAD = "sage: the report check could not read this agent's stop, so it did not check its report.";
@@ -52,23 +52,80 @@ function childProjectFile({ thread, role, task, run }, env) {
   return join(modeDirectory(env), "children", key + ".json");
 }
 
-function claim(path, record, key) {
+function claim(path, record, key, late) {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const temporary = `${path}.${randomUUID()}`;
+  writeFileSync(temporary, JSON.stringify(record), { flag: "wx", mode: 0o600 });
   try {
-    writeFileSync(path, JSON.stringify(record), { flag: "wx", mode: 0o600 });
+    linkSync(temporary, path);
     return true;
   } catch (error) {
-    return error.code === "EEXIST" && readState(path)?.[key] === record[key];
+    if (error.code !== "EEXIST") throw error;
+  } finally { rmSync(temporary, { force: true }); }
+  try { return readState(path)?.[key] === record[key]; } catch (error) {
+    const start = JSON.stringify({ [key]: record[key] }).slice(0, -1), cut = late && error instanceof SyntaxError && readFileSync(path, "utf8");
+    if (typeof cut !== "string" || !(cut.startsWith(start) || start.startsWith(cut))) throw error;
+    if (!claim(`${path}.late`, record, key)) return false;
+    saveState(path, record);
+    return true;
   }
 }
 
-export function bindChild(child, view, cwd, env) {
-  if (!claim(childProjectFile(child, env), { project: cwd }, "project")) return false;
-  const tip = child.role === "lead" ? "" : branchHead(cwd, child.run, env, view);
+function bindChild(child, view, cwd, env, late) {
+  if (!claim(childProjectFile(child, env), { project: cwd }, "project", late)) return false;
+  const tip = late || child.role === "lead" ? "" : branchHead(cwd, child.run, env, view);
   const file = bindingOf(cwd, child.run, env);
-  if (!claim(file, { thread: child.thread, tip }, "thread")) return false;
+  if (!claim(file, { thread: child.thread, tip, late }, "thread", late)) return false;
   const bound = readState(file);
   return { tip: bound.tip === tip ? tip : "" };
+}
+
+export const briefFile = (project, task, env) => join(tool.storeDir(project, env), "briefs", `${task}.json`);
+
+export function readBrief(project, task, env = process.env) {
+  if (!TASK_NAME.test(task)) return null;
+  try {
+    const record = JSON.parse(readFileSync(briefFile(project, task, env), "utf8"));
+    return record?.task === task && typeof record.text === "string" ? { text: record.text, missing: missingBriefFields(record.text), checked: record.checked, session: record.session } : null;
+  } catch { return null; }
+}
+export const isChecked = (brief) => Boolean(brief && !brief.missing.length && Number.isFinite(brief.checked));
+
+export function assignedTo(path, input, env) {
+  const task = path.at(-1) ?? "", noted = briefProject(undefined, input.session_id, task, env), project = noted ?? input.cwd, brief = readBrief(project, task, env);
+  return { project, brief, conflict: typeof project !== "string" || Boolean(brief?.session && (brief.session !== input.session_id || !noted)) };
+}
+
+export function assignment(child, path, input, { project, conflict }, env, late) {
+  if (conflict) return "this session has no matching project and brief.";
+  if (input.agent_id !== undefined && input.agent_id !== child.thread) return "the agent and transcript name different threads.";
+  const { task, run, role } = child;
+  try {
+    const view = tool.logbookView(project, env), row = view.row(run);
+    const why = leadStopped(task, view.task(task)) ?? tool.queueProblem(project, run, env);
+    if (why) return why;
+    if (row?.status !== "running" || row.task !== task || row.role !== role) return `${run} is not running as ${role} on ${task}.`;
+    if (role === "lead" || path.length === 3) {
+      const lead = view.leadRun(task), name = `sage_lead_${task.toLowerCase()}`;
+      if (!lead || ![name, `${name}_${lead.id.toLowerCase()}`].includes(path[1])) return `the lead path does not match the running lead of ${task}.`;
+      if (path.length === 3) {
+        const problem = tool.queueProblem(project, lead.id, env);
+        if (problem) return problem;
+      }
+    }
+    return bindChild(child, view, project, env, late) || `sage could not bind ${run} to this thread. Check for another child.`;
+  } catch { return `sage could not check the logbook or thread binding for ${run}.`; }
+}
+
+function boundTo(child, env) {
+  try {
+    const { project } = readState(childProjectFile(child, env));
+    if (typeof project !== "string" || !isAbsolute(project)) throw Error("the child's project is missing");
+    return { ...readState(bindingOf(project, child.run, env)), project };
+  } catch (error) {
+    if (error.code === "ENOENT" || error instanceof SyntaxError) return undefined;
+    throw error;
+  }
 }
 const WRITERS = ["implementer", "arena-judge", "designer"];
 function branchHead(cwd, run, env, view = tool.logbookView(cwd, env)) {
@@ -83,27 +140,32 @@ function branchHead(cwd, run, env, view = tool.logbookView(cwd, env)) {
 function keep(meta, name, text, env, input) {
   const child = reviewChild(meta, CHILD_ROLES);
   if (!child) return;
-  const transcript = input.agent_transcript_path;
   try {
-    const { project } = readState(childProjectFile(child, env));
-    if (typeof project !== "string" || !isAbsolute(project)) throw Error("the child's project is missing");
-    const bound = readState(bindingOf(project, child.run, env));
-    if (bound?.thread !== child.thread) return `sage: ${child.run}'s report is not kept: this agent is not the child that started for ${child.run}.`;
+    let bound = boundTo(child, env);
+    if (!bound) {
+      const path = agentPathOf(meta), late = assignment(child, path, input, assignedTo(path, input, env), env, true);
+      if (typeof late === "string") return child.role === "lead" ? undefined : `sage: ${child.run}'s report is not kept: sage has no complete start of this agent, and ${late}`;
+      bound = boundTo(child, env);
+    }
+    const { project, late } = bound;
+    if (bound.thread !== child.thread) return `sage: ${child.run}'s report is not kept: this agent is not the child that started for ${child.run}.`;
+    const brief = readBrief(project, name, env);
+    if (isChecked(brief) && !existsSync(join(tool.storeDir(project, env), "briefs", `${child.run}.md`))) keepRunText(project, "briefs", name, brief.text, env);
     const proof = child.role === "qa" ? finishProof(project, child, input, env) : {};
     keepRunText(project, "reports", name, text, env);
-    keepTokens(child, transcript, project, env);
+    keepTokens(child, input.agent_transcript_path, project, env);
     if (child.role === "lead" || typeof text !== "string") return proof.warning;
+    if (late && child.role === "qa" && (proof.valid === false || proofAssignment(briefSections(brief?.text ?? "").SCOPE ?? "", child.task)))
+      return `sage: ${child.run}'s report is kept, but it backs no triage: sage's hook missed the start of this agent, so it made no proof copy. End ${child.run} (run_done), and run the proof check again under a new run.`;
     if (proof.valid === false) return proof.warning ?? "sage: this proof report has no valid outcomes for its setup. It backs no triage.";
     const head = branchHead(project, child.run, env);
     if (proof.valid && (proof.head !== bound.tip || proof.head !== head))
       return "sage: the proof head no longer matches the assigned branch. This report backs no triage.";
-    const sha = WRITERS.includes(child.role) || bound.tip === head ? head : "";
-    return [proof.warning, tool.stopReport(project, { role: child.role, task: child.task, run: child.run, sha, text, record: true }, env)].filter(Boolean).join(" ");
-  } catch (error) {
-    if (child.role === "lead" && error?.code === "ENOENT") return;
-    return error?.code === "ENOENT" ? `sage: ${child.run}'s report is not kept: no child started for ${child.run} while it ran.` : `sage: ${child.run}'s report is not kept: ${error?.message ?? error}`;
-  }
-  return undefined;
+    const sha = WRITERS.includes(child.role) || (!late && bound.tip === head) ? head : "";
+    const problem = tool.stopReport(project, { role: child.role, task: child.task, run: child.run, sha, text, record: !late }, env);
+    const missed = !problem && late && VERDICT_ROLES.includes(child.role) && `sage: ${child.run}'s report is kept, but sage recorded no verdict: its hook missed the start of this agent, so it saw no commit. End ${child.run} (run_done), with its findings and its verdict on the commit that the report names.`;
+    return [proof.warning, problem || missed].filter(Boolean).join(" ");
+  } catch (error) { return `sage: ${child.run}'s report is not kept: ${error?.message ?? error}`; }
 }
 
 export const TAIL_BYTES = 8 << 20;

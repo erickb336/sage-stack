@@ -60,7 +60,11 @@ export function finishProof(project, child, input, env) {
   const text = input.last_assistant_message, results = proofResults(text);
   let record;
   try { record = readState(receipt(project, child.run, env)); }
-  catch (error) { if (error.code === "ENOENT") return results.size ? { valid: false } : {}; throw error; }
+  catch (error) {
+    if (error.code === "ENOENT") return results.size ? { valid: false } : {};
+    if (error instanceof SyntaxError) return { valid: false };
+    throw error;
+  }
   if (input.session_id !== record.session || (input.agent_id !== undefined && input.agent_id !== child.thread) ||
     Object.keys(child).some(key => record[key] !== child[key]) || !/^proof-[0-9a-f-]{36}$/.test(record.name))
     throw Error("the proof receipt does not match this child");
