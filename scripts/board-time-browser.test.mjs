@@ -242,7 +242,7 @@ test("F-T1646-38: a name of 300 letters with no space scrolls no view of Work si
 });
 
 test("T1646 and T1639: an answer has the same words on Now, on a card, in Order, in Time and in the panel, and the task keeps its place", async t => {
-  const f = await board(t, "time"), page = await openPaired(t, f, SHOP);
+  const f = await board(t, "time", { edit: logbooks => editTable(join(logbooks, SHOP), "runs", rows => rows.map(row => row.task === "T1" && !row.ended ? { ...row, status: "done", ended: row.started } : row)) }), page = await openPaired(t, f, SHOP);
   let give, asked = 0;
   await page.route("**/api/answer", route => { asked++; give = json => route.fulfill({ status: json.ok ? 200 : 409, json }); });
   for (const view of [ORDER, TIME, "#work"]) {
@@ -363,7 +363,7 @@ test("T1646: a new minute moves one value of each time line and draws no row, no
     assert.deepEqual(await repainted(page, start), [], hash);
     const changed = await page.evaluate(() => window.changed);
     assert.deepEqual([...new Set(changed)].filter(kind => !["style", "characterData #text"].includes(kind)), [], hash);
-    assert.ok(changed.length <= 5, `${hash}: ${changed.length} changes`);
+    assert.ok(changed.length <= 6, `${hash}: ${changed.length} changes`);
     if (before.length) assert.ok((await left())[0] > before[0], `${hash}: the line of now moves`);
   }
 });

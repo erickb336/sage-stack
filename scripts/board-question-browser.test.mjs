@@ -156,6 +156,7 @@ test("T1222, T1639: a design question opens its design with the answers under it
     await w.shot(`needs-words-${viewport.width}`);
     await send.click();
     await page.locator("[data-answered]").getByText(`you chose “Approve with your words: ${WORDS.slice(0, -1)}”.`).waitFor();
+    await page.locator("[data-answered] button:enabled").waitFor();
     assert.equal(JSON.parse(w.gate("G3").answered).answer, `Approve with your words: ${WORDS}`);
     assert.deepEqual(w.writes.at(-1).slice(0, 8), ["gate", "answer", "G3", "--via", "board", "--option", "2", "--other-hex"]);
     await page.goto(linkOf(w, "G3"));
@@ -262,7 +263,7 @@ test("T1156 F-T1156-36, -43, -45: the list of projects counts each question as t
   const w = await openBoard(t, undefined, { setup: as => as("C1", "gate", "add", "--message", questionFile("A second question?", { task: "T1", file: "notes.md" }), "T1", "--question", "A second question on T1?", "--options", "yes|no", "--recommend", "yes") }), { page } = w;
   await page.goto(`${w.origin}/app/#now?p=${encodeURIComponent(basename(w.dir))}`);
   await page.locator(".nav .ct").filter({ hasText: "3" }).waitFor();
-  assert.match(await page.locator("[data-part=projects] li").textContent(), /3 questions$/, "F-T1156-43: three questions on two tasks are three, as in the bar");
+  assert.equal(await page.locator("[data-part=needs] .count").textContent(), "3 questions", "F-T1156-43: three questions on two tasks are three, as in the bar");
   w.config("archived=yes");
   const banner = page.locator(".banner.archived");
   await banner.waitFor();

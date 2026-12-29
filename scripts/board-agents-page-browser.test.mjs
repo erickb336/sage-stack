@@ -23,7 +23,7 @@ test("T1645 Agents: each task has one card with its agents in the owner's words;
     "Long name | Build | Sample shop · no estimate yet | Lead | 26 h | Tester | 1 min",
     "Slow uploads | Plan | Sample shop · no estimate yet | Designer · candidate A | 24 min | Designer · candidate B | 24 min",
   ]);
-  await cards(page).first().locator("h2 a").click();
+  await cards(page).first().locator("a").first().click();
   await page.locator(".side a[data-run]", { hasText: "started 00:00" }).first().waitFor();
   assert.doesNotMatch(await page.locator(".side").innerText(), /12 h/, "F-T1677-14, F-T1677-20: an agent that stopped has no time that still grows");
   await page.goBack();

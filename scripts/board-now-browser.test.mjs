@@ -124,7 +124,7 @@ test("F-T1631-56, F-T1631-63: before an answer, just after it and after its Undo
     await asks();
     await hero(page).getByRole("button", { name: "Yes" }).click();
     await page.locator("[data-answered] button:enabled").waitFor();
-    assert.deepEqual([await card.filter({ hasText: CALM }).count(), await count.allTextContents(), await work.getByText("waits for you").count()], [1, [after], 0], "the answered task does not wait for the owner");
+    assert.deepEqual([await card.filter({ hasText: CALM }).count(), await count.allTextContents(), await work.locator(".hd, .rest").filter({ hasText: "waits for you" }).count()], [1, [after], 0], "the answered task does not wait for the owner");
     await page.getByRole("button", { name: "Undo" }).click();
     await asks();
   }
@@ -368,7 +368,7 @@ test("F-T1631-13: on a first visit, the first screen of each page shows an examp
     const page = await open(t, f, { hash, width, height }), example = page.locator(`[data-example=${bar === "now" ? "work" : bar}]`), at = `${hash}, ${width} px`;
     await page.locator("[data-part=start]").waitFor();
     const end = width === 390 ? (await page.locator(".nav").boundingBox()).y : height;
-    for (const part of [example.locator(".ex", { hasText: "EXAMPLE" }), example.locator(".trow, .nrow, .q").first()]) { const { y, height: tall } = await part.boundingBox(); assert.ok(y + tall <= end, `${at}: ends at ${y + tall}, the screen ends at ${end}`); }
+    for (const part of [example.locator(".ex", { hasText: "EXAMPLE" }), example.locator(".trow .hd, .nrow, .q").first()]) { const { y, height: tall } = await part.boundingBox(); assert.ok(y + tall <= end, `${at}: ends at ${y + tall}, the screen ends at ${end}`); }
     await page.context().close();
   }
 });

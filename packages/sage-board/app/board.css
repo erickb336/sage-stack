@@ -107,7 +107,7 @@ a.pill:hover { color: var(--text); }
 .axis { position: relative; height: 22px; margin-top: 12px; }
 .axis > * { position: absolute; transform: translateX(-50%); white-space: nowrap; }
 .axis > :first-child { transform: none; }
-.axis > :nth-last-child(2) { transform: translateX(-100%); }
+.axis > span:last-of-type { transform: translateX(-100%); }
 .axis b { left: var(--now); padding: 1px 8px; border-radius: 6px; background: var(--text); color: var(--bg); font-weight: 400; }
 .week .axis * { transform: none; }
 .tl .axis { container-type: inline-size; }
@@ -426,7 +426,7 @@ kbd { padding: 1px 8px; border: 1px solid var(--line-2); border-radius: 6px; fon
   .under { gap: 12px; margin-bottom: 12px; }
   .under h1 { font-size: 26px; }
   .nh a.pill { display: inline-flex; align-items: center; min-height: 44px; margin-block: -10px; padding: 0; border: 0; background: none; text-decoration: underline; text-underline-offset: 3px; }
-  :is(.nowpage .nh, .sum, .rest) a, .qrow { min-height: 44px; }
+  :is(.nowpage .nh .lnk, .sum a, .rest a, .qrow) { min-height: 44px; }
   .scope .pillopt { display: none; }
   .scope .onebtn { display: flex; min-height: 44px; color: var(--text); }
   .panel { inset: auto 0 0; width: 100vw; max-width: none; height: 94dvh; border-radius: 20px 20px 0 0; }

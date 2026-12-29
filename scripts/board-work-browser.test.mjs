@@ -427,7 +427,8 @@ const M2 = `${WORK}?open=${q(`m.${key("M2")}`)}`, STUCK = /Milestone 2: Sharing 
 
 test("F-T1644-34: a milestone's panel shows its problem, also when you open it from Now, and in an archived project", async t => {
   const page = await open(t, await board(t, "each", { edit: logbooks => { editTable(join(logbooks, SHOP), "gates", rows => rows.filter(row => row.id !== "G5")); stuck(logbooks); } }), { hash: "#now" });
-  await page.getByRole("link", { name: "Open the milestone" }).click();
+  await page.locator("[data-part=problems]", { hasText: "Milestone 2: Sharing is stuck." }).getByRole("link", { name: "See what to do" }).click();
+  await page.getByRole("link", { name: "The milestone: Sharing" }).click();
   await shows(page, "Sharing");
   assert.match(await visible(panel(page).locator(".askbox.bad")), STUCK);
   const put = await open(t, await board(t, "each", { edit: logbooks => { stuck(logbooks); archive(logbooks); } }), { hash: M2 });
@@ -464,7 +465,7 @@ const TASK_NEEDS = [
   ["gate", { name: "Shared lists", state: "building", ...asks("Two lists, or one?") }, "Two lists, or one?"],
   ["gate", { name: "Start page", state: "awaiting-you", ...asks("Which page?", { kind: "design" }) }, "Approve the design of Start page? asked 1 h ago Open the design to answer"],
   ["design", { name: "Help page", state: "awaiting-you" }, "Approve the design of Help page? Answer in the chief's chat."],
-  ["merge", { name: "Price labels", state: "verified", verdicts: ["checks-pass", "review-clean"] }, `Merge PR 23, Price labels, into main? ${IN_CHAT}`],
+  ["merge", { name: "Price labels", state: "verified", verdicts: ["checks-pass", "review-clean"] }, "Merge PR 23, Price labels, into main? asked 1 h ago", IN_CHAT],
   ["merge", { name: "Order emails", state: "verified" }, `Merge PR 24, Order emails, into main? The board has not checked it. ${IN_CHAT} The chief runs the merge check first.`],
   ["none", { name: "Login page", state: "reviewing", chief: "C2" }, "No agent works on it now."],
   ["gate", { name: "Tag colours", state: "building", ...asks(HANDOVER, { options: "approve|decline", kind: "replace", chief: "C2" }) }, "An older sage asked to move this task to another chief. An answer only closes the question and moves nothing."],

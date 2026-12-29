@@ -26,7 +26,7 @@ function usePlace({ q, file, writes, items, all }) {
   }
   const item = items.find(item => item.key === key), open = item ? item.need?.gate ? "after my answer" : "at once" : key === was.key ? was.open : null;
   const moved = key !== was.key && answered.has(was.key);
-  const place = { q, file, key, open, last: moved ? was.key : was.last, chosen: !moved && (was.chosen || q !== was.q && q !== was.key), ...stays ? { answered: was.answered, order: was.order } : { answered, order } };
+  const place = { q, file, key, open, last: moved ? was.key : was.last, chosen: !moved && (q === was.q ? was.chosen : !!q && q !== was.key), ...stays ? { answered: was.answered, order: was.order } : { answered, order } };
   if (Object.keys(place).some(name => place[name] !== was[name])) setWas(place);
   return place;
 }

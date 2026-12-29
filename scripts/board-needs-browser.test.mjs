@@ -241,7 +241,7 @@ test("F-T1639-1: on Now, Tab, j and the screen have one order at 390, 900 and 14
     await page.keyboard.press("j");
     assert.equal(await hero(page).locator(":focus").count(), 1, `${width} px: j goes to the question first`);
     await page.keyboard.press("j");
-    assert.match(await page.evaluate(() => document.activeElement.className), /trow/, `${width} px: then to the tasks`);
+    assert.match(await page.evaluate(() => document.activeElement.className), /qrow/, `${width} px: then to the next question`);
     await page.context().close();
   }
 });
@@ -290,6 +290,7 @@ test("F-T1677-33: the second click of a double click on a link that opens a ques
   await shows(page, CRASH);
   await click(1);
   await shows(page, DESIGN);
+  await page.locator("[data-answered] button:enabled").waitFor();
   assert.equal(answerOf(f, NOTES, "G1"), "Ask each time");
 });
 

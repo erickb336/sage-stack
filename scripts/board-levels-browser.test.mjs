@@ -440,8 +440,8 @@ test("F-T1631-9 Now: 1, 2 and 3 answer only the question that is selected or has
   await choices(page).first().waitFor();
   const before = await places();
   await quiet("nothing selected");
-  await page.locator("[data-part=work] .trow").nth(1).focus();
-  await quiet("another task selected");
+  await page.locator("[data-part=work] .trow").first().focus();
+  await quiet("a task selected");
   await hero(page).getByRole("link", { name: "Read it first" }).focus();
   assert.deepEqual(await hints(page), ["1", "2"], "the focus is in the card");
   await page.evaluate(() => document.activeElement.blur());
@@ -596,7 +596,7 @@ test("T1250 keys: ? lists the keys and Esc closes the list; o opens the row; g t
   await page.keyboard.press("Escape");
   await page.locator("dialog").waitFor({ state: "detached" });
 
-  await page.keyboard.press("j"); await page.keyboard.press("j");
+  await page.locator(".trow").first().focus();
   const first = await selected(page);
   await page.keyboard.press("o");
   await page.locator(".side").waitFor();
