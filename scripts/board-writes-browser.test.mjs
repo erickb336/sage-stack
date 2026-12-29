@@ -124,7 +124,7 @@ test("T1059: the owner pairs once, then answers with full context, undoes, renam
   for (const part of ["Where", "The rule for viewers.", "Default", "The chief adds the copy action.", "About 1 to 2 h of agent time.", "the chief's pick"]) assert.ok(view.includes(part), `the view shows ${part}`);
   await w.shot("t1059-question");
   await choose(page, "no").click();
-  await page.locator(".qlist .sent").getByText(/^Sent: no for /).waitFor();
+  await page.locator(".qlist .sent").getByText(/^Sent\. .+: you chose “no”\./).waitFor();
   assert.equal(JSON.parse(w.gate("G1").answered).answer, "no");
   await w.shot("t1059-answered");
 
@@ -219,7 +219,7 @@ test("F-T1059-23: a double click on an answer sends one answer and shows no refu
   await w.pair();
   await page.locator(".nav [data-bar=needs]").click();
   await choose(page, "no").dblclick();
-  await page.locator(".qlist .sent").getByText(/^Sent: no for /).waitFor();
+  await page.locator(".qlist .sent").getByText(/^Sent\. .+: you chose “no”\./).waitFor();
   assert.equal(w.posts("answer"), 1, "one answer was sent");
   await w.settled();
   assert.equal(await page.locator(".unsent").count(), 0, "no refusal beside the recorded answer");
@@ -416,7 +416,7 @@ test("F-T1076-13: a write whose connection drops after the server got it says th
   await page.evaluate(() => { window.said = []; new MutationObserver(() => { for (const el of document.querySelectorAll(".unsent")) window.said.push(el.textContent); }).observe(document.body, { subtree: true, childList: true }); });
   await choose(page, "no").click();
   await lost;
-  await page.locator(".qlist .sent").getByText(/^Sent: no for /).waitFor();
+  await page.locator(".qlist .sent").getByText(/^Sent\. .+: you chose “no”\./).waitFor();
   assert.deepEqual((await page.evaluate(() => window.said)).filter(text => !text.startsWith("Maybe not sent: no")), [], "no claim that the write did not land");
   assert.equal(JSON.parse(w.gate("G1").answered).answer, "no", "the write landed");
 });

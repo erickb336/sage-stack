@@ -25,15 +25,15 @@ function Estimates({ moves }) {
 }
 
 function Work({ page, shown, project, names }) {
-  const { rows, questions: [question], problems: [problem] } = page, axis = useAxis(false), link = useNeedsLink(), noRuns = unseen(shown, "runs"), toList = listLink("work", project, "list");
+  const { rows, questions: [question], problems: [problem] } = page, axis = useAxis(false), link = useNeedsLink(), blind = unseen(shown, "runs"), toList = listLink("work", project, "list");
   const of = (...kinds) => rows.filter(card => kinds.includes(card.kind)), moves = of("moves"), still = of("still", "problem"), asks = of("asks"), other = of("rests", "unseen"), more = moves.length - ROWS;
   const rest = [[more, "more", "moves", "move", toList], [asks.length, "", "waits for you", "wait for you", link({ q: question?.key })], [still.length, "", "stands still", "stand still", problem ? link({ q: problem.key }) : toList], [other.length, "more", "is started", "are started", toList]].filter(([count]) => count > 0);
   return (
     <section className="nc work" aria-labelledby="work-h" data-part="work">
-      <div className="nh"><h2 id="work-h">Your work now{(moves.length > 0 || !noRuns) && <span className="count">{moves.length ? `${atLeast(moves.length, noRuns)} ${moves.length === 1 ? "moves" : "move"}` : "none moves"}</span>}</h2><a className="lnk" href={listLink("work", project)}>See all on Work</a></div>
+      <div className="nh"><h2 id="work-h">Your work now{" "}{(moves.length > 0 || !blind && !rows.some(card => card.task.agents)) && <span className="count">{moves.length ? `${atLeast(moves.length, blind)} ${moves.length === 1 ? "moves" : "move"}` : "none moves"}</span>}</h2><a className="lnk" href={listLink("work", project)}>See all on Work</a></div>
       {moves.length ? <><Estimates moves={moves} /><Timeline cards={moves.slice(0, ROWS)} axis={axis} names={names} /></>
         : isStill(page) ? <div className="rowsof">{still.slice(0, ROWS).map(({ task, quiet }) => <a key={task.key} className="qrow" href={taskLink(task.key)} data-task={task.key} data-nav><b>{controlsShown(task.name)}</b><span>{[names.get(task.project), quiet ?? "no agent"].filter(Boolean).map(controlsShown).join(" · ")}</span></a>)}</div>
-        : (noRuns || !rest.length) && <p className="muted">{noRuns ? CANNOT_TELL : "Nothing is started."}</p>}
+        : (blind || !rest.length) && <p className="muted">{blind ? CANNOT_TELL : "Nothing is started."}</p>}
       {!isStill(page) && rest.length > 0 && <p className="rest">{rest.map(([count, before, one, many, href]) => <a key={many} href={href}>{[count, before, count === 1 ? one : many].filter(Boolean).join(" ")}</a>)}</p>}
     </section>
   );
@@ -46,7 +46,7 @@ function Since({ page, all, shown, project, names, now }) {
     <section className="nc got" aria-labelledby="since-h" data-part="since">
       <h2 id="since-h">{seen === null ? "Today" : <Timed>{now => `Since you looked, ${lookedAt(seen, now)}`}</Timed>}</h2>
       {counts.length ? <p className="sum">{counts.map(([count, one, many, href, some, tone]) => <a key={one} className={tone} href={href}><b>{atLeast(count, some)}</b> {count === 1 ? one : many}</a>)}</p>
-        : <p className="muted">{noEnds ? CANNOT_TELL : `${seen === null ? "Nothing yet today." : "Nothing new."}${latest.length === LATEST ? " These were the last three." : ""}`}</p>}
+        : <p className="muted">{unseen(shown, "decisions", "gates") ? CANNOT_TELL : `${seen === null ? "Nothing yet today." : "Nothing new."}${latest.length === LATEST ? " These were the last three." : ""}`}</p>}
       {latest.length > 0 && <Got tasks={latest} all={all} names={names} now={now} />}
       <a className="lnk more" href={results}>{done.length > LATEST ? `See all ${atLeast(done.length, noEnds)}` : "See all results"}</a>
     </section>
@@ -75,7 +75,7 @@ function Needs({ page, all, rows, project, names }) {
   if (!first && problems.length && !sent.length && !unsent.length) return null;
   return (
     <section className={`nc hero ${first ? "need" : still ? "bad" : "calm"}`} tabIndex={-1} data-home="" aria-label="Needs you" data-part="needs">
-      {!still && <h2 className={first && "am"}>Needs you{first && <span className="count">{plural(others.length + 1, "question")}</span>}</h2>}
+      {!still && <h2 className={first && "am"}>Needs you{" "}{first && <span className="count">{plural(others.length + 1, "question")}</span>}</h2>}
       {sent.map(item => <SentLine key={item.key} item={item} all={all} />)}
       <Unsent all={all} answers={unsent} />
       {first ? <Question key={first.need.key} item={first} all={all} rows={rows} names={names} /> : !problems.length && <Calm page={page} project={project} />}
@@ -121,14 +121,14 @@ export function Calm({ page, project }) {
   </>;
 }
 
-function Projects({ projects }) {
+function Projects({ projects, all }) {
   return (
     <section className="nc" aria-labelledby="projects-h" data-part="projects">
       <h2 id="projects-h">Projects</h2>
       <ul className="plist">{projects.slice(0, PROJECTS).map(({ key, name, questions, problem, moving, still, done }) => (
         <li key={key}><a href={nowLink(key)} data-project={key}>
           <b>{controlsShown(name)}</b>
-          <span className="muted">{[moving && `${moving} ${moving === 1 ? "moves" : "move"}`, still && `${still} with no agent`, done && `${done} done today`].filter(Boolean).join(", ")}</span>
+          <span className="muted">{[moving && `${moving} ${moving === 1 ? "moves" : "move"}`, still && `${still} with no agent`, done && !unseen(all.projects.filter(item => item.key === key), "decisions") && `${done} done today`].filter(Boolean).join(", ")}</span>
           {questions > 0 ? <span className="am">{plural(questions, "question")}</span> : problem && <span className="rd">{controlsShown(problem)}</span>}
         </a></li>
       ))}</ul>
@@ -141,7 +141,7 @@ const NO_NAMES = new Map();
 export function Now({ page, all, rows, project, now }) {
   const shown = all.projects.filter(item => project ? item.key === project : !item.archived), many = page.projects.length > 1 && !project, names = useMemo(() => many ? new Map(all.projects.map(item => [item.key, item.name])) : NO_NAMES, [many, all.projects]);
   return <div className="nowpage">
-    <div><Needs page={page} all={all} rows={rows} project={project} names={names} />{page.problems.length > 0 && <Problems problems={page.problems} names={names} />}{many && <Projects projects={page.projects} />}</div>
+    <div><Needs page={page} all={all} rows={rows} project={project} names={names} />{page.problems.length > 0 && <Problems problems={page.problems} names={names} />}{many && <Projects projects={page.projects} all={all} />}</div>
     <div><Since page={page} all={all} shown={shown} project={project} names={names} now={now} /><Work page={page} shown={shown} project={project} names={names} /></div>
   </div>;
 }

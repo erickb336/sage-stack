@@ -304,7 +304,7 @@ export function Work({ facts, page, project }) {
     {on && !cards.length ? <section className="nc none-found" data-home=".find input"><h2>{inList ? "No match in this view." : `No task${project ? ` of ${controlsShown(project.name)}` : ""} matches.`}</h2>{more}<button type="button" className="lnk" onClick={() => setFilter("")}>Clear the filter</button></section>
       : <>{more}{view === "list" ? <List cards={cards} by={by} context={context} /> : view === "order" ? <Order cards={cards} facts={facts} context={context} unread={unseen(scope)} on={on} />
         : view === "board" ? <Board cards={cards} moved={moved} context={context} scope={scope} project={project?.key} />
-        : cards.length ? <Time cards={[...cards].sort(byTime)} axis={axis} of={`${view} ${project?.key} ${filter}`} names={context.names} open={open} /> : <section className="nc none-found"><h2>{unseen(scope) ? CANNOT_TELL : "No task is started."}</h2></section>}</>}
+        : cards.length ? <Time cards={[...cards].sort(byTime)} axis={axis} of={`${view} ${project?.key} ${filter}`} names={facts.live.size > 1 ? context.names : NO_NAMES} open={open} /> : <section className="nc none-found"><h2>{unseen(scope) ? CANNOT_TELL : "No task is started."}</h2></section>}</>}
   </>;
 }
 

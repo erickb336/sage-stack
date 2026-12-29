@@ -54,12 +54,18 @@ test("T1646: the other cases have no range, and each says its own words", t => {
   const says = (runs, more) => { const { text, finish, gap } = cardOf(t, alpha(runs, more), past(8)); return [text, finish, gap]; };
   assert.deepEqual(says([["implementer", 1, 0.5]]), ["no agent works on it now", null, "None"]);
   assert.deepEqual(says([["implementer", 1, null]], { asks, asked: 0.5 }), ["waits for you", null, "Wait"]);
-  assert.deepEqual(says([["lead", 0.5, null]]).slice(0, 2), ["35 min to 1 h 05 left", { low: 35, high: 65 }], "a lead that builds alone has a likely finish");
+  assert.deepEqual(says([["lead", 0.5, null]]).slice(0, 2), ["35 min to 1 h 05 left", { low: 35, high: 65, by: minutes(-65 / 60) * MINUTE }], "a lead that builds alone has a likely finish");
 });
 
 test("T1646: the bars come from the runs and the questions, one bar for the work of one step without a break, and no step bar while a task waits for you", t => {
   const { bars } = cardOf(t, alpha([["lead", 5, 3], ["lead", 2, null], ["designer", 5, 4], ["implementer", 4, 3], ["implementer", 3.5, 2.5], ["code-reviewer", 1, null], ["toString", 1, 0.5]], { asks: { question: "Two?", options: "yes|no" }, asked: 0.5 }));
   assert.deepEqual(bars, [["Plan", minutes(5), minutes(4)], ["Build", minutes(4), minutes(2.5)], ["Review", minutes(1), minutes(0.5)], ["Lead", minutes(5), minutes(3)], ["Lead", minutes(2), null], ["Wait", minutes(0.5), null]]);
+});
+
+test("F-T1677-13: an open question of a merged task waits from the time that it was asked, and an answered one ends with the answer", t => {
+  const waits = more => read(t, [{ name: "Alpha", state: "merged", last: 2, asks: { question: "Two?", options: "yes|no", ...more }, asked: 3 }]).times[0].bars.filter(([kind]) => kind === "Wait");
+  assert.deepEqual(waits(), [["Wait", minutes(3), null]]);
+  assert.deepEqual(waits({ answer: "yes", answered: JSON.stringify({ at: new Date(NOW - 2.5 * 3_600_000).toISOString() }) }), [["Wait", minutes(3), minutes(2.5)]]);
 });
 
 test("T1646: a start in the future, an end before the start, no end and a broken time give no wrong bar and no error", t => {

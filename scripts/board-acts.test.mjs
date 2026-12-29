@@ -2,7 +2,7 @@ import "./test-env.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { cardCache } from "../packages/sage-core/board-model.mjs";
-import { headlineOf, stoppedFor } from "../packages/sage-core/board-page.mjs";
+import { boardFacts, headlineOf, nowOf, sinceOf, stoppedFor } from "../packages/sage-core/board-page.mjs";
 import { chiefMark, nextStep, questionText } from "../packages/sage-core/state-words.mjs";
 import { BOOK, NOW, at, board, book, clock, ended, gate, live, quiet, run, task, told, verified } from "./fixtures/board-chiefs.mjs";
 
@@ -227,4 +227,38 @@ test("the due time of an open question shows with the question, and never after 
   assert.deepEqual(read("yes").page.questions, []);
   const cards = cardCache(), dueOf = due => one("T1", { tasks: [task("T1", "building")], gates: [gate("G1", "T1")], dues: { G1: due } }, { cards }).page.questions[0].need.due;
   assert.deepEqual([dueOf("20:00 today"), dueOf("21:00 today")], ["20:00 today", "21:00 today"], "F-T1648-222: a changed due time changes the kept card");
+});
+
+test("T1677: since your last look counts the done tasks, the questions, merges too, and the chiefs that stopped after it, and nothing from before", () => {
+  const { task: ready, ledger } = verified("T1"), end = (of, hours) => ({ at: at(hours), task: of, decision: "state merged", why: "" }), other = { key: "shared/sample-notes-def456", name: "sample-notes-def456" };
+  const { page } = board([
+    book({ chiefs: { C1: live({ autopilot: false }) }, tasks: [ready, task("T2", "building"), task("T3", "merged"), task("T4", "merged")], ledger, gates: [gate("G1", "T2", { at: at(6) })], decisions: [end("T3", 0.5), end("T4", 7)] }),
+    { ...book({ chiefs: { C1: ended() }, tasks: [task("T1", "building")] }), ...other },
+  ]);
+  const since = hours => { const { done, questions, stopped } = sinceOf(page, Date.parse(at(hours))); return [done.map(task => task.id), questions.map(({ need }) => need.kind), stopped.map(({ say }) => say)]; };
+  assert.deepEqual([8, 5, 3, 0.75, 0.25].map(since).map(([done, asks, stops]) => [done, asks, stops.length]), [[["T3", "T4"], ["gate", "merge"], 1], [["T3"], ["merge"], 1], [["T3"], ["merge"], 0], [["T3"], [], 0], [[], [], 0]]);
+  assert.match(since(8)[2][0], /stopped at 08:00\.$/);
+});
+
+test("F-T1677-3, F-T1677-28: after your answer the task no longer waits for you: it moves when an agent works, else it says that the answer is sent, also with a stopped chief", () => {
+  const after = (record, runs = []) => {
+    const { model } = board(book({ chiefs: { C1: record }, tasks: [task("T1", "building")], runs, gates: [gate("G1", "T1")] })), [need] = model.needs;
+    const facts = boardFacts({ ...model, needs: [], answered: [{ key: need.key, gateId: need.gate, logbook: need.logbook, task: need.task, project: need.project, owner: need.owner, answer: "yes", at: NOW }] }, { now: Date.parse(NOW), clock }), [card] = facts.cards;
+    return [card.kind, card.tag, card.tone, card.text, nowOf(facts).questions.length];
+  };
+  assert.deepEqual(after(live()), ["rests", null, "", "answer sent", 0]);
+  assert.deepEqual(after(ended()), ["rests", null, "", "answer sent", 0]);
+  assert.deepEqual(after(live(), [run("R1", "T1")]), ["moves", null, "", "no estimate yet", 0]);
+});
+
+test("F-T1677-8, F-T1677-26: a task that did not start is in Up next with each reason, and never in Your work now", () => {
+  for (const [why, rest] of Object.entries({ "you told it to wait": { tasks: [task("T1", "framed")], decisions: [told("T1")] }, "offered to the other provider": { tasks: [task("T1", "framed", { offer: "codex" })] }, "waits for another task": { tasks: [task("T1", "building", { waits: "T2" }), task("T2", "framed")] } })) {
+    const { step, kind, page } = one("T1", rest);
+    assert.deepEqual([step, kind, page.rows.length], ["Up next", "next", 0], why);
+  }
+});
+
+test("F-T1677-21, F-T1677-27: a task on hold whose agent still works is no work that moves, in the headline and on Now", () => {
+  const { page, model } = one("T1", { tasks: [task("T1", "building")], runs: [run("R1", "T1")], decisions: [told("T1")] });
+  assert.deepEqual([page.moving, page.projects[0].moving, headlineOf(model, clock).label], [0, 0, "All is quiet"]);
 });

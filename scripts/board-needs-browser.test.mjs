@@ -107,7 +107,7 @@ test("T1639 keyboard only: each answer brings the focus to the next question, a 
   await page.keyboard.press("Enter");
   await shows(page, "Nothing needs you.");
   assert.equal(await focus(page), "ask");
-  await list(page).getByText("Sent: Approve with your words: 1 / j, with a bigger map. for Start page").waitFor();
+  await list(page).getByText("Sent. Start page: you chose “Approve with your words: 1 / j, with a bigger map”.").waitFor();
   assert.deepEqual([answerOf(f, SHOP, "G1"), answerOf(f, NOTES, "G1"), answerOf(f, MAPS, "G1")], [PICK, "On their own", "Approve with your words: 1 / j, with a bigger map."]);
   const undo = list(page).locator("li", { hasText: "Crash reports" }).getByRole("button", { name: "Undo" });
   await undo.focus();
@@ -156,11 +156,11 @@ test("T1639, F-T1639-6, -7, -8: an answer is on its way until the server has it,
   await ready(page);
   await page.keyboard.press("1");
   await shows(page, LISTS);
-  assert.deepEqual(await said(page), ["On its way: approve for Sharing Undo"]);
+  assert.deepEqual(await said(page), ["On its way. Sharing: you chose “approve”. Undo"]);
   assert.equal(await list(page).getByRole("button", { name: "Undo" }).isDisabled(), true);
   await page.goto(`${f.origin}/app/${task}`);
   await side(page).locator(".askq", { hasText: LISTS }).waitFor();
-  assert.deepEqual([await said(side(page)), await side(page).getByText(/Your answer is/).count()], [["On its way: approve for Sharing Undo"], 0], "the panel of the task has one more question, so its top line does not speak of an answer");
+  assert.deepEqual([await said(side(page)), await side(page).getByText(/Your answer is/).count()], [["On its way. Sharing: you chose “approve”. Undo"], 0], "the panel of the task has one more question, so its top line does not speak of an answer");
   await doubleClickTime(page);
   await side(page).getByRole("button", { name: PICK }).click();
   await side(page).getByText("Your answer is on its way.").waitFor();
@@ -170,11 +170,11 @@ test("T1639, F-T1639-6, -7, -8: an answer is on its way until the server has it,
   await side(page).getByText("Your answer is sent. The chief goes on when it picks it up.").waitFor();
   await page.locator(`.kc[data-task="${key(SHOP, "T5")}"]`, { hasText: /answer sent/ }).waitFor();
   await side(page).locator("[data-answered]", { hasText: "On its way" }).waitFor({ state: "detached" });
-  const both = ["Sent: approve for Sharing Undo", `Sent: ${PICK} for Shared lists Undo`].sort();
+  const both = ["Sent. Sharing: you chose “approve”. Undo", `Sent. Shared lists: you chose “${PICK}”. Undo`].sort();
   assert.deepEqual((await said(side(page))).sort(), both);
   await page.goto(`${f.origin}/app/${milestone}`);
   await side(page).locator("[data-answered]").first().waitFor();
-  assert.deepEqual(await said(side(page)), ["Sent: approve for Sharing Undo"]);
+  assert.deepEqual(await said(side(page)), ["Sent. Sharing: you chose “approve”. Undo"]);
   for (const hash of ["#now", "#needs"]) {
     await page.goto(`${f.origin}/app/${hash}`);
     await page.locator("main [data-answered]").nth(1).waitFor();
@@ -199,7 +199,7 @@ test("T1639 what happened to an answer: refused and lost come back with Try agai
   reply = route => route.continue();
   await doubleClickTime(page);
   await ask(page).getByRole("button", { name: "Try again" }).click();
-  await list(page).getByText("Sent: No for Shared lists").waitFor();
+  await list(page).getByText("Sent. Shared lists: you chose “No”.").waitFor();
   assert.equal(answerOf(f, SHOP, "G1"), "No");
 
   await shows(page, CRASH);
@@ -258,7 +258,7 @@ test("F-T1639-2, -3, -4: with a filter, Needs you opens and keeps the questions 
   await page.locator(".nav [data-bar=now]").click();
   await page.waitForFunction(project => location.hash === `#now?p=${project}`, NOTES);
   await page.locator(".nav [data-bar=needs]").click();
-  await list(page).getByText("Sent: Ask each time for Crash reports").waitFor();
+  await list(page).getByText("Sent. Crash reports: you chose “Ask each time”.").waitFor();
   assert.equal(await chosen(), NOTES);
 });
 
@@ -277,7 +277,7 @@ test("T1648: a new question takes its first answer at once; after an answer, a s
   await page.evaluate(() => window.passes(1));
   await choices.first().click();
   await shows(page, DESIGN);
-  await list(page).getByText("Sent: Ask each time for Crash reports").waitFor();
+  await list(page).getByText("Sent. Crash reports: you chose “Ask each time”.").waitFor();
   assert.deepEqual([answerOf(f, SHOP, "G1"), answerOf(f, NOTES, "G1"), answerOf(f, MAPS, "G1")], [PICK, "Ask each time", null]);
 });
 
@@ -291,6 +291,35 @@ test("F-T1677-33: the second click of a double click on a link that opens a ques
   await click(1);
   await shows(page, DESIGN);
   assert.equal(answerOf(f, NOTES, "G1"), "Ask each time");
+});
+
+const ASKS = (question, asked) => ({ asks: { question, options: "yes|no", recommendation: "yes" }, asked });
+const THREE_AND_A_PROBLEM = [{ id: SHOP, name: "Sample shop", chief: "quiet", tasks: [{ name: "Alpha", state: "building", ...ASKS("One?", 3) }, { name: "Beta", state: "building", ...ASKS("Two?", 2) }, { name: "Gamma", state: "building", ...ASKS("Three?", 1) }, { name: "Delta", state: "building", failed: 1 }] }];
+test("F-T1677-23: after the answer to the last question of the list, an older open question comes before a problem", async t => {
+  const f = await board(t, THREE_AND_A_PROBLEM), page = await openPaired(t, f, SHOP, `#needs?q=${q(key(SHOP, "G3"))}`);
+  assert.deepEqual((await groups(page)).map(([name, ...items]) => [name, items.length]), [["Questions", 3], ["Problems", 1]]);
+  for (const [question, next] of [["Three?", "One?"], ["One?", "Two?"], ["Two?", "Delta in Sample shop stands still."]]) {
+    await shows(page, question);
+    await ready(page);
+    await ask(page).locator("button[data-key]").first().click();
+    await shows(page, next);
+  }
+});
+
+test("F-T1677-25: Undo leaves the question that you opened after the answer, and brings its own question back when you opened none", async t => {
+  const f = await board(t, THREE_AND_A_PROBLEM), page = await openPaired(t, f, SHOP, "#needs"), undo = () => list(page).getByRole("button", { name: "Undo" }).click(), open = () => list(page).getByRole("link", { name: "One?" }).waitFor();
+  for (const [opens, stays] of [["Three?", "Three?"], [null, "One?"]]) {
+    await list(page).getByRole("link", { name: "One?" }).click();
+    await shows(page, "One?");
+    await ready(page);
+    await ask(page).locator("button[data-key]").first().click();
+    await shows(page, "Two?");
+    if (opens) { await list(page).getByRole("link", { name: opens }).click(); await shows(page, opens); }
+    await undo();
+    await open();
+    await nextFrame(page);
+    assert.equal(await ask(page).locator(".q").innerText(), stays);
+  }
 });
 
 test("T1639 jump box: from each page one key finds a task by its number, its pull request or a part of its name, a milestone and an agent at work; Esc brings the focus back", async t => {
@@ -466,7 +495,7 @@ test("F-T1639-9: another browser answers while the owner types: the words and th
   await page.keyboard.type("bigger map. ");
   await ready(other);
   await other.keyboard.press("3");
-  await list(page).getByText("Sent: New version for Start page").waitFor();
+  await list(page).getByText("Sent. Start page: you chose “New version”.").waitFor();
   await page.keyboard.type("The list has 1 column", { delay: 60 });
   assert.deepEqual([await words(ask(page)), posts], [["bigger map. The list has 1 column"], []]);
   await ask(page).getByText(/^You answered on the board at .*: New version\./).waitFor();
@@ -516,7 +545,7 @@ test("F-T1639-20: on Now an answer by click or tap leaves a clean card: no box, 
 test("F-T1639-11: the links of a question and of an answer keep the project filter", async t => {
   const withDrawing = root => { const file = join(root, NOTES, "gates/G1.json"), gate = JSON.parse(readFileSync(file, "utf8")); gate.message.blocks.push({ t: "page", title: "The box", task: "T1", file: "box.html", answer: "Ask each time" }); writeFileSync(file, JSON.stringify(gate)); };
   const f = await board(t, "question", { edit: withDrawing }), page = await openPaired(t, f, ALL, `#work?p=${NOTES}&open=${q(key(NOTES, "T1"))}`), kept = async hash => assert.equal(await hashOf(page), hash), at = `#needs?p=${NOTES}&q=${q(key(NOTES, "G1"))}`;
-  await side(page).getByRole("link", { name: "See the costs first" }).click();
+  await side(page).getByRole("link", { name: "Read it first" }).click();
   await ready(page);
   await kept(at);
   assert.match(await ask(page).getByRole("link", { name: "See it in The box" }).getAttribute("href"), new RegExp(`^${at.replace(/[?.]/g, "\\$&")}&open=${q(`${key(NOTES, "T1")}/box.html`)}$`));
@@ -640,7 +669,7 @@ test("F-T1646-41: a refused answer to a design says so on Now and in the open ta
   await page.keyboard.type("bigger map");
   await ask(page).getByRole("button", { name: "Send" }).click();
   await page.goto(`${f.origin}/app/#now`);
-  await hero(page).getByText("On its way: Approve with your words: bigger map").waitFor();
+  await hero(page).getByText("On its way. Start page: you chose “Approve with your words: bigger map”.").waitFor();
   refuse();
   await hero(page).getByRole("link", { name: "Open the design to answer" }).waitFor();
   await once(hero(page));
@@ -649,7 +678,7 @@ test("F-T1646-41: a refused answer to a design says so on Now and in the open ta
   await once(panel);
   await doubleClickTime(page);
   await panel.getByRole("button", { name: "Try again" }).click();
-  await panel.getByText("Sent: Approve with your words: bigger map").waitFor();
+  await panel.getByText("Sent. Start page: you chose “Approve with your words: bigger map”.").waitFor();
   assert.deepEqual([posts.length, posts[1], await panel.getByRole("alert").count()], [2, posts[0], 0], "the same answer goes again");
   assert.equal(answerOf(f, MAPS, "G1"), "Approve with your words: bigger map");
 });

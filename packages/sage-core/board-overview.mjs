@@ -148,7 +148,7 @@ export function boardOverview(model) {
   const tasks = model.tasks, names = projectNames(model), taskNames = namesOf(model);
 
   const needs = [...tasks.filter(task => task.visible && isKnown(task.state)).flatMap(gateNeeds), ...(model.milestoneNeeds ?? []).map(milestoneNeed)]
-    .sort((a, b) => (time(a.askedAt) ?? 0) - (time(b.askedAt) ?? 0));
+    .sort((a, b) => (time(a.askedAt) ?? Infinity) - (time(b.askedAt) ?? Infinity) || 0);
 
   const milestones = model.milestones.map(milestone => ({ key: milestone.key, id: milestone.id, name: milestone.name || milestoneName({ id: milestone.id }), goal: milestone.goal || null, project: milestone.group, need: milestone.need && milestoneNeed(milestone.need) }));
 

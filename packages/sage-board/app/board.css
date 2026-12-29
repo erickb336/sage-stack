@@ -83,8 +83,8 @@ a.pill:hover { color: var(--text); }
 .nowpage .nh .lnk { min-height: 24px; }
 .nowpage .hero > .q:first-child { margin-top: 0; }
 .nowpage h2 + p:not(.q) { margin-top: 8px; }
-.nowpage p:not(.req) + .btns { margin-top: 16px; }
-.count { margin-left: 8px; color: var(--muted); font-size: 14px; font-weight: 400; }
+.nowpage p + .btns { margin-top: 16px; }
+.count { margin-left: 4px; color: var(--muted); font-size: 14px; font-weight: 400; }
 .sum { display: flex; flex-wrap: wrap; gap: 0 20px; }
 :is(.sum, .rest) a { display: inline-flex; align-items: center; min-height: 32px; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
 .sum a { align-items: baseline; gap: 4px; }
@@ -110,6 +110,8 @@ a.pill:hover { color: var(--text); }
 .axis > :nth-last-child(2) { transform: translateX(-100%); }
 .axis b { left: var(--now); padding: 1px 8px; border-radius: 6px; background: var(--text); color: var(--bg); font-weight: 400; }
 .week .axis * { transform: none; }
+.tl .axis { container-type: inline-size; }
+@container (max-width: 480px) { .tl .axis > :nth-child(even):not(b) { display: none; } }
 .tl { position: relative; }
 .grid { position: absolute; inset: 0 0 8px; pointer-events: none; }
 .grid i { position: absolute; top: 24px; bottom: 0; width: 1px; background: var(--faint-line); }
@@ -187,7 +189,6 @@ a.pill:hover { color: var(--text); }
 @container (max-width: 640px) {
   .nc { padding: 16px; }
   .nc .q { font-size: 26px; }
-  .axis > :nth-child(even):not(b) { display: none; }
   .start { grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 16px; }
   .start li { position: relative; padding-left: 28px; }
   .start li::before { position: absolute; left: 0; font-size: 16px; }
@@ -425,6 +426,7 @@ kbd { padding: 1px 8px; border: 1px solid var(--line-2); border-radius: 6px; fon
   .under { gap: 12px; margin-bottom: 12px; }
   .under h1 { font-size: 26px; }
   .nh a.pill { display: inline-flex; align-items: center; min-height: 44px; margin-block: -10px; padding: 0; border: 0; background: none; text-decoration: underline; text-underline-offset: 3px; }
+  :is(.nowpage .nh, .sum, .rest) a, .qrow { min-height: 44px; }
   .scope .pillopt { display: none; }
   .scope .onebtn { display: flex; min-height: 44px; color: var(--text); }
   .panel { inset: auto 0 0; width: 100vw; max-width: none; height: 94dvh; border-radius: 20px 20px 0 0; }
@@ -506,7 +508,7 @@ input:not([type]), input[type="text"], textarea { font: inherit; color: inherit;
 .back table { border-collapse: collapse; font-size: 14px; }
 .back :is(th, td) { padding: 4px 8px; border: 1px solid var(--line); text-align: left; }
 .back pre { overflow-x: auto; }
-.req { margin: 16px 0; padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--well); font-size: 14px; overflow-wrap: anywhere; }
+.req { margin: 16px 0 0; padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--well); font-size: 14px; overflow-wrap: anywhere; }
 .stops { margin: 16px 0 0; padding: 0; list-style: none; }
 .stops li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding: 10px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .stops a { font-weight: 550; text-underline-offset: 3px; }

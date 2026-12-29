@@ -24,7 +24,7 @@ test("T1640: the panel of a task shows how many agents worked on it and when; a 
   await strip.press("Enter");
   await panel(page).getByText("7 agents under 1 lead.").waitFor();
   assert.deepEqual([await focused(page), await page.locator("dialog .up").textContent()], ["Agents over time", "‹ Checkout fix"]);
-  assert.deepEqual(await said(page), ["Lead | at work · 1 h 24 min", "Builder | 39 min", "Code reviewer | 9 min", "Tester | 6 min", "Builder | 6 min", "Code reviewer | at work · 12 min", "Tester | at work · 9 min"]);
+  assert.deepEqual(await said(page), ["Lead | at work · 1 h 24", "Builder | 39 min", "Code reviewer | 9 min", "Tester | 6 min", "Builder | 6 min", "Code reviewer | at work · 12 min", "Tester | at work · 9 min"]);
   assert.deepEqual(await panel(page).locator("li > .lab").allTextContents(), ["Repair 1"]);
   assert.deepEqual(await panel(page).locator(".axis span").allTextContents(), ["10:36", "11:18", "now"]);
   assert.deepEqual(await panel(page).locator(".leg span").allTextContents(), ["Build", "Review", "Lead"], "each colour has its word");
@@ -35,7 +35,7 @@ test("T1640: the panel of a task shows how many agents worked on it and when; a 
 test("T1640: a lane says when its agent failed, is blocked, asked a question, waits for a place, or has no end time; a second lead has its own number", async t => {
   const { page } = await timeline(t, EACH);
   assert.equal(await panel(page).locator(".panel-in > p, h2 + p").first().textContent(), "10 agents, 9 of them under 2 leads.");
-  assert.deepEqual(await said(page), ["Engineering checker | 12 min", "Lead 1 | 2 h 0 min", "Builder | 54 min", "Builder | ! failed · 42 min", "Lead 2 | at work · 6 h 0 min", "Builder | blocked · 54 min", "Designer · candidate A | 30 min", "Tester | ended with a question · 12 min", "Security reviewer | end not recorded", "Code reviewer | waits for a free place"]);
+  assert.deepEqual(await said(page), ["Engineering checker | 12 min", "Lead 1 | 2 h", "Builder | 54 min", "Builder | ! failed · 42 min", "Lead 2 | at work · 6 h", "Builder | blocked · 54 min", "Designer · candidate A | 30 min", "Tester | ended with a question · 12 min", "Security reviewer | end not recorded", "Code reviewer | waits for a free place"]);
   const bars = await lanes(page).evaluateAll(all => all.map(lane => lane.querySelectorAll(".lt i").length));
   assert.deepEqual(bars, [1, 1, 1, 1, 1, 1, 1, 1, 1, 0], "an agent that waits for a place has no time yet");
   assert.equal((await widths(page)).at(-1), 4, "with no end time, only the start has a mark");
@@ -78,7 +78,7 @@ test("T1640 with the keyboard only: the lanes are one Tab stop, the arrow keys m
 test("T1640: a task with 34 agents has one line for each lead, with the newest open; the page keeps the open lead after Back and after a reload", async t => {
   const { page } = await timeline(t, MANY), states = () => leads(page).evaluateAll(all => all.map(lead => lead.getAttribute("aria-expanded")).join(" "));
   await panel(page).getByText("34 agents under 4 leads.").waitFor();
-  assert.deepEqual((await said(page)).slice(0, 5), ["Lead 1 | 9 helpers · 4 h 24 min", "Lead 2 | 8 helpers · 4 h 24 min", "Lead 3 | ! failed · 7 helpers · 4 h 24 min", "Lead 4 | 6 helpers · 4 h 54 min", "Lead | 4 h 54 min"]);
+  assert.deepEqual((await said(page)).slice(0, 5), ["Lead 1 | 9 helpers · 4 h 24", "Lead 2 | 8 helpers · 4 h 24", "Lead 3 | ! failed · 7 helpers · 4 h 24", "Lead 4 | 6 helpers · 4 h 54", "Lead | 4 h 54"]);
   assert.deepEqual([await states(), await lanes(page).count()], ["false false false true", 7]);
   await leads(page).nth(1).press("Enter");
   assert.deepEqual([await states(), await lanes(page).count()], ["false true false false", 9]);
@@ -143,7 +143,7 @@ for (const nth of [2, 7, 9]) test(`F-T1640-8: when 12 agents become 13, the focu
   assert.deepEqual([(await place(page))[0], (await place(page))[2], await leads(page).count(), await lanes(page).count()], [before[0], before[2], 0, 13]);
   starts(f, EACH, "R9004");
   await panel(page).getByText("14 agents, 13 of them under 3 leads.").waitFor();
-  assert.deepEqual([(await place(page))[0], (await place(page))[2], await lanes(page).count(), (await said(page)).at(-1)], [before[0], before[2], 13, "Lead 3 | at work · 0 helpers · 0 min"]);
+  assert.deepEqual([(await place(page))[0], (await place(page))[2], await lanes(page).count(), (await said(page)).at(-1)], [before[0], before[2], 13, "Lead 3 | at work · 0 helpers · under 1 min"]);
 });
 
 test("F-T1640-8: the focus stays on an agent that gets its place, also when its lane moves; under a new lead it goes to the closed line", async t => {
@@ -169,7 +169,7 @@ test("F-T1640-8: the first agents of a task show their lanes in an open panel", 
   await panel(page).getByText("1 agent under 1 lead.").waitFor();
   starts(f, NONE, "R9002", { role: "qa" });
   await panel(page).getByText("2 agents under 1 lead.").waitFor();
-  assert.deepEqual(await said(page), ["Lead | at work · 0 min", "Tester | at work · 0 min"]);
+  assert.deepEqual(await said(page), ["Lead | at work · under 1 min", "Tester | at work · under 1 min"]);
 });
 
 test("F-T1640-4: a helper that starts with its lead has its bar at the same place, under the time axis", async t => {
@@ -212,7 +212,7 @@ test("T1640: a clock tick moves the bars and paints no lane again; one agent tha
   await minutesLater(page, f.now, 5);
   assert.equal(Math.round(await length() - before), 5);
   assert.deepEqual(await repainted(page, from), []);
-  assert.equal((await said(page))[0], "Lead | at work · 1 h 29 min");
+  assert.equal((await said(page))[0], "Lead | at work · 1 h 29");
   f.now.setMinutes(5);
   const next = await page.evaluate(() => window.boardCommits.length), run = await lanes(page).last().getAttribute("data-lane");
   assert.equal(await page.evaluate(() => [...window.boardRecords.keys()].filter(id => id.startsWith("run ")).length), 7, "the count sees each lane");

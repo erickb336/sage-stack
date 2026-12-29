@@ -129,7 +129,7 @@ test("T1121, T1639: Needs you shows the question with what each answer leads to 
   await ask(page).getByRole("heading", { name: "Crash reports: send them on their own, or ask each time?" }).waitFor();
   assert.equal(await panel(page).count(), 0, "the next question opens on its answers, not on the last file");
   assert.equal(await focused(page), "ask");
-  await page.locator(".qlist").getByText(/^Sent: A: yes for /).waitFor();
+  await page.locator(".qlist").getByText(/^Sent\. .+: you chose “A: yes”\./).waitFor();
   assert.equal(JSON.parse(w.gate("G1").answered).answer, "A: yes");
   assert.deepEqual(w.outside, [], "no outside request");
   w.as("C2", "run", "add", "T2", "--role", "pe");
@@ -155,7 +155,7 @@ test("T1222, T1639: a design question opens its design with the answers under it
     await page.keyboard.type(WORDS);
     await w.shot(`needs-words-${viewport.width}`);
     await send.click();
-    await page.locator("[data-answered]").getByText(`Sent: Approve with your words: ${WORDS}`).waitFor();
+    await page.locator("[data-answered]").getByText(`you chose “Approve with your words: ${WORDS.slice(0, -1)}”.`).waitFor();
     assert.equal(JSON.parse(w.gate("G3").answered).answer, `Approve with your words: ${WORDS}`);
     assert.deepEqual(w.writes.at(-1).slice(0, 8), ["gate", "answer", "G3", "--via", "board", "--option", "2", "--other-hex"]);
     await page.goto(linkOf(w, "G3"));
@@ -324,7 +324,7 @@ test("T1156 F-T1156-40, -46, -47, T1159 F-T1159-52: an answer sent while the Arc
 
   await page.goto(linkOf(w, "G2"));
   await choose(ask(page), "send them").click();
-  await page.locator(".qlist").getByText(/^Sent: send them for /).waitFor();
+  await page.locator(".qlist").getByText(/^Sent\. .+: you chose “send them”\./).waitFor();
   w.config("archived=yes");
   await page.goto(linkOf(w, "G2"));
   await ask(page).getByText(/^You answered on the board at .*: send them\. The project is archived, so the answer waits until you restore it\./).waitFor();
