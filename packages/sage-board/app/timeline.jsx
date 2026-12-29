@@ -44,11 +44,11 @@ function barWords(bars, now) {
 
 const barProps = ({ bars, gap, finish, kind, at }) => ({ bars, gap, low: finish?.low, high: finish?.high, longer: finish?.longer, moves: kind === "moves", at: Math.round(at / MINUTE) });
 const tookOf = (kind, bars) => { const ended = bars.filter(([, , to]) => to !== null); return kind === "done" && ended.length > 0 && `took ${span((Math.max(...ended.map(([, , to]) => to)) - Math.min(...ended.map(([, from]) => from))) * MINUTE)}`; };
-const rowProps = ({ task, kind, step, more, text, quiet, ...card }, names) => ({ taskKey: task.key, name: task.name, place: names?.get(task.project), tone: TONES[kind] ?? (kind === "moves" ? "" : "muted"), step, more, text, quiet: tookOf(kind, card.bars) || quiet, ...barProps({ kind, ...card }) });
-const Row = memo(function Row({ taskKey, name, place, tone, step, more, text, quiet, axis, open, ...card }) {
+const rowProps = ({ task, kind, step, more, text, ...card }, names) => ({ taskKey: task.key, name: task.name, place: names?.get(task.project), tone: TONES[kind] ?? (kind === "moves" ? "" : "muted"), step, more, text, took: tookOf(kind, card.bars), ...barProps({ kind, ...card }) });
+const Row = memo(function Row({ taskKey, name, place, tone, step, more, text, took, axis, open, ...card }) {
   const Tag = taskKey ? "a" : "div";
   return <Tag className="trow" {...taskKey && { href: taskLink(taskKey), "data-task": taskKey, "data-nav": true }} aria-current={open || undefined}>
-    <span className="hd"><b>{name}</b>{place && <span className="proj">{place}</span>}<span className={tone} title={card.high && FINISH_FROM}>{more && <span className="muted">{more} · </span>}{[text, quiet].filter(Boolean).join(" · ")}</span></span>
+    <span className="hd"><b>{name}</b>{place && <span className="proj">{place}</span>}<span className={tone} title={card.high && FINISH_FROM}>{more && <span className="muted">{more} · </span>}{[text, took].filter(Boolean).join(" · ")}</span></span>
     <Track card={card} axis={axis} />
     <span className="sr">, now in {step}. {barWords(card.bars, axis.hour)}</span>
   </Tag>;

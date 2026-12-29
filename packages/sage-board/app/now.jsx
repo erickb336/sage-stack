@@ -40,7 +40,7 @@ function Work({ page, shown, project, names }) {
     <section className="nc work" aria-labelledby="work-h" data-part="work">
       <div className="nh"><h2 id="work-h">Your work now{" "}{(moves.length > 0 || !blind && !rows.some(card => card.task.agents)) && <span className="count">{moves.length ? plural(moves.length, "task moves", "tasks move", blind) : "no task moves"}</span>}</h2><a className="lnk" href={listLink("work", project)}>See all on Work</a></div>
       {moves.length ? <><Estimates moves={moves} /><Timeline cards={moves.slice(0, ROWS)} axis={axis} names={names} /></>
-        : isStill(page) ? <div className="rowsof">{still.slice(0, ROWS).map(({ task, quiet }) => <a key={task.key} className="qrow" href={taskLink(task.key)} data-task={task.key} data-nav><b>{task.name}</b><span>{[names.get(task.project), quiet ?? "no agent"].filter(Boolean).join(" · ")}</span></a>)}</div>
+        : isStill(page) ? <div className="rowsof">{still.slice(0, ROWS).map(({ task, text }) => <a key={task.key} className="qrow" href={taskLink(task.key)} data-task={task.key} data-nav><b>{task.name}</b><span>{[names.get(task.project), text].filter(Boolean).join(" · ")}</span></a>)}</div>
         : (blind || !rest.length) && <p className="muted">{blind ? CANNOT_TELL : "Nothing is started."}</p>}
       {!isStill(page) && rest.length > 0 && <p className="rest">{rest.map(([name, count]) => <a key={name} href={countLink(name, project)}>{name === "moves" ? `See all ${count} tasks that move` : plural(count, ...COUNTS[name].slice(1))}</a>)}</p>}
     </section>

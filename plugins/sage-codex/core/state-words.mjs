@@ -55,13 +55,14 @@ export const MOVED_COPY = "the task moved to the shared logbook, and its work go
 export const endOf = task => task.moved ? "moved" : ENDS[task.state] ?? null;
 const phraseOf = card => card.moved ? MOVED_COPY : PHRASE[card.state](factsOf(card));
 
+const waitsNow = ({ state, waitLine }) => !!waitLine && ["framed", "briefed", "verified", "pr-ready"].includes(state);
 export function taskWord(card) {
-  const { state, waitLine = null } = card ?? {}, reasons = card?.reasons ?? [], problems = card?.problems ?? [];
+  const { state } = card ?? {}, reasons = card?.reasons ?? [], problems = card?.problems ?? [];
   if (ENDS[state]) return { word: ENDS[state], reason: `${cap(phraseOf(card))}.` };
   if (!PHRASE[state]) return { word: null, reason: `The board cannot read the state "${state}".` };
   if (reasons.length) return { word: "needs you", reason: reasons[0].text };
   if (card?.mergeCheck?.review) return { word: "waiting", reason: card.mergeCheck.text };
-  if (waitLine && ["framed", "briefed"].includes(state)) return { word: "waiting", reason: waitLine.text };
+  if (waitsNow(card)) return { word: "waiting", reason: card.waitLine.text };
   return { word: state === "framed" ? "not started" : "in progress", reason: problems[0]?.text ?? `${cap(phraseOf(card))}.` };
 }
 
@@ -96,7 +97,7 @@ export function waitText({ waits = [] }, nameOf, before = "after") {
 }
 export function taskSentence(card, nameOf = id => id) {
   const { word } = taskWord(card), ended = ENDS[card.state], still = hasStopped(card.act), agents = ended || still ? 0 : (card.agents ?? []).length;
-  const waiting = !!word && !ended && !!card.waitLine && ["framed", "briefed"].includes(card.state), never = waiting && !!card.waitLine.never;
+  const waiting = !!word && waitsNow(card), never = waiting && !!card.waitLine.never;
   const said = !ended && caseOf(card).says?.(card, {}) || (!word ? `the board cannot read the state "${card.state}"` : waiting ? `${never ? "cannot start, " : ""}${waitText(card.waitLine, nameOf, "waits for")}` : phraseOf(card));
   const mark = card.problems?.length || still ? "problem" : never ? "cannot start" : !word ? "unknown" : ended ?? (agents ? "in progress" : card.state === "framed" && !waiting ? "not started" : "waiting");
   return { says: `${said}${agents ? `, ${agents} ${agents === 1 ? "agent" : "agents"} at work` : ""}`, mark: MARKS[mark] };
@@ -203,7 +204,7 @@ export const WHAT_IS_THIS = "sage runs AI agents on code projects. In each proje
 const STEP = { __proto__: null, designing: "Plan", "awaiting-you": "Plan", replan: "Plan", briefed: "Build", building: "Build", repairing: "Build", held: "Build", reviewing: "Review", verifying: "Review", verified: "Review", "pr-ready": "Review", merged: "Done", concluded: "Done" };
 export const UP_NEXT = "Up next", FREE = "free to start";
 export const stepOf = task => STEP[task.state] === "Done" || task.state === "abandoned" ? "Done" : !task.agents && (task.state === "framed" || task.waits) ? UP_NEXT : task.state === "framed" ? "Plan" : STEP[task.state] ?? UP_NEXT;
-export const NO_AGENT = "no agent works on it now";
+export const NO_AGENT = "no agent";
 export const isKnown = state => state === "framed" || !!STEP[state];
 export const STEP_OF_ROLE = { __proto__: null, designer: "Plan", pe: "Plan", "arena-judge": "Plan", implementer: "Build", investigate: "Build", "code-reviewer": "Review", "security-reviewer": "Review", "ux-reviewer": "Review", qa: "Review", "evidence-review": "Review" };
 export const markOf = run => run.candidate ? "Plan" : run.role === "lead" ? "Lead" : STEP_OF_ROLE[run.role];
@@ -214,10 +215,10 @@ export function spentWords(minutes, round = Math.floor) {
   return minutes >= LONG_TIME || !rest ? `${round(minutes / 60)} h` : `${Math.floor(minutes / 60)} h ${String(rest).padStart(2, "0")}`;
 }
 export const rangeWords = ({ low, high }) => low === high ? spentWords(high) : `${high < 60 ? low : spentWords(low)} to ${spentWords(high, Math.ceil)}`;
-export const finishWords = finish => finish?.high ? `${rangeWords(finish)} left` : finish?.longer ? "longer than usual" : finish?.unknown ? "likely finish not known" : "no estimate yet";
+export const finishWords = finish => finish?.high ? `${rangeWords(finish)} left` : finish?.longer ? "longer than usual" : null;
 export const WENT_DAYS = 30, WENT_NEWEST = 3;
 export const FINISH_FROM = "From finished tasks of the same size in the same project.";
-const DOES = { __proto__: null, repairing: task => task.agents ? "fixing a problem" : "a problem to fix", held: task => task.agents ? "an agent works" : "on hold by the chief" };
+const DOES = { __proto__: null, repairing: task => task.agents ? "fixing a problem" : "a problem to fix", held: task => task.agents ? null : "on hold by the chief" };
 export const doesMore = task => DOES[task.state]?.(task) ?? null;
 export const doesNow = task => doesMore(task) ?? `in ${stepOf(task)}`;
 const yourWords = act => `you said “${act.words.replace(/[.\s]+$/, "")}”`;
@@ -257,7 +258,7 @@ export function cardTag(task) {
   const more = doesMore(task);
   return task.act?.case === "merges" && task.merge ? [null, "gd"] : caseOf(task).tag ?? [more ? cap(more) : null, ""];
 }
-export const goOnRequest = ({ project, task, quiet }) => `No agent works on task ${task.id} "${task.name}" in ${project}.${quiet ? ` The ${quiet.replace("activity", "activity was")}.` : ""} Go on with it, or tell me what stops it.`;
+export const goOnRequest = ({ project, task, quiet }) => `No agent ${quiet ? "worked" : "works"} on task ${task.id} "${task.name}" in ${project}${quiet ? ` for ${quiet}` : ""}. Go on with it, or tell me what stops it.`;
 export const START_PHRASE = "sage mode";
 const verb = (count, one, many) => count === 1 ? one : many;
 export const isDesign = need => need.design || need.kind === "design";

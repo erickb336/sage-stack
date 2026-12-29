@@ -85,5 +85,5 @@ function MenuPage({ name, projectKey, all, ...rest }) {
 export function Panel(props) {
   const open = usePanel();
   useEffect(() => { addEventListener("hashchange", closePanel); return () => removeEventListener("hashchange", closePanel); }, []);
-  return open && (open.name === "jump" ? props.all && <Jump all={props.all} facts={props.facts} /> : <MenuPage name={open.name} projectKey={open.key} {...props} />);
+  return open && (open.name === "jump" ? props.all && <Jump all={props.all} facts={props.facts} page={props.page} /> : <MenuPage name={open.name} projectKey={open.key} {...props} />);
 }
