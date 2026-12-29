@@ -113,7 +113,7 @@ test("T1137: Archive from the list of projects asks first, names what the logboo
   await now(page);
   const list = await projects(page);
   await list.getByRole("searchbox", { name: "Find a project" }).fill("tund");
-  assert.deepEqual(await list.locator("[data-project]").evaluateAll(rows => rows.map(row => row.firstChild.firstChild.textContent)), ["tundra"], "F-T1137-1: the find field filters the rows");
+  assert.deepEqual(await list.locator("[data-project]").evaluateAll(rows => rows.map(row => [...row.firstChild.childNodes].find(node => node.nodeType === Node.TEXT_NODE).data)), ["tundra"], "F-T1137-1: the find field filters the rows");
   await list.getByRole("searchbox", { name: "Find a project" }).fill("");
   await list.getByRole("button", { name: "Archive lantern" }).click();
   const confirm = page.getByRole("dialog", { name: "Archive lantern?" });

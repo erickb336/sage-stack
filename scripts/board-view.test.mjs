@@ -1,4 +1,5 @@
 import { tempDir } from "./test-env.mjs";
+import { withAutopilot } from "./fixtures/board-chiefs.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -148,13 +149,12 @@ for (const autopilot of [false, true]) for (const globalState of ["unavailable",
     }
     const sources = [{ id: "current", path: root }], logbookKey = `current/${book}`;
     const snapshots = readBoardSources(sources, { logbookKey });
-    snapshots[0].projects[0].observations.records.push({ id: "O1", task: "T1", kind: "mode", basis: "observed", source: "sample", observedAt: "2026-10-26T00:00:00Z", recordedAt: "2026-10-26T00:00:00Z", data: { autopilot } });
     const before = snapshot(root);
-    const card = buildBoardModel(snapshots, { now: "2026-10-26T00:01:00Z", landing: landingRule(sources, logbookKey) }).tasks[0];
+    const card = buildBoardModel([withAutopilot(snapshots[0], autopilot, "2026-10-26T00:01:00Z")], { now: "2026-10-26T00:01:00Z", landing: landingRule(sources, logbookKey) }).tasks[0];
     assert.equal(card.projectCheck.ok, true);
     assert.equal(card.mergeCheck.ok, false);
     assert.match(card.loop.now.text, /project check passes.*global merge check is not checked/i);
-    assert.doesNotMatch(JSON.stringify(card.loop), /Autopilot merges|review and merge/);
+    assert.doesNotMatch(JSON.stringify(card.loop), /Autopilot merges it/);
     assert.match(run("board", "T1", "--view", "task"), /project check passes/i);
     assert.deepEqual(snapshot(root), before);
   });

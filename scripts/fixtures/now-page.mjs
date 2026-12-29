@@ -44,6 +44,9 @@ export async function open(t, { origin, now }, { hash = "", width = 1440, height
   if (seen) await context.addInitScript(at => origin !== "null" && localStorage.setItem("board-seen", at), new Date(now - seen * 3_600_000).toISOString());
   await context.addInitScript(countRowRenders);
   await context.addInitScript(() => {
+    const real = window.performance, neverStepsBack = { now: () => real.now() };
+    let shown = real;
+    Object.defineProperty(window, "performance", { get: () => shown, set: () => { shown = neverStepsBack; } });
     let every = window.setInterval;
     const ticks = [], kept = (run, ms, ...rest) => { if (ms === 60_000) ticks.push(run); return every(run, ms, ...rest); };
     Object.defineProperty(window, "setInterval", { get: () => kept, set: next => { every = next; } });
@@ -88,3 +91,4 @@ export async function minutesLater(page, at, minutes) {
 export const hashOf = page => page.evaluate(() => location.hash);
 export const nextFrame = page => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
 export const repainted = (page, from) => page.evaluate(n => [...new Set(window.boardCommits.slice(n).flatMap(commit => commit.rendered))], from);
+export const doubleClickTime = page => page.evaluate(() => { const from = performance.now(); return new Promise(done => { const look = () => performance.now() - from > 500 ? done() : setTimeout(look, 20); look(); }); });

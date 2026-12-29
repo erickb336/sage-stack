@@ -12,9 +12,11 @@ export function mediaHook(query) {
 }
 const localName = chief => chief.named || !chief.startedAt ? chief : { ...chief, name: chief.name.replace(/\d{4}-\d\d-\d\d \d\d:\d\d UTC/, when(chief.startedAt)) };
 
-let now = new Date().toISOString();
+let now = new Date().toISOString(), still = false;
 const clocks = new Set(), listen = fn => { clocks.add(fn); return () => clocks.delete(fn); };
-setInterval(() => { now = new Date().toISOString(); for (const fn of clocks) fn(); }, TICK_MS);
+const tick = () => { if (still) return; now = new Date().toISOString(); for (const fn of clocks) fn(); };
+const holdClock = lost => { if (still !== lost) { still = lost; tick(); } };
+setInterval(tick, TICK_MS);
 export const useNow = () => useSyncExternalStore(listen, () => now);
 export const useHour = () => useSyncExternalStore(listen, () => new Date(now).setMinutes(0, 0, 0));
 export const Timed = ({ children }) => children(useNow());
@@ -76,6 +78,7 @@ export function useModel(url) {
     const show = (next, nextId = id) => {
       const model = shown = reuseUnchanged(shown, shownOf(next));
       held = next; id = nextId;
+      holdClock(false);
       startTransition(() => setState(previous => ({ ...previous, model, link: "live", lostAt: null })));
     };
     const open = () => {
@@ -107,6 +110,7 @@ export function useModel(url) {
         setState(previous => ({ ...previous, notice: typeof text === "string" ? text : null }));
       });
       source.addEventListener("error", () => {
+        holdClock(true);
         setState(previous => ({ ...previous, link: "lost", lostAt: previous.lostAt ?? new Date().toISOString() }));
         if (source.readyState === EventSource.CLOSED && !closed) timer = setTimeout(open, RETRY_MS);
       });

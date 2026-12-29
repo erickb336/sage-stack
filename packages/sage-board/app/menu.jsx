@@ -7,7 +7,7 @@ import { Icon } from "./icons.jsx";
 import { Jump } from "./jump.jsx";
 import { KeyList } from "./keys.jsx";
 import { closePanel, openPanel, usePanel } from "./panel.js";
-import { controlsShown } from "./task.jsx";
+import { Marked } from "./projects.jsx";
 import { atLeast, clock, plural } from "./time.js";
 import { unseen } from "../../sage-core/board-page.mjs";
 import { WHAT_IS_THIS } from "../../sage-core/state-words.mjs";
@@ -28,14 +28,14 @@ function Menu({ all, theme, flip }) {
 
 function Projects({ all, page, path, view }) {
   const [find, setFind] = useState(""), words = find.trim().toLowerCase(), paired = useAccess() === "paired";
-  const questions = new Map(page.projects.map(item => [item.key, item.questions])), asks = project => project.archived ? project.needs : questions.get(project.key), found = all.projects.filter(project => project.name.toLowerCase().includes(words));
+  const own = new Map(page.projects.map(item => [item.key, item])), asks = project => project.archived ? project.needs : own.get(project.key).questions, found = all.projects.filter(project => project.name.toLowerCase().includes(words));
   const row = project => (
     <li key={project.key}>
-      <a className="mi" href={listLink(path, project.key, view)} onClick={closePanel} data-project={project.key}><span>{controlsShown(project.name)}<small className={asks(project) ? "am" : undefined}>{asks(project) ? plural(asks(project), "question") : unseen([project]) ? "" : plural(project.open, "open task")}</small></span></a>
+      <a className="mi" href={listLink(path, project.key, view)} onClick={closePanel} data-project={project.key}><span><Marked {...own.get(project.key) ?? { name: project.name }} /><small className={asks(project) ? "am" : undefined}>{asks(project) ? plural(asks(project), "question") : unseen([project]) ? "" : plural(project.open, "open task")}</small></span></a>
       {project.archived ? <RestoreButton project={project} /> : <button type="button" className="lnk" aria-label={`Archive ${project.name}`} onClick={() => askArchive(project.key)}>Archive</button>}
     </li>
   );
-  const live = found.filter(project => !project.archived), archived = found.filter(project => project.archived);
+  const live = [...own.keys()].flatMap(key => found.filter(project => project.key === key)), archived = found.filter(project => project.archived);
   return <>
     <input type="search" value={find} onChange={event => setFind(event.target.value)} placeholder="Find a project" aria-label="Find a project" />
     <ul className="mlist">{!words && <li><a className="mi" href={listLink(path, null, view)} onClick={closePanel}>All projects</a></li>}{live.map(row)}</ul>

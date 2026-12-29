@@ -46,7 +46,7 @@ test("T1061: the stream lists every task with its priority, kind, chief tag and 
   assert.deepEqual(row("T40").conflicts.map(other => other.id), ["T3"]);
   assert.deepEqual(row("T2").conflicts, [], "a task with no files record has no flag");
   assert.equal(row("T1").ended, true);
-  assert.equal(row("T10").needsYou, true);
+  assert.equal(row("T10").row, "needs");
   assert.equal(row("T4").waits, "after Sample chief records");
   assert.deepEqual([row("T3").parts, row("T1").parts], [[["Review", "Checks", "done"], ["Review", "Code review", "done"], ["Review", "QA", "now"]], undefined], "the parts of its steps, for an open task only");
   assert.equal(row("T3").milestone.title, "Milestone 1: Board redesign");

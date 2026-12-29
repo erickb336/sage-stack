@@ -237,7 +237,7 @@ test("the board model: a running run holds its chief live, also a run that the b
   ]);
   const card = (id) => model.tasks.find((one) => one.id === id);
   assert.deepEqual(["T1", "T2", "T3"].map((id) => card(id).agents.map((agent) => agent.stale)), [[true], [], [false]], "the board's own clock marks R1 stale");
-  assert.ok(card("T1").reasons.some((reason) => reason.kind === "chief-unknown"), "the card asks the owner to check C1, which no pick-up takes without the owner");
+  assert.deepEqual(["T1", "T3"].map((id) => card(id).act.case), ["stuck", "works"], "the silent agent of C1, which no pick-up takes without the owner, is a problem for the owner");
 });
 
 test("the board model: a live file more than 5 minutes in the future is not trusted: all its values are unknown, as with no live file", (t) => {
@@ -753,9 +753,9 @@ test("T1173: the board model marks a running run of a stopped session lost, and 
   assert.deepEqual([shown.flag.text, shown.look], ["Stopped without a report", true], "the Agents page shows the same flag, and counts it");
   const ended = new Date(now - 10 * MINUTE), hhmm = `${String(ended.getHours()).padStart(2, "0")}:${String(ended.getMinutes()).padStart(2, "0")}`;
   const [headline, ...rest] = renderBoardText(model).split("\n");
-  assert.equal(headline, "Problem: project: task T1 stopped.", "T1396: the first line is the one answer, about the stopped chief's agent only");
-  const chiefLines = rest.filter((line) => /chief/i.test(line));
-  assert.deepEqual(chiefLines, [`- A Claude chief stopped at ${hhmm} with 1 open task. A free session may take it, unless it waits for your word. To move it now, tell any chat to take it.`], "the chat digest has one Needs you line for the stopped chief, and none for the live one (T1217)");
+  assert.match(headline, new RegExp(`^Problem: The chief of project stopped at ${hhmm}( UTC([+-]\\d\\d:\\d\\d)?)?\\.$`), "T1396: the first line is the one answer, about the stopped chief's agent only");
+  const chiefLines = rest.filter((line) => /chief stopped at/i.test(line));
+  assert.deepEqual(chiefLines, [`- A Claude chief stopped at ${hhmm} with 1 started task. A free session may take it, unless it waits for your word. To move it now, tell any chat to take it.`], "the chat digest has one Needs you line for the stopped chief, and none for the live one (T1217)");
 });
 
 function modeOnWith(t, others) {

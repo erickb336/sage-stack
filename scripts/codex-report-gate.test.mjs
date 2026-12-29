@@ -141,11 +141,11 @@ test("T483: the chief's review child keeps its report with the head that the gat
   assert.deepEqual(end(second), { systemMessage: `sage: ${twice}'s report is not kept: this agent is not the child that started for ${twice}.` });
   assert.deepEqual(end(first), {}, "the bound child's report is kept");
   assert.match(end(first, clean.replace("npm test passed", "a second stop")).systemMessage ?? "", /^sage: R\d+'s report is not kept: (?!this agent)/, "a second report of the bound child is refused, and said");
-  for (const [why, name, message, start = true] of [["no start", "sage_code_reviewer_t12_<R>", clean, false], ["no run in the task name", "sage_code_reviewer_t1", clean],
+  for (const [why, name, message] of [["no run in the task name", "sage_code_reviewer_t1", clean],
     ["another role in the task name", "sage_implementer_t12_<R>", clean], ["another task in the task name", "sage_code_reviewer_t2_<R>", clean],
     ["a first stop without the full report", "sage_code_reviewer_t12_<R>", "STATUS done\nRESULT CLEAN"]]) {
     const id = run(), file = child(`/root/${name.replace("<R>", id.toLowerCase())}`);
-    if (start) begin(file);
+    begin(file);
     gate(stop({ agent_transcript_path: file, cwd: project, last_assistant_message: message }));
     ok("run", "done", id, "--status", "done", "--tokens", "1");
     assert.match(verdict(id).stderr, new RegExp(`^sage: ${id} has no kept report`), why);
@@ -234,7 +234,7 @@ test("T585: an arena keeps the reports of its candidates and its judge, and a ca
   const late = candidate(), after = spawned("implementer", late);
   ok("run", "done", late, "--status", "blocked");
   start(after);
-  assert.deepEqual(finish(after, report(late)), { systemMessage: `sage: ${late}'s report is not kept: no child started for ${late} while it ran.` });
+  assert.deepEqual(gate(stop({ agent_id: undefined, agent_transcript_path: after, cwd: project, last_assistant_message: report(late) })), { systemMessage: `sage: ${late}'s report is not kept: sage has no complete start of this agent, and ${late} is not running as implementer on T1.` });
   const ended = candidate(), stopped = spawned("implementer", ended);
   start(stopped);
   ok("run", "done", ended, "--status", "done");
@@ -607,7 +607,7 @@ for (const role of ["investigate", "evidence-review", "pe", "designer"]) {
       if (issue !== "no start") begin(file);
       if (issue === "ended after start") ok("run", "done", id, "--status", "blocked");
       end(file, FULL);
-      assert.equal(existsSync(saved(id)), issue === "ended after start", issue);
+      assert.equal(existsSync(saved(id)), ["no start", "ended after start"].includes(issue), issue);
     }
     const id = run(), first = child(id), conflicting = child(id);
     begin(first); begin(conflicting);

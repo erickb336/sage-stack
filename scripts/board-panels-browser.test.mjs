@@ -117,13 +117,13 @@ test("F-T1645-49, F-T1645-53: on Needs you from the bar, with no question in the
   pagesOf("T9", { "notes.md": "# Sample notes\n" });
   design("v1", "A list of sample rows.");
   for (const [width, height] of [[1440, 900], [390, 844]]) {
-    const page = await open(t, f, { width, height }), link = page.getByRole("link", { name: "The task: Offline maps" });
+    const page = await open(t, f, { width, height }), link = page.getByRole("link", { name: "The task: Shared lists" });
     await onNeeds(page);
     for (const back of ["Escape", "u", "Back"]) {
       await link.focus();
       await page.keyboard.press("Enter");
-      await shows(page, "Offline maps");
-      assert.equal(await hashOf(page), `#needs?open=${q(key("T14"))}`);
+      await shows(page, "Shared lists");
+      assert.equal(await hashOf(page), `#needs?open=${q(key("T5"))}`);
       if (back === "Back") await page.goBack(); else await page.keyboard.press(back);
       await closed(page);
       assert.deepEqual([await hashOf(page), await link.evaluate(one => one === document.activeElement)], ["#needs", true], `${width} px, ${back}`);
@@ -324,12 +324,11 @@ test("T1631 findings 8, 9, 10: a refused merge says so in plain words, with what
   await panel(page).locator(".folds").waitFor();
   await page.evaluate(id => {
     const { tasks, agents } = window.boardModel, task = tasks.find(one => one.key === id), book = agents.find(one => one.runs.some(run => run.task.key === id)), [run] = book.runs.filter(one => one.task.key === id);
-    const problem = { kind: "merge-refused", chief: null, live: true, said: null };
-    window.boardSend({ upsert: { tasks: [{ ...task, refused: true, says: "The merge check refused it", merge: "The merge check refuses **PR 12**:\\n- F-1 is open (Git exit 128)", problem }], agents: [{ ...book, runs: book.runs.map(one => one === run ? { ...one, look: true, flag: { level: "amber", text: "no news" }, why: "no news since 25 Dec, so ask the chief to check it" } : one) }] }, counts: { tasks: tasks.length, agents: agents.length } });
+    window.boardSend({ upsert: { tasks: [{ ...task, act: { case: "refused", who: "chief" }, repairs: [{ kind: "merge-refused" }], says: "the merge check refused it, so the chief repairs it", merge: "The merge check refuses **PR 12**:\\n- F-1 is open (Git exit 128)" }], agents: [{ ...book, runs: book.runs.map(one => one === run ? { ...one, look: true, flag: { level: "amber", text: "no news" }, why: "no news since 25 Dec, so ask the chief to check it" } : one) }] }, counts: { tasks: tasks.length, agents: agents.length } });
   }, key("T9"));
   await panel(page).getByText("What the merge check said").waitFor();
   const first = (await panel(page).innerText()).split("What it is for")[0];
-  assert.match(first, /The merge check refused it\./);
+  assert.match(first, /The merge check refused it, so the chief repairs it\./);
   assert.match(first, /No news since 25 Dec, so ask the chief to check it/);
   assert.doesNotMatch(first, /Checks passed|exit 128|\\n|\*\*|in progress/);
   await panel(page).getByText("What the merge check said").click();

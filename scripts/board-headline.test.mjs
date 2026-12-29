@@ -32,7 +32,6 @@ const rungOf = label => Object.entries(HEADLINE_LABELS).find(([, words]) => labe
 const headline = model => { const { label, say } = headlineOf(model, clock); return { rung: rungOf(label), label, say }; };
 const page = (model, project = null, now = Date.parse(model.at)) => nowOf(boardFacts({ answered: [], ...model }, { now, clock }), project);
 const problem = model => page(model).problems[0];
-const kindOf = (model, id) => page(model).rows.find(row => row.task.key.endsWith(`/${id}`))?.kind ?? null;
 const hasProblem = model => page(model).projects[0].problem;
 function calm(edit = () => {}) {
   const tables = appTables(NOW);
@@ -43,7 +42,6 @@ function calm(edit = () => {}) {
   return tables;
 }
 const quiet = () => calm(tables => { tables.runs = tables.runs.map(run => ({ ...run, status: "done", ended: at(0.2) })); });
-const chief = session => ({ key: `${LOGBOOK}/C1`, id: "C1", provider: "claude", session, reason: session === "stopped" ? "ended" : null, tasks: 1, heartbeat: at(1), endedAt: session === "stopped" ? at(0.5) : null });
 const stoppedRun = () => calm(tables => { tables.runs = tables.runs.map(run => run.id === "R1" ? { ...run, status: "failed", chief: "C1" } : run); });
 
 test("T1374 start, T1631: with no project, or with each project archived, the board says how to start, and the phrase to copy turns sage mode on", () => {
@@ -71,39 +69,12 @@ test("T1374 all is well: with one project the headline names it, its agents and 
   assert.equal(headline(shown([book(calm()), book(calm(), "sample-shop-def456")])).say, "Nothing needs you. 2 agents work on 2 tasks in 2 projects.");
 });
 
-test("T1374 C6, F-T1374-19: an agent that stops while its chief is quiet, stopped or unknown is a problem; its request to copy has no mode or autopilot phrase", () => {
-  for (const [session, who] of [["quiet", "nobody has started it again"], ["stopped", "nobody has started it again"], [null, "the board cannot tell if anyone starts it again"]]) {
-    const model = shown([book(stoppedRun())], { chiefs: [chief(session)] }), { more, copy } = problem(model), [row] = page(model).rows;
-    assert.deepEqual([headline(model).rung, headline(model).say], ["problem", "sample app: Sample chief records stopped."]);
-    assert.equal(more, `Its agent failed at clock ${at(1)}, and ${who}.`);
-    assert.match(copy, /^In sample app, the agent run R1 \(designer\) of task T2 "Sample chief records" stopped\./);
-    for (const phrase of [...Object.keys(PHRASES), "sage mode", "autopilot"]) assert.ok(!copy.toLowerCase().includes(phrase), `the request names no phrase: ${phrase}`);
-    assert.deepEqual([row.task.name, row.kind, row.text, hasProblem(model)], ["Sample chief records", "problem", `stopped clock ${at(1)}`, true], "the problem is the first row, with the time that the agent stopped");
-  }
-});
-
-test("F-T1374-62: a repair whose chief is not live is a problem, like a stopped agent; a repair whose chief is live stays the chief's", () => {
-  const repairIn = (session, holder = "C1") => {
-    const model = shown([book(quiet())], { chiefs: [chief(session)] }), task = model.tasks.find(item => item.id === "T3");
-    const held = { ...task, chief: holder && { id: holder, provider: "Claude", stopped: session === "stopped", waits: false }, repairs: [{ kind: "qa-fail", text: "QA failed." }] };
-    return { ...model, tasks: model.tasks.map(item => item === task ? held : item) };
-  };
-  for (const kept of [repairIn("live"), repairIn("live", null)]) assert.deepEqual([headline(kept).rung, kindOf(kept, "T3"), hasProblem(kept)], ["quiet", "still", false]);
-  assert.equal(headline(repairIn("stopped", null)).rung, "problem", "with no holder, the chiefs of its logbook decide, as for a stopped agent");
-  for (const [session, who] of [["stopped", "nobody repairs it now"], ["quiet", "nobody repairs it now"], [null, "the board cannot tell if anyone repairs it"]]) {
-    const model = repairIn(session), { more, copy } = problem(model);
-    assert.deepEqual([headline(model).rung, headline(model).say], ["problem", "sample app: Sample shared limits waits for a repair."]);
-    assert.equal(more, `Its last test failed, and ${who}.`);
-    assert.equal(copy, `In sample app, task T3 "Sample shared limits" waits for a repair, and ${session === null ? "the board cannot tell if its chief is live" : "its chief is not live"}. Look at the task, then repair it, or tell me why it cannot go on.`, "F-T1395-5: the request claims no more than the board knows");
-    assert.deepEqual([kindOf(model, "T3"), page(model).rows[0].text, hasProblem(model)], ["problem", "waits for a repair", true]);
-  }
-});
-
 const REPAIRS = {
   "qa-fail": { state: "reviewing", ledger: ["checks-pass", "qa-fail"], words: "Its last test failed" },
   "checks-fail": { state: "reviewing", ledger: ["checks-fail"], words: "Its automatic checks failed" },
   "merge-refused": { state: "verified", ledger: ["checks-pass", "review-clean", "qa-pass"], words: "The merge check refused it", landing: () => ({ ok: false, reason: "T1 refused." }) },
 };
+const lived = session => ({ C1: { at: Date.parse(session === "live" ? at(0.05) : at(1)), checkout: null, sageMode: true, autopilot: true, ended: session === "stopped" ? "other" : null, endedAt: session === "stopped" ? Date.parse(at(0.5)) : null } });
 function repairBoard(kind, session, shared = true, { gates = [], ...task } = {}) {
   const { state, ledger, landing } = REPAIRS[kind], head = "7".repeat(40), key = shared ? "shared/sample-app-abc123" : LOGBOOK;
   const tables = { ...Object.fromEntries(Object.keys(TABLES).map(name => [name, []])),
@@ -111,31 +82,21 @@ function repairBoard(kind, session, shared = true, { gates = [], ...task } = {})
     runs: [{ id: "R1", task: "T1", role: "qa", round: "0", status: "done", started: at(2), ended: at(1.5), chief: "C1" }],
     ledger: ledger.map(verdict => ({ task: "T1", pr: "30", sha: head, kind: verdict, cycle: "1", run: verdict === "qa-fail" ? "R1" : "", at: at(1) })), gates };
   const records = [{ id: "O1", task: "T1", kind: "pr", source: "sample recorder", basis: "observed", observedAt: NOW, recordedAt: NOW, data: { number: 30, head, state: "open" } }];
-  const project = { ...book(tables), observations: { version: 1, records }, ...shared && { key, source: "shared", shared: true, chiefs: [{ id: "C1", provider: "claude" }] } };
+  const project = { ...book(tables), observations: { version: 1, records }, ...shared && { key, source: "shared", shared: true, chiefs: [{ id: "C1", provider: "claude" }], chiefLive: lived(session) } };
   const raw = buildBoardModel([{ ...source([project]), ...shared && { id: "shared", label: "shared", shared: true } }], { now: NOW, landing });
-  raw.projects[0].chiefs = [{ ...chief(session), key: `${key}/C1` }];
   const model = boardOverview(raw);
   return { problems: raw.tasks[0].problems.map(item => item.kind), ...headline(model), model, marked: hasProblem(model) };
 }
 
-test("F-T1374-76/77: a failed check, QA or merge asks for a new start when no live chief holds the task", () => {
-  for (const [kind, { words }] of Object.entries(REPAIRS)) for (const shared of [true, false]) {
-    const stopped = repairBoard(kind, "stopped", shared), live = repairBoard(kind, "live", shared);
-    assert.ok(stopped.problems.includes(kind));
-    assert.deepEqual([stopped.rung, stopped.marked, live.rung, live.marked], ["problem", true, "quiet", false], kind);
-    assert.equal(problem(stopped.model).more, `${words}, and nobody repairs it now.`);
-  }
-});
-
 test("F-T1374-81: a held task or a task in replan, with a real repair on its head, is never a repair in the headline: the owner or its chief decides first", () => {
-  const hold = answer => ({ id: "G1", task: "T1", question: "T1 is held after 3 rounds. What now?", options: "merge as it is|one more round|keep held", recommendation: "keep held", default: "", answer, at: at(0.5) });
+  const hold = answer => ({ id: "G1", task: "T1", question: "T1 is held after 3 rounds. What now?", options: "merge as it is|one more round|keep held", recommendation: "keep held", default: "", answer, at: at(0.5), kind: "hold" });
   const kept = { state: "held", round: "3", hold: "round", gates: [hold("keep held")] }, asked = { ...kept, gates: [hold("")] }, replan = { state: "replan", round: "3", keys: "F1" };
   for (const kind of ["qa-fail", "checks-fail"]) for (const session of ["stopped", "live"]) for (const shared of [true, false]) {
     const why = `${kind}, chief ${session}, ${shared ? "shared" : "one provider"}`;
     for (const [name, task] of [["kept held by the owner", kept], ["in replan", replan]]) {
-      const board = repairBoard(kind, session, shared, task);
+      const board = repairBoard(kind, session, shared, task), gone = task === replan && shared && session === "stopped";
       assert.ok(board.problems.includes(kind), `the card still shows ${kind}: ${board.problems}`);
-      assert.deepEqual([board.rung, board.say, board.marked], ["quiet", "Nothing moves and nothing needs you.", false], `${name}, ${why}`);
+      assert.deepEqual([board.rung, board.marked], gone ? ["problem", true] : ["quiet", false], `${name}, ${why}: a stopped chief is the problem, never the repair`);
     }
     const open = repairBoard(kind, session, shared, asked);
     assert.deepEqual([open.rung, open.say, open.marked], ["question", "sample app asks: T1 is held after 3 rounds. What now?", false], `held before the owner answers, ${why}: the gate is the one item`);
@@ -143,7 +104,6 @@ test("F-T1374-81: a held task or a task in replan, with a real repair on its hea
 });
 
 const TASK_STATES = Object.keys(NEXT);
-const CHIEF_MAY_NOT_ACT = ["held", "replan", "merged", "concluded", "abandoned"];
 const MATRIX_FOLDER = "sample-app-abc123", MATRIX_HEAD = "7".repeat(40);
 const matrixRun = (id, task, role, status, chief = "C1") => ({ id, task, role, round: "0", status, started: at(2), ended: status === "running" ? "" : at(1), chief });
 const ITEMS = {
@@ -209,16 +169,17 @@ const SHOWN = {
   "failed run": (state, copy) => copy === "own" && !ENDED_STATES.includes(state), "stopped run": (state, copy) => copy === "own", "flagged run": (state, copy) => copy === "own",
 };
 
-test("F-T1374-84, F-T1374-88, owner G438, G439: every task state, kind of item, chief session and copy (its own task, or the old copy of a moved task), each written to disk and read by the board's reader: the card shows the item where the board's rules say, and the item is a problem of Now only when the chief may act on its task", () => {
+test("F-T1374-84, F-T1374-88, owner G438, G439: every task state, kind of item, chief session and copy (its own task, or the old copy of a moved task), each written to disk and read by the board's reader: the card shows the item where the board's rules say, and a stopped chief is one problem with its started tasks", () => {
   const failures = [];
   let cases = 0;
   for (const copy of ["own", "moved"]) for (const state of TASK_STATES) for (const session of ["live", "ended"]) for (const kind of Object.keys(ITEMS).filter(name => name !== "none")) {
     cases++;
-    const board = matrixBoard(state, kind, session, copy), acts = copy === "own" && !CHIEF_MAY_NOT_ACT.includes(state), counted = SHOWN[kind](state, copy) && acts;
-    const amber = kind === "flagged run" && session === "live", works = kind === "stopped run" || amber && counted;
-    const asked = board.model.needs.some(need => needRow(need).rung === "question"), bad = counted && session === "ended" && !amber;
-    const want = { rung: asked ? "question" : bad ? "problem" : works ? "moving" : "quiet", problems: bad ? 1 : 0, marked: bad, shows: SHOWN[kind](state, copy), acts, oldAsks: 0 };
-    const got = { rung: board.rung, problems: page(board.model).problems.length, marked: board.marked, shows: board.shows, acts: board.card.chiefMayAct, oldAsks: copy === "moved" ? board.model.needs.length : 0 };
+    const board = matrixBoard(state, kind, session, copy), own = copy === "own" && !ENDED_STATES.includes(state), ready = SHOWN["merge-refused"](state), asks = own && state === "awaiting-you";
+    const works = kind === "flagged run" && session === "live" && own && !ready, other = kind === "stopped run", T2 = session === "ended" && !(other && copy === "own");
+    const moved = copy === "moved" && session === "ended", stands = moved || own && !asks && state !== "framed" && session === "ended" && !(ready && kind !== "merge-refused"), merge = own && ready && kind !== "merge-refused";
+    const want = { asked: asks || merge, problems: T2 || stands ? 1 : 0, tasks: Number(T2) + Number(stands), moves: works || kind === "flagged run" && session === "live" && own, shows: SHOWN[kind](state, copy), oldAsks: 0 };
+    const now = page(board.model), got = { asked: board.model.needs.some(need => needRow(need).rung === "question"), problems: now.problems.length, tasks: now.problems.flatMap(item => item.tasks).length,
+      moves: now.rows.some(row => row.task.key === board.card.key && row.count === "moves"), shows: board.shows, oldAsks: copy === "moved" ? board.model.needs.length : 0 };
     if (JSON.stringify(got) !== JSON.stringify(want)) failures.push(`${copy} x ${state} x ${kind} x ${session}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
   }
   assert.equal(cases, TASK_STATES.length * 6 * 2 * 2);
@@ -238,7 +199,7 @@ test("T1393, F-T1393-2, F-T1393-4, F-T1393-6, F-T1393-7: the read-only old copy 
     const asks = liveState === "awaiting-you" ? 1 : 0, { model, raw, rung } = matrixBoard(state, cycle, session, "moved", liveState), chat = renderBoardText(raw);
     const old = raw.tasks.find(task => task.key === OLD), loop = [old.loop.now.text, old.loop.next, ...old.loop.steps.map(step => step.detail)].join(" ");
     const got = { needs: model.needs.map(need => need.task?.key), rows: raw.needsOwner.map(task => task.key), counts: [raw.counts.needsOwner, raw.projects[0].needsOwner, model.projects[0].needs], project: page(model).projects[0].questions,
-      oldRow: model.tasks.find(task => task.key === OLD).needsYou, asked: rung === "question", merge: /merge check is not checked/.test(chat), design: chat.match(/design waits for your answer/g)?.length ?? 0,
+      oldRow: model.tasks.find(task => task.key === OLD).row === "needs", asked: rung === "question", merge: /merge check is not checked/.test(chat), design: chat.match(/design waits for your answer/g)?.length ?? 0,
       oldReasons: old.reasons.length, oldWord: taskWord(old).word, oldNeedStep: old.loop.now.needs || old.loop.steps.some(step => step.status === "need"), oldAsksInLoop: /your answer|waits for you|question above/i.test(loop),
       liveWord: taskWord(raw.tasks.find(task => task.key === LIVE)).word, oldTexts: Object.entries(ownerTextsAsTheAppReadsThem(model, raw, OLD)).filter(([, text]) => !toldMoved(text)) };
     const want = { needs: asks ? [LIVE] : [], rows: asks ? [LIVE] : [], counts: [asks, asks, asks], project: asks, oldRow: false, asked: !!asks, merge: false, design: asks,
@@ -259,7 +220,7 @@ test("T1393, R1077: an open question on a task of a live logbook asks the owner 
 
 test("T1393, F-T1393-6, F-T1393-7: the moved text is only for a moved copy: a live task in awaiting-you keeps its phrase, unanswered or answered, and an ended old task that never moved keeps its phrase", () => {
   const gates = answer => [{ id: "G1", task: "T1", question: "Ship the sample change?", options: "ship|wait", recommendation: "ship", default: "", answer, at: at(1) }];
-  for (const [answer, says] of [["", "in design"], ["ship", "you answered; the chief moves it on"]]) {
+  for (const [answer, says] of [["", "waits for your answer"], ["ship", "you answered; the chief moves it on"]]) {
     const { model, raw, card } = matrixBoard("awaiting-you", { gates: gates(answer) }, "live");
     assert.deepEqual(ownerTextsAsTheAppReadsThem(model, raw, card.key), { row: says, panel: says }, answer ? "answered" : "not answered");
   }
@@ -292,60 +253,20 @@ test("T1374 C2: no current read is never all is well: a stale read, an old read 
 test("T1374 C3: each kind of need that the board model makes has one row, with its rung", () => {
   const code = readFileSync(new URL("../packages/sage-core/board-model.mjs", import.meta.url), "utf8");
   const made = new Set([...code.matchAll(/\bkind: "([a-z-]+)"/g), ...code.matchAll(/\bitem\("([a-z-]+)"/g)].map(match => match[1]).filter(Boolean));
-  for (const kind of ["merge-refused", "merge-check", "checks-fail", "qa-fail"]) made.add(kind);
-  assert.ok(made.size >= 19, `the scan finds the model's kinds: ${[...made]}`);
+  for (const kind of ["merge-refused", "checks-fail", "qa-fail"]) made.delete(kind);
+  assert.ok(made.size >= 13, `the scan finds the model's kinds: ${[...made]}`);
   for (const kind of made) {
     assert.ok(NEEDS[kind], `the need kind ${kind} has a row`);
-    assert.ok(["question", "problem", "chief"].includes(NEEDS[kind].rung), kind);
+    assert.ok(["question", "problem"].includes(NEEDS[kind].rung), kind);
   }
-  assert.deepEqual(["chief-unknown", "lost", "stuck"].map(kind => NEEDS[kind].rung), ["problem", "problem", "problem"]);
-  assert.deepEqual(["gate", "design", "merge", "merge-check", "review-wait"].map(kind => NEEDS[kind].rung), ["question", "question", "question", "question", "question"]);
+  assert.deepEqual(["lost", "stuck"].map(kind => NEEDS[kind].rung), ["problem", "problem"]);
+  assert.deepEqual(["gate", "design", "merge"].map(kind => NEEDS[kind].rung), ["question", "question", "question"]);
 });
 
-const later = (edit = () => {}) => {
-  const tables = appTables(NOW);
-  tables.gates = tables.gates.filter(gate => !["G4", "G5"].includes(gate.id));
-  tables.tasks = tables.tasks.map(task => ["T10", "T30"].includes(task.id) ? { ...task, state: "building" } : task);
-  tables.runs = tables.runs.map(run => ({ ...run, chief: "C1" }));
-  edit(tables);
-  return tables;
-};
-const readAt = (tables, now) => buildBoardModel([source([book(tables)])], { now });
 function seen(raw, chiefs = []) {
   if (chiefs.length) raw.projects[0].chiefs = chiefs;
   return boardOverview(raw);
 }
-
-test("F-T1374-1: a running agent with an amber 'Look at it' flag is not a stopped agent; a red 'Stopped without a report' one is", () => {
-  for (const session of [null, "live"]) {
-    const model = seen(readAt(later(), "2026-11-14T13:00:00.000Z"), [chief(session)]);
-    assert.deepEqual(model.agents.flatMap(item => item.runs).filter(run => run.look).map(run => [run.status, run.flag.level]), [["running", "amber"]], "the sample has one running run with an amber flag");
-    assert.deepEqual([headline(model).rung, hasProblem(model)], ["moving", false], String(session));
-  }
-  const lost = seen(redFlag(readAt(later(), "2026-11-14T13:00:00.000Z"), ["R2"]), [chief("stopped")]);
-  assert.deepEqual([headline(lost).rung, headline(lost).say], ["problem", "sample app: Sample shared limits stopped."]);
-  assert.equal(problem(lost).more, "Its agent ended with no report, and nobody has started it again.");
-});
-
-const SHARED = "shared/sample-app-abc123";
-
-function handoff(owner, sessions) {
-  const tables = stoppedRun();
-  tables.tasks.find(task => task.id === "T2").chief = owner;
-  const project = { ...book(tables), key: SHARED, source: "shared", shared: true, chiefs: [{ id: "C1", provider: "claude" }, { id: "C2", provider: "codex" }] };
-  const raw = buildBoardModel([{ ...source([project]), id: "shared", label: "shared", shared: true }], { now: NOW });
-  return seen(raw, sessions.map(([id, session]) => ({ key: `${SHARED}/${id}`, id, provider: "claude", session, reason: session === "stopped" ? "ended" : null, tasks: 1, heartbeat: at(1), endedAt: at(0.5) })));
-}
-
-test("F-T1374-13: after a move to another chief, the chief that holds the task now decides if a live chief starts a stopped agent again", () => {
-  const taken = handoff("C2", [["C1", "stopped"], ["C2", "live"]]);
-  assert.equal(taken.tasks.find(task => task.id === "T2").chief.id, "C2", "C2 holds T2; the failed run R1 is C1's");
-  assert.deepEqual([headline(taken).rung, hasProblem(taken), kindOf(taken, "T2")], ["moving", false, "still"]);
-  const gone = handoff("C2", [["C1", "live"], ["C2", "stopped"]]);
-  assert.equal(headline(gone).rung, "problem", "C1 is live, but C2 holds the task and C2 stopped");
-  assert.match(problem(gone).more, /nobody has started it again\.$/);
-  assert.equal(headline(handoff("", [["C1", "stopped"], ["C2", "live"]])).rung, "moving", "a task that no chief holds goes on with any live chief of its logbook");
-});
 
 test("F-T1374-12: a diagnostic of an archived project never makes a problem; the board's own read problem still does", () => {
   const damaged = book(calm(), "sample-old-aaa111", ["gates: line 3 has 2 cells, not 9"]), model = shown([book(calm()), { ...damaged, archived: true }]);
@@ -389,32 +310,7 @@ test("F-T1374-18: a question with no text gives a fixed sentence that names the 
   }
 });
 
-const redFlag = (raw, ids) => ({ ...raw, tasks: raw.tasks.map(task => ({ ...task, runs: task.runs.map(run => ids.includes(run.id) ? { ...run, flag: { level: "red", text: "Stopped without a report" } } : run) })) });
-
-test("F-T1374-24, F-T1374-34: a running agent with the red flag 'Stopped without a report' is never an agent that works", () => {
-  const read = session => seen(redFlag(readAt(later(), "2026-11-14T13:00:00.000Z"), ["R2"]), [chief(session)]), only = read("live");
-  assert.deepEqual(only.agents.flatMap(item => item.runs).filter(run => run.status === "running").map(run => run.id), ["R2"], "R2 is the only running run");
-  assert.deepEqual([headline(only).say, kindOf(only, "T3"), page(only).moving], ["Nothing moves and nothing needs you.", "still", 0]);
-  assert.deepEqual([headline(read("stopped")).rung, kindOf(read("stopped"), "T3")], ["problem", "problem"]);
-  const helped = seen(redFlag(readAt(later(edit => edit.runs.push(running("R60", "T3"))), "2026-11-14T13:00:00.000Z"), ["R2"]), [chief("stopped")]);
-  assert.deepEqual([kindOf(helped, "T3"), page(helped).moving], ["problem", 1], "F-T1631-63: a task with a problem still moves while another agent works on it");
-});
-
 const running = (id, task) => ({ id, task, role: "implementer", round: "0", candidate: "", branch: "", status: "running", tokens: "", report: "", started: "2026-11-14T12:50:00.000Z", ended: "", chief: "C1" });
-
-test("F-T1374-31: the sentence and the count of Now count only the tasks that have a working agent, so one agent never works on several tasks", () => {
-  const read = ids => seen(redFlag(readAt(later(edit => edit.runs.push(running("R60", "T2"), running("R61", "T4"))), "2026-11-14T13:00:00.000Z"), ids), [chief("live")]), model = read([]), one = read(["R2", "R61"]);
-  assert.deepEqual([headline(model).say, page(model).moving], ["sample app: 3 agents work on Sample chief records and 2 more tasks. Nothing needs you.", 3]);
-  assert.deepEqual([headline(one).say, page(one).moving], ["sample app: 1 agent works on Sample chief records. Nothing needs you.", 1]);
-});
-
-test("F-T1374-19: when a shared logbook's chiefs file cannot be read, the board says that it cannot tell if a chief starts a failed agent again", () => {
-  const tables = calm(edit => { edit.tasks = edit.tasks.map(task => task.id === "T2" ? { ...task, chief: "C1" } : task); edit.runs = edit.runs.map(run => run.id === "R1" ? { ...run, status: "failed", chief: "C1" } : run); });
-  const project = { ...book(tables, "sample-app-abc123", ["chiefs: EACCES"]), key: SHARED, source: "shared", shared: true, chiefs: null, chiefLive: {}, chiefNames: {} };
-  const model = seen(buildBoardModel([{ ...source([project]), id: "shared", label: "shared", shared: true }], { now: NOW }));
-  assert.deepEqual([model.chiefs, headline(model).say], [[], "sample app: Sample chief records stopped."]);
-  assert.match(problem(model).more, /, and the board cannot tell if anyone starts it again\.$/);
-});
 
 test("F-T1374-28, F-T1374-29: a folder that cannot be read takes the headline; a logbook too large to read asks the chief to raise the limit", () => {
   const folder = { key: "claude/source", kind: "source", question: "The Claude logbooks cannot be read", more: ["Its folder has no read permission."], project: null, task: null, askedAt: null };
@@ -431,20 +327,6 @@ test("F-T1374-42, F-T1395-16, F-T1374-41: an old read says why it is old and whe
   assert.match(old([{ source: "board", message: "The board snapshot is unavailable." }]), /^The board cannot read the logbooks now\./);
   assert.match(old([WATCH_ERROR, { source: "claude", project: LOGBOOK, message: "runs: line 3 has 2 cells, not 9" }]), /^The board cannot read sample app now\./);
   assert.equal(oldReadWords(seen({ ...raw, stale: false, oldRead: "changing", changing: [{ project: "sample app", at: raw.at }] }).oldRead), "sample app changed during each new read. A new question may not show yet. The board tries again by itself.");
-});
-
-test("F-T1374-47: a merge check, a review that waits and a chief that may have stopped name the task once, with no second label", () => {
-  const model = shown([book(calm())]), task = { key: `${LOGBOOK}/T3`, name: "Sample shared limits" };
-  const need = (kind, question) => ({ key: `${task.key}/${kind}/0`, kind, question, more: [], project: "sample-app-abc123", task, askedAt: null });
-  const says = [
-    ["merge-check", "The merge check is not checked on abc1234, because this board cannot run it.", "sample app: Merge Sample shared limits into main? The board has not checked it."],
-    ["review-wait", "The PR has inferred provider work and waits for review.", "sample app: Sample shared limits needs your review of its pull request."],
-    ["chief-unknown", "The owning chief, Claude · C1, may have stopped: R2 shows no change for over 24 h.", "sample app: Sample shared limits may have stopped."],
-  ];
-  for (const [kind, question, say] of says) assert.equal(headline({ ...model, needs: [need(kind, question)] }).say, say, kind);
-  const unknown = problem({ ...model, needs: [need("chief-unknown", says[2][1])] });
-  assert.equal(unknown.more, "Its agent shows no change for over a day.");
-  assert.match(unknown.copy, /may have stopped\. The owning chief, Claude · C1, may have stopped: R2 shows no change/, "the request for the chief keeps the chief's name and the run");
 });
 
 test("F-T1395-7: a question or a running agent on a task id that tasks.tsv does not have is a problem of its project, never dropped", () => {
@@ -521,27 +403,25 @@ test("T1631 the note: a readable board has none, and it says when the board itse
   assert.deepEqual(missingOf(shown([book(calm(), "sample-app-abc123", ["chiefs: EACCES"])])), [{ head: "The board cannot read all of sample app.", text: "Its chiefs file has no read permission.", copy: "The board cannot read the logbook of sample app. Repair the logbook, then tell me what you changed." }]);
 });
 
-test("T1631 owner words: no kind of problem on Now names a role, a run, a live chief or a quiet one, and none says a fact twice", () => {
-  const stoppedBy = session => shown([book(stoppedRun())], { chiefs: [chief(session)] }), task = { key: `${LOGBOOK}/T3`, id: "T3", name: "Sample shared limits" };
-  const need = (kind, question, more = []) => ({ ...shown([book(calm())]), needs: [{ key: `sample/${kind}`, kind, question, more, project: "sample-app-abc123", task: kind === "chief-unknown" ? task : null }] });
+test("T1631 owner words: no kind of problem on Now names a role, a run or a live chief, and none says a fact twice", () => {
+  const need = (kind, question, more = []) => ({ ...shown([book(calm())]), needs: [{ key: `sample/${kind}`, kind, question, more, project: "sample-app-abc123", task: null }] });
   const orphans = shown([book(calm(tables => { tables.gates.push({ id: "G77", task: "T99", question: "Keep the old list?", options: "yes|no", recommendation: "yes", default: "", answer: "", at: at(1) }); tables.runs.push(running("R77", "T99")); }))]);
   const models = {
-    failed: stoppedBy("quiet"), "failed, chief unknown": stoppedBy(null), "no report": seen(redFlag(readAt(later(), "2026-11-14T13:00:00.000Z"), ["R2"]), [chief("stopped")]),
-    ...Object.fromEntries(Object.keys(REPAIRS).flatMap(kind => [true, false].map(shared => [`${kind}, ${shared}`, repairBoard(kind, "stopped", shared).model]))),
+    failed: shown([book(stoppedRun())]), odd: shown([book(calm(tables => { tables.tasks[0].state = "dreaming"; }))]),
+    ...Object.fromEntries(Object.keys(REPAIRS).map(kind => [kind, repairBoard(kind, "stopped").model])),
     orphans,
-    "chief-unknown": need("chief-unknown", "The owning chief, Claude · C1, may have stopped: R2 shows no change for over 24 h."),
     lost: need("lost", "M3 names no breakdown gate", ["Ask the chief to repair the logbook, or to propose M3 again."]),
     stuck: need("stuck", "Milestone 3: Sharing is stuck", ["The pilot T1 was abandoned. Choose a new pilot, or drop the milestone."]),
     missing: need("missing", "The milestone M3 is not in the logbook", ["T1 names M3, so it cannot go on. Ask the chief to repair the logbook."]),
   };
   const kinds = Object.values(models).flatMap(model => page(model).problems.flatMap(item => [item.kind, item.need?.kind]));
-  for (const kind of ["run", "repair", ...Object.keys(NEEDS).filter(kind => NEEDS[kind].rung === "problem" && !NEEDS[kind].unread)]) assert.ok(kinds.includes(kind), `the cases cover ${kind}`);
+  for (const kind of ["chief", "task", ...Object.keys(NEEDS).filter(kind => NEEDS[kind].rung === "problem" && !NEEDS[kind].unread)]) assert.ok(kinds.includes(kind), `the cases cover ${kind}`);
   const facts = text => text.toLowerCase().split(/[.,:] |\.$| and | so /).map(part => part.trim()).filter(Boolean);
   for (const [name, model] of Object.entries(models)) {
     assert.ok(page(model).problems.length, name);
     for (const { say, more } of page(model).problems) {
       const text = [say, more].filter(Boolean).join(" ");
-      assert.doesNotMatch(text, /\bR\d+\b|\blive chief\b|\bquiet\b|\b(implementer|designer|code.reviewer|security.reviewer|ux.reviewer|lead|pe|qa|arena.judge|investigate|evidence.review)\b/i, `${name}: ${text}`);
+      assert.doesNotMatch(text, /\bR\d+\b|\blive chief\b|\b(implementer|designer|code.reviewer|security.reviewer|ux.reviewer|lead|pe|qa|arena.judge|investigate|evidence.review)\b/i, `${name}: ${text}`);
       assert.deepEqual(facts(text), [...new Set(facts(text))], `${name}: ${text}`);
     }
   }
@@ -549,7 +429,7 @@ test("T1631 owner words: no kind of problem on Now names a role, a run, a live c
 
 test("F-T1395-1: a running agent with no flag on a task whose chief may not act still works", () => {
   const held = shown([book(calm(tables => { tables.tasks = tables.tasks.map(task => task.id === "T3" ? { ...task, state: "held" } : task); }))]);
-  assert.deepEqual([held.tasks.find(task => task.id === "T3").chiefMayAct, headline(held).say], [false, "sample app: 1 agent works on Sample shared limits. Nothing needs you."]);
+  assert.deepEqual([held.tasks.find(task => task.id === "T3").act.case, headline(held).say], ["works", "sample app: 1 agent works on Sample shared limits. Nothing needs you."]);
 });
 
 test("F-T1395-8: an unread logbook takes the headline before the board's own problem, because it names what the board cannot see", () => {
@@ -567,14 +447,14 @@ test("F-T1395-13: only the board's own diagnostics are board problems; a source 
 });
 
 test("T1631 Now: the order of the rows, the words of each, and the counts", () => {
-  const model = shown([book(appTables(NOW))], { chiefs: [chief("quiet")] }), now = page(model);
+  const model = shown([book(appTables(NOW))]), now = page(model);
   assert.deepEqual(now.rows.map(row => [row.task.name, row.kind, row.text, row.step]), [
-    ["Sample chief records", "problem", `stopped clock ${at(1)}`, "Build"],
+    ["Sample chief records", "problem", "the board cannot tell if its chief works", "Build"],
     ["Sample sync design", "asks", "waits for you", "Plan"],
     ["Sample crash reports", "asks", "waits for you", "Plan"],
     ["Sample shared limits", "moves", "no estimate yet", "Review"],
   ]);
-  assert.deepEqual([now.moving, now.still, now.next], [1, 3, 2], "a task counts by its agents, also with a question or a problem; one that waits for another and has no agent is not started");
+  assert.deepEqual([now.moving, now.still, now.next], [1, 0, 2], "a task counts in one place: a question and a problem are no task with no agent; one that waits for another and has no agent is not started");
 });
 
 test("T1631 Now: a started task with no agent comes last, says so, and names its last activity after one day", () => {

@@ -1,10 +1,11 @@
 import { LAPSED, LINE, boardAnswer } from "./logbook-fields.mjs";
 import { ENDED, milestoneName } from "./milestone-rules.mjs";
-import { isOpen, rowState } from "./board-model.mjs";
+import { basename } from "node:path";
+import { failedNow, isOpen, rowState } from "./board-model.mjs";
 import { isSilent, needsLook } from "./agent-flag.mjs";
-import { STOP_STATES } from "./routes.mjs";
-import { agentWord, cap, isKnown, milestoneSentence, runWord, taskSentence, waitText } from "./state-words.mjs";
+import { agentWord, cap, hasStopped, isKnown, milestoneSentence, runWord, taskSentence, waitText } from "./state-words.mjs";
 import { measureTotals, runMeasure } from "./usage.mjs";
+import { plainName } from "./shared-root.mjs";
 import { DAY, time } from "./board-page.mjs";
 import { spentOf, wentOf } from "./board-stats.mjs";
 import { timesOf } from "./board-time.mjs";
@@ -33,8 +34,7 @@ function gateNeeds(task) {
       gate: reason.gateId ?? null,
       task: named(task),
       milestone: reason.breakdown?.key ?? null,
-      chief: task.holder ?? title(task.sourceLabel) ?? null,
-      ...(reason.gateId && { logbook: reason.logbook, options: reason.options, digest: reason.digest, owner: reason.owner, design: !!reason.design }),
+      ...(reason.unchecked && { unchecked: true }), ...(reason.gateId && { logbook: reason.logbook, options: reason.options, digest: reason.digest, owner: reason.owner, design: !!reason.design, ...(reason.due && { due: reason.due }) }),
       project: task.group,
       askedAt: gate && time(gate.at) !== null ? new Date(time(gate.at)).toISOString() : null,
     };
@@ -50,7 +50,6 @@ const milestoneNeed = need => ({
   gate: null,
   task: null,
   milestone: need.milestone ? need.key : null,
-  chief: null,
   project: need.group ?? null,
   askedAt: null,
 });
@@ -88,25 +87,25 @@ const named = task => ({ key: task.key, id: task.id, title: task.title, name: ta
 const nameIn = (task, names) => id => names.get(`${task.project}/${id}`) ?? id;
 
 const PART_MARK = { __proto__: null, done: "done", fail: "failed", run: "now", stale: "now", lost: "now", need: "now" };
-function partsOf({ loop: { steps } }) {
+function partsOf({ loop: { steps }, act }) {
   const plan = steps.find(step => step.key === "plan")?.parts.slice(1, -1) ?? [], reviews = steps.filter(step => step.key !== "plan" && step.parts);
   const review = (reviews.find(step => step.status !== "done") ?? reviews.at(-1))?.parts ?? [];
-  return [...plan.map(part => ["Plan", ...part]), ...review.map(part => ["Review", ...part])].map(([step, name, status]) => [step, cap(name), PART_MARK[status] ?? ""]);
+  return [...plan.map(part => ["Plan", ...part]), ...review.map(part => ["Review", ...part])].map(([step, name, status]) => { const mark = PART_MARK[status] ?? ""; return [step, cap(name), mark === "now" && hasStopped(act) ? "stopped" : mark]; });
 }
 
-const atWork = (task, mayAct) => task.agents.filter(({ id }) => { const run = task.runs.find(item => item.id === id); return !isSilent(task, run) && (mayAct || !needsLook(run.flag)); });
+const atWork = task => task.agents.filter(({ id }) => !isSilent(task.runs.find(run => run.id === id)));
 
 const rowsKept = new WeakMap();
 function taskRow(task, chiefs, names) {
   const chief = chiefTag(task, chiefs), nameOf = nameIn(task, names), kept = rowsKept.get(task);
   if (kept && JSON.stringify(chief) === kept.chief && kept.names.every(([id, name]) => nameOf(id) === name)) return kept.row;
   const read = [], row = rowState(task), open = isOpen(task), nameRead = id => { const name = nameOf(id); read.push([id, name]); return name; };
-  const chiefMayAct = open && !STOP_STATES.includes(task.state), agents = atWork(task, chiefMayAct), refused = open && task.problems?.some(({ kind }) => kind === "merge-refused") || undefined, { says } = taskSentence({ ...task, agents, refused }, nameRead);
+  const agents = atWork(task), { says } = taskSentence({ ...task, agents }, nameRead);
   const value = {
-    ...named(task), project: task.group, state: task.state, row, ended: !open, moved: task.moved || undefined, chiefMayAct, says,
+    ...named(task), project: task.group, state: task.state, row, ended: !open, moved: task.moved || undefined, act: task.act, says,
     priority: task.priority || null, kind: task.kind || null, investigates: task.route.split(",").includes("investigate") || undefined, parts: open ? partsOf(task) : undefined, pr: task.pr || null,
-    ready: open && task.mergeCheck?.ok || undefined, refused, merge: open && task.mergeCheck?.ok === false ? task.mergeCheck.text : undefined,
-    chief, needsYou: row === "needs", waits: task.waitLine ? waitText(task.waitLine, nameRead) : null, cannotStart: !!task.waitLine?.never,
+    merge: open && task.mergeCheck?.ok === false ? task.mergeCheck.text : undefined,
+    chief, waits: task.waitLine ? waitText(task.waitLine, nameRead) : null,
     waitsFor: task.waits.filter(wait => wait.id).map(wait => ({ key: `${task.project}/${wait.id}`, id: wait.id, met: wait.met })),
     repairs: (task.problems ?? []).map(({ kind, text }) => ({ kind, text })),
     conflicts: task.mayConflict.map(other => ({ key: other.key, id: other.id, chief: other.chief })),
@@ -118,9 +117,8 @@ function taskRow(task, chiefs, names) {
   return value;
 }
 
-const LIVE = ["running", "queued"];
+const LIVE = ["running", "queued"], folderOf = path => path ? plainName(basename(path)).slice(0, 60) || null : null;
 
-const retried = (task, run) => task.runs.some(other => other.role === run.role && time(other.started) > time(run.started));
 const failedDecision = (task, run) => (task.decisionRows ?? []).findLast(row => String(row.decision ?? "").startsWith(`${run.id} failed: `))?.decision.slice(`${run.id} failed: `.length) ?? null;
 export function runFailure(task, run, reportResult = () => null) {
   if (run.failure) return { text: String(run.failure).slice(0, 300), from: "failure" };
@@ -128,9 +126,9 @@ export function runFailure(task, run, reportResult = () => null) {
   return result ? { text: result, from: "report" } : decision ? { text: decision.slice(0, 300), from: "decision" } : null;
 }
 
-function agentsOf(model, recent, agents, chiefs) {
+function agentsOf(model, at, agents, chiefs) {
   const states = new Map(agents.filter(agent => agent.task?.key && agent.runId).map(agent => [`${agent.task.key.slice(0, agent.task.key.lastIndexOf("/"))}/${agent.runId}`, agent]));
-  const looks = (task, run) => run.status === "failed" ? !task.archived && !ENDED.includes(task.state) && recent(run.ended) && !retried(task, run) : needsLook(run.flag);
+  const looks = (task, run) => run.status === "failed" ? !task.archived && !ENDED.includes(task.state) && failedNow(run, task.runs, at) : needsLook(run.flag);
   const byBook = groupBy(model.tasks, task => task.project);
   return (model.agents?.limits ?? []).map(book => {
     const known = new Set(chiefs.filter(chief => chief.logbook === book.key).map(chief => chief.id));
@@ -148,19 +146,17 @@ function agentsOf(model, recent, agents, chiefs) {
 
 export function boardOverview(model) {
   const at = time(model.at);
-  const since = at - DAY;
-  const recent = value => { const when = time(value); return when !== null && when > since && when <= at; };
   const tasks = model.tasks, names = projectNames(model), taskNames = namesOf(model);
 
   const needs = [...tasks.filter(task => task.visible && isKnown(task.state)).flatMap(gateNeeds), ...(model.milestoneNeeds ?? []).map(milestoneNeed)]
-    .sort((a, b) => (time(a.askedAt) ?? -Infinity) - (time(b.askedAt) ?? -Infinity));
+    .sort((a, b) => (a.kind === "merge") - (b.kind === "merge") || (time(a.askedAt) ?? 0) - (time(b.askedAt) ?? 0));
 
   const milestones = model.milestones.map(milestone => ({ key: milestone.key, id: milestone.id, name: milestone.name || milestoneName({ id: milestone.id }), goal: milestone.goal || null, project: milestone.group, need: milestone.need && milestoneNeed(milestone.need) }));
 
   const releases = (model.releases ?? []).flatMap(book => book.releases.map(({ name, goal, milestones, singles }) => ({ key: `${book.key}/${name}`, name, goal: goal || null, project: book.group, milestones, singles })));
 
-  const chiefs = (model.projects ?? []).flatMap(project => (project.chiefs ?? []).map(chief => ({ ...chief, project: project.key, logbook: chief.key.slice(0, chief.key.lastIndexOf("/")) })));
-  const agents = agentsOf(model, recent, everyAgent(model.agents), chiefs), { until, ...spent } = spentOf(tasks, at), { went, leaves } = wentOf(tasks, at);
+  const chiefs = (model.projects ?? []).flatMap(project => (project.chiefs ?? []).map(({ checkout, ...chief }) => ({ ...chief, folder: folderOf(checkout ?? project.path), project: project.key, logbook: chief.key.slice(0, chief.key.lastIndexOf("/")) })));
+  const agents = agentsOf(model, at, everyAgent(model.agents), chiefs), { until, ...spent } = spentOf(tasks, at), { went, leaves } = wentOf(tasks, at);
   const changes = [until, leaves, ...agents.flatMap(book => book.runs.filter(run => run.status === "failed").map(run => time(run.ended) + DAY + 1)),
     ...chiefs.flatMap(chief => [time(chief.quietAt), time(chief.passOnAt)]).filter(when => when !== null)];
 
@@ -171,10 +167,10 @@ export function boardOverview(model) {
     problems: (model.diagnostics ?? []).map(item => item.message),
     boardProblems: (model.diagnostics ?? []).filter(item => item.board === true).map(item => item.message),
     oldRead: model.oldRead ? oldReadOf(model, names) : null,
-    projects: (model.projects ?? []).map(project => ({ key: project.key, name: names.get(project.key), sub: project.sub, books: project.books, list: project.list, needs: needsOf.get(project.key)?.length ?? 0,
+    projects: (model.projects ?? []).map(project => ({ key: project.key, name: names.get(project.key), sub: project.sub, folder: folderOf(project.path), books: project.books, list: project.list, needs: needsOf.get(project.key)?.length ?? 0,
       agents: project.agents, open: openOf.get(project.key)?.length ?? 0, lastActivity: project.lastActivity, archived: project.archived, mixed: project.mixed ?? null, problem: project.problem ?? null, unread: project.unread ?? [],
       kept: { tasks: project.tasks, ...project.kept }, archivedAt: project.archivedAt ?? null })),
-    chiefs,
+    chiefs: chiefs.map(({ sageMode, lastAutopilot, beats, silent, confirmed, lost, passOnAt, quietAt, ...chief }) => chief),
     needs,
     answered: tasks.flatMap(task => task.boardAnswers.map(item => ({ ...item, task: named(task), project: task.group }))).sort((a, b) => (time(a.at) ?? 0) - (time(b.at) ?? 0)),
     tasks: rows,

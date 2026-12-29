@@ -90,7 +90,7 @@ test("T1646: moving tasks go by the nearest likely finish, on Now and in a colum
 test("F-T1646-5, F-T1646-6: a task that may have stopped is not counted as moving; a merged task never may have stopped", t => {
   const at = new Date(NOW.getTime() + 30 * 3_600_000);
   const model = read(t, [alpha([["implementer", 0.5, null]]), { name: "Merged one", state: "merged", last: 2, runs: [["implementer", 3, null]] }], { at }), page = nowOf(factsOf(model));
-  assert.deepEqual(page.problems.map(({ say }) => say), ["Alpha may have stopped."]);
+  assert.deepEqual(page.problems.map(({ say }) => say), ["Alpha in Sample shop stands still."]);
   assert.deepEqual([page.moving, page.projects[0].moving], [0, 0]);
   const card = page.rows.find(({ task }) => task.name === "Alpha");
   assert.doesNotMatch(card.task.says, /at work/);

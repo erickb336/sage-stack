@@ -24,14 +24,14 @@ test("T1120 S3: the problem count counts a failed run only while its task is ope
 
 test("T1120 S6: a task that waits for an abandoned task says that it cannot start, on its row and its page", t => {
   const { model, row } = sample(t);
-  assert.deepEqual([row("T211").waits, row("T211").cannotStart], ["because Sample an abandoned task… was stopped", true]);
-  assert.deepEqual([row("T6")?.cannotStart ?? false, row("T305").cannotStart], [false, false], "a task with no wait that never ends is not marked");
-  assert.equal(taskPanel(model, row("T211").key).cannotStart, true);
+  assert.deepEqual([row("T211").waits, row("T211").act.case], ["because Sample an abandoned task… was stopped", "never"]);
+  assert.notEqual(row("T305").act.case, "never", "a task with no wait that never ends is not marked");
+  assert.equal(taskPanel(model, row("T211").key).act.case, "never");
 });
 
 test("T1120 S8: failed checks on the PR head are the chief's repair: in progress, with the reason, and not in Needs you", t => {
   const { overview, row } = sample(t);
-  assert.deepEqual([row("T212").needsYou, row("T212").repairs.map(repair => repair.text)], [false, ["Checks failed on the recorded PR head; the chief repairs it."]]);
+  assert.deepEqual([row("T212").row, row("T212").repairs.map(repair => repair.text)], ["waits", ["Checks failed on the recorded PR head; the chief repairs it."]]);
   assert.ok(!overview.needs.some(need => need.task?.id === "T212"), "Needs you has no row that asks nothing");
 });
 

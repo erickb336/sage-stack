@@ -91,7 +91,7 @@ test("T1644 panel: it shows the state, the steps, the purpose with the checked c
   await item(page, "T13").click();
   await shows(page, "Map colours");
   await page.evaluate(() => { navigator.clipboard.writeText = async text => { window.copied = text; }; });
-  await panel(page).getByRole("button", { name: "Copy a request for the chief" }).click();
+  await panel(page).getByRole("button", { name: "Copy the request" }).click();
   assert.equal(await page.evaluate(() => window.copied), 'No agent works on task T13 "Map colours" in Sample shop. The last activity was 3 days ago. Go on with it, or tell me what stops it.');
   await page.goto(page.url().replace("T13", "T17"));
   await shows(page, "Badges");
@@ -338,7 +338,7 @@ test("T1644 states: a lost link keeps the panel and stops its answers; a project
   const blind = await open(t, await board(t, "damaged"), { hash: `${WORK}?${opened("T2", NOTES)}` });
   await panel(blind).locator(".folds").waitFor();
   assert.equal(await panel(blind).getByText("The board cannot tell").count() > 0, true);
-  assert.equal(await panel(blind).getByRole("button", { name: "Copy a request for the chief" }).count(), 0, "with no list of agents, the panel does not say that no agent works");
+  assert.equal(await panel(blind).getByRole("button", { name: "Copy the request" }).count(), 0, "with no list of agents, the panel does not say that no agent works");
   const put = await open(t, await board(t, "archived"), { hash: `${WORK}?p=${SHOP}&${opened("T1")}` });
   await panel(put).getByText("This project is archived, so its work waits.").waitFor();
   const reading = await open(t, await board(t, "each"), { hash: WORK, hold: true });
@@ -414,7 +414,7 @@ test("F-T1644-33: each text on a card, on a row and in the title of a group find
   for (const by of ["Step", "Milestone", "Priority", "Chief"]) { await page.getByRole("button", { name: by, exact: true }).click(); await each(".wr"); }
   await page.getByRole("button", { name: "Step", exact: true }).click();
   for (const [text, tasks] of [["up next", ["Order history", "Gift notes", "Trip notes"]], ["Building", ["Slow uploads"]], ["planning", ["Share by link"]], ["free to start", []], ["no estimate", ["Price alerts", "Checkout fix", "Slow uploads", "Share by link"]],
-    ["in review", ["Checkout fix", "Map colours"]], ["in revi", ["Checkout fix", "Map colours"]], ["in review checkout", ["Checkout fix"]], ["checkout in review", ["Checkout fix"]], ["#28", ["Checkout fix"]], ["pr28", ["Checkout fix"]], ["PR 28", ["Checkout fix"]], ["fix checkout", ["Order history", "Checkout fix", "Price alerts"]]]) {
+    ["in review", ["Checkout fix", "Map colours", "Offline maps"]], ["in revi", ["Checkout fix", "Map colours", "Offline maps"]], ["in review checkout", ["Checkout fix"]], ["checkout in review", ["Checkout fix"]], ["#28", ["Checkout fix"]], ["pr28", ["Checkout fix"]], ["PR 28", ["Checkout fix"]], ["fix checkout", ["Order history", "Checkout fix", "Price alerts"]]]) {
     await find(page).fill(text);
     assert.deepEqual((await names(page.locator(".main .wr"))).sort(), [...tasks].sort(), text);
   }
@@ -435,7 +435,7 @@ test("F-T1644-34: a milestone's panel shows its problem, also when you open it f
   assert.match(await visible(panel(put).locator(".askbox.bad")), STUCK);
   await panel(put).getByText("This project is archived, so its work waits.").waitFor();
   const gone = await open(t, await board(t, "each", { edit: logbooks => editTable(join(logbooks, SHOP), "milestones", rows => rows.filter(row => row.id !== "M2")) }), { hash: M2 });
-  assert.match(await visible(panel(gone).locator(".askbox.bad")), /^A milestone is missing from the logbook\. T\d.* name M2, so they cannot go on\..*Copy a request for the chief$/);
+  assert.match(await visible(panel(gone).locator(".askbox.bad")), /^A milestone is missing from the logbook\. T\d.* name M2, so they cannot go on\..*Copy the request$/);
 });
 
 test("F-T1644-34: a milestone that waits for your approval asks in its panel: you answer there, Undo asks again, also after a reload; a browser that is not paired and an archived project say what to do first", async t => {
@@ -458,22 +458,22 @@ test("F-T1644-34: a milestone that waits for your approval asks in its panel: yo
 });
 
 const asks = (question, more) => ({ asks: { question, options: "yes|no", recommendation: "yes", ...more }, asked: 1 }), SILENT = { state: "building", agents: ["implementer"], chief: "C3" };
-const COPY = "Copy a request for the chief", IN_CHAT = "Merge it in the chief's chat.", MAY_HAVE_STOPPED = `may have stopped. Its agent shows no change for over a day. ${COPY}`, NO_REPAIR = `and nobody repairs it now. ${COPY}`;
+const COPY = "Copy the request", IN_CHAT = "Merge it in the chief's chat.", PASTE = `Paste the request in the chief's chat. If that chat is gone, open a chat in the folder sample-shop and paste the request. ${COPY}`, QUIET = `, and its chief is quiet.`, THREE = `3 tasks of Sample shop wait for its chief. ${PASTE}`;
 const HANDOVER = "Hand T7 from C1 (claude) to C2 (codex)? Runs that end as failed: none. Approve: C2 owns T7. Decline: C1 stays the owning chief. Ref: T7 · C1 (claude) → C2 (codex) · runs none · fresh";
 const TASK_NEEDS = [
   ["gate", { name: "Shared lists", state: "building", ...asks("Two lists, or one?") }, "Two lists, or one?"],
   ["gate", { name: "Start page", state: "awaiting-you", ...asks("Which page?", { kind: "design" }) }, "Approve the design of Start page? asked 1 h ago Open the design to answer"],
   ["design", { name: "Help page", state: "awaiting-you" }, "Approve the design of Help page? Answer in the chief's chat."],
   ["merge", { name: "Price labels", state: "verified", verdicts: ["checks-pass", "review-clean"] }, `Merge Price labels into main? ${IN_CHAT}`],
-  ["merge-check", { name: "Order emails", state: "verified" }, `Merge Order emails into main? The board has not checked it. ${IN_CHAT} The chief runs the merge check first.`],
-  ["review-wait", { name: "Login page", state: "reviewing", chief: "C2" }, "Login page needs your review of its pull request. Review it, then tell the chief in its chat."],
+  ["merge", { name: "Order emails", state: "verified" }, `Merge Order emails into main? The board has not checked it. ${IN_CHAT} The chief runs the merge check first.`],
+  ["none", { name: "Login page", state: "reviewing", chief: "C2" }, "No agent works on it now."],
   ["gate", { name: "Tag colours", state: "building", ...asks(HANDOVER, { options: "approve|decline", kind: "replace", chief: "C2" }) }, "An older sage asked to move this task to another chief. An answer only closes the question and moves nothing."],
-  ["chief-unknown", { name: "Slow uploads", ...SILENT }, `Slow uploads ${MAY_HAVE_STOPPED}`],
-  ["chief-unknown", { name: "Search filters", ...SILENT, ...asks("Keep the old filter?") }, `Search filters ${MAY_HAVE_STOPPED}`, "Keep the old filter?"],
-  ["run", { name: "Photo upload", state: "building", failed: 1 }, `Photo upload stopped. Its agent failed at 11:00, and nobody has started it again. ${COPY}`],
-  ["checks-fail", { name: "Map colours", state: "reviewing", verdicts: ["checks-fail"] }, `Map colours waits for a repair. Its automatic checks failed, ${NO_REPAIR}`],
-  ["qa-fail", { name: "Dark mode", state: "reviewing", verdicts: ["checks-pass", "qa-fail"] }, `Dark mode waits for a repair. Its last test failed, ${NO_REPAIR}`],
-  ["merge-refused", { name: "Crash reports", state: "verified", verdicts: ["checks-pass"] }, `Crash reports waits for a repair. The merge check refused it, ${NO_REPAIR}`],
+  ["none", { name: "Slow uploads", ...SILENT }, "Stopped in Build, and the board cannot tell if its chief works.", `1 task of Sample shop waits for its chief. ${PASTE}`],
+  ["gate", { name: "Search filters", ...SILENT, ...asks("Keep the old filter?") }, "Keep the old filter?"],
+  ["none", { name: "Photo upload", state: "building", failed: 1 }, `Stopped in Build${QUIET}`, THREE],
+  ["none", { name: "Map colours", state: "reviewing", verdicts: ["checks-fail"] }, `Stopped in Review${QUIET}`, THREE],
+  ["none", { name: "Dark mode", state: "reviewing", verdicts: ["checks-pass", "qa-fail"] }, `Stopped in Review${QUIET}`, THREE],
+  ["none", { name: "Crash reports", state: "verified", verdicts: ["checks-pass"] }, "The merge check refused it, so the chief repairs it."],
 ];
 const MILESTONE_NEEDS = [
   ["stuck", "M1", "Sharing", "Milestone 1: Sharing is stuck. The pilot T14 was abandoned. Choose a new pilot, or drop the milestone. Answer in the chief's chat."],
@@ -497,13 +497,13 @@ function writeEveryNeed(logbooks) {
 }
 
 test("F-T1644-52: each kind of problem and question that the board makes for a task or a milestone shows in its panel, with its words and its next step", async t => {
-  const kinds = [...TASK_NEEDS, ...MILESTONE_NEEDS].map(([kind]) => kind), made = [], missed = [];
-  assert.deepEqual([...new Set([...kinds, ...NO_TASK_OR_MILESTONE])].sort(), [...Object.keys(NEEDS), "run"].sort(), "a new kind needs its panel here");
+  const kinds = [...TASK_NEEDS, ...MILESTONE_NEEDS].map(([kind]) => kind).filter(kind => kind !== "none"), made = [], missed = [];
+  assert.deepEqual([...new Set([...kinds, ...NO_TASK_OR_MILESTONE])].sort(), Object.keys(NEEDS).sort(), "a new kind needs its panel here");
   const look = async (cases, options) => {
     const page = await open(t, await board(t, everyNeed, options), { hash: WORK });
     await item(page, "T1").waitFor();
-    const { needs, tasks, milestones, agents } = await page.evaluate(() => window.boardModel);
-    made.push(...[...needs, ...milestones.flatMap(({ need }) => need ?? []), ...tasks.flatMap(task => task.repairs)].map(({ kind }) => kind), ...agents.flatMap(book => book.runs).filter(run => run.status === "failed" && run.look).map(() => "run"));
+    const { needs, milestones } = await page.evaluate(() => window.boardModel);
+    made.push(...[...needs, ...milestones.flatMap(({ need }) => need ?? [])].map(({ kind }) => kind));
     for (const [kind, opens, name, ...words] of cases) {
       await page.evaluate(hash => { location.hash = hash; }, `${WORK}?open=${q(opens)}`);
       await shows(page, name);
@@ -518,19 +518,38 @@ test("F-T1644-52: each kind of problem and question that the board makes for a t
   assert.deepEqual(missed, []);
 });
 
-test("F-T1644-52: the task that Now opens from its problem says the same words and copies the same request", async t => {
-  const silent = [{ id: SHOP, name: "Sample shop", tasks: [{ name: "Slow uploads", state: "building", agents: ["implementer"] }] }], started = new Date(new Date().setHours(12, 0, 0, 0) - 40 * 3_600_000).toISOString();
-  const page = await open(t, await board(t, silent, { edit: logbooks => editTable(join(logbooks, SHOP), "runs", rows => rows.map(row => ({ ...row, started }))) }), { hash: "#now" }), hero = page.locator(".hero");
+test("F-T1644-52, T1648: a stopped chief is one problem on Now, in Needs you and in the panel of its task: each shows the folder, and each copies the text that Needs you shows", async t => {
+  const tasks = [{ name: "Slow uploads", state: "building", last: 5 }, { name: "Map colours", state: "reviewing", last: 6 }, { name: "Gift notes", state: "framed" }], quote = "Take up the work of Sample shop. The chief's chat ended at 09:00. These tasks wait: Slow uploads, Map colours. Go on with each one, or tell me what stops it.";
+  const page = await open(t, await board(t, [{ id: SHOP, name: "Sample shop", chief: "stopped", tasks }], { edit: logbooks => bindCheckout(logbooks, join(logbooks, "..", "sample-shop"), SHOP, new Date().toISOString()) }), { hash: "#now" }), hero = page.locator(".hero"), side = panel(page).locator(".side");
   await page.evaluate(() => { navigator.clipboard.writeText = async text => { window.copied = text; }; });
-  const read = async (box, words) => {
+  const read = async box => {
     await box.getByRole("button", { name: COPY }).click();
-    return [await box.locator(words).allTextContents(), await page.evaluate(() => { const { copied } = window; delete window.copied; return copied; })];
+    assert.match(await visible(box), /Open a chat in the folder sample-shop and paste the request/i);
+    return page.evaluate(() => { const { copied } = window; delete window.copied; return copied; });
   };
-  const now = await read(hero, "p");
-  assert.deepEqual(now, [["Slow uploads may have stopped.", "Its agent shows no change for over a day."], 'In Sample shop, task T1 "Slow uploads" may have stopped. The owning chief, Claude · C1, may have stopped: R1 shows no change for over 24 h. Look at the task. If it is yours, start it again. If it is free, take it with sage pickup and go on. Else tell me why it is not free, and I say what comes next.']);
-  await hero.getByRole("link", { name: "Open the task" }).click();
-  await shows(page, "Slow uploads");
-  assert.deepEqual(await read(panel(page).locator(".askbox.bad"), "p"), now);
+  assert.equal(await hero.locator(".q").textContent(), "The chief of Sample shop stopped at 09:00.");
+  assert.equal(await read(hero), quote);
+  await hero.getByRole("link", { name: "See the 2 tasks" }).click();
+  await page.getByText(quote).waitFor();
+  assert.equal(await read(page.locator("#ask")), quote);
+  assert.deepEqual([await page.locator("#ask .stops a").allTextContents(), await page.locator(".nav .ct.bad").textContent()], [["Slow uploads", "Map colours"], "1 problem"]);
+  await page.evaluate(hash => { location.hash = hash; }, `${WORK}?${opened("T2")}`);
+  await shows(page, "Map colours");
+  assert.match(await visible(side), /Stopped in Review at 09:00, because the chief of Sample shop stopped\./);
+  assert.equal(await read(side), quote);
+  assert.equal(await cardsIn(page, "Up next").then(all => all.join()), "Gift notes");
+});
+
+test("F-T1648-217, F-T1648-229: a question of a stopped chief shows one chat to open: a merge says to merge it there, and an answer will be saved", async t => {
+  const bind = logbooks => bindCheckout(logbooks, join(logbooks, "..", "sample-shop"), SHOP, new Date().toISOString()), hero = page => page.locator(".hero");
+  const asks = { question: "Send a daily email?", options: "yes|no" }, first = await open(t, await board(t, [{ id: SHOP, name: "Sample shop", chief: "stopped", tasks: [{ name: "Daily email", state: "awaiting-you", asks, asked: 6 }] }], { edit: bind }), { hash: "#now" });
+  assert.equal(await hero(first).locator(".warnline").textContent(), "The chief of Sample shop stopped at 09:00. Your answer will be saved, but nothing starts until you open a chat in the folder sample-shop.");
+  assert.doesNotMatch(await hero(first).locator(".pill").textContent(), /1 of 1/, "F-T1648-8: one question has no count");
+  await first.evaluate(({ task, project }) => window.boardSend({ set: { needs: [{ key: `${task}/merge/0`, kind: "merge", question: "Autopilot is off.", more: [], gate: null, task: { key: task, id: "T1", name: "Daily email" }, project, askedAt: null }] } }), { task: key("T1"), project: SHOP });
+  await hero(first).locator(".q", { hasText: "Merge Daily email into main?" }).waitFor();
+  assert.equal(await hero(first).locator(".warnline").textContent(), "The chief of Sample shop stopped at 09:00.");
+  assert.equal(await hero(first).locator(".btns b").textContent(), "Open a chat in the folder sample-shop, and say there to merge it.");
+  assert.equal(await hero(first).locator(".pill").count(), 0, "F-T1648-8: one question with no time has no pill");
 });
 
 test("F-T1644-55: the hint of the filter is whole on the board and in the list, at each width, with and without an open task", async t => {

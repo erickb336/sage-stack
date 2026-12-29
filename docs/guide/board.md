@@ -62,13 +62,13 @@ The board opens on **Now**, and shows its last saved read at once, with its age,
 | **Agents** | Who works now, and on what? What guides them? |
 | **Results** | What did I get, and what did it cost? |
 
-**The project filter** at the top right shows all projects or one, and it stays when you change the page. With more than four projects, it shows three and a list with a search.
+**The project filter** at the top right shows all projects or one, and it stays when you change the page. With more than four projects, it shows three and a list with a search, in the same order and with the same marks. The first names are the projects with a question, then those with a problem, then those with work that moves.
 
 **The jump box** opens with ⌘K (Ctrl+K on other systems) or `/`, and with the button "Jump to anything" at the top right. See [Jump to anything](#jump-to-anything).
 
 **The menu** (`···`) has light or dark, the projects with [Archive](#archive-a-project), the keys, [this browser](#act-from-the-board), "About this board", and "Stop the board". "About this board" says when the board read the logbooks, how many of the [places for agents](#agents) are in use, and how much space the logbooks take.
 
-The word at the top right says how fresh the page is: "live", "from 14:05, updates now", or "not updated since 14:05" when a new read failed or the board lost its server. The answers wait until the link is back.
+The word at the top right says how fresh the page is: "live", "from 14:05, updates now", "not updated since 14:05" when a new read failed, or "not running" when the board stopped. Then a note says how to start it: type `show board` in a chief's chat. The page stays as it was at its last read, and the answers wait until the board runs again.
 
 **With no project yet,** each page shows how to start one, and an example of what the page will show. The mark `EXAMPLE` says that it is not your work.
 
@@ -79,11 +79,11 @@ The word at the top right says how fresh the page is: "live", "from 14:05, updat
 
 ### Now
 
-- **Needs you:** the oldest question in full, with its answers in a paired browser, the chief's pick first. A question that you cannot answer here says where to do it, for example "Merge it in the chief's chat." A problem shows here when no question waits, for example "Slow uploads stopped", with what happened and a request to copy for the chief.
+- **Needs you:** the oldest question in full, with its answers in a paired browser, the chief's pick first. A question that you cannot answer here says where to do it. When no question waits, a problem shows here, for example a [chief that stopped](#needs-you), or the words "Nothing moves" when no agent works on your started tasks.
 - **Your work now:** each started task that is not done, first those with a problem, then those that wait for you, then those that move. Each row has a [time line](#the-time-line-of-a-task). A row says "no agent works on it now" when nothing moves the task, and after one day also when the last activity was.
 - **The numbers below the rows** count each task by its agents, also a task that waits for you: "Tasks moving" has an agent at work, and "No agent" is started and has none.
 - **Next to finish:** the task whose [likely finish](#the-likely-finish) ends first, and the two after it. A task that is on hold or in repair says so here too. When no task has a range, the card says why, for example "2 tasks wait for you and 1 waits for an agent", with a link to the tasks.
-- **Projects:** a click on a project filters the board.
+- **Projects:** a click on a project filters the board. The order is the same as in the project filter.
 - **What you got today:** each task that was done today, with the first line of its pull request's text for users that says what changed. A line shows where you looked last in this browser.
 
 ### The time line of a task
@@ -127,13 +127,17 @@ An open task also gives the time of each step in words. "Build 1 h 6 min and aga
 <img alt="The page Needs you, with SAMPLE DATA: the list of what waits, the question with one card for each answer, its next step and its cost, the chief's pick first, and the pages to read first." src="../assets/board-question-light.png#gh-light-mode-only" width="100%">
 <img alt="The page Needs you, with SAMPLE DATA: the list of what waits, the question with one card for each answer, its next step and its cost, the chief's pick first, and the pages to read first." src="../assets/board-question.png#gh-dark-mode-only" width="100%">
 
-The page shows one question in full, and the list of all that waits for you. The order is the same as on Now: a merge that waits for you, the questions, the oldest first, then the problems.
+The page shows one question in full, and the list of all that waits for you. The order is the same as on Now: the questions with answers, the oldest first, then the merges that wait for you, then the problems.
 
 - **Each answer** says what it leads to and what it costs, with the chief's pick first. One click on "Choose" sends it, in a [paired browser](#act-from-the-board).
 - **After your answer,** the next question opens. The line "Sent" in the list has Undo until the chief takes the answer. In a narrow window, the last answer stays at the bottom of the screen.
+- **A due time** shows in amber under the question and in the list, when the chief gave one. The answer that the chief takes without you stands beside it.
 - **To read first** has the pages that the question names, then the design and the pages of its task. A page opens over the question, with the answers under it.
 - **A design question** has the button "Open the design". "Approve with your words" opens a field for your words. The question stays while this field or a page is open, also when an earlier answer did not arrive: a line under the question says so.
-- **A problem** says what happened, and gives a request to copy for the chief.
+- **A chief that stopped** is one problem, with its started tasks. Open a chat in the folder that the page names, and paste the text that "Copy the request" copies: that chat takes up the tasks. A question of this chief says that nothing starts until you open the chat, and a merge says to ask for it there.
+- **Another problem** says what happened, and gives a request to copy for the chief.
+
+The board asks you for a merge only when autopilot is off for the chief of the task, or when the board cannot tell. A task that you told to wait says "On hold" with your words, and its merge is no question.
 
 ### Jump to anything
 
@@ -184,7 +188,7 @@ The board has a column for each step of a task:
 | **Up next** | Tasks that did not start, and tasks that wait for another task. A card says "free to start", what it waits for, or why it cannot start. |
 | **Plan** | The chief and its agents settle what to build. |
 | **Build** | Agents build it, repair it or look for the cause of a problem. A task on hold stays here. |
-| **Review** | Reviews, tests and the merge check. "Ready to merge" shows only when the merge check agrees. |
+| **Review** | Reviews, tests and the merge check. "Ready to merge" shows only when the merge check agrees. The card is green and says "Merges by itself" when autopilot is on, until its chief gave no sign of life for 8 hours: then it is a problem. |
 | **Done today** | What was merged or concluded today, and an older task that still has a question for you. "Earlier results" opens Results. |
 
 A task keeps its column when it waits for you. Its card turns amber, says "Needs you" and shows the question. In each column, the cards come in this order:
@@ -303,7 +307,7 @@ The page shows who works now, and on what. Each task with an agent at work has o
 | ! failed | The agent stopped with a problem. |
 | activity not known | A Codex agent: Codex sends no activity notes yet, so the board cannot tell a quiet agent from one that works. |
 
-**The places for agents** are one limit for all projects on this Mac. When all are in use and a task waits for one, a line at the top says how many tasks wait.
+**The places for agents** are one limit for all projects on this Mac. When all are in use and a task waits for one, a line at the top says how many tasks wait, and how many agents you allow at once.
 
 **The chiefs** stand beside the cards. Each one shows whether it is live, quiet or stopped, its open tasks, and whether it merges by itself or after your yes.
 
@@ -391,13 +395,13 @@ With a paired browser, you can:
 | Archive or restore the project | `config archived=yes` or `no` ([Archive a project](#archive-a-project)) |
 | Stop the board | Nothing in a logbook. To open it again, send `show board`. |
 
-After an answer, the buttons are dim for half a second, so a double click never answers the next question.
+The buttons work as soon as you see them. After an answer, a second click within half a second does nothing, so a double click never answers the next question.
 
 The board says "On its way" until your Mac has the answer, then "Sent". When an answer does not arrive, the question comes back and says why. It offers "Try again" when a new try can help, and a new try never records a second answer.
 
 The first answer wins. When you answered in a chat or on a card first, the board shows where and when, and a later board answer is not recorded. The line "Not sent" with the answer that counts then stays until you close it.
 
-The board never merges: a merge that waits for you says "merge it in the chief's chat".
+The board never merges: a merge that waits for you says "merge it in the chief's chat", or which chat to open when that chief stopped.
 
 The panels show what the agents made: briefs, reports, Markdown pages and designs. They run no script of their own, and a design prototype runs in a sandbox that cannot act for the board.
 
