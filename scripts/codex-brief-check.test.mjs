@@ -1,6 +1,6 @@
 import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -421,7 +421,7 @@ for (const role of ["qa", "lead"]) test(`F-T1463-2/4/6: a second project checks 
   assert.deepEqual(captures(a.book), expected(first.last_assistant_message));
 });
 
-test("T1463: an interrupted lead keeps its partial report only after a matching start", async t => {
+test("T1463, T1672: an interrupted lead keeps its partial report, also when the hook missed its start, but not from another session", async t => {
   const { reportGate } = await import("../plugins/sage-codex/hooks/report-gate.mjs");
   const w = assignment(t), name = "sage_lead_t1_r1";
   w.add("lead");
@@ -429,13 +429,218 @@ test("T1463: an interrupted lead keeps its partial report only after a matching 
   const input = w.start(name), before = captures(w.book);
   const stop = { hook_event_name: "SubagentStop", session_id: w.session, cwd: w.project, agent_transcript_path: input.transcript_path,
     stop_hook_active: true, last_assistant_message: "STATUS blocked\nRESULT interrupted" };
-  reportGate(stop, w.env);
+  reportGate({ ...stop, session_id: "another" }, w.env);
   assert.deepEqual(captures(w.book), before);
+  assert.match(reportGate(stop, w.env).systemMessage, /ended without a full report/);
+  assert.deepEqual(captures(w.book), { ...before, markdown: stop.last_assistant_message });
   assert.match(w.context(w.send(input)), /^sage: Your current assignment/);
   w.ok("run", "done", "R1", "--status", "failed", "--why", "interrupted");
   assert.match(reportGate(stop, w.env).systemMessage, /ended without a full report/);
   assert.deepEqual(captures(w.book), { ...before, markdown: stop.last_assistant_message });
 });
+
+const HEAD_REPORT = (head, result = "PASS", evidence = "npm test passed") => `STATUS done\nRESULT ${result}\nEVIDENCE ${evidence}\nFINDINGS none\nQUESTIONS none\nNOT VERIFIED none\nBRANCH sage/t1 head ${head}`;
+const LATE = (run) => `sage: ${run}'s report is kept, but sage recorded no verdict: its hook missed the start of this agent, so it saw no commit. End ${run} (run_done), with its findings and its verdict on the commit that the report names.`;
+const GATE = fileURLToPath(new URL("../plugins/sage-codex/hooks/report-gate.mjs", import.meta.url));
+
+function reviewing(t) {
+  const w = assignment(t);
+  const git = (...args) => spawnSync("git", ["-C", w.project, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8", env: w.env }).stdout.trim();
+  git("commit", "-q", "--allow-empty", "-m", "work");
+  const head = git("rev-parse", "HEAD");
+  w.ok("task", "T1", "set", "branch=sage/t1");
+  for (const state of ["building", "reviewing"]) w.ok("task", "T1", "set", `state=${state}`);
+  const agent = (role) => {
+    const run = w.add(role), name = `sage_${role.replaceAll("-", "_")}_t1_${run.toLowerCase()}`;
+    w.check(name);
+    return { run, name };
+  };
+  const stopInput = (name, extra) => {
+    const { transcript_path, agent_id } = w.start(name);
+    appendFileSync(transcript_path, JSON.stringify({ type: "token_usage_record", payload: { thread_id: agent_id, thread_token_usage: { input_tokens: 11, output_tokens: 2, total_tokens: 13 } } }) + "\n");
+    return { hook_event_name: "SubagentStop", session_id: w.session, cwd: w.project, agent_id, agent_transcript_path: transcript_path, stop_hook_active: false, last_assistant_message: HEAD_REPORT(head), ...extra };
+  };
+  const stop = (name, extra) => {
+    const r = spawnSync(process.execPath, [GATE], { input: JSON.stringify(stopInput(name, extra)), encoding: "utf8", env: w.env });
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout);
+  };
+  const text = (path) => { try { return readFileSync(join(w.book, path), "utf8"); } catch { return undefined; } };
+  const kept = (run) => JSON.parse(text(`kept/${run}.json`) ?? "null");
+  const cell = (run, column) => { const [head, ...rows] = text("runs.tsv").trimEnd().split("\n").map((line) => line.split("\t")); return rows.find((row) => row[0] === run)[head.indexOf(column)]; };
+  const verdicts = () => text("ledger.tsv").trimEnd().split("\n").slice(1).map((line) => line.split("\t")).map((row) => `${row[3]} ${row[5]}`);
+  const childFile = () => { const dir = join(w.env.SAGE_HOME, ".hooks", "codex", "children"), files = readdirSync(dir); assert.equal(files.length, 1); return join(dir, files[0]); };
+  return { ...w, git, head, agent, stopInput, stop, text, kept, cell, verdicts, childFile };
+}
+
+for (const role of ["qa", "code-reviewer", "security-reviewer", "ux-reviewer"]) test(`T1672: a ${role} whose start the hook missed keeps its report, and records no verdict by itself, also at a second stop`, t => {
+  const w = reviewing(t), { run, name } = w.agent(role), text = HEAD_REPORT(w.head, role === "qa" ? "PASS" : "CLEAN"), said = { last_assistant_message: text };
+  assert.deepEqual(w.stop(name, said), { systemMessage: LATE(run) });
+  const keptOnce = () => {
+    assert.deepEqual([w.kept(run).text, w.kept(run).sha, w.text(`reports/${run}.md`), w.text(`briefs/${run}.md`), JSON.parse(w.text(`kept/${run}.usage.json`)).tokens], [text, "", text, brief(), "13"]);
+    assert.deepEqual([w.verdicts(), w.cell(run, "status")], [[], "running"]);
+  };
+  keptOnce();
+  assert.deepEqual(w.stop(name, { ...said, stop_hook_active: true }), { systemMessage: LATE(run) }, "a second stop");
+  assert.match(w.note(name), /^sage: Your current assignment is /, "a start event that comes after all");
+  assert.deepEqual(w.stop(name, said), { systemMessage: LATE(run) }, "a late bind never turns into a normal one");
+  keptOnce();
+  w.ok("run", "done", run, "--status", "done", "--tokens", "13");
+  const kind = { qa: "qa-pass", "code-reviewer": "review-clean", "security-reviewer": "security-clean", "ux-reviewer": "ux-clean" }[role];
+  w.ok("verdict", "T1", "--kind", kind, "--sha", w.head, "--run", run);
+  assert.deepEqual(w.verdicts(), [`${kind} ${run}`], "the next step of the message works");
+});
+
+test("T1672: a start that the hook saw records its verdict by itself, as before", t => {
+  const w = reviewing(t), { run, name } = w.agent("qa");
+  assert.match(w.note(name), /^sage: Your current assignment is qa on T1 R1 /);
+  assert.deepEqual(w.stop(name), {});
+  assert.deepEqual([w.kept(run).sha, w.verdicts(), w.cell(run, "status")], [w.head, ["qa-pass R1"], "done"]);
+});
+
+test("T1672: a first stop with no full report binds nothing, and the second stop keeps the late report", t => {
+  const w = reviewing(t), { run, name } = w.agent("qa"), partial = "STATUS done\nRESULT PASS";
+  assert.equal(w.stop(name, { last_assistant_message: partial }).decision, "block");
+  assert.equal(w.kept(run), null);
+  assert.equal(w.stop(name, { last_assistant_message: partial, stop_hook_active: true }).systemMessage,
+    `sage: the agent ${name} ended without a full report (no EVIDENCE, FINDINGS, QUESTIONS, NOT VERIFIED, BRANCH). The chief reads it as it is. ${LATE(run)}`);
+  assert.equal(w.kept(run).text, partial);
+});
+
+test("T1672: a writer, a PE and a lead whose start the hook missed keep their reports with no message, a writer with the head of its branch", t => {
+  const w = reviewing(t);
+  for (const role of ["implementer", "arena-judge", "designer", "pe", "lead"]) {
+    const branch = ["implementer", "arena-judge", "designer"].includes(role);
+    if (branch) w.git("branch", "-f", `sage/t1-${role}`);
+    const run = w.ok("run", "add", "T1", "--role", role, ...(branch ? ["--branch", `sage/t1-${role}`] : [])).split(" ")[0], name = `sage_${role.replaceAll("-", "_")}_t1_${run.toLowerCase()}`;
+    w.check(name);
+    assert.deepEqual(w.stop(name), {}, role);
+    assert.deepEqual([w.text(`reports/${run}.md`), w.kept(run)?.sha], [HEAD_REPORT(w.head), role === "lead" ? undefined : branch ? w.head : ""], role);
+    assert.equal(w.text(`briefs/${run}.md`), brief(), role);
+    w.ok("run", "done", run, "--status", "failed", "--why", "the test ends it");
+  }
+});
+
+test("T1672: a helper of a lead whose start the hook missed keeps its report only under the running lead of its task", t => {
+  const w = reviewing(t), lead = w.agent("lead"), { run, name } = w.agent("qa");
+  assert.match(w.stop(`sage_lead_t1_r9/${name}`).systemMessage, /R2's report is not kept: .*the lead path does not match the running lead of T1\.$/);
+  assert.equal(w.kept(run), null);
+  assert.deepEqual(w.stop(`${lead.name}/${name}`), { systemMessage: LATE(run) });
+  assert.equal(w.kept(run).text, HEAD_REPORT(w.head));
+});
+
+for (const [why, refused, act] of [
+  ["another role", /R1 is not running as code-reviewer on T1\.$/, (w) => w.stop("sage_code_reviewer_t1_r1")],
+  ["another task", /R1 is not running as qa on T2\.$/, (w) => { w.ok("task", "add", "--name", "Other", "--title", "Other change", "--size", "small", "--priority", "P2"); return w.stop("sage_qa_t2_r1"); }],
+  ["a run that ended", /R1 is not running as qa on T1\.$/, (w, name) => { w.ok("run", "done", "R1", "--status", "failed", "--why", "ended"); return w.stop(name); }],
+  ["a task that ended", /T1 is abandoned, /, (w, name) => { w.ok("task", "T1", "set", "state=abandoned"); return w.stop(name); }],
+  ["another session", /this session has no matching project and brief\.$/, (w, name) => w.stop(name, { session_id: "another" })],
+  ["another agent id", /the agent and transcript name different threads\.$/, (w, name) => w.stop(name, { agent_id: "another" })],
+  ["no logbook", /the logbook has no task T1, /, (w, name) => { rmSync(join(w.book, "briefs", `${name}.json`)); return w.stop(name, { cwd: w.dir, session_id: "another" }); }],
+]) test(`T1672: a child with ${why} whose start the hook missed is refused, and nothing is kept`, t => {
+  const w = reviewing(t), { name } = w.agent("qa");
+  const out = act(w, name);
+  assert.match(out.systemMessage, /^sage: R1's report is not kept: sage has no complete start of this agent, and /);
+  assert.match(out.systemMessage, refused);
+  assert.deepEqual([w.kept("R1"), w.text("reports/R1.md"), w.text("kept/R1.child"), w.verdicts()], [null, undefined, undefined, []]);
+});
+
+for (const seen of [true, false]) test(`T1672: a run that another child has${seen ? "" : " through its own late bind"} takes no second child`, t => {
+  const w = reviewing(t), { run, name } = w.agent("qa"), mine = HEAD_REPORT(w.head);
+  if (seen) assert.match(w.note(name), /^sage: Your current assignment/);
+  else assert.deepEqual(w.stop(name), { systemMessage: LATE(run) });
+  const file = join(w.dir, "stranger.jsonl");
+  writeFileSync(file, JSON.stringify({ type: "session_meta", payload: { id: "stranger", agent_path: `/root/${name}` } }) + "\n");
+  const before = [w.kept(run), w.text(`reports/${run}.md`), w.text(`kept/${run}.child`)];
+  for (const refused of [/could not bind R1 to this thread\. Check for another child\.$/, /this agent is not the child that started for R1\.$/])
+    assert.match(w.stop(name, { agent_id: "stranger", agent_transcript_path: file, last_assistant_message: HEAD_REPORT(w.head, "PASS", "a stranger") }).systemMessage, refused);
+  assert.deepEqual([w.kept(run), w.text(`reports/${run}.md`), w.text(`kept/${run}.child`)], before);
+  if (seen) assert.deepEqual(w.stop(name), {});
+  assert.equal(w.kept(run).text, mine);
+});
+
+const atOnce = (w, inputs) => Promise.all(inputs.map((input) => new Promise((done, fail) => {
+  const child = spawn(process.execPath, [GATE], { env: w.env, stdio: ["pipe", "pipe", "inherit"] });
+  let out = "";
+  child.stdout.on("data", (chunk) => { out += chunk; });
+  child.on("error", fail).on("close", () => done(JSON.parse(out)));
+  child.stdin.end(JSON.stringify(input));
+})));
+
+test("T1672: two children that lose their starts at the same time each get their own run", async t => {
+  const w = reviewing(t), agents = [w.agent("qa"), w.agent("code-reviewer")];
+  const text = ({ run }) => HEAD_REPORT(w.head, run === "R1" ? "PASS" : "CLEAN", `the report of ${run}`);
+  assert.deepEqual(await atOnce(w, agents.map((a) => w.stopInput(a.name, { last_assistant_message: text(a) }))), agents.map((a) => ({ systemMessage: LATE(a.run) })));
+  for (const a of agents) assert.equal(w.kept(a.run).text, text(a));
+  assert.deepEqual(w.verdicts(), []);
+});
+
+test("T1672: of two children of one run that lose their starts at the same time, one gets the run, also over an empty claim", async t => {
+  const w = reviewing(t), { run, name } = w.agent("qa");
+  mkdirSync(join(w.book, "kept"));
+  writeFileSync(join(w.book, "kept", `${run}.child`), "");
+  const inputs = ["one", "two"].map((id) => {
+    const file = join(w.dir, `${id}.jsonl`);
+    writeFileSync(file, JSON.stringify({ type: "session_meta", payload: { id, agent_path: `/root/${name}` } }) + "\n");
+    return w.stopInput(name, { agent_id: id, agent_transcript_path: file, last_assistant_message: HEAD_REPORT(w.head, "PASS", `the report of ${id}`) });
+  });
+  const out = (await atOnce(w, inputs)).map((o) => o.systemMessage), winner = out.indexOf(LATE(run));
+  assert.ok(winner >= 0, out.join("\n"));
+  assert.match(out[1 - winner], /could not bind R1 to this thread/);
+  assert.equal(w.kept(run).text, inputs[winner].last_assistant_message);
+});
+
+const CUTS = { "an empty": () => "", "a cut": (text) => text.slice(0, 20), "a claim cut after its key in the": (text) => text.slice(0, -3) };
+for (const [form, spoil] of [
+  ["no claim of the run", (w) => rmSync(join(w.book, "kept", "R1.child"))],
+  ...Object.entries(CUTS).flatMap(([how, cut]) => [
+    [`${how} claim of the run`, (w) => { const file = join(w.book, "kept", "R1.child"); writeFileSync(file, cut(readFileSync(file, "utf8"))); }],
+    [`${how} project file`, (w) => { rmSync(join(w.book, "kept", "R1.child")); writeFileSync(w.childFile(), cut(readFileSync(w.childFile(), "utf8"))); }],
+  ]),
+]) test(`T1672: a start that was killed and left ${form} blocks no late bind, which records no verdict`, t => {
+  const w = reviewing(t), { run, name } = w.agent("qa");
+  w.note(name);
+  rmSync(join(w.book, "briefs", `${run}.md`));
+  spoil(w);
+  for (const again of [false, true]) assert.deepEqual(w.stop(name, { stop_hook_active: again }), { systemMessage: LATE(run) });
+  assert.deepEqual([w.kept(run).sha, w.text(`briefs/${run}.md`), w.verdicts()], ["", brief(), []]);
+});
+
+test("T1672: a cut claim that names another child still holds the run", t => {
+  const w = reviewing(t), { run, name } = w.agent("qa"), claim = join(w.book, "kept", `${run}.child`);
+  mkdirSync(join(w.book, "kept"));
+  writeFileSync(claim, '{"thread":"zz-another-child","ti');
+  assert.match(w.stop(name).systemMessage, /could not check the logbook or thread binding for R1\.$/);
+  assert.equal(readFileSync(claim, "utf8"), '{"thread":"zz-another-child","ti');
+  assert.equal(w.kept(run), null);
+});
+
+test("T1672: a start that was killed after its whole bind keeps its commit and its verdict, and its stop writes the missing brief copy", t => {
+  const w = reviewing(t), { run, name } = w.agent("qa");
+  w.note(name);
+  rmSync(join(w.book, "briefs", `${run}.md`));
+  assert.deepEqual(w.stop(name), {});
+  assert.deepEqual([w.kept(run).sha, w.text(`briefs/${run}.md`), w.verdicts()], [w.head, brief(), ["qa-pass R1"]]);
+});
+
+const LATE_PROOF = "sage: R1's report is kept, but it backs no triage: sage's hook missed the start of this agent, so it made no proof copy. End R1 (run_done), and run the proof check again under a new run.";
+for (const [outcome, result] of [["reproduced", "PASS"], ["could not run", "INCOMPLETE"], ["was checked", "PASS"]]) test(`T1672: a proof report that was bound late backs no triage (${outcome})`, async t => {
+  const w = proofAssignment(t);
+  for (const again of [false, true]) assert.deepEqual(await w.stop(outcome, result, { stop_hook_active: again }), { systemMessage: LATE_PROOF });
+  assert.match(readFileSync(join(w.book, "reports", "R1.md"), "utf8"), new RegExp(`F-T1-1 ${outcome}`));
+  assert.ok(!existsSync(join(w.book, "kept", "R1.json")));
+  assert.ok(!existsSync(w.root));
+});
+
+for (const [form, spoil] of [["no", (file) => rmSync(file)], ["an empty", (file) => writeFileSync(file, "")], ["a cut", (file) => writeFileSync(file, readFileSync(file, "utf8").slice(0, 30))]])
+  test(`T1672: a start that was killed and left ${form} proof receipt keeps the report, which backs no triage`, async t => {
+    const w = proofAssignment(t);
+    rmSync(w.copy(), { recursive: true });
+    spoil(join(w.book, "kept", "R1.proof"));
+    assert.match((await w.stop()).systemMessage, /backs no triage/);
+    assert.match(readFileSync(join(w.book, "reports", "R1.md"), "utf8"), /F-T1-1 reproduced/);
+    assert.ok(!existsSync(join(w.book, "kept", "R1.json")));
+  });
 
 test("F-T1463-4: a different child cannot write a report, usage or spend", async t => {
   const { reportGate } = await import("../plugins/sage-codex/hooks/report-gate.mjs");
