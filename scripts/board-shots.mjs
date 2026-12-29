@@ -99,7 +99,7 @@ async function shoot(browser, { base, pair }, path, theme, size, find, file) {
     await page.locator("h1").first().waitFor();
     await page.locator(".sk").first().waitFor({ state: "detached" });
     await page.waitForTimeout(500);
-    if (find) { await page.keyboard.press("ControlOrMeta+k"); await page.keyboard.type(find); }
+    if (find) { await page.keyboard.press("/"); await page.keyboard.type(find); }
     await page.evaluate(LABEL);
     if (size === "whole") await page.setViewportSize({ ...LAPTOP, height: await page.evaluate(() => document.documentElement.scrollHeight) });
     await page.screenshot({ path: join(ROOT, file) });
