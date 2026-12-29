@@ -93,9 +93,10 @@ a.pill:hover { color: var(--text); }
 .firstdone { margin-top: 8px; font-size: 21px; font-weight: 450; letter-spacing: -.015em; overflow-wrap: anywhere; }
 .rest { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
 .rowsof { margin-top: 20px; }
-.qrow { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(45%); align-items: baseline; gap: 2px 16px; padding: 11px 0; border-top: 1px solid var(--line); text-decoration: none; }
-.qrow b { font-weight: 500; overflow-wrap: anywhere; }
-.qrow span { color: var(--muted); font-size: 14px; text-align: right; overflow-wrap: anywhere; }
+.qrow { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(45%); align-items: baseline; gap: 2px 16px; padding: 8px 0; border-top: 1px solid var(--line); text-decoration: none; }
+.qrow > * { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.35; overflow-wrap: anywhere; }
+.qrow b { font-weight: 500; }
+.qrow span { color: var(--muted); font-size: 14px; text-align: right; }
 .qrow i { font-style: normal; }
 .qrow .rd { color: var(--fail); }
 .nrows, .nh + .muted, .order .free { margin-top: 12px; }

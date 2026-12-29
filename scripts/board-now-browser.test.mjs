@@ -501,3 +501,16 @@ test("T1631: an answered question of a project shows on Now of that project only
   await page.locator(".scope [data-project=all]").click();
   await page.locator("[data-answered]", { hasText: `Sent. Shared lists: you chose “${PICK}”.` }).waitFor();
 });
+
+test("F-T1678-42: nine questions of a real length show on Now with no scroll at 1440 by 900, each row after the first on at most two lines, and a click shows the whole text", async t => {
+  const asked = "Shall the shop send the order email again when a buyer changes the address within ten minutes of the payment, or ask the buyer first and keep the old address?";
+  const asks = i => ({ name: `Sample part ${i + 1}`, state: "awaiting-you", asked: 9 - i, asks: { question: `${i + 1}: ${asked}`, options: "Send it again|Ask first", recommendation: "Ask first" } });
+  const page = await openPaired(t, await board(t, [{ id: SHOP, name: "Sample shop", tasks: [0, 1, 2, 3, 4].map(asks) }, { id: NOTES, name: "Sample notes", tasks: [5, 6, 7, 8].map(asks) }]), [SHOP, NOTES], "#now"), rows = hero(page).locator(".qrow");
+  await rows.nth(7).waitFor();
+  assert.equal(await rows.count(), 8);
+  const { bottom, lines } = await hero(page).evaluate(card => ({ bottom: card.getBoundingClientRect().bottom, lines: [...card.querySelectorAll(".qrow > *")].map(part => Math.round(part.getBoundingClientRect().height / parseFloat(getComputedStyle(part).lineHeight))) }));
+  assert.ok(bottom <= 900, `the last question ends at ${bottom} px`);
+  assert.ok(lines.every(count => count <= 2), `lines of each part: ${lines}`);
+  await rows.last().click();
+  assert.equal(await page.locator("#ask .q").textContent(), `9: ${asked}`);
+});

@@ -17,8 +17,9 @@ export const BLOCKED = "The browser blocks notifications from this page. Allow t
 export const useNotifyChoice = () => useSyncExternalStore(listen, choice);
 
 let questions = [];
+const askedAs = ({ key, need }) => need.gate ? key : `${key} ${need.askedAt}`;
 function told() {
-  const open = questions.map(({ key }) => key), was = toldKeys(), fresh = questions.filter(({ key }) => !was.includes(key));
+  const open = questions.map(askedAs), was = toldKeys(), fresh = questions.filter(item => !was.includes(askedAs(item)));
   if (fresh.length) keep(TOLD, JSON.stringify([...was.filter(key => !open.includes(key)), ...open].slice(-TOLD_MAX)));
   return fresh;
 }
