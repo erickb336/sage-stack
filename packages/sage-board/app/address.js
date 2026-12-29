@@ -15,7 +15,7 @@ export const isGuide = open => open.startsWith(GUIDE) || open.startsWith(START);
 export const linkTo = open => isGuide(open) ? besideGuides(open) : workLink({ open });
 export function opened(open) {
   if (open.startsWith(START)) return { start: open.slice(START.length) };
-  if (open.startsWith(GUIDE)) { const [, name, act] = /^g\.(.*?)(?:\.(update|remove))?$/.exec(open); return { guide: name, act }; }
+  if (open.startsWith(GUIDE)) { const [, name, act] = /^g\.(.*?)(?:\.(update|remove))?$/s.exec(open); return { guide: name, act }; }
   if (open.startsWith(MILESTONE)) return { milestone: open.slice(MILESTONE.length) };
   if (open.startsWith(RELEASE)) return { release: open.slice(RELEASE.length) };
   const [, task = open, thing = null] = IN_TASK.exec(open) ?? [];

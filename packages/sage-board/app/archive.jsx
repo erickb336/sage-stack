@@ -38,10 +38,10 @@ async function send(kind, project) {
 }
 
 const RestoreHint = () => <button type="button" className="btn" onClick={() => openPanel("pair")}>Pair this browser to restore it</button>;
-export function RestoreButton({ project, primary, after }) {
+export function RestoreButton({ project, primary }) {
   const { busy } = useArchive(), writes = useAccess();
   if (writes !== "paired") return null;
-  return <button type="button" className={`btn${primary ? " primary" : ""}`} disabled={!!busy} aria-label={busy === project.key ? undefined : `Restore ${project.name}`} onClick={() => { send("restore", project); after?.(); }}>{busy === project.key ? "Restoring…" : "Restore"}</button>;
+  return <button type="button" className={`btn${primary ? " primary" : ""}`} disabled={!!busy} aria-label={busy === project.key ? undefined : `Restore ${project.name}`} onClick={() => send("restore", project)}>{busy === project.key ? "Restoring…" : "Restore"}</button>;
 }
 
 export const Archived = ({ project }) => project.archived && <div className="btns"><p>This project is archived, so its work waits.</p><RestoreButton project={project} /></div>;
@@ -72,7 +72,7 @@ export function ArchivePage({ project, tasks }) {
 
 function Note({ note, shown }) {
   const { project } = note, button = useRef(null);
-  useEffect(() => { button.current?.focus(); }, [note]);
+  useEffect(() => { if (!document.activeElement.matches("input, textarea")) button.current?.focus(); }, [note]);
   if (note.kind === "restored") return <div className="banner" role="status" tabIndex={-1} ref={button}><div><b>{project.name} is restored.</b> The chief can start work in it again, and you can answer its questions here.</div></div>;
   if (note.kind === "archived") return (
     <div className="banner" role="status"><div><b>{project.name} is archived.</b> It is in the Archived list. <button type="button" className="btn" ref={button} onClick={() => send("restore", project)}>Undo</button></div></div>

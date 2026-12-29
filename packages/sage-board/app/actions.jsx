@@ -86,7 +86,7 @@ export const CopyCommand = ({ text }) => <div className="pair-cmd"><code>{text}<
 
 export function PairLine() {
   if (useAccess() === "off") return <p className="muted">This board only reads. Answer in the chief's chat.</p>;
-  return <div className="pair-line"><p>This browser only reads. Pair it once, then answer here. Send this in a chief's chat, and click the link that it sends:</p><CopyCommand text="show board" /></div>;
+  return <p className="pair-line"><b>This browser cannot answer yet.</b> Type <b>show board</b> in a chief's chat, and open the link that it gives you. <CopyButton text="show board" /></p>;
 }
 
 export function PairBox() {

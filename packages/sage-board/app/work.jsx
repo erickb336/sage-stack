@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { listLink, milestoneLink, opened, taskLink, workLink } from "./address.js";
 import { Icon } from "./icons.jsx";
+import { rows, selectRow } from "./keys.jsx";
 import { COUNTS, Lines } from "./now.jsx";
 import { chiefName } from "./task.jsx";
 import { askedText, atLeast, plural } from "./time.js";
@@ -10,6 +11,7 @@ import { byTime, neverHidden, unseen } from "../../sage-core/board-page.mjs";
 import { CANNOT_TELL, FREE, PRIORITIES, UP_NEXT, cap, doesNow, prName, questionText } from "../../sage-core/state-words.mjs";
 
 const FOLD = 6, LONG = 12, LONG_FOLD = 5, MORE_ROWS = 100, GROUPS = 12, TIME_ROWS = 20, SOME = 40, MOVED_MS = 2000, FILTER_MAX = 80;
+const toFirst = event => { if (event.key === "ArrowDown") { event.preventDefault(); selectRow(rows()[0]); } };
 const COLUMNS = [["Up next", "next", "Next"], ["Plan", "plan", "Plan"], ["Build", "build", "Build"], ["Review", "review", "Review"], ["Done", "end", "Done"]];
 export const TONE_OF_STEP = Object.fromEntries(COLUMNS.map(([step, tone]) => [step, tone]));
 const PROBLEM = 1, NO_NAMES = new Map(), NO_MILESTONE = "No milestone", NO_PRIORITY = "No priority", DONE_TODAY = "Done today";
@@ -131,7 +133,7 @@ export function StepBars({ task, step, look, children }) {
   return <span className="bars">{steps.map((name, i) => <span key={name} className={i === at && !task.ended ? "at" : undefined}><i className={task.ended || i < at ? "past" : i === at ? look : undefined} />{children?.(name)}</span>)}</span>;
 }
 
-export const checksText = ({ ci, cycles: { clean, required }, state, ended }) => ended ? "" : [ci && `checks ${ci}`, state !== "repairing" && clean !== null && `${clean} of ${plural(required, "cycle")} clean`].filter(Boolean).join(" · ");
+export const checksText = ({ ci, ended }) => !ended && ci && `checks ${ci}`;
 const Row = memo(function Row({ task, place, step, look, text, askedAt, open }) {
   return (
     <li><a className="wr" href={taskLink(task.key)} data-task={task.key} data-nav aria-current={open || undefined}>
@@ -277,7 +279,7 @@ export function Work({ facts, page, project }) {
       <div className="pills" role="group" aria-label="View">{Object.entries(VIEWS).map(([to, [name]]) => name && <a key={to} className="pillopt" href={link(to)} aria-current={place === to ? "true" : undefined}>{name}</a>)}</div>
       {place === "time" && <div className="pills" role="group" aria-label="Time shown">{Object.entries(RANGES).map(([to, name]) => <a key={to} className="pillopt" href={link(to)} aria-current={view === to ? "true" : undefined}>{name}</a>)}</div>}
       {view === "list" && <div className="pills" role="group" aria-label="Group by">{Object.entries(GROUPINGS).map(([key, [name]]) => <button key={key} type="button" className="pillopt" aria-pressed={by === key} onClick={() => setBy(key)}>{name}</button>)}</div>}
-      {only ? <p className="find"><Icon name="find" />{plural(own.length, ...only.slice(1))}<a className="lnk" href={link("list")}>Clear the filter</a></p> : <label className="find"><Icon name="find" /><span className="sr">Filter</span><input type="search" value={filter} maxLength={FILTER_MAX} onChange={event => setFilter(event.target.value)} placeholder="A name, a result, 32, P0, Codex" autoComplete="off" /><kbd aria-hidden="true">/</kbd></label>}
+      {only ? <p className="find"><Icon name="find" />{plural(own.length, ...only.slice(1))}<a className="lnk" href={link("list")}>Clear the filter</a></p> : <label className="find"><Icon name="find" /><span className="sr">Filter</span><input type="search" value={filter} maxLength={FILTER_MAX} onChange={event => setFilter(event.target.value)} onKeyDown={toFirst} placeholder="A name, a result, 32, P0, Codex" autoComplete="off" /><kbd aria-hidden="true">/</kbd></label>}
       <span className="lab" role="status">{atLeast(found.filter(card => !card.task.ended).length, unseen(scope))} open{inList > 0 && `, ${inList} more in the list`}</span>
       {inList > 0 && <a className="lnk" href={link("list")}>Open the list</a>}
     </div>

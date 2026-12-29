@@ -26,11 +26,12 @@ export const REASONS = {
   ...Object.fromEntries(["arena", "big-goal", "blocked-report", "branch-lock", "checks-without-ci", "commands", "cycles-and-merges", "design", "investigation", "lead-note", "merge-check-and-config", "milestone", "milestones", "presentation", "preview", "round-hold", "sage-help", "shared-logbook", "taste-page"].map(name => [name, CHIEF_OPENS])),
 };
 
+const LINE = /^\{[^\n]{1,60000}\}$/gm;
 const SETTLED = new Set(["used", "uncounted"]);
 
 function lastLines(record) {
   const last = new Map();
-  for (const text of record.split("\n")) {
+  for (const [text] of record.matchAll(LINE)) {
     let line;
     try { line = JSON.parse(text); } catch { continue; }
     if (typeof line?.run === "string" && Array.isArray(line.starts) && Array.isArray(line.opened)) last.set(line.run, line);

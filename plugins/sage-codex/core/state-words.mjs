@@ -1,5 +1,6 @@
 const BUILT = "built", MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
 const checked = ({ ready, refused }) => ready ? "ready to merge" : refused ? "the merge check refused it" : "checks passed";
+const passed = ({ clean, required }) => !clean ? "" : required === 1 ? ", and the review passed" : `, and ${clean} of ${required} reviews passed`;
 const PHRASE = {
   __proto__: null,
   framed: f => f.agents ? `in ${f.step ?? "the plan"}` : "not started",
@@ -8,8 +9,8 @@ const PHRASE = {
   briefed: f => f.step ? `${f.step} starts next` : "briefed",
   building: f => `in ${f.step ?? "progress"}`,
   held: f => f.agents ? "goes on hold when the work ends" : "held by the chief",
-  reviewing: f => f.made === BUILT ? `built, in review${f.clean === null ? "" : `, ${f.clean} of ${f.required} ${f.required === 1 ? "cycle" : "cycles"} clean`}`
-    : f.made ? `${f.made}, in the evidence review${f.clean === null || f.required < 2 ? "" : `, ${f.clean} of ${f.required} reviews clean`}` : "in review",
+  reviewing: f => f.made === BUILT ? `built, in review${passed(f)}`
+    : f.made ? `${f.made}, in the evidence review${passed(f)}` : "in review",
   repairing: f => f.made && f.step ? `${f.made}, in ${f.step}` : "in repair",
   replan: () => "the chief makes a new plan",
   verifying: f => f.step ? `the last checks before ${f.step}` : "the last checks",
@@ -40,10 +41,10 @@ export const designName = (versions, all) => versions === 1 || all === 1 ? "The 
 export const reportName = role => AGENT[role]?.[2] ?? `Report of the ${agentWord(role)}`;
 export const agentDoes = role => AGENT[role] ? `It ${AGENT[role][1]}.` : null;
 export const cap = text => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
-const MARKED = /((?<!\/)\*{2,3}|`+|(?<![\p{L}\p{N}])__(?!\w+__)|(?<![\p{L}\p{N}*/])\*(?=[\p{L}\p{N}\p{Pi}"'(`_])|(?<![\p{L}\p{N}_])_(?!_))(?=\S)(.*?\S)(?!(?<=\/)\*)\1(?![\p{L}\p{N}])/gu, LONG_LINE = 2000;
+const MARKED = /((?<!\/)\*{2,3}|`+|(?<![\p{L}\p{N}])__(?!\w+__)|(?<![\p{L}\p{N}*/])\*(?=[\p{L}\p{N}\p{Pi}"'(`_])|(?<![\p{L}\p{N}_])_(?!_))(?=\S)(.*?\S)(?!(?<=\/)\*)\1(?![\p{L}\p{N}])/gu, LONG_LINE = 2000, PASSES = 4;
 function unmarked(line) {
   if (line.length < LONG_LINE) line = line.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1");
-  for (let before = null; before !== line && line.length < LONG_LINE;) { before = line; line = line.replace(MARKED, "$2"); }
+  for (let before = null, pass = 0; before !== line && line.length < LONG_LINE && pass < PASSES; pass++) { before = line; line = line.replace(MARKED, "$2"); }
   return line;
 }
 export const plainWords = text => String(text ?? "").replace(/\r\n?|\\r\\n|\\n/g, "\n").replace(/^[ \t]*(?:```.*|~~~.*|[-*_=]{3,})[ \t]*$/gm, "").replace(/^[ \t]*(?:#{1,6}[ \t]+|>[ \t]?)/gm, "").split("\n").map(unmarked).join("\n").trim();
@@ -177,7 +178,7 @@ export const runWord = (status, flag = null) => {
 };
 export const isStopped = run => run.status === "running" && run.flag?.level === "red";
 const ENDED_NOTE = { __proto__: null, failed: [`${MARKS.problem} failed`, "rd"], blocked: ["blocked", ""], question: ["ended with a question", ""] };
-export const agentNote = ({ status, flag }) => status === "queued" ? ["waits for a free place", ""] : ENDED_NOTE[status] ?? (flag?.level === "red" ? [`${MARKS.problem} stopped with no report`, "rd"] : flag ? [flag.level === "amber" ? "longer than usual" : "activity not known", ""] : null);
+export const agentNote = ({ status, flag }) => status === "queued" ? ["waits for a free place", ""] : ENDED_NOTE[status] ?? (flag?.level === "red" ? [`${MARKS.problem} stopped with no report`, "rd"] : flag?.level === "amber" ? ["longer than usual", ""] : null);
 export const prName = number => `PR ${number}`;
 export const chiefName = (id, provider) => [provider && `${String(provider).charAt(0).toUpperCase()}${String(provider).slice(1)}`, id].filter(Boolean).join(" · ");
 
@@ -208,7 +209,7 @@ export const NO_AGENT = "no agent";
 export const isKnown = state => state === "framed" || !!STEP[state];
 export const STEP_OF_ROLE = { __proto__: null, designer: "Plan", pe: "Plan", "arena-judge": "Plan", implementer: "Build", investigate: "Build", "code-reviewer": "Review", "security-reviewer": "Review", "ux-reviewer": "Review", qa: "Review", "evidence-review": "Review" };
 export const markOf = run => run.candidate ? "Plan" : run.role === "lead" ? "Lead" : STEP_OF_ROLE[run.role];
-const LONG_TIME = 600;
+export const LONG_TIME = 600;
 export function spentWords(minutes, round = Math.floor) {
   if (minutes < 60) return minutes < 1 ? "under 1 min" : `${Math.floor(minutes)} min`;
   const rest = Math.floor(minutes % 60);
@@ -216,7 +217,6 @@ export function spentWords(minutes, round = Math.floor) {
 }
 export const rangeWords = ({ low, high }) => low === high ? spentWords(high) : `${high < 60 ? low : spentWords(low)} to ${spentWords(high, Math.ceil)}`;
 export const finishWords = finish => finish?.high ? `${rangeWords(finish)} left` : finish?.longer ? "longer than usual" : null;
-export const WENT_DAYS = 30, WENT_NEWEST = 3;
 export const FINISH_FROM = "From finished tasks of the same size in the same project.";
 const DOES = { __proto__: null, repairing: task => task.agents ? "fixing a problem" : "a problem to fix", held: task => task.agents ? null : "on hold by the chief" };
 export const doesMore = task => DOES[task.state]?.(task) ?? null;
@@ -282,7 +282,7 @@ function taskStop({ task, run, quiet }, at, clock) {
 function chiefProblem({ name, chief, state, folder, other, tasks }, clock) {
   const count = tasks.length, all = theTasks(count), still = `${count === 1 ? `${tasks[0].task.name} in ${name} stands` : `${count} tasks in ${name} stand`} still.`, at = state === "stopped" ? clock(stoppedAt(chief)) : null, open = `Open a chat ${folderText(folder)} and paste the request.`;
   const [say, more, short, began] = {
-    stopped: () => [stoppedHead({ name, chief, at: stoppedAt(chief) }, clock), `Its chat ${chief.reason === QUIET_8H ? "was quiet for 8 hours" : "ended"}, so nobody moves ${count === 1 ? "this task" : "these tasks"}.`, "The chief stopped", ` The chief's chat ${chief.reason === QUIET_8H ? "stopped" : "ended"} at ${at}.`],
+    stopped: () => [stoppedHead({ name, chief, at: stoppedAt(chief) }, clock), `Its chat ${chief.reason === QUIET_8H ? "was quiet for 8 hours" : "is not its chief now"}, so nobody moves ${count === 1 ? "this task" : "these tasks"}.`, "The chief stopped", ` The chief stopped at ${at}.`],
     none: () => [stoppedHead({ name }), `No chat works as its chief, so nobody moves ${count === 1 ? "this task" : "these tasks"}.`, "No chief", " No chief's chat works on it now."],
     quiet: () => [still, `${chief?.heartbeat ? `The chief gave its last sign at ${clock(chief.heartbeat)}` : "The chief is quiet"}, so nobody may see it.${tasks.every(({ task }) => onlyMerge(task)) ? " Only the merge is left." : ""}`, "Work stands still", ""],
   }[state]?.() ?? [still, "The board cannot tell if the chief works.", "Work stands still", ""];
@@ -337,7 +337,7 @@ export const HEADLINE = {
   quiet: () => ({ label: L.quiet, say: "Nothing moves and nothing needs you." }),
 };
 export const GUIDE_KINDS = { Principles: "principle", Skills: "skill", Playbooks: "playbook", "Other guides": "guide" };
-export const NO_USE = { unknown: "Not in use, and sage does not know why", norole: "Not in use: no role gets it", rare: "Not in use: for rare work", new: "New, no use yet", early: "No use yet" };
+export const NO_USE = { unknown: "Not used", norole: "Not used: no role gets it", rare: "Not used: for rare work", new: "New, no use yet", early: "No use yet" };
 export const NOT_COUNTED = "Not counted yet", GUIDES_ENOUGH = 30;
 export const unusedIn = guides => guides.filter(({ state }) => ["unknown", "norole", "rare"].includes(state));
 const spanOf = (use, day) => use.since ? `since ${day(use.since)}` : "in 30 days";
@@ -349,7 +349,7 @@ function noRecord({ agents, counted: known, codex }) {
 }
 export function guideScope(use, day) {
   const none = noRecord(use);
-  return `${use.since ? `Since ${day(use.since)}` : "30 days"} · ${use.counted} of ${counted(use.agents, "agent")} counted.${none && ` No record: ${none}.`} The chief's openings are not counted yet.${use.complete ? "" : ` ${PART_UNREAD}`} The real numbers can be higher.`;
+  return `Counted ${use.since ? `since ${day(use.since)}` : "in 30 days"}.${none && ` No record: ${none}.`}${use.complete ? "" : ` ${PART_UNREAD}`} The real numbers can be higher.`;
 }
 function requestScope(use) {
   const none = noRecord(use);
@@ -373,14 +373,14 @@ export function guideNote({ state, why, since, after, later }, day) {
   if (state === "used") return null;
   if (state === "uncounted") return [NOT_COUNTED, why ?? "Agents start with it."];
   if (state === "new") return [NO_USE.new, `New since ${day(since)}. ${after === later ? `${counted(after, "agent")} ended after it.` : `${after} of ${counted(later, "agent")} that ended after it ${verb(after, "is", "are")} counted.`} ${EARLY}`];
-  return state === "early" ? [NO_USE.early, [why, EARLY].filter(Boolean).join(" ")] : ["Not in use", why ?? "sage does not know why."];
+  return state === "early" ? [NO_USE.early, [why, EARLY].filter(Boolean).join(" ")] : ["Not used", why ?? "The board does not know why."];
 }
 export function guideRequest(act, guide, use, day) {
   const none = `No ${agentIn(use)} started with it or opened it ${spanOf(use, day)}.${requestScope(use)}`, [, note] = guideNote(guide, day) ?? [];
-  const known = !use.counted ? "sage has no record of its use yet." : guide.state === "used" ? `${guideUsed(guide, use, day)}${requestScope(use)}` : guide.state === "uncounted" ? `Its use is not counted yet. ${note}` : `${none} ${cap(note)}`;
+  const known = !use.counted ? "sage has no record of its use yet." : guide.state === "used" ? `${guideUsed(guide, use, day)}${requestScope(use)}` : guide.state === "uncounted" ? `Its use is not counted yet. ${note}` : `${none} ${note}`;
   const what = `the ${GUIDE_KINDS[guide.kind]} “${guide.title}” (${guide.name}, the file ${guide.file} of the plugin)`;
   return act === "remove" ? `Remove ${what} from sage. ${known} Before you remove it, find each text that names it. Show me what changes before you merge.`
-    : `Update ${what} of sage.${use.counted && unusedIn([guide]).length ? ` ${known} Find out why, then propose the new text, or who gets it.` : `\nWhat I want to change: …\nIf I name no change, propose a clearer text. ${known}`} Show me the old and the new text side by side before you merge.`;
+    : `Update ${what} of sage.${use.counted && guide.state === "unknown" ? ` ${known} Find out why, then propose the new text, or who gets it.` : `\nWhat I want to change: …\nIf I name no change, propose a clearer text. ${known}`} Show me the old and the new text side by side before you merge.`;
 }
 
 const ENDED_AS = { __proto__: null, merged: "The change was merged.", concluded: "The task ended with its report.", abandoned: "The task was stopped for good.", designing: "Its design started.", building: "Its build started.", reviewing: "Its review started.", verifying: "Its last checks started.", held: "The chief put it on hold." };

@@ -26,7 +26,7 @@ Each part shows at most 6 tasks. The last line, **Ref:**, keeps the ids of the t
 
 ## The state words
 
-Each task, step, milestone and agent shows one of six state words. Each word has a mark, so it reads without colour too.
+The chat uses six state words for a task, a step, a milestone and an agent. Each word has a mark, so it reads without colour too. The board in the browser shows the step of a task, for example Build, and says the rest in a few words.
 
 | Word | Mark | It means |
 | --- | --- | --- |
@@ -52,7 +52,7 @@ Two marks are not states:
 <img alt="The page Now with SAMPLE DATA: what came today, then your work now with one time line for each task that moves. Beside them, the question that needs you with its two answers, and the next question in one row." src="../assets/board-light.png#gh-light-mode-only" width="100%">
 <img alt="The page Now with SAMPLE DATA: what came today, then your work now with one time line for each task that moves. Beside them, the question that needs you with its two answers, and the next question in one row." src="../assets/board-dark.png#gh-dark-mode-only" width="100%">
 
-The board opens on **Now**, and shows its last saved read at once, with its age, while it reads again. The bar has five pages:
+The board opens on **Now**, and shows its last saved read at once, with its age, while it reads again. With no saved read, the bar and the title show at once, and gray shapes stand where the cards will be. The bar has five pages:
 
 | Page | What it answers |
 | --- | --- |
@@ -64,13 +64,13 @@ The board opens on **Now**, and shows its last saved read at once, with its age,
 
 **The project filter** at the top right shows all projects or one, and it stays when you change the page. With more than four projects, it shows three and a list with a search, in the same order and with the same marks. The first names are the projects with a question, then those with a problem, then those with work that moves.
 
-**The jump box** opens with ⌘K (Ctrl+K on other systems) or `/`, and with the button "Jump to anything" at the top right. See [Jump to anything](#jump-to-anything).
+**The jump box** opens with ⌘K (Ctrl+K on other systems), and with the button "Jump to anything" at the top right. See [Jump to anything](#jump-to-anything).
 
 **The menu** (`···`) has light or dark, [the notification of a question](#a-notification-when-a-question-comes), the projects with [Archive](#archive-a-project), the keys, [this browser](#act-from-the-board), "About this board", and "Stop the board". "About this board" says when the board read the logbooks, how many of the [places for agents](#agents) are in use, and how much space the logbooks take.
 
 The word at the top right says how fresh the page is: "live", "from 14:05, updates now", "not updated since 14:05" when a new read failed, or "not running" when the board stopped. Then a note says how to start it: type `show board` in a chief's chat. The page stays as it was at its last read, and the answers wait until the board runs again.
 
-**With no project yet,** each page shows how to start one, and an example of what the page will show. The mark `EXAMPLE` says that it is not your work.
+**With no project yet,** the page shows the three steps to start one, and two examples of what you will see then. The mark "Example" says that a card is not your work, and its buttons do nothing.
 
 **When the board cannot read a part of a logbook,** one note at the top of each page names the project and what is missing: "The board cannot read all of Sample notes. This page leaves out its agents." The note has a request to copy for the chief.
 
@@ -79,7 +79,7 @@ The word at the top right says how fresh the page is: "live", "from 14:05, updat
 
 ### Now
 
-- **Needs you:** the oldest question, with its answers in a paired browser, the chief's pick first. A question that you cannot answer here says where to do it. Each other question is one row below it, and a click on it shows the full text.
+- **Needs you:** the oldest question, with its answers, the chief's pick first. In a browser that is not [paired](#act-from-the-board), the answers are off, and a line says how to turn them on. Each other question is one row below it, and a click on it shows the full text.
 - **After your answer,** the next question takes its place. A gray line keeps Undo until the chief takes the answer.
 - **A problem,** for example a [chief that stopped](#needs-you), has its own card. The card says where to paste the request, "Copy the request" copies it and then shows the copied text, and a link opens the tasks. "Nothing moves" shows when no agent works on your started tasks, with a request to copy for the chief.
 - **Since you looked:** the tasks done, the new questions and the stopped projects after your last look in this browser. Each count is a link to them, and a chief with no sign of life for 8 hours counts as stopped. The newest three tasks stand below, with the first line of the text for users of each pull request, and a green dot on each new one.
@@ -130,11 +130,10 @@ An open task also gives the time of each step in words. "Build 1 h 06 and again 
 | The words | What they mean |
 | --- | --- |
 | "25 min to 2 h 40 left" | The likely finish, in steps of 5 minutes. |
-| "no estimate yet" | Fewer than 8 finished tasks compare with this one. |
-| "likely finish not known" | The board cannot read when the earlier tasks finished. |
+| "in Build since 11:42" | There is no range: fewer than 8 finished tasks compare with this one, or the board cannot read when they finished. |
 | "longer than usual" | The task took longer than its range. |
 | "waits for you" | Your answer comes first, so there is no range. |
-| "no agent works on it now" | An agent must start first, so there is no range. |
+| "no agent for 2 days" | An agent must start first, so there is no range. |
 
 ### Needs you
 
@@ -159,13 +158,15 @@ The board asks you for a merge only when autopilot is off for the chief of the t
 
 <img alt="The jump box over the page Work, with SAMPLE DATA: the word shared in the field, then the task and the two agents at work that match it." src="../assets/board-jump.png" width="100%">
 
-Type a part of a name or a number. The box finds each task, each milestone, each release and each agent, in all projects. The files of the tasks and the agents that ended come after them, because the board looks for them on the disk.
+Type a part of a name or a number. The box finds projects, the pages of the board, tasks, milestones, releases and agents, in all projects. A project or a page with that name comes first.
+
+**What you got** has the tasks that ended with this word in their result, also when their name does not have it. The files of the tasks and the agents that ended come after them, because the board looks for them on the disk.
 
 A design is one row, "Design", and it opens with its versions side by side.
 
 - **A number** such as `T32`, `32` or `PR 28` puts that task first. `M2` finds that milestone, `R12` that agent, and `1.0` that release.
 - **The arrow keys** choose a row, and Enter opens it.
-- **More than 9 matches:** a line says how many there are. Type more to find the others.
+- **The last line** says how many more there are, for example "19 more. Type more letters."
 - **"Looking for files…"** stands in the box while the board still looks and nothing else matches.
 - **Esc** closes the box and brings you back. When the box opened something, Esc or Back closes that too, and the focus returns to where you were before the box. If a panel was open below the box, Back returns to it, and Esc closes all of them and goes to the page.
 
@@ -175,16 +176,18 @@ Press `?` for this list:
 
 | Key | What it does |
 | --- | --- |
-| ⌘K or `/` | Opens the jump box. |
+| ⌘K | Opens the jump box. |
+| `/` | Goes to the filter of Work. The down arrow then goes to the first task. On another page, `/` opens the jump box. |
 | `1` `2` `3` | Chooses that answer, in a paired browser. |
 | `j` `k` | Goes to the next or previous row, question or open task. |
 | ← ↑ ↓ → | Moves between the cards of the board. |
-| Enter or `o` | Opens the selected row. |
+| Enter or `o` | Opens the selected row. On a question, Enter goes to its first answer. |
 | Esc or `u` | Closes what is open, or goes one step back. |
-| `g` then `n` `i` `w` `a` `r` | Opens Now, Needs you, Work, Agents or Results. |
+| `g` then `n`, `i`, `w`, `a` or `r` | Opens Now, Needs you, Work, Agents or Results. |
 | `g` then `p` | Opens the list of projects. |
 
 - **The numbers** show on the answers while the keys work. On Now and in an open task, select the question first: press `j` on Now, or Tab in the task.
+- **When a control goes away,** the focus goes to the next one, or to the heading of its part.
 - **No key works while you type** in a field.
 - **To turn off the keys of one character,** use the switch "Single-letter keys" in the same list, for example when you use voice control. ⌘K, Enter, Esc and the arrow keys still work. This browser keeps your choice.
 
@@ -199,7 +202,7 @@ The board has a column for each step of a task:
 
 | Column | What is in it |
 | --- | --- |
-| **Up next** | Tasks that did not start, and tasks that wait for another task. A card says "free to start", what it waits for, or why it cannot start. |
+| **Up next** | Tasks that did not start, and tasks that wait for another task. A card says "free to start", what it waits for, or why it cannot start, and its priority. |
 | **Plan** | The chief and its agents settle what to build. |
 | **Build** | Agents build it, repair it or look for the cause of a problem. A task on hold stays here. |
 | **Review** | Reviews, tests and the merge check. "Ready to merge" shows only when the merge check agrees. The card is green and says "Merges by itself" when autopilot is on, until its chief gave no sign of life for 8 hours: then it is a problem. |
@@ -215,15 +218,15 @@ A task keeps its column when it waits for you. Its card turns amber, says "Needs
 
 In Up next, the priority comes first, then the tasks that others wait for. A long column shows its first cards. "Show 4 more, 2 with no agent" says what is below, and a card of the first three groups is never there.
 
-**The list** shows each task in one line, by step, milestone, priority or chief. It also has the older tasks, and those that you stopped. The old copy of a task that [moved to a shared logbook](#a-shared-project-on-the-board) comes last.
+**The list** shows each task in one line, by step, milestone, priority or chief. Its columns are the task, its project (or its milestone, when you chose one project), its step, its priority, its pull request and its state now. Each column stands at the same place in each group. It also has the older tasks, and those that you stopped. The old copy of a task that [moved to a shared logbook](#a-shared-project-on-the-board) comes last.
 
 <img alt="The list of the page Work, with SAMPLE DATA: the groups Needs you, Ready to merge and more, with one line for each task: its name, its step, its pull request and what it waits for." src="../assets/board-work-list.png" width="100%">
 
-**The filter** finds a task by any word on its card, on its line or in the title of its group, and also by its number, pull request, priority, kind or chief: `T32`, `#28`, `P0`, `bug-fix`, `Codex`.
+**The filter** finds a task by any word on its card, on its line or in the title of its group, and by a word of its result. It also finds its number, pull request, priority, kind or chief: `T32`, `#28`, `P0`, `bug-fix`, `Codex`.
 
 - The words of a state count together: `in review` finds the tasks in review, and `up next` those that are next.
 - Each more word finds fewer tasks: `in review checkout`.
-- A view shows only some tasks: for example, the board shows the open tasks and those done today. When the filter also finds others, it says so, for example "1 more match is only in the list", with a link that opens the list with the same filter.
+- A view shows only some tasks: for example, the board shows the open tasks and those done today. When the filter also finds others, it says so, for example "3 open, 1 more in the list", with a link that opens the list with the same filter.
 - A count on Now opens the list with its own filter, for example "2 tasks stand still". "Clear the filter" brings back all tasks, or your own filter.
 
 **Time** shows each started task on one time line, for 7 hours or 7 days. The 7 days also show the tasks that are done, and how long each one took. A long list shows its first rows, and "Show 40 more" adds the next ones.
@@ -231,9 +234,9 @@ In Up next, the priority comes first, then the tasks that others wait for. A lon
 <img alt="The view Time of the page Work, with SAMPLE DATA: one time line for each started task, with its steps, the time that it waited for you, and its likely finish." src="../assets/board-work-time-light.png#gh-light-mode-only" width="100%">
 <img alt="The view Time of the page Work, with SAMPLE DATA: one time line for each started task, with its steps, the time that it waited for you, and its likely finish." src="../assets/board-work-time.png#gh-dark-mode-only" width="100%">
 
-**Order** shows what waits for what. "Free to start" comes first: these tasks wait for nothing. Then each milestone has its tasks from left to right, with "then" between a task and those that wait for it.
+**Order** shows what waits for what. "Free to start" comes first, when there is such a task: these tasks wait for nothing. Then each milestone has its tasks from left to right, with "then" between a task and those that wait for it.
 
-- A wait for a task of another milestone names that milestone.
+- Each card names the task that it waits for, for example "after Invoice colours". The line under the name of a milestone counts its tasks that are done and open.
 - Each open task that did not start is here, also one that waits for your approval of its milestone.
 - A started task is here only when it waits for another task or for you, or when another task waits for it. After your answer, it stays until the chief takes the answer. The view Time shows the other started tasks.
 
@@ -275,7 +278,7 @@ The line at the top names the milestone and the release of the task. A click ope
 In the panel of a task, a click on "See each agent" opens **Agents over time**. It shows who worked on the task, and when.
 
 - **Each agent has one line** with its role, how long it worked, and a bar at its time. The helpers stand under the lead that was at work when they started. An agent that started with no lead at work stands alone.
-- **The words of the line** say when an agent is at work, failed, is blocked, ended with a question, waits for a free place, or has no end time in the records. For a Codex agent at work, they say "activity not known", because Codex sends no activity notes. With no end time, only its start has a mark.
+- **The words of the line** say when an agent is at work, failed, is blocked, ended with a question, waits for a free place, or has no end time in the records. With no end time, only its start has a mark.
 - **"Repair 1"** stands above the agents of the first repair round, and so on for each round.
 - **A task with more than 12 agents** has one line for each lead, with the newest open. A click on a lead opens and closes its agents. The page shows 20 of them, and "Show more" shows the rest.
 - **A new lead that starts while you read** gets its own closed line. What you have open stays open.
@@ -304,7 +307,11 @@ A file opens in the panel too: from a task, an agent, a question or the jump box
 <img alt="The page Agents with SAMPLE DATA: the two chiefs with their state, then one card for each task with an agent at work: its step, its likely finish, and its agents." src="../assets/board-agents-light.png#gh-light-mode-only" width="100%">
 <img alt="The page Agents with SAMPLE DATA: the two chiefs with their state, then one card for each task with an agent at work: its step, its likely finish, and its agents." src="../assets/board-agents.png#gh-dark-mode-only" width="100%">
 
-The page shows who works now, and on what. Each task with an agent at work has one card. The cards with a problem come first, then those that need you, then the nearest likely finish.
+The page shows who works now, and on what. The line at the top counts the agents, and names the projects where a merge waits for your yes. Each task with an agent at work has one card.
+
+- **When you open the page,** the cards with a problem come first, then those that need you, then the nearest likely finish.
+- **While you read,** each card keeps its place when an agent starts or ends. The card of a new task comes last.
+- **A chief that stopped** has a red card above the others, with the tasks that wait and the link "What to do".
 
 **An agent's row** names its role and how long it has worked. A second line says more only when there is something to know:
 
@@ -314,14 +321,14 @@ The page shows who works now, and on what. Each task with an agent at work has o
 | longer than usual | The agent was quiet for 15 minutes past the usual length of its step. |
 | ! stopped with no report | The agent ended, or the session of its chief stopped, and no report came. The chief must end the run. |
 | ! failed | The agent stopped with a problem. |
-| activity not known | A Codex agent: Codex sends no activity notes yet, so the board cannot tell a quiet agent from one that works. |
+
+Codex sends no activity notes yet, so a quiet Codex agent has no second line.
 
 **The places for agents** are one limit for all projects on this Mac. When all are in use and a task waits for one, a line at the top says how many tasks wait, and how many agents you allow at once.
 
-**The chiefs** stand beside the cards. Each one shows whether it is live, quiet or stopped, its open tasks, and whether it merges by itself or after your yes.
+**The chiefs** stand beside the cards, the stopped ones first. Each one has the name of its project, and shows whether it is live, quiet or stopped, and its tasks. "asks before a merge" stands on a chief that merges only after your yes.
 
-- A click on a chief shows only its tasks. A second click shows all.
-- **More and rename** opens the facts of the chief, and a field for its name in a [paired browser](#act-from-the-board).
+A click on a chief opens its facts. There you can choose "Show only its tasks", and give it a name of your own in a [paired browser](#act-from-the-board). To put its project away, use [Archive](#archive-a-project) in the menu.
 
 ### Guides
 
@@ -331,17 +338,17 @@ The page shows who works now, and on what. Each task with an agent at work has o
 The view **Guides** shows what sage gives to its agents to read: the principles, the skills, the playbooks and the other guides. The guides that nobody uses come first. The numbers are for the last 30 days, or from the day the record starts, and the line at the top says which.
 
 - **"Started with it"** means that the text was in the agent's start. **"Opened it"** means that the agent read it later. Neither one shows that the text helped.
-- **The numbers can be too low.** The view counts the Claude agents that have a record, and it says how many agents have none.
+- **The numbers can be too low.** The view counts the Claude agents that have a record, and the line at the top says how many agents have none.
 - **Not counted yet:** Codex agents, and what the chief opens. The [reference](reference.md) says what the record holds.
 
 | The words | What they mean |
 | --- | --- |
 | No agent ran here yet, or No record yet | There is nothing to count. You can read each text. |
 | No use yet | No agent used it, and it is too early to say more: fewer than 30 agents are counted, or the board cannot read a part of the record. |
-| New, no use yet | It came with an update less than 14 days ago, or fewer than 30 agents ended after it. |
-| Not in use: no role gets it | A principle that is in no agent's start. |
-| Not in use: for rare work | sage knows the work that needs it, for example a task on a cloud. |
-| Not in use, and sage does not know why | Look at these first. |
+| New, no use yet | It came with an update less than 14 days ago, or fewer than 30 counted agents ended after it. |
+| Not used: no role gets it | A principle that is in no agent's start. |
+| Not used: for rare work | sage knows the work that needs it, for example a task on a cloud. |
+| Not used | The board does not know why. Look at these first. |
 | Not counted yet | Only the chief or a Codex agent opens it, or agents start with it and the record does not count that. A principle is here too when an agent that gets it worked, and no such agent has a record. |
 
 **What each agent starts with** is at the end of the page. A click on a role shows its whole start text.
@@ -367,32 +374,18 @@ A click on an agent opens it in the panel: how long it has worked or how it ende
 <img alt="The page Results with SAMPLE DATA: what you got today, yesterday, this week and last week, the tasks done each week with the agent time and the tokens, and the cost of the project." src="../assets/board-results.png#gh-dark-mode-only" width="100%">
 
 - **What you got:** each task that was done in the last 7 days, the newest first, with what changed for you. A green dot marks each one that came [after your last look](#now). The older tasks are in the list of Work.
-- **Tasks done each week:** the last 8 weeks. A click on a bar shows the agent time and the tokens of that week. With fewer than two weeks of work, the page says so and draws no chart.
-- **What each project got and cost:** the tasks done, the agent time and the tokens in 8 weeks. The tokens of Codex are their own count, because the two providers do not count in the same way.
+- **Tasks done each week:** the last 8 weeks, with the number on each bar. The week that still runs has an empty bar and says "so far". A click on a bar chooses that week.
+- **The chosen week:** the tasks done, the agent time and the tokens, then the same three for each project. The numbers of the table add up to the three at the top. The tokens of Codex are their own count, because the two providers do not count in the same way.
 
-- **How the work went:** three findings from the tasks that ended in the last 30 days:
+With all projects chosen, the page leaves out the archived ones.
 
-| The finding | What it counts |
-| --- | --- |
-| Tasks that needed 2 or more leads | The ended tasks with 2 or more leads, of all that had a lead. The newest three are links. |
-| Tokens that went to checks | Of each 100 tokens, how many went to reviews and tests. Claude and Codex each have their own share. |
-| Lead time with no helper at work | Of each 100 minutes that a lead worked, how many had no helper at work. It counts the leads that had a helper. |
-
-Each finding names what it was counted from. It gives no cause.
-
-A finding shows from 10 ended tasks, and when at least half of the agents have the record that it needs. It also needs enough of what it counts. Until then, the page says what is missing.
-
-- **2 or more leads:** 10 tasks that had a lead.
-- **Tokens:** 10 agents with a token count, for Claude and for Codex apart.
-- **Lead time:** 10 leads that had a helper.
-
-A number that the board could not read in full shows as "3+", "45 h or more" or "?". The tokens show "or more" also when an agent of that week or project has no count, and "not counted" when none has one.
+A number that the board could not read in full shows as "3+", "45 h or more" or "?". When some agents have no count of tokens, a line under the table says that the real number is higher. "not counted" means that no agent has a count.
 
 ## Act from the board
 
 **Pair a browser once.** Send `show board` in a chief's chat, and click the link in its reply: one click opens the board and pairs the browser, within 10 minutes.
 
-With no chat open, open the board's menu and choose **This browser**. It gives a command, `node <board folder>/cli.mjs board --pair`: run it in Terminal, then type its code there. A browser that is not paired shows everything, and answers nothing.
+With no chat open, open the board's menu and choose **This browser**. It gives a command, `node <board folder>/cli.mjs board --pair`: run it in Terminal, then type its code there. A browser that is not paired shows everything, also the answers. Their buttons are off until you pair it.
 
 With a paired browser, you can:
 

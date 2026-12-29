@@ -25,7 +25,6 @@ import { boardFacts, missingOf, nowOf } from "../../sage-core/board-page.mjs";
 import { oldReadWords } from "../../sage-core/state-words.mjs";
 
 const THEME_KEY = "board-theme";
-const BLANK_UNTIL_MODEL_MS = 1000;
 
 function useTheme() {
   const [theme, setTheme] = useState(() => {
@@ -61,18 +60,12 @@ function Banner({ read, project, now }) {
   return text || missing.length > 0 ? <div className="banner fail" role="alert"><AlertIcon /><div>{text}{link === "lost" && !notice && <> <CopyButton text="show board" /></>}{missing.map(({ head, text, copy }) => <div className="miss" key={head}><p><b>{head}</b> {text}</p>{copy && <CopyRequest text={copy} />}</div>)}</div></div> : null;
 }
 
-function useHeld(waiting) {
-  const [held, setHeld] = useState(true);
-  useEffect(() => { if (!waiting) return; const timer = setTimeout(() => setHeld(false), BLANK_UNTIL_MODEL_MS); return () => clearTimeout(timer); }, [waiting]);
-  return held && waiting;
-}
-
 function Bar({ page, scope, asked, problems }) {
   return (
     <nav className="nav" aria-label="Pages">{BAR.map(([id, name]) => (
       <a key={id} href={listLink(id, scope)} data-bar={id} aria-current={id === page.path ? "page" : undefined}>
         <Icon name={id} />{name}
-        {id === "needs" && asked + problems > 0 && <span className={asked ? "ct" : "ct bad"}>{asked || problems}<span className="sr">{asked ? " question" : " problem"}{(asked || problems) !== 1 && "s"}</span></span>}
+        {id === "needs" && <span className={asked ? "ct" : "ct bad"}>{asked + problems > 0 && <>{asked || problems}<span className="sr">{asked ? " question" : " problem"}{(asked || problems) !== 1 && "s"}</span></>}</span>}
       </a>
     ))}</nav>
   );
@@ -82,7 +75,7 @@ const useWide = mediaHook("(min-width: 1280px)");
 
 export function App() {
   const read = useModel("/app/events"), { link, notice } = read, step = useStep(), all = useAnswers(read.model), [page, side] = usePage(!!all), wide = useWide();
-  const [theme, flip] = useTheme(), stopped = useStopped(), held = useHeld(!all && !notice && link === "connecting");
+  const [theme, flip] = useTheme(), stopped = useStopped();
   const { path, project: asked, open } = page, project = all && projectNamed(all.projects, asked), scope = all ? project?.key : asked;
   const now = useMemo(() => new Date().toISOString(), [all, step]), facts = useMemo(() => all && boardFacts(all, { now: Date.parse(now), clock: at => clock(at, now) }), [all, now]);
   const everywhere = useMemo(() => facts && nowOf(facts), [facts]), here = useMemo(() => project ? nowOf(facts, project.key) : everywhere, [everywhere, project?.key]);
@@ -94,13 +87,12 @@ export function App() {
   useKeys(open && all ? { ...side, key: open } : null);
   useEffect(() => { document.title = `${questions ? `(${questions}) ` : ""}${page.name} · sage board`; }, [questions, page.name]);
   if (stopped) return <Stopped at={stopped} />;
-  if (held) return null;
   const start = here?.start && !project && !page.q && !all.refused.length, beside = open && all && (path === "work" || isGuide(open)) && !start && wide && !isWide(open);
-  const body = !all ? link === "connecting" && !notice && (path === "work" ? <WorkLoading view={page.view} /> : <Loading />)
-    : start ? <Start archived={all.projects.length > 0} bar={path} />
+  const body = !all ? link === "connecting" && !notice && (path === "work" ? <WorkLoading view={page.view} /> : <Loading path={path} />)
+    : start ? <Start archived={all.projects.length > 0} />
     : path === "work" ? <Work facts={facts} page={page} project={project} />
-    : path === "agents" ? <Agents key={project?.key} view={page.view} all={all} facts={facts} project={project?.key} now={now} />
-    : path === "results" ? <Results key={project?.key} all={all} facts={facts} project={project?.key} now={now} />
+    : path === "agents" ? <Agents key={project?.key} view={page.view} page={here} all={all} facts={facts} project={project?.key} now={now} />
+    : path === "results" ? <Results all={all} facts={facts} project={project?.key} now={now} />
     : path === "needs" ? <Needs key={project?.key} page={here} facts={facts} all={all} project={project?.key} q={page.q} open={open} elsewhere={questions - here.questions.length} theme={theme} side={side} now={now} />
     : <Now page={here} all={all} rows={facts.tasks} project={project?.key} now={now} />;
   return (
@@ -112,11 +104,11 @@ export function App() {
           <Bar page={page} scope={scope} asked={questions} problems={problems} />
           <Live read={read} now={now} />
           <JumpButton />
-          <button type="button" className="icb" aria-label="Board menu" aria-haspopup="dialog" onClick={() => openPanel("menu")}><Icon name="menu" /></button>
+          <button type="button" className="icb" aria-label="Menu" aria-haspopup="dialog" onClick={() => openPanel("menu")}><Icon name="menu" /></button>
         </header>
         <main className={link === "lost" ? "main old" : "main"} id="main" tabIndex={-1}>
           <div className="under">
-            <h1>{page.name}</h1>
+            <h1 tabIndex={-1}>{page.name}</h1>
             {everywhere?.projects.length > 0 && <ProjectFilter projects={everywhere.projects} chosen={project} page={page} />}
           </div>
           <Banner read={read} project={project} now={now} />

@@ -7,7 +7,7 @@ import { agentWord, cap, checkWords, decisionWords, hasStopped, isKnown, milesto
 import { measureTotals, runMeasure } from "./usage.mjs";
 import { plainName } from "./shared-root.mjs";
 import { DAY, time } from "./board-page.mjs";
-import { spentOf, wentOf } from "./board-stats.mjs";
+import { spentOf } from "./board-stats.mjs";
 import { timesOf } from "./board-time.mjs";
 
 export const isMoving = task => { const row = rowState(task); return row === "work" || row === "waits" && task.state !== "framed" && isKnown(task.state); };
@@ -73,7 +73,7 @@ function oldReadOf({ oldRead, projects = [], diagnostics = [], changing = [] }, 
 
 function projectNames(model) {
   const projects = model.projects ?? [], count = name => projects.filter(project => project.name === name).length;
-  return new Map(projects.map(project => [project.key, count(project.name) > 1 ? `${project.name} (${project.key})` : project.name]));
+  return new Map(projects.map(project => [project.key, count(project.name) > 1 ? `${project.name} (${project.path?.split("/").filter(Boolean).slice(-2).join("/") ?? project.key.replace(/-[0-9a-f]{6}$/, "")})` : project.name]));
 }
 
 export function milestoneSays(milestone, own) {
@@ -155,8 +155,8 @@ export function boardOverview(model) {
   const releases = (model.releases ?? []).flatMap(book => book.releases.map(({ name, goal, milestones, singles }) => ({ key: `${book.key}/${name}`, name, goal: goal || null, project: book.group, milestones, singles })));
 
   const chiefs = (model.projects ?? []).flatMap(project => (project.chiefs ?? []).map(({ checkout, ...chief }) => ({ ...chief, folder: folderOf(checkout ?? project.path), project: project.key, logbook: chief.key.slice(0, chief.key.lastIndexOf("/")) })));
-  const agents = agentsOf(model, at, everyAgent(model.agents), chiefs), { until, ...spent } = spentOf(tasks, at), { went, leaves } = wentOf(tasks, at);
-  const changes = [until, leaves, ...agents.flatMap(book => book.runs.filter(run => run.status === "failed").map(run => time(run.ended) + DAY + 1)),
+  const agents = agentsOf(model, at, everyAgent(model.agents), chiefs), { until, ...spent } = spentOf(tasks, at);
+  const changes = [until, ...agents.flatMap(book => book.runs.filter(run => run.status === "failed").map(run => time(run.ended) + DAY + 1)),
     ...chiefs.flatMap(chief => [time(chief.quietAt), time(chief.silentAt)]).filter(when => when !== null)];
 
   const rows = tasks.map(task => taskRow(task, chiefs, taskNames)), { times, finishes } = timesOf(tasks, rows, at), needsOf = groupBy(needs, need => need.project), openOf = groupBy(tasks.filter(isOpen), task => task.group);
@@ -176,7 +176,6 @@ export function boardOverview(model) {
     times,
     finishes,
     ...spent,
-    went,
     milestones,
     releases,
     agents,

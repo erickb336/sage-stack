@@ -1,12 +1,19 @@
-let last = null, homes = [];
-addEventListener("focusin", event => {
-  last = event.target; homes = [];
-  for (let home = last.closest("[data-home]"); home; home = home.parentElement.closest("[data-home]")) homes.push(home);
+const PARTS = "section, dialog, main, [data-home]", CONTROLS = "a[href], button, input, textarea, select, summary";
+let last = null, parts = [];
+const usable = el => el.isConnected && !el.disabled && el.getClientRects().length > 0;
+addEventListener("focusin", ({ target }) => {
+  last = target; parts = [];
+  for (let part = target.closest(PARTS); part; part = part.parentElement.closest(PARTS)) {
+    const controls = [...part.querySelectorAll(CONTROLS)], at = controls.indexOf(target);
+    parts.push({ part, near: part.matches("main") ? controls.slice(at + 1) : [...controls.slice(at + 1), ...controls.slice(0, Math.max(at, 0)).reverse()] });
+  }
 });
-const placeIn = home => home.isConnected && home.matches("dialog, [data-home='']") ? home.querySelector("[tabindex='-1']") ?? home : home.dataset.home ? document.querySelector(home.dataset.home) : null;
+const homeOf = part => !part.matches("[data-home]") ? null : part.dataset.home ? document.querySelector(part.dataset.home) : part.isConnected ? part.querySelector("[tabindex='-1']") ?? part : null;
+const headingOf = part => { const heading = part.isConnected && part.querySelector("h1, h2, h3"); if (heading) heading.tabIndex = -1; return heading; };
+const placeIn = ({ part, near }) => homeOf(part) || near.find(usable) || headingOf(part);
 new MutationObserver(() => {
   if (!last || last.isConnected && !last.disabled || ![document.body, last].includes(document.activeElement)) return;
-  const place = homes.map(placeIn).find(Boolean) ?? document.getElementById("main");
+  const { task } = last.dataset, place = task && document.querySelector(`.main [data-task="${CSS.escape(task)}"][data-nav]`) || parts.map(placeIn).find(Boolean) || document.querySelector("h1");
   last = null;
-  place?.focus({ preventScroll: true });
+  place.focus({ preventScroll: true });
 }).observe(document.body, { subtree: true, childList: true, attributeFilter: ["disabled"] });
