@@ -11,9 +11,8 @@ import { headingId } from "../packages/sage-core/state-words.mjs";
 import * as stateWords from "../packages/sage-core/state-words.mjs";
 import { readBoardSources } from "../packages/sage-core/board-reader.mjs";
 import { renderMarkdown } from "../packages/sage-board/markdown.mjs";
-import { MAX, gateMaterial } from "../packages/sage-board/material.mjs";
-import { failureOf } from "../packages/sage-board/pages.mjs";
-import { readerPage, readerUrl } from "../packages/sage-board/reader.mjs";
+import { MAX, gateMaterial, shownBlocks } from "../packages/sage-board/material.mjs";
+import { failureOf, readerPage, readerUrl } from "../packages/sage-board/reader.mjs";
 import { loadBoardApp } from "../packages/sage-board/server.mjs";
 import { writeTasksLogbook } from "./fixtures/board-app.mjs";
 import { quietBoard } from "./fixtures/quiet-board.mjs";
@@ -46,12 +45,14 @@ function message(w, gate, blocks) {
 function material(w, gateId = "G4") {
   const model = w.model(), task = model.tasks.find(item => item.gateRows?.some(gate => gate.id === gateId)), gate = task.gateRows.find(row => row.id === gateId);
   const kept = JSON.parse(readFileSync(join(w.logbook, "gates", `${gateId}.json`), "utf8"));
-  return gateMaterial({ model, task, gate, message: kept.message });
+  return gateMaterial({ model, dir: w.logbook, task, gate, message: kept.message });
 }
-const names = list => list.items.map(item => `${item.group} ${item.kind} ${item.task}/${item.file ?? item.title}`);
+const reportOf = (w, run) => writeFileSync(join(w.logbook, "reports", `${run}.md`), `Run ${run}\nSTATUS done\nRESULT DONE. Two designs to compare.\n`);
+const names = list => list.items.map(item => `${item.kind} ${item.task}/${item.file ?? "design"}: ${item.title}`);
 
-test("T1121 R6: the material of a question lists the pages that it names, then its task's design, prototype and pages, newest first, then the report and brief of the run that asked; a file shows once", t => {
+test("T1121 R6: the material of a question lists the pages that it names, then its task's design, prototype and pages, newest first, then what the run that asked found; a file shows once, and each has the name of what the owner gets", t => {
   const w = world(t);
+  reportOf(w, "R8");
   column(w, "gates", "run", { G4: "R8" });
   writeFileSync(join(w.pages, "T10", "old-plan.md"), "# Old plan\n");
   writeFileSync(join(w.pages, "T10", "pe-check.md"), "# PE check\n\n## The data\n\nSample.\n");
@@ -60,13 +61,12 @@ test("T1121 R6: the material of a question lists the pages that it names, then i
   message(w, "G4", [{ t: "page", title: "The PE check", task: "T10", file: "pe-check.md", part: "The data" }]);
   const list = material(w);
   assert.deepEqual(names(list), [
-    "named page T10/designs/v2/notes.md",
-    "named page T10/pe-check.md",
-    "task design T10/Design · 2 versions",
-    "task prototype T10/designs/v2/index.html",
-    "task page T10/old-plan.md",
-    "run report T10/report/R8",
-    "run brief T10/brief/R8",
+    "page T10/designs/v2/notes.md: Design notes of v2",
+    "page T10/pe-check.md: The PE check",
+    "design T10/design: The design, 2 versions",
+    "prototype T10/designs/v2/index.html: The prototype",
+    "page T10/old-plan.md: Old plan",
+    "report T10/report/R8: What the designer found",
   ], "named first, in the message's order; pe-check.md is named, so it does not show again under the task's pages");
   assert.equal(list.more, 0);
   const pe = list.items[1];
@@ -75,44 +75,57 @@ test("T1121 R6: the material of a question lists the pages that it names, then i
   assert.match(page.rest, /<h2 id="h-the-data">The data<\/h2>/, "a named part opens at the heading that the reader renders");
 });
 
-test("T1121 R6, T1156 F-T1156-31: the list keeps 8 places for pages that it can show and counts the rest; the asking run's report and brief keep their places, task pages go first; a named page that is gone or of an unknown task stays in the list, marked, and takes no place", t => {
+test("T1121 R6, T1156 F-T1156-31, T1678: the list keeps 8 places and counts the rest; the asking run's report keeps its place, and a file that is gone or of an unknown task has no row", t => {
   const w = world(t);
+  reportOf(w, "R8");
   for (let i = 1; i <= 9; i++) writeFileSync(join(w.pages, "T10", `page-${i}.md`), `# Page ${i}\n`);
   message(w, "G4", [{ t: "page", title: "A plan that is gone", task: "T10", file: "gone.md" }, { t: "page", title: "Far page", task: "T999", file: "far.md" }]);
   const list = material(w);
   assert.equal(MAX, 8);
-  assert.equal(list.items.filter(item => !item.gone && !item.unknown).length, 8, "8 pages that the board can show");
-  assert.equal(list.more, 14 - 8, "named 1, design and prototype 2, pages 9, the run's report and brief 2: 14 that the board can show");
-  assert.deepEqual(list.items.slice(0, 3).map(item => [item.file, !!item.gone]), [["designs/v2/notes.md", false], ["gone.md", true], ["far.md", false]]);
-  assert.deepEqual(list.items.map(item => item.group), ["named", "named", "named", "task", "task", "task", "task", "task", "run", "run"], "F-T1121-12: the task pages are cut, not the asking run");
-  assert.deepEqual(list.items.slice(-2).map(item => item.title), ["Report of R8", "Brief of R8"]);
+  assert.equal(list.items.length, 8);
+  assert.equal(list.more, 13 - 8, "named 1, design and prototype 2, pages 9 and the run's report");
+  assert.ok(list.items.every(item => !["gone.md", "far.md"].includes(item.file)));
+  assert.equal(list.items.at(-1).title, "What the designer found", "F-T1121-12: the task's pages are cut, not the report of the run that asked");
 });
 
-test("T1121 G189: a question lists no page of the tasks that its task waits for; a page of another task that it names gets a link, and a page of an unknown task none", t => {
+test("T1121 G189: a question lists no page of the tasks that its task waits for; a page of another task that it names gets a link", t => {
   const w = world(t, { waits: { T10: "T3" } });
-  const plain = material(w);
-  assert.ok(plain.items.every(item => item.task === "T10"), "no page of T3, which T10 waits for");
-  message(w, "G4", [{ t: "page", title: "Retry design", task: "T3", file: "retry-design.md" }, { t: "page", title: "Far page", task: "T999", file: "far.md" }]);
-  const named = material(w).items.filter(item => item.group === "named");
-  assert.deepEqual(named.map(item => [item.task, item.file, !!item.unknown]), [["T10", "designs/v2/notes.md", false], ["T3", "retry-design.md", false], ["T999", "far.md", true]], "F-T1121-19: the item of an unknown task opens nothing");
-  const question = readerPage({ model: w.model(), configured: w.sources, url: readerUrl(KEY("T10"), "question", "G4"), origin: ORIGIN, render: renderMarkdown });
-  assert.match(question.rest, new RegExp(`<a href="${readerUrl(KEY("T3"), "page", "retry-design.md")}">Retry design</a>`), "the reader's question page links the named page of T3 too");
+  assert.ok(material(w).items.every(item => item.task === "T10"), "no page of T3, which T10 waits for");
+  message(w, "G4", [{ t: "page", title: "Retry design", task: "T3", file: "retry-design.md" }]);
+  assert.deepEqual(material(w).items.slice(0, 2).map(item => [item.task, item.file, item.title]), [["T10", "designs/v2/notes.md", "Design notes of v2"], ["T3", "retry-design.md", "Retry design"]]);
 });
 
-test("T1121 R6: a recorded run that the logbook does not have gives no run material; with no recorded run, the newest designer, pe or investigate run stands in", t => {
-  const w = world(t);
+test("T1121 R6, T1678: a recorded run that the logbook does not have, and a run with no report, give no row; with no recorded run, the newest designer, pe or investigate run stands in", t => {
+  const w = world(t), reports = () => material(w).items.filter(item => item.kind === "report").map(item => item.title);
+  reportOf(w, "R8");
+  assert.deepEqual(reports(), ["What the designer found"]);
+  rmSync(join(w.logbook, "reports", "R8.md"), { force: true });
+  assert.deepEqual(reports(), [], "no row for a file that does not exist");
   column(w, "gates", "run", { G4: "R99" });
-  const missing = material(w);
-  assert.ok(missing.items.every(item => item.group !== "run"));
-  const w2 = world(t), fallback = material(w2);
-  assert.deepEqual(fallback.items.filter(item => item.group === "run").map(item => item.title), ["Report of R8", "Brief of R8"]);
+  assert.deepEqual(reports(), []);
 });
 
-test("T1121 S7: a failed run's reason comes from its failure line, then its kept report's RESULT, then the chief's decision, else none", t => {
+test("T1678: each part of a question that no field holds reaches the board as text: a drawn frame, both sides of a toggle, the rows of a change; a part that is broken or of a newer sage is marked, and never stops the page", () => {
+  const frame = { box: "milestone", name: "Offline sync", state: "active", items: [{ box: "task", name: "T10 Share sheet", state: "building", here: true }] };
+  const [drawn, sides, changes, nested, ...odd] = shownBlocks([
+    { t: "picture", title: "Where the work is", key: "The double box runs now.", frame },
+    { t: "toggle", after: [{ title: "Sheet", lines: ["[Copy]"] }], today: [{ title: "Sheet", lines: ["[View]"] }] },
+    { t: "changes", rows: [{ where: "Share sheet", today: "View only", after: "A Copy button", why: "Viewers ask for it" }] },
+    { t: "section", label: "Question 1", body: [{ t: "changes", rows: [] }] },
+    { t: "video", title: "A part from a newer sage" }, { t: "", text: "x" }, null, { t: "table", head: ["Answer"], rows: "not a list" }]);
+  assert.match(drawn.lines.join("\n"), /Milestone Offline sync[^]*T10 Share sheet/);
+  assert.deepEqual(sides.body.map(item => [item.title, item.lines]), [["After: Sheet", ["[Copy]"]], ["Today: Sheet", ["[View]"]]]);
+  assert.deepEqual([changes.t, changes.head, changes.rows], ["table", ["Place", "Today", "After", "Why"], [["Share sheet", "View only", "A Copy button", "Viewers ask for it"]]]);
+  assert.equal(nested.body[0].t, "table");
+  assert.deepEqual(odd.map(({ t }) => t), ["video", "unknown", "unknown", "unknown"]);
+  assert.deepEqual(shownBlocks("not a list"), []);
+});
+
+test("T1121 S7: a failed run's reason comes from its failure line, then its report's RESULT, then the chief's decision, else none", t => {
   const w = world(t), dir = w.logbook, task = { id: "T3", decisionRows: [{ decision: "R5 failed: the chief's reason" }] };
   assert.deepEqual(failureOf({ dir, task, run: { id: "R5", failure: "its own line" } }), { text: "its own line", from: "failure" });
-  assert.deepEqual(failureOf({ dir, task, run: { id: "R5", failure: "" } }), { text: "CLEAN. The limits change is correct.", from: "report" });
-  assert.deepEqual(failureOf({ dir, task, run: { id: "R5", failure: "" } }).from, "report", "the kept report wins over the decision");
+  assert.deepEqual(failureOf({ dir, task, run: { id: "R5", failure: "" } }), { text: "FINDINGS · 1 medium, 1 low", from: "report" });
+  assert.deepEqual(failureOf({ dir, task, run: { id: "R5", failure: "" } }).from, "report", "the report wins over the decision");
   assert.deepEqual(failureOf({ dir: null, task, run: { id: "R5", failure: "" } }), { text: "the chief's reason", from: "decision" });
   assert.equal(failureOf({ dir, task: { id: "T3" }, run: { id: "R6", failure: "" } }), null);
 });
@@ -120,20 +133,16 @@ test("T1121 S7: a failed run's reason comes from its failure line, then its kept
 test("T1156 F-T1156-10: the question of a task with an arena lists the arena and the final's prototype", t => {
   const w = world(t), designs = join(w.pages, "T10", "designs");
   for (const name of ["v1", "v2"]) rmSync(join(designs, name), { recursive: true, force: true });
-  const items = material(w).items.filter(item => item.group === "task");
+  const items = material(w).items.filter(item => ["design", "prototype"].includes(item.kind));
   assert.deepEqual(items.map(item => [item.kind, item.title, item.file]), [
-    ["design", "Arena · 2 candidates and the final", undefined],
-    ["prototype", "Final prototype", "designs/final/index.html"]], "a task with only an arena, no plain design version, shows the arena and the final's prototype");
+    ["design", "3 designs to compare", undefined],
+    ["prototype", "The prototype", "designs/final/index.html"]], "a task with only an arena, no plain design version, shows the arena and the final's prototype");
 });
 
-test("T1156 F-T1156-11, -33: a part link opens at the reader's own heading id; the reader's question page of an archived project offers Restore on the board, not an answer", t => {
-  const w = world(t), heading = "Ünïcode: the rule (v2) & more";
+test("T1156 F-T1156-11, -33: a part link opens at the reader's own heading id", t => {
+  const heading = "Ünïcode: the rule (v2) & more";
   const rendered = renderMarkdown(`# T\n\n## ${heading}\n`, { href: () => null, picture: () => null });
   assert.equal(rendered.headings[0].id, headingId(heading), "the material's part id is the id that the Markdown renderer gives the heading");
-  writeFileSync(join(w.logbook, "config.json"), JSON.stringify({ archived: true }));
-  const question = readerPage({ model: w.model(), configured: w.sources, url: readerUrl(KEY("T10"), "question", "G4"), origin: ORIGIN, render: renderMarkdown }).rest;
-  assert.match(question, /<b>sample-app is archived\.<\/b> It takes no answer\. Restore brings the project back where it was, and you answer on the board\. <a class="btn" href="\/app\/#needs\?q=shared%2Fsample-app-abc123%2FG4">Open it on the board<\/a>/);
-  assert.doesNotMatch(question, /Answer on the board or in the chat/);
 });
 
 test("T1156 F-T1156-1, -19: one rule gives a failed run's reason to the chat board and the web board: its failure line first", t => {
@@ -177,11 +186,9 @@ test("T1121 R5: the app may frame only reader pages and the pages folder; a read
   assert.match(alone.headers["content-security-policy"], /^sandbox allow-same-origin; /, "a page outside a frame keeps the plain sandbox");
   assert.doesNotMatch(framed.headers["content-security-policy"], /allow-scripts/);
   assert.doesNotMatch(framed.body, /<header class="top">|class="back"/, "no top bar and no back link in the frame");
-  assert.match(framed.body, /<a href="\/read\/[\w-]+\/brief\/R5\?in=board">Brief of R5<\/a>/, "F-T1121-20: a link to another reader page of the task stays in the frame");
   assert.match(framed.body, /<a target="_blank" rel="noopener noreferrer" href="\/app\/#work\?open=[^"]+">Task T3<\/a>/, "F-T1121-20: a link to a board page opens a new tab");
   assert.doesNotMatch(framed.body, /target="_top"/);
   assert.match(framed.body, /<a target="_blank" rel="noopener noreferrer" href="https:\/\/github\.com\/sample-owner\/sample-app\/pull\/12">PR 12<\/a>/, "a link to another site opens a new tab");
-  assert.match(framed.body, /<a href="\/read\/[\w-]+\/report\/R5\?open=all&#38;in=board">Open all<\/a>/, "Open all stays in the frame");
   const iframe = await get(base, "/pages/sample-app-abc123/T10/designs/v2/index.html", { "sec-fetch-dest": "iframe", "sec-fetch-mode": "navigate", "sec-fetch-site": "same-origin" });
   assert.match(iframe.headers["content-security-policy"], new RegExp(`^sandbox allow-scripts; .*frame-ancestors ${origin}$`));
   const top = await get(base, "/pages/sample-app-abc123/T10/designs/v2/notes.md", { "sec-fetch-dest": "document", "sec-fetch-mode": "navigate", "sec-fetch-site": "none" });
@@ -204,31 +211,29 @@ test("T1121 F-T1121-20: in the framed design page, the design notes open in the 
   const find = text => links.find(a => a.endsWith(`>${text}</a>`));
   assert.match(find("Read the design notes"), /^<a href="\/read\/[\w-]+\/page\/designs\/v2\/notes\.md\?in=board">/);
   assert.match(find("Open the prototype"), /^<a class="btn" target="_blank" rel="noopener noreferrer" href="\/pages\/sample-app-abc123\/T10\/designs\/v2\/index\.html">/);
-  assert.match(find("Open the pages index"), /^<a class="btn" target="_blank" rel="noopener noreferrer" href="\/pages\/sample-app-abc123\/T10\/">/);
+  assert.match(find("All its files"), /^<a target="_blank" rel="noopener noreferrer" href="\/pages\/sample-app-abc123\/T10\/">/);
   assert.deepEqual(links.filter(a => !/target="_blank" rel="noopener noreferrer"|href="#|href="\/read\/[^"]*in=board/.test(a)), [], "every link stays in the frame or opens a new tab");
   assert.doesNotMatch(page.policy, /allow-top-navigation/);
 });
 
 test("T1121 R6: /app/gate/<key> carries the material; the event stream does not", async t => {
   const w = world(t);
+  reportOf(w, "R8");
   column(w, "gates", "run", { G4: "R8" });
   const base = await serve(t, w);
   const gate = JSON.parse((await get(base, `/app/gate/${b64(KEY("G4"))}`)).body);
-  assert.deepEqual(gate.material.items.map(item => item.kind), ["page", "design", "prototype", "report", "brief"]);
+  assert.deepEqual(gate.material.items.map(item => item.kind), ["page", "design", "prototype", "report"]);
   const events = await get(base, "/app/events");
   assert.match(events.body, /^id: [0-9a-f]{16}\.\d+\nevent: model\n/m);
   assert.doesNotMatch(events.body, /"material"|designs\/v2\/notes\.md/);
 });
 
-test("T1121: the asking run's report says which question it became; the reader's question page says to answer on the board or in the chat", t => {
+test("T1121: the asking run's report says which question it became", t => {
   const w = world(t);
   column(w, "gates", "run", { G4: "R8" });
   const read = (task, kind, arg) => readerPage({ model: w.model(), configured: w.sources, url: readerUrl(KEY(task), kind, arg), origin: ORIGIN, render: renderMarkdown });
-  const report = read("T10", "report", "R8").rest;
-  assert.match(report, /<b>This became G4\.<\/b> The run asked it in its QUESTIONS field: Can a viewer copy a shared list into their own lists\? <a href="\/app\/#needs\?q=shared%2Fsample-app-abc123%2FG4">Open G4<\/a>/);
-  assert.doesNotMatch(read("T3", "report", "R5").rest, /This became/, "no mark on a run that asked nothing");
-  const question = read("T10", "question", "G4").rest;
-  assert.match(question, /<b>Answer on the board or in the chat\.<\/b> The first answer wins\. <a class="btn" href="\/app\/#needs\?q=shared%2Fsample-app-abc123%2FG4">Answer on the board<\/a>/);
+  assert.match(read("T10", "report", "R8").rest, /<b>It asked you:<\/b> Can a viewer copy a shared list into their own lists\? <a href="\/app\/#needs\?q=shared%2Fsample-app-abc123%2FG4">Open the question<\/a>/);
+  assert.doesNotMatch(read("T3", "report", "R5").rest, /It asked you/, "no mark on a run that asked nothing");
 });
 
 test("T1121 S7: the task panel and the Agents rows show a failed run's reason, and a failed run with none shows no invented one", async t => {
