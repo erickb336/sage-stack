@@ -11,7 +11,7 @@ const chromium = requireBrowser();
 
 for (const [name, shows] of [["story", "the request from its card to Merged"], ["tabs", "the pages Now, Needs you, Agents and Results"]])
   test(`T1664, T1665: the ${name} clip still films the real board (${shows}), and its last frame equals its first, so the loop has no cut`, async t => {
-    const clip = CLIPS[name], frames = tempDir(`sage-clip-${name}-`, t), count = await record({ clip, ...clip.files[`board-${name}-dark.avif`], frames, fps: 6 });
+    const clip = CLIPS[name], frames = tempDir(`sage-clip-${name}-`, t), count = await record({ clip, ...clip.files[`board-${name}-dark.webp`], frames, fps: 6 });
     const files = readdirSync(frames).sort(), bytes = files.map(name => readFileSync(join(frames, name)));
     assert.equal(files.length, count);
     assert.ok(count / 6 >= 10 && count / 6 <= 20, `the clip is ${count / 6} s long`);
