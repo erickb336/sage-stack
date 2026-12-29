@@ -64,14 +64,14 @@ for (const [name, { guide, agents = 60, ...more }, state, words] of ROWS) test(`
   assert.equal(unusedIn(found.guides).length, head.startsWith("Not used") ? 1 : 0, "the number and the words come from the same rule");
 });
 
-test("no agent, no record and a short record each say so, and none says that a guide is not in use", () => {
+test("no agent, no record and a short record each say so, and none says that a guide is not used", () => {
   const all = runs(8, 3), none = use(["proof-check"], [], []), before = use(["proof-check"], all, []), codex = use(["proof-check"], all.map(run => ({ ...run, codex: true })), []), old = use(["proof-check"], all.map(run => ({ ...run, ended: ago(40) })), []);
   assert.equal(noGuideUse(none, day)[0], "No agent ran here yet.");
   assert.equal(noGuideUse(old, day)[0], "No agent ran here in 30 days.");
   assert.deepEqual([noGuideUse(before, day)[0], noGuideUse(codex, day)[1]], ["No record yet.", "8 Codex agents ended here in 30 days. sage counts only Claude agents now. You can read each text now."]);
   const short = use(["proof-check", "arena"], all, all.map((run, i) => line(run.id, { opened: i ? [] : [["proof-check", "x"]] })));
   assert.equal(noGuideUse(short, day), null);
-  assert.deepEqual(guideTotal(short, day), [1, "guides have a use since 2026-12-24. It is too early to say that a guide is not in use: that needs 30 counted agents."]);
+  assert.deepEqual(guideTotal(short, day), [1, "guides have a use since 2026-12-24. It is too early to say that a guide is not used: that needs 30 counted agents."]);
   assert.equal(guideScope(short, day), "Counted since 2026-12-24. The real numbers can be higher.");
 });
 
@@ -82,7 +82,7 @@ test("a record of only some agents says how many, and which have none", () => {
 
 const mixed = (seen, unseen, role, more = {}) => [[...runs(seen, 30), ...runs(unseen, 29, { role, ...more }).map(run => ({ ...run, id: `U${run.id}` }))], runs(seen, 30).map(run => line(run.id))];
 
-test("a role that worked but has no record makes no claim that its principle is not in use", () => {
+test("a role that worked but has no record makes no claim that its principle is not used", () => {
   const starts = { designer: ["sample", "chief-too"], "arena-judge": ["sample"], "chief-of-staff": ["chief-too"] }, names = ["principle-sample", "principle-chief-too"];
   const says = ([all, lines], more) => { const found = use(names, all, lines, { starts, ...more }); return [unusedIn(found.guides).length, ...found.guides.map(guide => guideNote(guide, day).join(": "))]; };
   const none = "Not counted yet: A designer gets it at the start, and sage has no record of that.", chief = who => `Not counted yet: ${who} gets it at the start, and sage has no record of that.`;

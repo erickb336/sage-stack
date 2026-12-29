@@ -365,8 +365,8 @@ export function noGuideUse(use, day) {
 }
 export function guideTotal(use, day) {
   const unused = unusedIn(use.guides).length;
-  return use.enough ? [unused, `guides are not in use: no role gets them, or no ${agentIn(use)} opened them ${spanOf(use, day)}`]
-    : [use.guides.filter(({ state }) => state === "used").length, `guides have a use ${spanOf(use, day)}. It is too early to say that a guide is not in use${use.complete ? `: that needs ${GUIDES_ENOUGH} counted agents` : ", because the board cannot read a part of the record"}.`];
+  return use.enough ? [unused, `guides are not used: no role gets them, or no ${agentIn(use)} opened them ${spanOf(use, day)}`]
+    : [use.guides.filter(({ state }) => state === "used").length, `guides have a use ${spanOf(use, day)}. It is too early to say that a guide is not used${use.complete ? `: that needs ${GUIDES_ENOUGH} counted agents` : ", because the board cannot read a part of the record"}.`];
 }
 const EARLY = "It is too early to say that it has no use.";
 export function guideNote({ state, why, since, after, later }, day) {

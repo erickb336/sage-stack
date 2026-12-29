@@ -252,7 +252,7 @@ header.top { display: flex; align-items: center; gap: 16px; margin-bottom: 16px;
 .bars .bad { background: var(--fail); }
 .bars .still { background: none; box-shadow: inset 0 0 0 1.5px var(--muted); }
 @container (max-width: 1120px) {
-  .wr { grid-template-columns: minmax(0, 1.4fr) minmax(0, .8fr) 72px 60px 64px minmax(150px, .8fr); gap: 12px; }
+  .wr { grid-template-columns: minmax(0, 1.4fr) minmax(0, .8fr) 64px 56px 80px minmax(150px, .8fr); gap: 12px; }
   .step .bars { display: none; }
 }
 @container (max-width: 1080px) {
@@ -556,7 +556,7 @@ a.came { animation: came 1.6s ease-out; }
 .wbars :last-child i { border: 2px solid var(--done); border-bottom: 0; background: none; }
 .wbars :is(button:hover, [aria-pressed="true"]) i { opacity: 1; }
 .wbars [aria-pressed="true"] span { font-size: 15px; font-weight: 600; }
-.wdays { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; margin-top: 8px; color: var(--muted); font-size: 13px; text-align: center; white-space: nowrap; }
+.wdays { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin: 8px -6px 0; color: var(--muted); font-size: 13px; text-align: center; white-space: nowrap; }
 .three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 16px 0; }
 .three > div { display: flex; flex-direction: column-reverse; justify-content: flex-end; }
 .three dt { color: var(--muted); }

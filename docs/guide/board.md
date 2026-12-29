@@ -31,7 +31,7 @@ The chat uses six state words for a task, a step, a milestone and an agent. Each
 | Word | Mark | It means |
 | --- | --- | --- |
 | not started | ○ | The task exists, and no agent works on it yet. |
-| waiting | ⧗ | It cannot start before another task, or before you approve its milestone. |
+| waiting | ⧗ | It cannot start or merge before another task, or it cannot start before you approve its milestone. |
 | needs you | ? | It waits for your answer to a question, or for your merge. |
 | in progress | ▶ | Agents or the chief work on it. On a row, `▶` shows only while an agent works on it. |
 | done | ✓ | It merged, or it was a study that ended. |
@@ -336,8 +336,8 @@ A click on a chief opens its facts. There you can choose "Show only its tasks", 
 
 ### Guides
 
-<img alt="The view Guides of the page Agents, with SAMPLE DATA: how many guides are not in use, the unused ones with their reason, then each used guide with the number of agents and small bars for each week." src="../assets/board-guides-light.png#gh-light-mode-only" width="100%">
-<img alt="The view Guides of the page Agents, with SAMPLE DATA: how many guides are not in use, the unused ones with their reason, then each used guide with the number of agents and small bars for each week." src="../assets/board-guides.png#gh-dark-mode-only" width="100%">
+<img alt="The view Guides of the page Agents, with SAMPLE DATA: how many guides are not used, the unused ones with their reason, then each used guide with the number of agents and small bars for each week." src="../assets/board-guides-light.png#gh-light-mode-only" width="100%">
+<img alt="The view Guides of the page Agents, with SAMPLE DATA: how many guides are not used, the unused ones with their reason, then each used guide with the number of agents and small bars for each week." src="../assets/board-guides.png#gh-dark-mode-only" width="100%">
 
 The view **Guides** shows what sage gives to its agents to read: the principles, the skills, the playbooks and the other guides. The guides that nobody uses come first. The numbers are for the last 30 days, or from the day the record starts, and the line at the top says which.
 
