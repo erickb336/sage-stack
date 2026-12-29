@@ -17,7 +17,6 @@ import { ProjectFilter, projectNamed } from "./projects.jsx";
 import { Results } from "./results.jsx";
 import { useLook } from "./seen.js";
 import { Side } from "./side.jsx";
-import { controlsShown } from "./task.jsx";
 import { clock } from "./time.js";
 import { Filter, LinkLost, mediaHook, useModel, useStep } from "./use-model.js";
 import { usePage } from "./use-page.js";
@@ -59,7 +58,7 @@ function Banner({ read, project, now }) {
     : !model ? null
     : model.oldRead && <><b>Not updated since {time(model.at)}.</b> {oldReadWords(model.oldRead)}</>;
   const missing = model ? missingOf(model, project) : [];
-  return text || missing.length > 0 ? <div className="banner fail" role="alert"><AlertIcon /><div>{text}{link === "lost" && !notice && <> <CopyButton text="show board" /></>}{missing.map(({ head, text, copy }) => <div className="miss" key={head}><p><b>{controlsShown(head)}</b> {controlsShown(text)}</p>{copy && <CopyRequest text={copy} />}</div>)}</div></div> : null;
+  return text || missing.length > 0 ? <div className="banner fail" role="alert"><AlertIcon /><div>{text}{link === "lost" && !notice && <> <CopyButton text="show board" /></>}{missing.map(({ head, text, copy }) => <div className="miss" key={head}><p><b>{head}</b> {text}</p>{copy && <CopyRequest text={copy} />}</div>)}</div></div> : null;
 }
 
 function useHeld(waiting) {

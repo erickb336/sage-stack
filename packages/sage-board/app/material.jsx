@@ -4,7 +4,7 @@ import { SentLine, useNeedsLink } from "./answers.jsx";
 import { Frame, backToPlace } from "./frame.jsx";
 import { AskInPanel } from "./gate.jsx";
 import { Icon } from "./icons.jsx";
-import { controlsShown, inWords, readLink } from "./task.jsx";
+import { inWords, readLink } from "./task.jsx";
 import { clock } from "./time.js";
 import { pathOf, useAnswer } from "./use-model.js";
 import { fileKind } from "../../sage-core/board-page.mjs";
@@ -33,7 +33,7 @@ export function Material({ gate, q }) {
   return <section className="nc mat" aria-labelledby="mat-h">
     <h2 id="mat-h">To read first</h2>
     <ul>
-      {items.map(item => <FileLine key={item.id} href={link({ q, open: placeOfItem(gate, item) })}>{controlsShown(item.title)}</FileLine>)}
+      {items.map(item => <FileLine key={item.id} href={link({ q, open: placeOfItem(gate, item) })}>{item.title}</FileLine>)}
       {more > 0 && <FileLine href={taskLink(gate.task.key)}>{more} more files</FileLine>}
     </ul>
   </section>;
@@ -74,9 +74,9 @@ function madeBy(item, detail, run, page) {
 
 export function FilePanel({ open, up, at, theme, side, children }) {
   const { task: key, thing } = opened(open), item = shapeOf(key, thing), { data: detail } = useAnswer(pathOf("task", key), at);
-  const recorded = detail?.files.recorded.find(page => page.file === item?.file), design = detail?.files.designs.find(design => design.prototype === item?.file), run = item?.run && detail?.runs.find(run => run.id === item.run), page = detail?.files.pages?.find(page => page.name === item?.file);
-  const here = item && (!detail || (item.kind ? run : detail.files.more || page)), name = !here ? "This file is not on the board" : controlsShown(item.kind ? run && item.kind === "report" ? reportName(run.role) : OWN_NAMES[item.kind](agentWord(run?.role ?? "agent")) : design ? `${design.label} prototype` : page?.title ?? item.file.split("/").at(-1));
-  return <Frame open={open} up={up} side={side} name={name} note={here && <p className="muted">{detail ? controlsShown(madeBy(item, detail, run, page)) : " "}</p>}>
+  const recorded = detail?.files.recorded.find(page => page.file === item?.file), design = item && detail?.files.designs.find(design => [design.prototype, design.notes].includes(item.file)), run = item?.run && detail?.runs.find(run => run.id === item.run), page = detail?.files.pages?.find(page => page.name === item?.file);
+  const here = item && (!detail || (item.kind ? run : detail.files.more || page)), name = !here ? "This file is not on the board" : (item.kind ? run && item.kind === "report" ? reportName(run.role) : OWN_NAMES[item.kind](agentWord(run?.role ?? "agent")) : design ? `${design.label} ${design.notes === item.file ? "notes" : "prototype"}` : page?.title ?? item.file.split("/").at(-1));
+  return <Frame open={open} up={up} side={side} name={name} note={here && <p className="muted">{detail ? madeBy(item, detail, run, page) : " "}</p>}>
     {here ? <>
       {recorded?.state === "changed" && <p className="am">It changed after the chief recorded it at {clock(recorded.at, detail.at)}. You see the new page.</p>}
       {item.frame === "prototype" && <p className="muted">{SCRIPT_PAGE_NOTE}</p>}
@@ -90,9 +90,9 @@ export function FilePanel({ open, up, at, theme, side, children }) {
 function Version({ design, taskKey, every, at }) {
   const pages = pagesPath(taskKey), shots = every ? design.shots : design.shots.slice(0, 1);
   return <figure className="ver">
-    <figcaption><b>{controlsShown(design.label)}</b> <span className="muted">{[design.at && clock(design.at, at), design.newest && "newest"].filter(Boolean).join(" · ")}</span></figcaption>
-    {shots.map(shot => <a key={shot.file} href={taskLink(taskKey, shot.file)}><img src={pages + shot.file} alt={controlsShown(shot.caption ?? `Picture of ${design.label}`)} loading="lazy" />{every && shot.caption && <span className="muted">{controlsShown(shot.caption)}</span>}</a>)}
-    {!shots.length && (design.prototype ? <iframe src={pages + design.prototype} sandbox={SANDBOX.prototype} referrerPolicy="no-referrer" loading="lazy" title={`Prototype of ${controlsShown(design.label)}`} /> : <p className="muted">It has no picture.</p>)}
+    <figcaption><b>{design.label}</b> <span className="muted">{[design.at && clock(design.at, at), design.newest && "newest"].filter(Boolean).join(" · ")}</span></figcaption>
+    {shots.map(shot => <a key={shot.file} href={taskLink(taskKey, shot.file)}><img src={pages + shot.file} alt={shot.caption ?? `Picture of ${design.label}`} loading="lazy" />{every && shot.caption && <span className="muted">{shot.caption}</span>}</a>)}
+    {!shots.length && (design.prototype ? <iframe src={pages + design.prototype} sandbox={SANDBOX.prototype} referrerPolicy="no-referrer" loading="lazy" title={`Prototype of ${design.label}`} /> : <p className="muted">It has no picture.</p>)}
     {design.text.map((line, i) => <p key={i} className="muted">{inWords(line)}</p>)}
     {design.notes && <a className="lnk" href={taskLink(taskKey, design.notes)}>Read its notes</a>}
   </figure>;
@@ -107,7 +107,7 @@ export function DesignPanel({ open, up, card, facts, all, archived, side, childr
     {!detail ? problem ? <p className="muted" role="alert">The board cannot read this design now.</p> : <div className="vers"><i className="sk" /><i className="sk" /></div>
       : !designs.length ? <p className="muted">This task has no design yet.</p> : <>
         <div className="vers-top">
-          {designs.length > 1 && <div className="pills" role="group" aria-label="Versions"><button type="button" className="pillopt" aria-pressed={!one} onClick={() => choose(null)}>Side by side</button>{designs.map(design => <button type="button" key={design.name} className="pillopt" aria-pressed={design === one} onClick={() => choose(design.name)}>{controlsShown(design.label)}</button>)}</div>}
+          {designs.length > 1 && <div className="pills" role="group" aria-label="Versions"><button type="button" className="pillopt" aria-pressed={!one} onClick={() => choose(null)}>Side by side</button>{designs.map(design => <button type="button" key={design.name} className="pillopt" aria-pressed={design === one} onClick={() => choose(design.name)}>{design.label}</button>)}</div>}
           {first?.prototype && <OwnTab href={pagesPath(key) + first.prototype}>Open the prototype</OwnTab>}
         </div>
         {shown.some(design => !design.shots.length && design.prototype) && <p className="muted">{SCRIPT_PAGE_NOTE}</p>}

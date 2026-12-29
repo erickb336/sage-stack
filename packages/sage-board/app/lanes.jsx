@@ -2,7 +2,6 @@ import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState } from "re
 import { AGENTS, opened, taskLink } from "./address.js";
 import { age, span } from "./agent.jsx";
 import { Frame, Section, Skeleton, backToPlace } from "./frame.jsx";
-import { controlsShown } from "./task.jsx";
 import { clock, plural } from "./time.js";
 import { Legend } from "./timeline.jsx";
 import { Timed, pathOf, useAnswer, useNow } from "./use-model.js";
@@ -42,7 +41,7 @@ const Lane = memo(function Lane({ taskKey, run, name, helps, repair, from, stop 
   return <li className={helps ? "helps" : undefined} data-run={run.id}>
     {repair && <p className="lab">Repair {run.round}</p>}
     <a className="lane" href={taskLink(taskKey, run.id)} data-lane={run.id} tabIndex={stop ? 0 : -1}>
-      <span className="hd"><b>{name}{run.candidate && <span className="muted"> · candidate {controlsShown(run.candidate)}</span>}</b><Words tone={tone} parts={parts} /></span>
+      <span className="hd"><b>{name}{run.candidate && <span className="muted"> · candidate {run.candidate}</span>}</b><Words tone={tone} parts={parts} /></span>
       <span className="sr">{[between(run), run.round > 0 && ` in repair ${run.round}`].filter(Boolean).join(",")}</span>
       <span aria-hidden="true"><Bars runs={[run]} from={from} /></span>
     </a>
@@ -54,7 +53,7 @@ function Lanes({ taskKey, runs, name, from, stop }) {
   return <ul>{runs.map(run => {
     const repair = run.round > round;
     if (repair) round = run.round;
-    return <Lane key={run.id} taskKey={taskKey} run={run} name={run.role === "lead" ? name : cap(controlsShown(agentWord(run.role)))} helps={runs[0].role === "lead" && run.role !== "lead"} repair={repair} from={from} stop={stop === run.id} />;
+    return <Lane key={run.id} taskKey={taskKey} run={run} name={run.role === "lead" ? name : cap(agentWord(run.role))} helps={runs[0].role === "lead" && run.role !== "lead"} repair={repair} from={from} stop={stop === run.id} />;
   })}</ul>;
 }
 

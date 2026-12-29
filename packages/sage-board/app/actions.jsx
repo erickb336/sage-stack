@@ -1,6 +1,6 @@
 import { useState, useSyncExternalStore } from "react";
 import { nowLink } from "./address.js";
-import { controlsShown } from "./task.jsx";
+import { controlsShown } from "../../sage-core/state-words.mjs";
 import { PROJECT } from "./use-model.js";
 import { clock } from "./time.js";
 

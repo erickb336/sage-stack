@@ -2,7 +2,6 @@ import { memo, useMemo, useState } from "react";
 import { taskLink, workLink } from "./address.js";
 import { tokens } from "./agent.jsx";
 import { useSeen } from "./seen.js";
-import { controlsShown } from "./task.jsx";
 import { atLeast, clock, dayOf, partly, plural } from "./time.js";
 import { DONE_MS, unseen } from "../../sage-core/board-page.mjs";
 import { CANNOT_TELL, UNKNOWN, WENT_DAYS, WENT_NEWEST, andOf, cap, spentWords } from "../../sage-core/state-words.mjs";
@@ -11,8 +10,8 @@ const ROWS = 8, SOME = 40, ENOUGH = 10, NO_AGENTS = "No agent worked on these ta
 
 const GotRow = memo(function GotRow({ task, place, text, at, isNew }) {
   return (
-    <li><a href={taskLink(task.key)} data-task={task.key} data-nav><b className={isNew ? "new" : undefined}>{controlsShown(task.name)}{isNew && <span className="sr">, new</span>}</b><time dateTime={task.doneAt}>{at}</time>
-      {(place || text) && <p>{[place, text].filter(Boolean).map(controlsShown).join(" · ")}</p>}</a></li>
+    <li><a href={taskLink(task.key)} data-task={task.key} data-nav><b className={isNew ? "new" : undefined}>{task.name}{isNew && <span className="sr">, new</span>}</b><time dateTime={task.doneAt}>{at}</time>
+      {(place || text) && <p>{[place, text].filter(Boolean).join(" · ")}</p>}</a></li>
   );
 });
 export const Got = ({ tasks, all, names, now, at = task => clock(task.doneAt, now) }) => {
@@ -52,7 +51,7 @@ function ownCounts(starts, spent) {
 }
 const about = n => tokens(n < 1e7 ? Number(n.toPrecision(2)) : Math.round(n / 1e6) * 1e6);
 function tokenWords(count, own, uncounted, noRuns) {
-  const parts = [count > 0 && about(count), ...own.map(([name, n]) => n > 0 && `${about(n)} in ${cap(controlsShown(name))}`)].filter(Boolean);
+  const parts = [count > 0 && about(count), ...own.map(([name, n]) => n > 0 && `${about(n)} in ${cap(name)}`)].filter(Boolean);
   return !parts.length && uncounted ? "not counted" : partly(andOf(parts) || "0", parts.length, noRuns || uncounted);
 }
 
@@ -88,7 +87,7 @@ function Costs({ rows }) {
     <section className="nc" aria-labelledby="costs-h">
       <h2 id="costs-h">What {rows.length > 1 ? "each" : "this"} project got and cost, 8 weeks</h2>
       <table className="costs"><thead><tr><th scope="col">Project</th><th scope="col">Done</th><th scope="col">Agent time</th><th scope="col">Tokens</th></tr></thead>
-        <tbody>{rows.map(({ key, name, done, time, tokens }) => <tr key={key} data-project={key}><th scope="row">{controlsShown(name)}</th><td>{done}</td><td>{time}</td><td>{tokens}</td></tr>)}</tbody>
+        <tbody>{rows.map(({ key, name, done, time, tokens }) => <tr key={key} data-project={key}><th scope="row">{name}</th><td>{done}</td><td>{time}</td><td>{tokens}</td></tr>)}</tbody>
       </table>
     </section>
   );
@@ -100,7 +99,7 @@ const each = n => n.toLocaleString("en-US"), agentsIn = n => `${each(n)} ${n ===
 
 function TokensToChecks({ went }) {
   const names = [...new Set(went.flatMap(({ tokens }) => tokens.map(([name]) => name)))].sort();
-  const providers = names.map(name => { const own = went.flatMap(({ tokens }) => tokens.filter(([of]) => of === name).map(([, spent]) => spent)), of = part => sum(own.map(spent => spent[part])), all = of("all"), share = part => Math.round(of(part) / all * 100); return { name: name === UNKNOWN ? "other agents" : cap(controlsShown(name)), agents: of("agents"), counted: of("counted"), all, checks: share("checks"), builds: share("builds") }; });
+  const providers = names.map(name => { const own = went.flatMap(({ tokens }) => tokens.filter(([of]) => of === name).map(([, spent]) => spent)), of = part => sum(own.map(spent => spent[part])), all = of("all"), share = part => Math.round(of(part) / all * 100); return { name: name === UNKNOWN ? "other agents" : cap(name), agents: of("agents"), counted: of("counted"), all, checks: share("checks"), builds: share("builds") }; });
   const known = ({ agents, counted }) => counted >= ENOUGH && enough(counted, agents), shown = providers.filter(item => known(item) && item.all > 0), rest = providers.filter(item => !shown.includes(item)), inEach = name => providers.length > 1 ? ` in ${name}` : "";
   return <Finding name="Tokens that went to checks" value={shown.map(({ name, checks }) => [checks, `of 100${inEach(name)}`])}>
     {shown.length > 0 && <p>Checks are reviews and tests. Builds used {andOf(shown.map(({ name, builds }) => `${builds}${inEach(name)}`))}.</p>}
@@ -119,7 +118,7 @@ function HowItWent({ all, facts, scope }) {
         <Finding name="Tasks that needed 2 or more leads" value={led >= ENOUGH ? [[of("again"), `of ${led}`]] : []}>
           <p className="muted">{led >= ENOUGH ? `Counted from the ${led} ended tasks that had a lead.` : `${led} of the ${tasks} ended tasks had a lead. This shows from ${ENOUGH}.`}</p>
           {led >= ENOUGH && newest.length < of("again") && <p>The newest {newest.length} are:</p>}
-          {led >= ENOUGH && newest.length > 0 && <div className="btns">{newest.map(({ task }) => <a key={task.key} className="pill" href={taskLink(task.key)}>{controlsShown(task.name)}</a>)}</div>}
+          {led >= ENOUGH && newest.length > 0 && <div className="btns">{newest.map(({ task }) => <a key={task.key} className="pill" href={taskLink(task.key)}>{task.name}</a>)}</div>}
         </Finding>
         <TokensToChecks went={went} />
         <Finding name="Lead time with no helper at work" value={helped >= ENOUGH && enough(timed, agents) ? [[Math.round(of("alone") / of("ms") * 100), "min of 100"]] : []}>
@@ -128,7 +127,7 @@ function HowItWent({ all, facts, scope }) {
             : <p className="muted">Counted from the {helped} leads that had a helper.</p>}
         </Finding>
       </ul>}
-      {left.length > 0 && readable.length > 0 && <p className="muted">Not counted: {andOf(left.map(({ name }) => controlsShown(name)))}. The board cannot read all of {left.length > 1 ? "them" : "it"}.</p>}
+      {left.length > 0 && readable.length > 0 && <p className="muted">Not counted: {andOf(left.map(({ name }) => name))}. The board cannot read all of {left.length > 1 ? "them" : "it"}.</p>}
     </section>
   );
 }

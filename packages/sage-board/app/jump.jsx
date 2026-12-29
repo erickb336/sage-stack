@@ -3,7 +3,6 @@ import { milestoneLink, releaseLink, taskLink } from "./address.js";
 import { Dialog } from "./dialog.jsx";
 import { Icon } from "./icons.jsx";
 import { MOD, closePanel, openPanel } from "./panel.js";
-import { controlsShown } from "./task.jsx";
 import { plural } from "./time.js";
 import { ask } from "./use-model.js";
 import { says } from "./work.jsx";
@@ -14,7 +13,7 @@ const LETTERS = 120, ASK_AGAIN_MS = 1000, LOOKING = "Looking for files…";
 
 function placesOf({ cards }, { projects, milestones, releases, agents }) {
   const names = new Map(projects.map(project => [project.key, project.name]));
-  const place = (group, key, name, project, href, more) => placeOf({ group, key: `${group} ${key}`, name: controlsShown(name), from: names.get(project), href, ...more });
+  const place = (group, key, name, project, href, more) => placeOf({ group, key: `${group} ${key}`, name: name, from: names.get(project), href, ...more });
   return [
     ...cards.filter(({ task }) => !task.moved).map(({ task: { key, id, pr, name, project } }) => place("Tasks", key, name, project, taskLink(key), { id: id.toLowerCase(), exact: [id.toLowerCase(), id.slice(1), `pr${pr}`], pr, task: key })),
     ...milestones.map(({ key, id, name, project }) => place("Milestones", key, name, project, milestoneLink(key), { id: id.toLowerCase() })),
@@ -29,7 +28,7 @@ function useFound(text) {
     if (!words) return;
     const controller = new AbortController();
     let timer;
-    const look = () => ask(`find?q=${encodeURIComponent(words)}`, controller.signal).then(found => setFound({ of: words, places: found.map(({ group, key, name, from }) => placeOf({ group, key: `${group} ${key}`, name: controlsShown(name), from, href: taskLink(key), id: key.split("/").at(-1).toLowerCase() })) }), () => { if (!controller.signal.aborted) timer = setTimeout(look, ASK_AGAIN_MS); });
+    const look = () => ask(`find?q=${encodeURIComponent(words)}`, controller.signal).then(found => setFound({ of: words, places: found.map(({ group, key, name, from }) => placeOf({ group, key: `${group} ${key}`, name: name, from, href: taskLink(key), id: key.split("/").at(-1).toLowerCase() })) }), () => { if (!controller.signal.aborted) timer = setTimeout(look, ASK_AGAIN_MS); });
     look();
     return () => { controller.abort(); clearTimeout(timer); };
   }, [words]);
@@ -52,7 +51,7 @@ export function Jump({ all, facts }) {
       <input autoFocus type="text" role="combobox" aria-label="Jump to a task, a milestone, a release, an agent or a file" aria-expanded={found.length > 0} aria-controls="jump-list" aria-autocomplete="list" aria-activedescendant={found.length ? `jump-${chosen}` : undefined}
         placeholder="A name or a number" autoComplete="off" spellCheck="false" maxLength={LETTERS} value={text} onChange={event => { setText(event.target.value); setAt(0); }} onKeyDown={press} />
       <button type="button" className="esc" aria-label="Close" onClick={closePanel}><kbd>Esc</kbd><Icon name="close" /></button></div>
-    <div id="jump-list" role="listbox" aria-label="Results">{found.map(({ key, group, name, from, task, href }, i) => { const beside = controlsShown([from, task && says(facts.byKey.get(task))].filter(Boolean).join(" · ")); return <div key={key}>
+    <div id="jump-list" role="listbox" aria-label="Results">{found.map(({ key, group, name, from, task, href }, i) => { const beside = [from, task && says(facts.byKey.get(task))].filter(Boolean).join(" · "); return <div key={key}>
       {group !== found[i - 1]?.group && <p className="lab" aria-hidden="true">{group}</p>}
       <a role="option" id={`jump-${i}`} tabIndex={-1} aria-selected={i === chosen} aria-label={`${name}, ${beside}`} href={href} onClick={closePanel} ref={i === chosen ? row => row?.scrollIntoView({ block: "nearest" }) : undefined}><span>{name}</span><span className="muted">{beside}</span></a>
     </div>; })}</div>

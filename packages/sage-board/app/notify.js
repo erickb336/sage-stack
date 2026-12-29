@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { needsLink } from "./address.js";
 import { inWords } from "./task.jsx";
-import { questionText } from "../../sage-core/state-words.mjs";
+import { controlsShown, questionText } from "../../sage-core/state-words.mjs";
 
 const CHOICE = "board-notify", TOLD = "board-told", IN_VIEW = "sage-board-in-view", TELL = "sage-board-tell", TOLD_MAX = 500, TEXT_MAX = 200, EACH_MS = 60_000;
 const can = "Notification" in window && !!navigator.locks;
@@ -31,7 +31,7 @@ export async function turnNotify(on) {
 
 export function noticeOf(fresh) {
   const [{ key, name, need, task }] = fresh, one = fresh.length === 1, projects = [...new Set(fresh.map(item => item.name).filter(Boolean))].join(", ");
-  const plain = text => [...inWords(text)].slice(0, TEXT_MAX).join("");
+  const plain = text => [...controlsShown(inWords(text))].slice(0, TEXT_MAX).join("");
   return { title: plain(one ? `${name ?? "The board"} needs you` : `${fresh.length} new questions`), body: plain(one ? questionText(need, task) : projects), hash: needsLink({ q: key }) };
 }
 function send({ title, body, hash }) {

@@ -1,7 +1,6 @@
 import { memo, useMemo } from "react";
 import { span } from "./agent.jsx";
 import { taskLink } from "./address.js";
-import { controlsShown } from "./task.jsx";
 import { clock } from "./time.js";
 import { useHour, useNow } from "./use-model.js";
 import { FINISH_FROM } from "../../sage-core/state-words.mjs";
@@ -49,7 +48,7 @@ const rowProps = ({ task, kind, step, more, text, quiet, ...card }, names) => ({
 const Row = memo(function Row({ taskKey, name, place, tone, step, more, text, quiet, axis, open, ...card }) {
   const Tag = taskKey ? "a" : "div";
   return <Tag className="trow" {...taskKey && { href: taskLink(taskKey), "data-task": taskKey, "data-nav": true }} aria-current={open || undefined}>
-    <span className="hd"><b>{controlsShown(name)}</b>{place && <span className="proj">{controlsShown(place)}</span>}<span className={tone} title={card.high && FINISH_FROM}>{more && <span className="muted">{controlsShown(more)} · </span>}{controlsShown([text, quiet].filter(Boolean).join(" · "))}</span></span>
+    <span className="hd"><b>{name}</b>{place && <span className="proj">{place}</span>}<span className={tone} title={card.high && FINISH_FROM}>{more && <span className="muted">{more} · </span>}{[text, quiet].filter(Boolean).join(" · ")}</span></span>
     <Track card={card} axis={axis} />
     <span className="sr">, now in {step}. {barWords(card.bars, axis.hour)}</span>
   </Tag>;

@@ -2,7 +2,7 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { listLink, milestoneLink, opened, taskLink, workLink } from "./address.js";
 import { Icon } from "./icons.jsx";
 import { COUNTS, Lines } from "./now.jsx";
-import { chiefName, controlsShown } from "./task.jsx";
+import { chiefName } from "./task.jsx";
 import { askedText, atLeast, plural } from "./time.js";
 import { Timeline, useAxis } from "./timeline.jsx";
 import { Asked } from "./use-model.js";
@@ -49,7 +49,7 @@ function useFiltered(cards, context, filter) {
   }, [cards, index, filter]);
 }
 
-const placeText = (task, project) => [project, task.milestone?.name].filter(Boolean).map(controlsShown).join(" · ");
+const placeText = (task, project) => [project, task.milestone?.name].filter(Boolean).join(" · ");
 const LOOKS = "looks for the cause";
 export const says = ({ more, text }) => [more, text].filter(Boolean).join(" · ");
 const looks = card => card.question ? "asks" : card.rank === PROBLEM ? "bad" : card.kind === "still" ? "still" : "";
@@ -59,12 +59,12 @@ const Card = memo(function Card({ task, place, look, tag, tone, ask, elsewhere, 
   return (
     <li><a className={`kc ${look}${moved ? " moved" : ""}`} href={taskLink(task.key)} data-task={task.key} data-nav tabIndex={stop ? 0 : -1} aria-current={open || undefined}>
       {tag && <span className={`ktag ${tone}`}>{tag}</span>}
-      <b>{controlsShown(task.name)}</b>
+      <b>{task.name}</b>
       {place && <span className="muted">{place}</span>}
-      {ask && <span>{controlsShown(ask)}</span>}
+      {ask && <span>{ask}</span>}
       {task.investigates && <span className="muted">{LOOKS}</span>}
-      {elsewhere && <span className="muted">{controlsShown(elsewhere)}</span>}
-      {(text || task.pr) && <span className="kfoot"><span className="muted">{askedAt ? <Asked at={askedAt} /> : controlsShown(text)}{quiet && <><br />{quiet}</>}</span>{task.pr && <span className="lab">{prName(task.pr)}</span>}</span>}
+      {elsewhere && <span className="muted">{elsewhere}</span>}
+      {(text || task.pr) && <span className="kfoot"><span className="muted">{askedAt ? <Asked at={askedAt} /> : text}{quiet && <><br />{quiet}</>}</span>{task.pr && <span className="lab">{prName(task.pr)}</span>}</span>}
     </a></li>
   );
 });
@@ -100,7 +100,7 @@ function Column({ step, tone, cards, shown, all, setAll, context, scope, project
       <header><h2 id={id}>{name}</h2><span className="lab">{asks > 0 && <span className="am">{asks} for you<span> · </span></span>}{atLeast(countOf(cards), unread)}</span></header>
       {cards.length ? <ul>{shown.map(card => <Card key={card.task.key} {...cardProps(card, context)} open={context.open === card.task.key} stop={context.stop === card.task.key} moved={context.moved?.key === card.task.key} />)}</ul>
         : <p className="muted kno">{unread ? CANNOT_TELL : step === "Done" ? "Nothing is done yet today." : "No task here."}</p>}
-      {lines.length > 0 && <><p className="lab kthen">then, by milestone</p>{lines.map(({ milestone, project: of, count }) => <a key={milestone.key} className="kms" href={milestoneLink(milestone.key)}><b>{controlsShown(milestone.name)}{context.names.has(of) && <span className="muted">{controlsShown(context.names.get(of))}</span>}</b><span className="lab">{count}</span></a>)}</>}
+      {lines.length > 0 && <><p className="lab kthen">then, by milestone</p>{lines.map(({ milestone, project: of, count }) => <a key={milestone.key} className="kms" href={milestoneLink(milestone.key)}><b>{milestone.name}{context.names.has(of) && <span className="muted">{context.names.get(of)}</span>}</b><span className="lab">{count}</span></a>)}</>}
       {(rest.length > 0 || all) && <button type="button" className="kmore" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show ${rest.length} more${still ? `, ${still} with no agent` : ""}`}</button>}
       {step === "Done" && <a className="kmore" href={listLink("results", project)}>Earlier results</a>}
     </section>
@@ -144,10 +144,10 @@ const Row = memo(function Row({ task, place, step, look, text, quiet, open }) {
   const more = doesMore(task);
   return (
     <li><a className="wr" href={taskLink(task.key)} data-task={task.key} data-nav aria-current={open || undefined}>
-      <span><b>{controlsShown(task.name)}</b>{place && <span className="muted">{place}</span>}</span>
+      <span><b>{task.name}</b>{place && <span className="muted">{place}</span>}</span>
       <span className="wsteps">{!task.ended && <>{step !== UP_NEXT && <StepBars task={task} step={step} look={look} />}<span className="muted">{[step !== UP_NEXT && step, more].filter(Boolean).join(", ")}</span></>}</span>
       <span className={`wpr ${task.pr ? "muted" : "lab"}`}>{task.pr ? [prName(task.pr), checksText(task)].filter(Boolean).join(" · ") : [task.priority, task.kind].filter(Boolean).join(" · ")}</span>
-      <span className={`wtext ${TONES[look] ?? "muted"}`}>{controlsShown(text)}{quiet && <><br />{quiet}</>}</span>
+      <span className={`wtext ${TONES[look] ?? "muted"}`}>{text}{quiet && <><br />{quiet}</>}</span>
     </a></li>
   );
 });
@@ -181,7 +181,7 @@ const GROUPINGS = {
 const TONE_OF_GROUP = new Map(STEP_GROUPS);
 
 export const doneText = ({ own, done, total, stopped, moved }) => [(total > 0 || !own.length) && `${done} of ${plural(total, "task")} done`, stopped > 0 && `${stopped} stopped`, moved > 0 && `${moved} moved to the shared logbook`].filter(Boolean).join(", ");
-const GroupHead = ({ name, count, milestone, place, context }) => <div className="nh"><h2 className={TONE_OF_GROUP.get(name)}>{controlsShown(name)}{place && <span className="muted"> · {controlsShown(place)}</span>}{count && <span className="lab">{count}</span>}</h2>{milestone && <a className="pill" href={milestoneLink(milestone.key)}>{doneText(context.progress(milestone.key))}</a>}</div>;
+const GroupHead = ({ name, count, milestone, place, context }) => <div className="nh"><h2 className={TONE_OF_GROUP.get(name)}>{name}{place && <span className="muted"> · {place}</span>}{count && <span className="lab">{count}</span>}</h2>{milestone && <a className="pill" href={milestoneLink(milestone.key)}>{doneText(context.progress(milestone.key))}</a>}</div>;
 function Group({ name, milestone, cards, limit, showMore, context }) {
   const shown = cards.slice(0, limit), place = milestone && context.names.get(cards[0].task.project);
   return (
@@ -261,7 +261,7 @@ function Order({ cards, facts, context, unread, on }) {
     </section>}
     {chains.slice(0, most).map(({ key, steps }) => {
       const [{ task }] = steps[0], { milestone } = task, place = context.names.get(task.project), [shown, more] = part(key, steps);
-      return <section key={key} className={`nc ${["", "", "two"][steps.length] ?? "wide"}`} aria-label={controlsShown(milestone?.name ?? NO_MILESTONE)}>
+      return <section key={key} className={`nc ${["", "", "two"][steps.length] ?? "wide"}`} aria-label={milestone?.name ?? NO_MILESTONE}>
         <GroupHead name={milestone?.name ?? NO_MILESTONE} milestone={milestone} place={place} context={context} />
         <div className="chain">{shown.map((own, i) => <ul key={i}>{own.map(card => show(card, { place: "", ...isFree(card) && { tag: cap(FREE) } }))}</ul>)}</div>
         {more}
@@ -296,7 +296,7 @@ export function Work({ facts, page, project }) {
       <span className="lab" role="status">{atLeast(found.filter(card => !card.task.ended).length, unseen(scope))} open</span>
     </div>
     <p className="sr" role="status">{moved?.text}</p>
-    {on && !cards.length ? <section className="nc none-found" data-home=".find input"><h2>{inList ? "No match in this view." : `No task${project ? ` of ${controlsShown(project.name)}` : ""} matches.`}</h2>{more}<button type="button" className="lnk" onClick={() => setFilter("")}>Clear the filter</button></section>
+    {on && !cards.length ? <section className="nc none-found" data-home=".find input"><h2>{inList ? "No match in this view." : `No task${project ? ` of ${project.name}` : ""} matches.`}</h2>{more}<button type="button" className="lnk" onClick={() => setFilter("")}>Clear the filter</button></section>
       : <>{more}{view === "list" ? <List cards={cards} by={by} context={context} /> : view === "order" ? <Order cards={cards} facts={facts} context={context} unread={unseen(scope)} on={on} />
         : view === "board" ? <Board cards={cards} moved={moved} context={context} scope={scope} project={project?.key} />
         : cards.length ? <Time cards={[...cards].sort(byTime)} axis={axis} of={`${view} ${project?.key} ${filter}`} names={facts.live.size > 1 ? context.names : NO_NAMES} open={open} /> : <section className="nc none-found"><h2>{unseen(scope) ? CANNOT_TELL : "No task is started."}</h2></section>}</>}

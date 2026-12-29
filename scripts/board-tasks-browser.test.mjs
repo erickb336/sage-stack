@@ -51,7 +51,7 @@ const panel = page => page.locator(".side"), shows = (page, name) => panel(page)
 const filled = page => panel(page).locator(".folds").waitFor();
 const paths = async page => { await filled(page); return panel(page).locator(".paths li").allTextContents(); };
 
-test("T1061, T1064, T1644: from Now a task is one click away and what its agents made is two; the question view is one click away and the full question two", async t => {
+test("T1061, T1064, T1644: from Now a task is one click away and what its agents made is two; a question is one click away", async t => {
   const { page, base, requests, problems, logbook } = await open(t);
   mkdirSync(join(logbook, "gates"), { recursive: true });
   writeFileSync(join(logbook, "gates", "G4.json"), JSON.stringify({ gate: "G4", task: "T10", message: { kind: "question", title: "Can a viewer copy a shared list into their own lists?", blocks: [] } }));
@@ -72,26 +72,21 @@ test("T1061, T1064, T1644: from Now a task is one click away and what its agents
   }
   await panel(page).locator(".strip").click();
   await panel(page).locator("a.lane", { hasText: "Code reviewer" }).first().click();
-  await panel(page).getByText("CLEAN. The limits change is correct.").waitFor();
+  await panel(page).getByText("The limits change is correct.").waitFor();
   await page.keyboard.press("Escape");
   await panel(page).waitFor({ state: "detached" });
 
   await page.goto(`${base}/app/#now`);
   await page.locator(".nav [data-bar=needs]").click();
   await page.locator("#ask .q").filter({ hasText: "Can a viewer copy a shared list into their own lists?" }).waitFor();
-  await page.getByRole("link", { name: "Read the full question" }).click();
-  await page.waitForURL(new RegExp(`/read/${Buffer.from(KEY("T10")).toString("base64url")}/question/G\\d+$`));
-  await page.locator("main h1").filter({ hasText: "Can a viewer copy a shared list into their own lists?" }).waitFor();
-  assert.match(await page.locator("main").textContent(), /Answers.*A: yes, as a new private list.*C1's pick.*B: no/s, "the chief's pick first");
-  await page.getByRole("link", { name: /Back to the question/ }).click();
-  await page.locator("#ask .q").filter({ hasText: "Can a viewer copy a shared list into their own lists?" }).waitFor();
+  assert.match(await page.locator("#ask").textContent(), /A: yes, as a new private list.*the chief's pick.*B: no/s, "the chief's pick first");
   assert.deepEqual(requests.filter(url => !url.startsWith(`${base}/`)), [], "no request outside 127.0.0.1");
   assert.deepEqual(problems, [], "no script error and no CSP refusal");
 });
 
 test("T1061, T1645: the text of a task, an agent, a file, a design, a milestone and a gone file meets AA contrast in both themes", async t => {
   const { page, base } = await open(t, { documents: true }, work("T3"));
-  for (const [thing, name] of [["T3", "Sample shared limits"], ["T3/R5", "Code reviewer"], ["T3/notes.md", "notes.md"], ["T3/gone-plan.md", "gone-plan.md"], ["T10/design", "Design of Sample sync design"]]) {
+  for (const [thing, name] of [["T3", "Sample shared limits"], ["T3/R5", "Code reviewer"], ["T3/notes.md", "Notes"], ["T3/gone-plan.md", "This file is not on the board"], ["T10/design", "Design of Sample sync design"]]) {
     await page.goto(`${base}${work(thing)}`);
     await shows(page, name);
     await page.locator(".side .sk").first().waitFor({ state: "detached" });
@@ -117,7 +112,7 @@ test("T1061 (F-T1061-1): markup, quotes, newlines and javascript: links in agent
   await injected();
   const all = await (await everything(page)).textContent();
   assert.match(all, /<img src=x onerror="window\.hacked=6">label/);
-  assert.match(all, /state building <a href="javascript:window\.hacked=5">click<\/a> · <i>why<\/i>/);
+  assert.doesNotMatch(all, /state building|hacked=5/, "T1678: the history shows no raw record");
   await injected();
   assert.deepEqual(problems, []);
 });
@@ -128,7 +123,6 @@ test("T1080 (F-T1080-8, F-T1080-9, F-T1080-12): invisible characters show as esc
   assert.deepEqual(await paths(page), ["src/a\\u034fb\\u115fc\\u3164d\\uffa0e\\u180bf\\u17b4g\\u200dh\\u200ci\\ufe0fj\\u{e0100}k.js", UNICODE_TEXT.emoji, UNICODE_TEXT.word, "src/shared.js"]);
   assert.match(await panel(page).textContent(), /Ship \\u2066now\\u2069\?/);
   assert.match(await panel(page).textContent(), /Sample \\u202eevil title/, "a title with such a character gives no name, so the panel shows the title in full");
-  assert.match(await (await everything(page)).textContent(), /state building \\u202eevil/);
 });
 
 test("T1080 (F-T1080-24): only a whole subdivision flag keeps its tag characters; any other tag character shows as an escape", async t => {
@@ -144,9 +138,9 @@ test("T1061, T1644: an open task reads again when the logbook changes; it says s
   const { page, logbook } = await open(t, {}, work("T3"));
   const decide = text => appendFileSync(join(logbook, "decisions.tsv"), `${new Date().toISOString()}\tT3\t${text}\t\n`);
   const all = await everything(page);
-  await all.filter({ hasText: "Tester started" }).waitFor();
-  decide("sample decision one");
-  await all.locator(".log li").first().filter({ hasText: "sample decision one" }).waitFor();
+  await all.filter({ hasText: "The tester started." }).waitFor();
+  decide("Keep the old keys for one more month");
+  await all.locator(".log li").first().filter({ hasText: "The chief decided: Keep the old keys for one more month" }).waitFor();
   assert.equal(await page.evaluate(() => document.activeElement.textContent), "All files and history", "a live update does not move the focus");
   await page.route("**/app/task/**", route => route.fulfill({ status: 500, body: "" }));
   decide("sample decision two");
@@ -169,18 +163,15 @@ test("T1061 (F-T1061-12), T1083: a title of 3,000 characters with no space wraps
   }
 });
 
-test("T1083, T1644: a part with no data says why, never a blank", async t => {
+test("F-T1678-8, -18, -34, -37: a part of the panel shows only when it has a text, and no text is about the logbook", async t => {
   const { page, base } = await open(t, { about: true, agents: true, prs: true, chiefCases: true }, work("T40"));
-  for (const [id, name, says] of [
-    ["T40", "Sample crash fix", ["The logbook keeps no brief of R25: sage keeps briefs only for newer runs."]],
-    ["T4", "Sample queue", ["No agent has run on this task yet, so there is no brief.", "Starts after Sample chief records"]],
-    ["T1", "Sample pinned bundle", ["The logbook keeps no text of this change.", "No agent has run on this task yet, so there is no brief."]],
-  ]) {
+  for (const [id, name, says] of [["T40", "Sample crash fix", "What it is for"], ["T4", "Sample queue", "Starts after Sample chief records"], ["T1", "Sample pinned bundle", "What it is for"]]) {
     await page.goto(`${base}${work(id)}`);
     await shows(page, name);
     await filled(page);
     const text = await panel(page).innerText();
-    for (const line of says) assert.ok(text.includes(line), `${id}: ${line} in ${text}`);
+    assert.ok(text.includes(says), `${id}: ${says} in ${text}`);
+    assert.doesNotMatch(text, /logbook|brief of R|no brief|What changed for you/, id);
     assert.equal(await panel(page).locator("section").evaluateAll(all => all.filter(part => part.textContent.trim() === part.querySelector("h3").textContent.trim()).length), 0, `${id}: no part is empty`);
   }
 });
@@ -191,7 +182,7 @@ test("T1061 (F-T1061-26), T1644: a problem of a milestone shows on Now, and its 
   await problem.waitFor();
   editTable(logbook, "gates", rows => rows.map(row => ({ ...row, answer: row.answer || "yes" })));
   await problem.getByRole("link", { name: "See what to do" }).click();
-  await page.getByRole("link", { name: "The milestone: Sign-in rework" }).click();
+  await page.locator("#ask .nh").getByRole("link", { name: "Sign-in rework" }).click();
   await shows(page, "Sign-in rework");
   await page.goto(`${base}/app/#milestone?key=${encodeURIComponent(KEY("M10"))}`);
   await shows(page, "Empty stuck");
@@ -233,14 +224,11 @@ test("T1099 (F-T1099-64): a task address with a bad percent key, then a good one
   assert.deepEqual(problems, []);
 });
 
-test("T1064 (F-T1064-64, F-T1064-65, F-T1064-66): at 390 px each reader page shows one text column at nearly full width and scrolls only up and down; at 1280 px the side column stays", async t => {
-  const { page, base, problems, logbook } = await open(t, { documents: true }, readerUrl(KEY("T3"), "brief", "R7"));
-  const gate = join(logbook, "gates", "G4.json"), kept = JSON.parse(readFileSync(gate, "utf8"));
-  kept.message.blocks.push({ t: "picture", title: "Where the work is", key: "The double box is the task that runs now.", frame: { box: "milestone", name: "Offline sync", state: "active", items: [{ box: "task", name: "T10 Share sheet", state: "building", here: true }] } });
-  writeFileSync(gate, JSON.stringify(kept));
-  const pages = { brief: [readerUrl(KEY("T3"), "brief", "R7"), "details[open] .body"], report: [readerUrl(KEY("T3"), "report", "R5"), ".result"], markdown: [readerUrl(KEY("T3"), "page", "retry-design.md"), ".doc .md"],
-    compare: [readerUrl(KEY("T10"), "design", null, { view: "compare" }), ".pair .version"], question: [readerUrl(KEY("T10"), "question", "G4"), "main pre.md"] };
-  const measure = text => page.evaluate(selector => ({ scroll: document.documentElement.scrollWidth, view: innerWidth, pre: document.querySelectorAll("main pre.md").length,
+test("T1064 (F-T1064-64, F-T1064-65, F-T1064-66): at 390 px each reader page shows one text column at nearly full width and scrolls only up and down", async t => {
+  const { page, base, problems } = await open(t, { documents: true }, readerUrl(KEY("T3"), "brief", "R7"));
+  const pages = { brief: [readerUrl(KEY("T3"), "brief", "R7"), "main .md"], report: [readerUrl(KEY("T3"), "report", "R5"), ".ready > .md"], markdown: [readerUrl(KEY("T3"), "page", "retry-design.md"), ".doc .md"],
+    compare: [readerUrl(KEY("T10"), "design", null, { view: "compare" }), ".pair .version"] };
+  const measure = text => page.evaluate(selector => ({ scroll: document.documentElement.scrollWidth, view: innerWidth,
     text: [...document.querySelectorAll(selector)].map(e => { const s = getComputedStyle(e); return Math.round(e.getBoundingClientRect().width - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)); }) }), text);
   for (const [name, [path, text]] of Object.entries(pages)) {
     await page.setViewportSize({ width: 390, height: 900 });
@@ -248,12 +236,10 @@ test("T1064 (F-T1064-64, F-T1064-65, F-T1064-66): at 390 px each reader page sho
     const narrow = await measure(text);
     assert.ok(narrow.scroll <= narrow.view, `${name} at 390 px scrolls sideways: ${narrow.scroll} px wide`);
     assert.ok(narrow.text.length > 0 && narrow.text.every(width => width >= 300), `${name} at 390 px: each text column is at least 300 px wide, saw ${narrow.text}`);
-    if (name === "question") assert.ok(narrow.pre > 0, "the question shows its frame");
     if (name === "compare") assert.ok(await page.evaluate(() => { const [a, b] = document.querySelectorAll(".pair .version"); return b.getBoundingClientRect().top >= a.getBoundingClientRect().bottom; }), "the two versions stack");
     await page.setViewportSize({ width: 1280, height: 900 });
     const wide = await measure(text);
     assert.ok(wide.scroll <= wide.view, `${name} at 1280 px scrolls sideways`);
-    if (name === "brief" || name === "report") assert.equal(await page.locator(".cols > .side").evaluate(e => Math.round(e.getBoundingClientRect().width)), 260, `${name}: the side column stays at 1280 px`);
     if (name === "compare") assert.ok(await page.evaluate(() => { const [a, b] = document.querySelectorAll(".pair .version"); return a.getBoundingClientRect().top === b.getBoundingClientRect().top; }), "the two versions stand side by side at 1280 px");
   }
   assert.deepEqual(problems, []);

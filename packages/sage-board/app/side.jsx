@@ -10,7 +10,7 @@ import { GuideSide } from "./guides.jsx";
 import { Frame, Problems, Section, Skeleton, Text } from "./frame.jsx";
 import { AgentsOverTime, AgentsStrip } from "./lanes.jsx";
 import { DesignPanel, FileLine, FilePanel } from "./material.jsx";
-import { chiefName, controlsShown, inWords, readLink } from "./task.jsx";
+import { chiefName, inWords, readLink } from "./task.jsx";
 import { clock, partly, plural } from "./time.js";
 import { TaskTime } from "./timeline.jsx";
 import { Asked, LinkLost, heldAnswer, pathOf, useAnswer } from "./use-model.js";
@@ -57,7 +57,7 @@ function AtWork({ card, all, projectName, blind }) {
 
 function Purpose({ brief, title, request }) {
   return <Section label={PURPOSE}>
-    {brief.goal ? <Text text={brief.goal} /> : <p>{controlsShown(title)}</p>}
+    {brief.goal ? <Text text={brief.goal} /> : <p>{title}</p>}
     {brief.why && <p className="muted">{inWords(brief.why)}</p>}
     {brief.criteria?.length > 0 && <ul className="crit">{brief.criteria.map((line, i) => <li key={i} className={line.by ? "met" : undefined} title={line.by ? "An agent checked it" : undefined}>{inWords(line.text)}<span className="sr">{line.by ? ", checked" : ", not checked yet"}</span></li>)}</ul>}
     {request && <details><summary>What you asked for</summary><Text text={request} /></details>}
@@ -77,12 +77,12 @@ function Around({ card, facts, detail }) {
   if (!before.length && !after.length && !detail.conflicts.length) return null;
   return <Section label="Before and after it">
     <ul>
-      {before.map(({ key, id, card: other }) => other ? line(key, `${task.state === "framed" ? "Starts" : "Comes"} after ${controlsShown(other.task.name)}`, stepText(other)) : <li key={key} className="hp">Starts after {id}, which is not on the board</li>)}
-      {after.map(({ task: other }) => line(other.key, `${controlsShown(other.name)} waits for it`))}
+      {before.map(({ key, id, card: other }) => other ? line(key, `${task.state === "framed" ? "Starts" : "Comes"} after ${other.task.name}`, stepText(other)) : <li key={key} className="hp">Starts after {id}, which is not on the board</li>)}
+      {after.map(({ task: other }) => line(other.key, `${other.name} waits for it`))}
     </ul>
     {detail.conflicts.map(({ key, id, paths }) => <div key={key}>
-      <a className="hp" href={taskLink(key)}><span>{controlsShown(facts.byKey.get(key)?.task.name ?? id)} changes the same {paths.length > 1 ? `${paths.length} files` : "file"}</span></a>
-      <ul className="paths">{paths.slice(0, 20).map(path => <li key={path}>{controlsShown(path)}</li>)}{paths.length > 20 && <li>and {paths.length - 20} more</li>}</ul>
+      <a className="hp" href={taskLink(key)}><span>{facts.byKey.get(key)?.task.name ?? id} changes the same {paths.length > 1 ? `${paths.length} files` : "file"}</span></a>
+      <ul className="paths">{paths.slice(0, 20).map(path => <li key={path}>{path}</li>)}{paths.length > 20 && <li>and {paths.length - 20} more</li>}</ul>
     </div>)}
     {detail.conflicts.length > 0 && <p className="muted">Only a note: the second one to merge may need one more step.</p>}
   </Section>;
@@ -108,7 +108,7 @@ function Cost({ cost, brief, blind }) {
 const GOT = { pr: "its pull request" };
 const Change = ({ change }) => change ? <Section label={CHANGED}><Text text={change.text} /><p className="muted">From {GOT[change.from] ?? "the lead's report"}.</p></Section> : null;
 
-const FileOf = ({ detail, name, title = name, state, at }) => <FileLine href={taskLink(detail.key, name)}>{controlsShown(title)}{state === "changed" && <span className="am">It changed after the chief recorded it at {clock(at, detail.at)}.</span>}</FileLine>;
+const FileOf = ({ detail, name, title = name, state, at }) => <FileLine href={taskLink(detail.key, name)}>{title}{state === "changed" && <span className="am">It changed after the chief recorded it at {clock(at, detail.at)}.</span>}</FileLine>;
 const plainFiles = ({ files }) => (files.pages ?? []).filter(page => !page.name.startsWith("designs/")).sort((a, b) => b.at - a.at);
 const recordOf = ({ files }, name) => files.recorded.find(page => page.file === name);
 function Files({ detail }) {
@@ -125,11 +125,11 @@ const Group = ({ name, children }) => <><h3 className="lab">{name}</h3><ul>{chil
 function Everything({ detail, now, blind }) {
   const { files, runs, artifacts, log, logMore } = detail, pages = files.pages ?? [], gone = files.recorded.filter(page => page.state === "gone");
   return <details><summary>All files and history</summary><div className="all">
-    {pages.length > 0 && <Group name="Files">{pages.map(({ name, at }) => { const record = recordOf(detail, name); return <li key={name}><a href={taskLink(detail.key, name)}>{controlsShown(name)}</a> <span className="muted">{clock(at, now)}{record && `, ${RECORD[record.state]}`}</span></li>; })}</Group>}
-    {gone.length > 0 && <Group name="Recorded, now gone">{gone.map(({ file, at }) => <li key={file}>{controlsShown(file)} <span className="muted">recorded {clock(at, now)}</span></li>)}</Group>}
+    {pages.length > 0 && <Group name="Files">{pages.map(({ name, at }) => { const record = recordOf(detail, name); return <li key={name}><a href={taskLink(detail.key, name)}>{name}</a> <span className="muted">{clock(at, now)}{record && `, ${RECORD[record.state]}`}</span></li>; })}</Group>}
+    {gone.length > 0 && <Group name="Recorded, now gone">{gone.map(({ file, at }) => <li key={file}>{file} <span className="muted">recorded {clock(at, now)}</span></li>)}</Group>}
     {files.more && <p className="muted">The list stops here. The folder holds more files.</p>}
     {pages.length > 0 && <p><a className="lnk" href={`/pages/${detail.logbook}/${detail.id}/`} target="_blank" rel="noopener noreferrer">Open the folder in its own tab ↗</a></p>}
-    {artifacts.length > 0 && <Group name="Kept by the chief">{artifacts.map(({ id, url, label, path, at }) => <li key={id}>{url ? <a href={url} target="_blank" rel="noopener noreferrer">{controlsShown(label)} ↗</a> : controlsShown(label)} <span className="muted">{clock(at, now)}</span>{path && <span className="paths">{controlsShown(path)}</span>}</li>)}</Group>}
+    {artifacts.length > 0 && <Group name="Kept by the chief">{artifacts.map(({ id, url, label, path, at }) => <li key={id}>{url ? <a href={url} target="_blank" rel="noopener noreferrer">{label} ↗</a> : label} <span className="muted">{clock(at, now)}</span>{path && <span className="paths">{path}</span>}</li>)}</Group>}
     {runs.some(run => run.role === "arena-judge") && <p><a className="lnk" href={readLink(detail.key, "arena")} target="_blank" rel="noopener noreferrer">The scores of the candidates ↗</a></p>}
     <h3 className="lab">History</h3>
     {log.length ? <History log={log} now={now} /> : <p className="muted">{blind ? CANNOT_TELL : "Nothing is recorded yet."}</p>}
@@ -163,14 +163,14 @@ function Facts({ task }) {
 const stepText = ({ task, end, step }) => end ?? (step !== UP_NEXT ? step : task.state === "framed" ? "not started" : task.waits && "waits");
 function saying({ task, end, kind, text, question, says }, answered) {
   if (answered && !question && kind !== "problem") return answerState(answered).says;
-  return `${cap(controlsShown(end && !task.moved ? text : says))}.${task.merge && task.act.case === "review" ? ` ${inWords(task.merge)}` : ""}`;
+  return `${cap(end && !task.moved ? text : says)}.${task.merge && task.act.case === "review" ? ` ${inWords(task.merge)}` : ""}`;
 }
 
 function TaskPanel({ card, facts, all, side, now }) {
   const { task } = card, release = facts.releaseOf(task), project = all.projects.find(item => item.key === task.project), hidden = (...tables) => unseen([project], ...tables), mine = item => item.task?.key === task.key;
   const marks = { done: " ✓", now: " · now", failed: " · failed", stopped: " · stopped" };
   return (
-    <Frame open={task.key} side={side} name={task.name} crumb={<>{controlsShown(project.name)}{release && <> › <a href={releaseLink(release.key)}>{MARKS.release} {controlsShown(release.name)}</a></>}{task.milestone && <> › <a href={milestoneLink(task.milestone.key)}>{controlsShown(task.milestone.name)}</a></>}</>}>
+    <Frame open={task.key} side={side} name={task.name} crumb={<>{project.name}{release && <> › <a href={releaseLink(release.key)}>{MARKS.release} {release.name}</a></>}{task.milestone && <> › <a href={milestoneLink(task.milestone.key)}>{task.milestone.name}</a></>}</>}>
       <p>{saying(card, all.answered.findLast(mine))}</p>
       {task.moved && <a className="lnk" href={taskLink(task.moved)}>Open the live task</a>}
       {(!card.end || card.end === "done") && <StepBars task={task} step={card.step} look={barLook(card)}>{name => <>{name}{task.parts?.filter(([step]) => step === name).map(([, part, mark]) => <small key={part}>{part}{marks[mark]}</small>)}</>}</StepBars>}
@@ -186,21 +186,21 @@ function TaskPanel({ card, facts, all, side, now }) {
 
 function TaskLine({ card }) {
   const step = stepText(card), said = [says(card), card.quiet].filter(text => text && text !== step).join(" · ");
-  return <li><a className="hp" href={taskLink(card.task.key)}><span>{controlsShown(card.task.name)}</span><span className="lab">{step}</span>{said && <span className={card.question ? "am" : "muted"}>{controlsShown(said)}</span>}</a></li>;
+  return <li><a className="hp" href={taskLink(card.task.key)}><span>{card.task.name}</span><span className="lab">{step}</span>{said && <span className={card.question ? "am" : "muted"}>{said}</span>}</a></li>;
 }
 function MilestonePanel({ open, group, release, facts, all, side }) {
   const [every, setEvery] = useState(false), { key } = group, progress = facts.progress(key), { own, total } = progress, project = all.projects.find(item => item.key === group.project);
   const milestones = release ? all.milestones.filter(item => release.milestones.includes(item.key)) : [], tasks = release ? own.filter(({ task }) => release.singles.includes(task.key)) : own, mine = item => [key, ...milestones.map(item => item.key)].includes(item.milestone);
   const bars = own.filter(card => !card.end || card.end === "done").sort((a, b) => (b.end === "done") - (a.end === "done")), shown = every ? tasks : tasks.slice(0, TASKS), of = release ?? facts.releaseOf({ milestone: { key } });
   return (
-    <Frame open={open} side={side} name={release ? `${MARKS.release} ${group.name}` : group.name} crumb={<>{controlsShown(project.name)}{!release && of && <> › <a href={releaseLink(of.key)}>{MARKS.release} {controlsShown(of.name)}</a></>} › {release ? "Release" : "Milestone"}</>}>
+    <Frame open={open} side={side} name={release ? `${MARKS.release} ${group.name}` : group.name} crumb={<>{project.name}{!release && of && <> › <a href={releaseLink(of.key)}>{MARKS.release} {of.name}</a></>} › {release ? "Release" : "Milestone"}</>}>
       {group.goal ? <Text text={group.goal} /> : group.goal === null && <p className="muted">The logbook keeps no goal for this {release ? "release" : "milestone"}.</p>}
       {total > 0 && <span className="bars many" aria-hidden="true">{bars.slice(0, BARS).map(card => <span key={card.task.key}><i className={card.end ?? (card.step === UP_NEXT && !card.question ? undefined : barLook(card))} /></span>)}</span>}
       <p className="muted">{[doneText(progress), group.said].filter(Boolean).join(". ")}</p>
       <Answers all={all} facts={facts} mine={mine} archived={project.archived} />
       <Problems problems={facts.problemsOf(key)} clock={facts.clock} />
       <Archived project={project} />
-      {milestones.length > 0 && <Section label="Its milestones"><ul>{milestones.map(item => <li key={item.key}><a className="hp" href={milestoneLink(item.key)}><span>{controlsShown(item.name)}</span><span className="lab">{doneText(facts.progress(item.key))}</span></a></li>)}</ul></Section>}
+      {milestones.length > 0 && <Section label="Its milestones"><ul>{milestones.map(item => <li key={item.key}><a className="hp" href={milestoneLink(item.key)}><span>{item.name}</span><span className="lab">{doneText(facts.progress(item.key))}</span></a></li>)}</ul></Section>}
       {tasks.length > 0 && <Section label={milestones.length ? "Its other tasks" : "Its tasks"}><ul>{shown.map(card => <TaskLine key={card.task.key} card={card} />)}</ul></Section>}
       {shown.length < tasks.length && <button type="button" className="kmore" onClick={() => setEvery(true)}>Show {tasks.length - shown.length} more</button>}
     </Frame>

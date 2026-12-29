@@ -6,7 +6,7 @@ import { BLOCKED, TELLS, turnNotify, useNotifyChoice } from "./notify.js";
 import { openPanel } from "./panel.js";
 import { Got } from "./results.jsx";
 import { useSeen } from "./seen.js";
-import { controlsShown, inWords } from "./task.jsx";
+import { inWords } from "./task.jsx";
 import { ago, atLeast, clock, lookedAt, plural } from "./time.js";
 import { Timeline, useAxis } from "./timeline.jsx";
 import { Asked, Timed } from "./use-model.js";
@@ -19,8 +19,8 @@ function Estimates({ moves }) {
   const known = moves.filter(card => card.finish?.high), [first] = known, last = known.reduce((a, b) => b.finish.high > a.finish.high ? b : a, first), none = moves.length - known.length;
   if (!first) return <p className="muted">No likely finish yet.</p>;
   return <>
-    <p className="firstdone">Next done: {controlsShown(first.task.name)}, in <span title={FINISH_FROM}>{rangeWords(first.finish)}</span></p>
-    <p className="muted">{known.length > 1 && <>The last with an estimate: {controlsShown(last.task.name)}, by {clock(last.finish.by, new Date())}. </>}{none > 0 && `${plural(none, "task has", "tasks have")} no estimate.`}</p>
+    <p className="firstdone">Next done: {first.task.name}, in <span title={FINISH_FROM}>{rangeWords(first.finish)}</span></p>
+    <p className="muted">{known.length > 1 && <>The last with an estimate: {last.task.name}, by {clock(last.finish.by, new Date())}. </>}{none > 0 && `${plural(none, "task has", "tasks have")} no estimate.`}</p>
   </>;
 }
 
@@ -40,7 +40,7 @@ function Work({ page, shown, project, names }) {
     <section className="nc work" aria-labelledby="work-h" data-part="work">
       <div className="nh"><h2 id="work-h">Your work now{" "}{(moves.length > 0 || !blind && !rows.some(card => card.task.agents)) && <span className="count">{moves.length ? plural(moves.length, "task moves", "tasks move", blind) : "no task moves"}</span>}</h2><a className="lnk" href={listLink("work", project)}>See all on Work</a></div>
       {moves.length ? <><Estimates moves={moves} /><Timeline cards={moves.slice(0, ROWS)} axis={axis} names={names} /></>
-        : isStill(page) ? <div className="rowsof">{still.slice(0, ROWS).map(({ task, quiet }) => <a key={task.key} className="qrow" href={taskLink(task.key)} data-task={task.key} data-nav><b>{controlsShown(task.name)}</b><span>{[names.get(task.project), quiet ?? "no agent"].filter(Boolean).map(controlsShown).join(" · ")}</span></a>)}</div>
+        : isStill(page) ? <div className="rowsof">{still.slice(0, ROWS).map(({ task, quiet }) => <a key={task.key} className="qrow" href={taskLink(task.key)} data-task={task.key} data-nav><b>{task.name}</b><span>{[names.get(task.project), quiet ?? "no agent"].filter(Boolean).join(" · ")}</span></a>)}</div>
         : (blind || !rest.length) && <p className="muted">{blind ? CANNOT_TELL : "Nothing is started."}</p>}
       {!isStill(page) && rest.length > 0 && <p className="rest">{rest.map(([name, count]) => <a key={name} href={countLink(name, project)}>{name === "moves" ? `See all ${count} tasks that move` : plural(count, ...COUNTS[name].slice(1))}</a>)}</p>}
     </section>
@@ -63,11 +63,11 @@ function Since({ page, all, shown, project, names, now }) {
 
 export function Waits({ all, item: { need, name }, task }) {
   const pr = task?.pr && !need.gate && (task.prUrl ? <a href={task.prUrl} target="_blank" rel="noopener noreferrer">{prName(task.pr)}</a> : prName(task.pr));
-  return <p className="muted">{need.kind === "merge" ? inWords([need.question, ...need.more].join(" ")) : `${subjectOf(all, need) || controlsShown(name)} waits for this.`}{pr && <> Its pull request is {pr}.</>}</p>;
+  return <p className="muted">{need.kind === "merge" ? inWords([need.question, ...need.more].join(" ")) : `${subjectOf(all, need) || name} waits for this.`}{pr && <> Its pull request is {pr}.</>}</p>;
 }
 
 function Question({ item, all, rows, names }) {
-  const { need } = item, task = need.task && rows.get(need.task.key), text = controlsShown(questionText(need, item.task));
+  const { need } = item, task = need.task && rows.get(need.task.key), text = questionText(need, item.task);
   return <div data-nav tabIndex={-1}>
     <p className={text.length > LONG_QUESTION ? "q two" : "q"}>{text}</p>
     <p className="muted">{[names.get(item.project), subjectOf(all, need)].filter(Boolean).join(" · ")}{need.askedAt && <> · <Asked at={need.askedAt} /></>}</p>
@@ -87,7 +87,7 @@ function Needs({ page, all, rows, project, names }) {
       {sent.map(item => <SentLine key={item.key} item={item} all={all} />)}
       <Unsent all={all} answers={unsent} />
       {first ? <Question key={first.need.key} item={first} all={all} rows={rows} names={names} /> : !problems.length && <Calm page={page} project={project} />}
-      {others.length > 0 && <div className="rowsof">{others.map(({ key, need, task, project }) => <a key={key} className="qrow" href={link({ q: key })} data-nav><b>{controlsShown(questionText(need, task))}</b><span>{controlsShown(names.get(project))}{names.has(project) && " · "}{need.due ? <i className="am">{inWords(need.due)}</i> : need.askedAt && <Timed>{now => ago(need.askedAt, now)}</Timed>}</span></a>)}</div>}
+      {others.length > 0 && <div className="rowsof">{others.map(({ key, need, task, project }) => <a key={key} className="qrow" href={link({ q: key })} data-nav><b>{questionText(need, task)}</b><span>{names.get(project)}{names.has(project) && " · "}{need.due ? <i className="am">{inWords(need.due)}</i> : need.askedAt && <Timed>{now => ago(need.askedAt, now)}</Timed>}</span></a>)}</div>}
     </section>
   );
 }
@@ -96,11 +96,11 @@ function Problems({ problems: [first, ...others], names }) {
   const link = useNeedsLink(), more = others.length - LATEST;
   return (
     <section className="nc hero bad" tabIndex={-1} data-home="" aria-label="Problems" data-part="problems">
-      <h2 className="rd">{controlsShown(first.say)}</h2>
-      {first.more && <p>{controlsShown([first.more, first.wait].filter(Boolean).join(" "))}</p>}
-      {first.copy && <p className="muted">{controlsShown(first.next ?? "Paste the request in the chief's chat.")}</p>}
+      <h2 className="rd">{first.say}</h2>
+      {first.more && <p>{[first.more, first.wait].filter(Boolean).join(" ")}</p>}
+      {first.copy && <p className="muted">{first.next ?? "Paste the request in the chief's chat."}</p>}
       <div className="btns">{first.copy && <CopyRequest text={first.copy} shows />}<a className={first.copy ? "lnk" : "b calm"} href={link({ q: first.key })}>{first.count ? `See the ${first.count === 1 ? "task" : `${first.count} tasks`}` : "See what to do"}</a></div>
-      {others.length > 0 && <div className="rowsof">{others.slice(0, LATEST).map(({ key, say, short, project }) => <a key={key} className="qrow" href={link({ q: key })} data-nav><b>{controlsShown(short ?? say)}</b><span>{controlsShown(names.get(project))}</span></a>)}</div>}
+      {others.length > 0 && <div className="rowsof">{others.slice(0, LATEST).map(({ key, say, short, project }) => <a key={key} className="qrow" href={link({ q: key })} data-nav><b>{short ?? say}</b><span>{names.get(project)}</span></a>)}</div>}
       {more > 0 && <a className="lnk more" href={link({ q: others[LATEST].key })}>See {plural(more, "more problem")}</a>}
     </section>
   );
@@ -119,7 +119,7 @@ export function Calm({ page, project }) {
   if (isStill(page)) return <>
     <p className="q">Nothing moves.</p>
     <p>No agent works on your {still === 1 ? "started task" : `${still} started tasks`}, and no question waits for you.</p>
-    <p className="muted">Paste the request in {waiting.length === 1 ? `the chat of the chief of ${controlsShown(waiting[0].name)}` : "the chat of each chief"}.</p>
+    <p className="muted">Paste the request in {waiting.length === 1 ? `the chat of the chief of ${waiting[0].name}` : "the chat of each chief"}.</p>
     <p className="req">{GO_ON}</p>
     <div className="btns"><CopyRequest text={GO_ON} /><a className="lnk" href={countLink("still", project)}>See the {still === 1 ? "task" : `${still} tasks`}</a></div>
   </>;
@@ -136,9 +136,9 @@ function Projects({ projects, all }) {
       <h2 id="projects-h">Projects</h2>
       <ul className="plist">{projects.slice(0, PROJECTS).map(({ key, name, questions, problem, moving, still, done }) => (
         <li key={key}><a href={nowLink(key)} data-project={key}>
-          <b>{controlsShown(name)}</b>
+          <b>{name}</b>
           <span className="muted">{[[moving, "moves", "move"], [still, "with no agent"], [!unseen(all.projects.filter(item => item.key === key), "decisions") && done, "done today"]].filter(([count]) => count).map(([count, one, many = one], i) => i ? `${count} ${one}` : plural(count, `task ${one}`, `tasks ${many}`)).join(", ")}</span>
-          {questions > 0 ? <span className="am">{plural(questions, "question")}</span> : problem && <span className="rd">{controlsShown(problem)}</span>}
+          {questions > 0 ? <span className="am">{plural(questions, "question")}</span> : problem && <span className="rd">{problem}</span>}
         </a></li>
       ))}</ul>
       {projects.length > PROJECTS && <button type="button" className="lnk more" onClick={() => openPanel("projects")}>All {projects.length} projects</button>}
