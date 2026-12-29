@@ -22,7 +22,7 @@ export const gateTitle = gate => { const first = String(gate.question ?? "").spl
 const questionHref = (task, gate) => `/app/#needs?q=${encodeURIComponent(`${task.project}/${gate}`)}`;
 export function oldQuestion(url) {
   const [, book, gate] = /^\/read\/([A-Za-z0-9_-]{1,512})\/question\/(G[1-9]\d*)(?:\?|$)/.exec(url) ?? [], key = gate && Buffer.from(book, "base64url").toString("utf8");
-  return key ? questionHref({ project: key.slice(0, key.lastIndexOf("/")) }, gate) : null;
+  return key?.includes("/") ? questionHref({ project: key.slice(0, key.lastIndexOf("/")) }, gate) : null;
 }
 
 export function readBrief(dir, taskId, run) {
@@ -69,7 +69,7 @@ export function changeText(dir, folder, task, runs) {
   const users = keptUsersText(dir, task.id);
   if (users) return { from: "pr", text: users };
   const lead = lastRun(runs, "lead"), said = resultOf(dir, folder, task, lead);
-  return said ? { from: "lead", run: lead.id, text: said } : null;
+  return said ? { from: "lead", run: lead.id, text: withoutOutcome(said) } : null;
 }
 
 const GOT_MAX = 200, GOT_READ = 20_000;
@@ -295,7 +295,7 @@ export function notFoundPage(url) {
 
 const heading = name => cap(name.toLowerCase()), PARTS = { QUESTIONS: "What it asks", EVIDENCE: "What it checked", "NOT VERIFIED": "Not checked" }, SEVERITY = { high: "Serious", medium: "Medium", low: "Small" };
 const ROW_STATE = { __proto__: null, open: "Still open", closed: "Repaired", dismissed: "Set aside" }, stateOf = row => row?.movedTo ? "Moved to another task" : ROW_STATE[row?.status];
-const PROOF = /^(?:[-*+]\s+)?(?:proof|saw|steps):/i, isNone = text => !text || /^none\.?$/i.test(text);
+const PLACE = /^(`?\S*[./]\S*:\d[\d,-]*`?)[\s:—–-]+(\S.*)$/, PROOF = /^(?:[-*+]\s+)?(?:proof|saw|steps):/i, isNone = text => !text || /^none\.?$/i.test(text);
 export function readerPage({ model, configured, url, origin, render }) {
   const view = parseReaderUrl(url);
   if (!view) return null;
@@ -324,7 +324,7 @@ export function readerPage({ model, configured, url, origin, render }) {
     },
     picture: (raw, alt) => {
       if (pictures >= PICTURES_MAX) return `<span class="off">Picture not shown: ${esc(alt || "no name")}. The reader shows the first ${PICTURES_MAX} pictures of a page.</span>`;
-      if (DATA_isPicture(raw)) return pictures++, picture("", alt, raw);
+      if (DATA_PICTURE.test(raw)) return pictures++, picture("", alt, raw);
       let path;
       try { path = decodeURIComponent(String(raw)).split(/[?#]/)[0]; } catch { return null; }
       const target = posix.normalize(posix.join(base, path));
@@ -362,8 +362,8 @@ export function readerPage({ model, configured, url, origin, render }) {
         : run.status === "running" ? note(`The ${esc(who)} works on it (${spentWords(minutes(run.started, model.at))}). Its report comes when it ends.`, "need") : note(`The ${esc(who)} left no report.`)) };
       const { RESULT, FINDINGS, BRANCH, ...more } = partsOf(text), { findings } = readReport(text), rows = rowsOf(task, run), { says, sentence } = reportSays(text, rows);
       const same = rows.length >= findings.length && new Set(rows.map(stateOf)).size === 1, lines = String(FINDINGS ?? "").split("\n"), first = lines.findIndex(line => /^\s*(?:[-*+]|\d+[.)])\s/.test(line)), rowFor = item => rows.find(row => row.summary === item.summary) ?? (same ? rows[0] : null);
-      const each = findings.map((item, i) => { const proof = item.details.filter(line => PROOF.test(line)), rest = item.details.filter(line => !PROOF.test(line));
-        return `<h2 class="part">${findings.length > 1 ? `${i + 1}. ` : ""}${esc(plainWords(item.summary))}</h2>${rest.length ? `<div class="md">${markdown(rest.join("\n")).html}</div>` : ""}${proof.length ? `<details><summary class="muted">How to see it</summary><pre class="md">${esc(proof.join("\n"))}</pre></details>` : ""}<p class="muted">${[SEVERITY[item.severity], stateOf(rowFor(item))].filter(Boolean).join(". ")}.</p>`; }).join("");
+      const each = findings.map((item, i) => { const [, where, said = item.summary] = PLACE.exec(item.summary) ?? [], proof = [where, ...item.details.filter(line => PROOF.test(line))].filter(Boolean), rest = item.details.filter(line => !PROOF.test(line));
+        return `<h2 class="part">${findings.length > 1 ? `${i + 1}. ` : ""}${esc(cap(plainWords(said)))}</h2>${rest.length ? `<div class="md">${markdown(rest.join("\n")).html}</div>` : ""}${proof.length ? `<details><summary class="muted">How to see it</summary><pre class="md">${esc(proof.join("\n"))}</pre></details>` : ""}<p class="muted">${[SEVERITY[item.severity], stateOf(rowFor(item))].filter(Boolean).join(". ")}.</p>`; }).join("");
       const body = `${asked}${sentence ? "" : `<p class="says">It ${esc(says)}.</p>`}<div class="md${sentence ? " said" : ""}">${markdown(withoutOutcome(RESULT)).html}</div>${findings.length ? part("The problems", first > 0 ? lines.slice(0, first).join("\n").trim() : "") + each : part("The problems", FINDINGS)}${
         Object.entries(PARTS).map(([name, label]) => part(label, more[name])).join("")}${isNone(BRANCH) ? "" : `<details><summary>The branch and its files</summary><div class="md">${markdown(BRANCH).html}</div></details>`}${agentLine()}`;
       return { title, body };

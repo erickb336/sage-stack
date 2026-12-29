@@ -14,7 +14,9 @@ const SHAPE = {
   toggle: ({ after, today }) => ({ t: "section", label: "After and today", body: [after, today].flatMap((side, i) => side.map(item => ({ t: "picture", title: `${i ? "Today" : "After"}: ${item.title}`, lines: item.lines }))) }),
   changes: ({ rows }) => ({ t: "table", head: ["Place", "Today", "After", "Why"], rows: rows.map(({ where, today, after, why }) => [where, today, after, why]) }),
 };
-export const shownBlocks = blocks => (Array.isArray(blocks) ? blocks : []).filter(block => block?.t).map(block => SHAPE[block.t]?.(block) ?? block);
+const LISTS = { __proto__: null, section: ["body"], table: ["head", "rows"], list: ["items"], steps: ["items"], code: ["lines"], picture: ["lines"] };
+const fits = block => (LISTS[block.t] ?? []).every(name => Array.isArray(block[name])) && (block.t !== "table" || block.rows.every(Array.isArray));
+export const shownBlocks = blocks => (Array.isArray(blocks) ? blocks : []).map(block => { const shown = SHAPE[block?.t]?.(block) ?? block; return shown?.t && fits(shown) ? shown : { t: "unknown" }; });
 
 function fileItem(owner, logbook, file, extra) {
   const folder = pageType(file) && pageTaskFolder(logbook, owner.id);
