@@ -38,7 +38,7 @@ test("T1646 Now: Your work now names the task that is done next and the last one
     const page = await open(t, f, { theme, width, height }), work = page.locator("[data-part=work]"), at = `${theme}, ${width} px`;
     await work.locator("[data-task]").first().waitFor();
     assert.deepEqual(await work.locator("[data-task]").evaluateAll(all => all.map(link => link.dataset.task.split("/").at(-1))), ["T2", "T4", "T5", "T3", "T6", "T7"], `${at}: only the tasks that move, the next to finish first`);
-    assert.match((await lines(work))[0], /^Your work now 6 move \| See all on Work \| Next done: Checkout fix, in 5 to 35 min \| The last with an estimate: Slow uploads, by 14:30\. 2 have no estimate\. \| .* \| 1 waits for you \| 2 stand still$/);
+    assert.match((await lines(work))[0], /^Your work now 6 tasks move \| See all on Work \| Next done: Checkout fix, in 5 to 35 min \| The last with an estimate: Slow uploads, by 14:30\. 2 tasks have no estimate\. \| .* \| 1 task waits for you \| 2 tasks stand still$/);
     assert.equal(await work.locator(".firstdone span").getAttribute("title"), BASIS, "F-T1648-212: the basis of the range is its help text");
     assert.equal(await item(page, "T2").first().locator(".sr").textContent(), ", now in Review. Plan 15 min, Build 39 min, Review since 11:30, Lead since 10:36");
     for (const hash of ["#now", TIME, WEEK, ORDER]) {
