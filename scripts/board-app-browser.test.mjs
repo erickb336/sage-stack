@@ -277,7 +277,7 @@ test("F-T1168-8: a board that only reads says so once on Now", async t => {
   const { page } = await open(t, { viewport: { width: 390, height: 900 } });
   const body = await page.locator("body").innerText(), count = pattern => body.match(pattern)?.length ?? 0;
   assert.equal(count(/only reads/g), 1, "one read-only note");
-  assert.equal(count(/the chief's chat/g), 1, "one place to answer: the chief's chat");
+  assert.equal(count(/Answer in the chief's chat/g), 1, "one place to answer: the chief's chat");
   assert.equal(count(/Pair/g), 0, "no pairing advice on a board that cannot pair");
 });
 
