@@ -66,7 +66,7 @@ const isStopped = chief => ["stopped", "ended"].includes(chiefMark(chief));
 const lookOf = chief => chief.waitsForOwner ? [`${MARKS["needs you"]} waits for you`, "am"] : CHIEF_LOOK[chiefMark(chief)];
 const titleOf = chief => controlsShown(chief.named ? chief.given : chiefName(chief.id, chief.provider));
 const tasksOf = ({ open, blind }) => `${atLeast(open, blind)} ${open === 1 && !blind ? "task" : "tasks"}`;
-const mergesOf = chief => chief.autopilot === null ? null : chief.autopilot ? "merges by itself" : "merges after your yes";
+const mergesOf = chief => chief.autopilot === null || chief.silent ? null : chief.autopilot ? "merges by itself" : "merges after your yes";
 
 function Chief({ item, now, chosen, choose, more }) {
   const { chief, place } = item, [look, tone] = lookOf(chief);
@@ -74,7 +74,7 @@ function Chief({ item, now, chosen, choose, more }) {
     <li>
       <button type="button" className="chf" aria-pressed={chosen} data-chief={chief.key} onClick={() => choose(chosen ? null : chief.key)}>
         <span className="nh"><b>{titleOf(chief)}</b><span className={`lab ${tone}`}>{look}</span></span>
-        <span className="muted">{[chief.named && chiefName(chief.id, chief.provider), place && controlsShown(place), tasksOf(item), isStopped(chief) ? `since ${clock(stoppedAt(chief), now)}` : mergesOf(chief)].filter(Boolean).join(" · ")}</span>
+        <span className="muted">{[chief.named && chiefName(chief.id, chief.provider), place && controlsShown(place), tasksOf(item), isStopped(chief) ? `since ${clock(stoppedAt(chief), now)}` : chief.silent ? `last sign ${clock(chief.heartbeat, now)}` : mergesOf(chief)].filter(Boolean).join(" · ")}</span>
       </button>
       <button type="button" className="lnk" aria-label={`More and rename: ${titleOf(chief)}`} aria-haspopup="dialog" onClick={() => more(chief.key)}>More and rename</button>
     </li>

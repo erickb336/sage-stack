@@ -281,6 +281,18 @@ test("T1648: a new question takes its first answer at once; after an answer, a s
   assert.deepEqual([answerOf(f, SHOP, "G1"), answerOf(f, NOTES, "G1"), answerOf(f, MAPS, "G1")], [PICK, "Ask each time", null]);
 });
 
+test("F-T1677-33: the second click of a double click on a link that opens a question answers nothing", async t => {
+  const f = await board(t, "question"), page = await openPaired(t, f, ALL, "#needs"), choice = ask(page).locator("button[data-key]:enabled").first(), click = async clickCount => { await page.mouse.down({ clickCount }); await page.mouse.up({ clickCount }); await nextFrame(page); };
+  await list(page).getByText(CRASH).click();
+  await shows(page, CRASH);
+  await choice.hover();
+  await click(2);
+  await shows(page, CRASH);
+  await click(1);
+  await shows(page, DESIGN);
+  assert.equal(answerOf(f, NOTES, "G1"), "Ask each time");
+});
+
 test("T1639 jump box: from each page one key finds a task by its number, its pull request or a part of its name, a milestone and an agent at work; Esc brings the focus back", async t => {
   const f = await board(t, "each"), page = await open(t, f, { hash: "#now" }), box = page.getByRole("combobox"), found = () => page.getByRole("option").evaluateAll(all => all.map(row => row.firstChild.textContent));
   const PAGES = ["#now", "#needs", "#work", "#work?view=list", "#agents", "#results", `#work?open=${q(key(SHOP, "T9"))}`, `#run?key=${q(key(SHOP, "T9"))}&run=R1`];

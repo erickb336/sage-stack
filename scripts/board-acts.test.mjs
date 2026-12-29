@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { cardCache } from "../packages/sage-core/board-model.mjs";
 import { headlineOf, stoppedFor } from "../packages/sage-core/board-page.mjs";
-import { nextStep, questionText } from "../packages/sage-core/state-words.mjs";
+import { chiefMark, nextStep, questionText } from "../packages/sage-core/state-words.mjs";
 import { BOOK, NOW, at, board, book, clock, ended, gate, live, quiet, run, task, told, verified } from "./fixtures/board-chiefs.mjs";
 
 const one = (id, rest, options) => { const shown = board(book(rest), options); return { ...shown, ...shown.card(id) }; };
@@ -96,11 +96,35 @@ test("F-T1648-207: a chief with no sign of life for 8 hours promises no merge, a
     assert.deepEqual(card(shown(tables, 7.9)), ["merges", "Ready to merge", "gd", "Merges by itself, its chat is quiet"], why);
     const late = shown(tables, 8.1), [problem] = late.page.problems;
     assert.deepEqual([...card(late), late.says], ["stuck", "Stopped", "rd", "its chief is quiet", "stopped in Review, and its chief is quiet"], why);
-    assert.deepEqual([problem.say, problem.more, problem.count, late.page.problems.length], ["Sample T1 in Sample maps stands still.", "The chief is quiet, so nobody may see it.", 1, 1], why);
+    assert.deepEqual([problem.say, problem.more, problem.count, late.page.problems.length], ["Sample T1 in Sample maps stands still.", "The chief gave its last sign at 03:54, so nobody may see it. Only the merge is left.", 1, 1], why);
     assert.equal(late.raw.tasks[0].loop.now.text, "Verified.", why);
     assert.deepEqual([shown(tables, 8.1, false).task.act.case, shown(tables, 8.1, null).task.act.case], ["merge", "unsure"], why);
     assert.notEqual(late.model.chiefs[0].session, "stopped", "the pages that show the chief do not change");
   }
+});
+
+test("F-T1677-29 to -32, -24: a chief silent for 8 hours is one problem in each row that waits for the chief, and Agents says the same", () => {
+  const rest = checked(), other = [task("T2", "building")], agent = run("R2", "T2"), refused = { landing: () => ({ ok: false, reason: "T1 refused." }) };
+  const shown = (tables, hours, options) => one("T1", { ledger: rest.ledger, ...tables, chiefs: { C1: live({ at: Date.parse(at(hours)) }) } }, options);
+  for (const [why, before, tables, options] of [
+    ["its own agent row still runs", "merges", { tasks: rest.tasks, runs: [run("R1", "T1")] }],
+    ["the merge check refused it", "refused", { tasks: [...rest.tasks, ...other], runs: [agent] }, refused],
+    ["its agent failed", "idle", { tasks: [task("T1", "building"), ...other], runs: [run("R1", "T1", "failed"), agent] }],
+    ["no agent works on it", "idle", { tasks: [task("T1", "building"), ...other], runs: [agent] }],
+  ]) {
+    assert.equal(shown(tables, 7.9, options).task.act.case, before, why);
+    const late = shown(tables, 8.1, options), [chief] = late.model.chiefs;
+    assert.deepEqual([late.task.act.case, late.tag, late.tone, late.text, late.page.problems.length, late.page.problems[0].count], ["stuck", "Stopped", "rd", "its chief is quiet", 1, 1], why);
+    assert.doesNotMatch(late.says, /chief repairs/, why);
+    assert.match(late.page.problems[0].more, /^The chief gave its last sign at 03:54, so nobody may see it\./, why);
+    assert.equal(chiefMark(chief), "quiet", why);
+  }
+  const merge = shown({ tasks: rest.tasks, runs: [run("R1", "T1")] }, 8.1).page.problems[0];
+  assert.match(merge.more, /Only the merge is left\.$/);
+  assert.equal(merge.rows[0].said, "only the merge is left");
+  assert.equal(shown({ tasks: [task("T1", "building")], runs: [run("R1", "T1")] }, 8.1).task.act.case, "works", "a working agent moves its task");
+  const { model } = board(book({ chiefs: { C1: live({ at: Date.parse(at(7)) }) }, tasks: other, runs: [agent] }));
+  assert.equal(model.next, Date.parse(at(-1)), "the board reads again when the 8 hours end");
 });
 
 test("row 9: with autopilot not known, the owner is asked, and the text says that the board cannot tell", () => {

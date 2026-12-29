@@ -98,6 +98,7 @@ const PHASE = { __proto__: null,
 };
 
 const failedIn = ({ problems, failedRun }, runs) => runs.some(run => run.status === "running" && isSilent(run)) || !!failedRun || problems.some(({ kind }) => kind !== "merge-refused");
+const waitsForChief = f => f.merge ? f.merge.refused || !f.merge.review && f.autopilot === true : f.started && !f.works;
 const ACTS = [
   ["ended", "nobody", f => f.moved || f.state === "abandoned" || f.ended && !f.asked],
   ["asked", "owner", f => f.asked],
@@ -106,15 +107,15 @@ const ACTS = [
   ["never", "chief", f => f.waitLine?.never],
   ["waits", "task", f => f.waitLine],
   ["offered", "chat", f => f.offer && !f.running],
-  ["left", "chief", f => f.gone && (f.merge ? f.merge.refused || !f.merge.review && f.autopilot === true : f.started && !f.works)],
+  ["left", "chief", f => f.gone && waitsForChief(f)],
+  ["stuck", "chief", f => waitsForChief(f) && (f.silent || !f.merge && f.failed && !f.live && !STOP_STATES.includes(f.state))],
   ["refused", "chief", f => f.merge?.refused],
   ["review", "teammate", f => f.merge?.review],
-  ["merges", "chief", f => f.merge && f.autopilot === true && !f.silent],
+  ["merges", "chief", f => f.merge && f.autopilot === true],
   ["checks", "board", f => f.merge?.reading && f.autopilot !== true],
   ["merge", "owner", f => f.merge && f.autopilot === false],
   ["unsure", "owner", f => f.merge && f.autopilot === null],
   ["works", "agent", f => f.works],
-  ["stuck", "chief", f => f.merge && f.silent || f.started && f.failed && !f.live && !STOP_STATES.includes(f.state)],
   ["idle", "chief", f => f.started],
   ["next", "nobody", () => true],
 ];

@@ -158,7 +158,7 @@ export function boardOverview(model) {
   const chiefs = (model.projects ?? []).flatMap(project => (project.chiefs ?? []).map(({ checkout, ...chief }) => ({ ...chief, folder: folderOf(checkout ?? project.path), project: project.key, logbook: chief.key.slice(0, chief.key.lastIndexOf("/")) })));
   const agents = agentsOf(model, at, everyAgent(model.agents), chiefs), { until, ...spent } = spentOf(tasks, at), { went, leaves } = wentOf(tasks, at);
   const changes = [until, leaves, ...agents.flatMap(book => book.runs.filter(run => run.status === "failed").map(run => time(run.ended) + DAY + 1)),
-    ...chiefs.flatMap(chief => [time(chief.quietAt), time(chief.passOnAt)]).filter(when => when !== null)];
+    ...chiefs.flatMap(chief => [time(chief.quietAt), time(chief.silentAt)]).filter(when => when !== null)];
 
   const rows = tasks.map(task => taskRow(task, chiefs, taskNames)), { times, finishes } = timesOf(tasks, rows, at), needsOf = groupBy(needs, need => need.project), openOf = groupBy(tasks.filter(isOpen), task => task.group);
   return {
@@ -170,7 +170,7 @@ export function boardOverview(model) {
     projects: (model.projects ?? []).map(project => ({ key: project.key, name: names.get(project.key), sub: project.sub, folder: folderOf(project.path), books: project.books, list: project.list, needs: needsOf.get(project.key)?.length ?? 0,
       agents: project.agents, open: openOf.get(project.key)?.length ?? 0, lastActivity: project.lastActivity, archived: project.archived, mixed: project.mixed ?? null, problem: project.problem ?? null, unread: project.unread ?? [],
       kept: { tasks: project.tasks, ...project.kept }, archivedAt: project.archivedAt ?? null })),
-    chiefs: chiefs.map(({ sageMode, lastAutopilot, beats, silent, confirmed, lost, passOnAt, quietAt, ...chief }) => chief),
+    chiefs: chiefs.map(({ sageMode, lastAutopilot, beats, silent, confirmed, lost, silentAt, quietAt, ...chief }) => silent ? { ...chief, silent } : chief),
     needs,
     answered: tasks.flatMap(task => task.boardAnswers.map(item => ({ ...item, task: named(task), project: task.group }))).sort((a, b) => (time(a.at) ?? 0) - (time(b.at) ?? 0)),
     tasks: rows,

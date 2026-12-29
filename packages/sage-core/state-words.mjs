@@ -176,7 +176,7 @@ export const chiefName = (id, provider) => [provider && `${String(provider).char
 
 const counted = (count, one) => `${count} ${count === 1 ? one : `${one}s`}`;
 export const stoppedAt = (chief) => chief.reason === "ended" ? chief.endedAt : chief.reason === "quiet-8h" ? new Date(Date.parse(chief.heartbeat) + 8 * 3_600_000).toISOString() : chief.heartbeat;
-export const chiefMark = (chief) => chief.session === "stopped" ? chief.reason === "ended" ? "ended" : "stopped" : ["live", "quiet"].includes(chief.session) ? chief.session : UNKNOWN;
+export const chiefMark = (chief) => chief.session === "stopped" ? chief.reason === "ended" ? "ended" : "stopped" : chief.silent ? "quiet" : ["live", "quiet"].includes(chief.session) ? chief.session : UNKNOWN;
 const CHIEF_STOPPED = [`${MARKS.stopped} stopped`, "rd"];
 export const CHIEF_LOOK = { __proto__: null, live: ["● live", "gd"], quiet: ["◐ quiet", "muted"], stopped: CHIEF_STOPPED, ended: CHIEF_STOPPED, [UNKNOWN]: [`${MARKS.unknown} not known`, "muted"] };
 export const ANSWERED_ON = { __proto__: null, board: "on the board", chat: "in the chat", "claude-card": "on a Claude card", "codex-card": "on a Codex card" };
@@ -266,16 +266,17 @@ const NAMED = 12, theTasks = count => count === 1 ? "task" : `${count} tasks`;
 const QUIET_8H = "quiet-8h", folderText = folder => folder ? `in the folder ${folder}` : "in the project's folder";
 const repairsOf = { "qa-fail": "its last test failed", "checks-fail": "its automatic checks failed", "merge-refused": "the merge check refused it" };
 export const openChat = folder => `you open a chat ${folderText(folder)}`;
+const onlyMerge = task => ["verified", "pr-ready"].includes(task.state) && !task.merge;
 function taskStop({ task, run, quiet }, at, clock) {
   const failed = run?.status === "failed", when = failed ? run.ended && clock(run.ended) : at, how = `${failed ? "failed" : "stopped"} in ${stepOf(task)}${when ? `, ${when}` : ""}`;
-  return run ? how : [repairsOf[task.repairs[0]?.kind] ?? doesMore(task) ?? how, quiet && `no agent for ${quiet}`].filter(Boolean).join(", ");
+  return run ? how : onlyMerge(task) ? "only the merge is left" : [repairsOf[task.repairs[0]?.kind] ?? doesMore(task) ?? how, quiet && `no agent for ${quiet}`].filter(Boolean).join(", ");
 }
 function chiefProblem({ name, chief, state, folder, other, tasks }, clock) {
   const count = tasks.length, all = theTasks(count), still = `${count === 1 ? `${tasks[0].task.name} in ${name} stands` : `${count} tasks in ${name} stand`} still.`, at = state === "stopped" ? clock(stoppedAt(chief)) : null, open = `Open a chat ${folderText(folder)} and paste the request.`;
   const [say, more, short, began] = {
     stopped: () => [stoppedHead({ name, chief, at: stoppedAt(chief) }, clock), `Its chat ${chief.reason === QUIET_8H ? "was quiet for 8 hours" : "ended"}, so nobody moves ${count === 1 ? "this task" : "these tasks"}.`, "The chief stopped", ` The chief's chat ${chief.reason === QUIET_8H ? "stopped" : "ended"} at ${at}.`],
     none: () => [stoppedHead({ name }), `No chat works as its chief, so nobody moves ${count === 1 ? "this task" : "these tasks"}.`, "No chief", " No chief's chat works on it now."],
-    quiet: () => [still, "The chief is quiet, so nobody may see it.", "Work stands still", ""],
+    quiet: () => [still, `${chief?.heartbeat ? `The chief gave its last sign at ${clock(chief.heartbeat)}` : "The chief is quiet"}, so nobody may see it.${tasks.every(({ task }) => onlyMerge(task)) ? " Only the merge is left." : ""}`, "Work stands still", ""],
   }[state]?.() ?? [still, "The board cannot tell if the chief works.", "Work stands still", ""];
   const gone = ["stopped", "none"].includes(state), named = tasks.slice(0, NAMED).map(({ task }) => task.name);
   return { say, more, short, count, wait: `${count === 1 ? "1 task waits" : `${all} wait`}: ${named.join(", ")}${count > NAMED ? ` and ${count - NAMED} more` : ""}.`, rows: tasks.map(item => ({ key: item.task.key, name: item.task.name, said: taskStop(item, at, clock) })), box: `${count === 1 ? "1 task" : all} of ${name} ${count === 1 ? "waits" : "wait"} ${gone ? "for a new chat" : "for its chief"}.`,
