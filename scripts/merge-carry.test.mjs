@@ -1,6 +1,7 @@
 import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -11,6 +12,7 @@ import { backed, reportFor } from "./verdict-backing.mjs";
 
 const TOOL = fileURLToPath(new URL("../plugins/sage/skills/sage/sage.mjs", import.meta.url));
 const SPY = fileURLToPath(new URL("kill-spy.mjs", import.meta.url));
+const COUNT_GIT = fileURLToPath(new URL("fixtures/count-git.mjs", import.meta.url));
 
 function world(t, name = "project") {
   const dir = tempDir("sage-carry-", t);
@@ -60,6 +62,8 @@ function world(t, name = "project") {
   };
 }
 
+const PICTURE_BYTES = 200_000;
+const picture = () => Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n\0", "latin1"), randomBytes(PICTURE_BYTES)]);
 const GONE = "git could not read it (exit 128): the folder is not a git clone, or it lacks a head (fetch origin)";
 const NO_MAIN = "the checkout records no default branch of origin (no origin/main and no origin/HEAD). Run git remote set-head origin --auto in the project's checkout, then check again";
 const carried = (h1) => `T1 may merge: 1 clean cycle, cycles carried from ${h1}: same PR diff, clean remerge, CI passed`;
@@ -384,4 +388,27 @@ for (const [name, make] of [
   assert.equal(r.status, 1);
   assert.equal(r.stderr.trim(), `sage: T1 walks verifying → merged and stops at verifying → verified: T1 is not verified on ${h2.slice(0, 7)}: ${notCarried(h1, why).replace(/^sage: /, "")} Nothing changed.`);
   assert.match(w.cli("task", "T1"), /^T1 verifying /);
+});
+
+test("T1683 o: one merge check reads the own diff of each head once and never asks git for the bytes of a picture, also with two tasks on the pull request", (t) => {
+  const w = world(t);
+  w.main({ "logo.png": picture() });
+  w.merge();
+  const h1 = w.work({ "src.js": "x\n", "logo.png": picture(), "new.png": picture() });
+  w.ok("task", "add", "--name", "u", "--priority", "P2", "--title", "u", "--size", "small");
+  w.ok("task", "T2", "set", "branch=sage/t1", "pr=41");
+  for (const state of ["briefed", "building", "reviewing"]) w.ok("task", "T2", "set", `state=${state}`);
+  const both = (sha, ...kinds) => { for (const task of ["T1", "T2"]) for (const kind of kinds) w.ok("verdict", task, "--sha", sha, "--kind", kind, "--cycle", "1", "--pr", "41"); };
+  both(h1, "checks-pass", "review-clean", "qa-pass");
+  w.main({ "other.js": "m\n" });
+  const h2 = w.merge();
+  both(h2, "checks-pass");
+  const r = spawnSync(process.execPath, [`--import=${COUNT_GIT}`, TOOL, "merge-check", "--sha", h2, "--pr", "41", "--project", w.project], { encoding: "utf8", env: w.env, timeout: 60_000 });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout.split(carried(h1).slice("T1 ".length)).length - 1, 2, `both tasks carry: ${r.stdout}`);
+  const calls = JSON.parse(/^git calls: (.*)$/m.exec(r.stderr)[1]);
+  const diffs = calls.filter(({ args }) => args.includes("diff-tree")), bytes = calls.reduce((sum, call) => sum + call.bytes, 0);
+  t.diagnostic(`${calls.length} git calls, ${diffs.length} of them diff-tree, ${bytes} bytes of output`);
+  assert.equal(diffs.length, 2, "one own diff for each of the two heads");
+  assert.ok(bytes < PICTURE_BYTES, `the whole output of git (${bytes} bytes) is smaller than one picture (${PICTURE_BYTES} bytes)`);
 });
