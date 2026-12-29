@@ -254,10 +254,10 @@ const BATCH = { kind: "question", title: "Two choices for shared lists", blocks:
   { t: "section", label: "Question 1: Copies", body: [{ t: "p", text: "Can a viewer copy the list?" }, answers([["Yes, as a private list", "The plan adds a button.", "1 to 2 h"], ["No", "Viewers only read.", "none"]])] },
   { t: "section", label: "Question 2: Old lists", body: [{ t: "p", text: "What happens to the old lists?" }, answers([["Delete them", "All old lists go for good.", "small"], ["Keep them", "Nothing changes.", "none"]])] },
   field("Default", "The task waits."), field("Due", "No date"), field("Next", "The chief builds it.")] };
-const asks = (options, message, more) => root => {
+const asks = (options, message, more, id = "G5") => root => {
   const dir = join(root, SHOP);
-  if (message) write(join(dir, "gates/G5.json"), JSON.stringify({ message }));
-  editTable(dir, "gates", rows => rows.map(row => row.id === "G5" ? { ...row, question: message?.title ?? row.question, options, recommendation: options.split("|")[0], ...more } : row));
+  if (message) write(join(dir, `gates/${id}.json`), JSON.stringify({ message }));
+  editTable(dir, "gates", rows => rows.map(row => row.id === id ? { ...row, question: message?.title ?? row.question, options, recommendation: options.split("|")[0], ...more } : row));
 };
 const PICKED = "Accept all your picks|I answer each one", ROW = /Delete them\s+the chief's pick\s+All old lists go for good\.\s+small/;
 
@@ -295,6 +295,35 @@ test("F-T1678-61: an answer table goes away only when each of its rows stands be
     assert.equal(await panel(page).locator(".askbox .why").count(), tables, `${name}, in the panel of the task`);
     await page.context().close();
   }
+});
+
+test("F-T1678-70: a question that is one of two choices shows both tables above its buttons, in the panel of its task and of its milestone", async t => {
+  const named = JSON.parse(JSON.stringify(BATCH).replace("Delete them", "approve").replace("Keep them", "change"));
+  for (const [id, hash, options, message, more] of [["G5", at("T5"), "Delete them|Keep them", BATCH], ["G92", SHARING, "approve|change|drop", named, { question: "Approve milestone M2?", answer: "" }]]) {
+    const f = await board(t, "each", { edit: asks(options, message, more, id) }), page = await openPaired(t, f, SHOP, hash), box = panel(page).locator(`.askbox[data-need="${key(id)}"]`), why = box.locator(".why");
+    await why.waitFor();
+    assert.match(await why.innerText(), /Question 1: Copies[^]*Yes, as a private list\s+the chief's pick\s+The plan adds a button\.[^]*Question 2: Old lists[^]*(Delete them|approve)\s+the chief's pick\s+All old lists go for good\.\s+small\s+(Keep them|change)\s+Nothing changes\./, id);
+    const [text, first] = await Promise.all([why, box.locator(".btns button").first()].map(one => one.boundingBox()));
+    assert.ok(text.y + text.height <= first.y, id);
+  }
+});
+
+test("F-T1678-70: the answers in a panel wait for the text of each question there, so a late table moves no button under the pointer", async t => {
+  const f = await board(t, "each", { edit: root => {
+    editTable(join(root, SHOP), "gates", rows => [...rows, { ...rows.find(row => row.id === "G5"), id: "G6" }]);
+    asks("Yes, as a private list|No", BATCH)(root);
+    asks("Delete them|Keep them", BATCH, {}, "G6")(root);
+  } }), page = await openPaired(t, f, SHOP, at("T5")), buttons = panel(page).locator(".askbox .btns button"), seen = () => buttons.filter({ visible: true }).count(), read = { G5: Promise.withResolvers(), G6: Promise.withResolvers() };
+  for (const id in read) await page.route(`**/app/gate/${btoa(key(id)).replace(/=+$/, "")}`, async route => { await read[id].promise; await route.continue(); });
+  await page.reload();
+  await buttons.nth(3).waitFor({ state: "attached" });
+  assert.equal(await seen(), 0, "no question is read");
+  read.G6.resolve();
+  await panel(page).locator(".askbox .why").waitFor();
+  assert.equal(await seen(), 0, "the table of the first question can still come");
+  read.G5.resolve();
+  await buttons.first().waitFor();
+  assert.deepEqual([await seen(), await panel(page).locator(".askbox .why").count()], [4, 2]);
 });
 
 test("F-T1678-61: in the panel of a design, a question with one choice has a link to why it asks", async t => {

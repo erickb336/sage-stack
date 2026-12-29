@@ -33,15 +33,18 @@ function Blocks({ blocks }) {
     return <p key={i} className="muted">The board cannot show one part of this question. Read it in the chief's chat.</p>;
   });
 }
-export function Why({ gate, need, spare = false }) {
+export function Why({ full, gate = full?.gate, need, spare = false }) {
   const blocks = gate?.message?.blocks ?? [], tables = answersIn(blocks), beside = need && !nextStep(need) ? need.options.map(option => leadOf(tables, option)?.row) : [];
   if (spare && tables.every(({ rows }) => rows.every(row => beside.includes(row)))) return null;
-  const why = blocks.filter(({ label, text }) => need ? !need.due || text !== need.due : !DEFAULT.includes(label)).flatMap(block => plainly(block, beside));
+  const why = blocks.filter(({ label, text }) => need ? !need.due || text !== need.due : !DEFAULT.includes(label)).flatMap(block => plainly(block, full ? beside : []));
   return why.length > 0 && <section className="why"><h3 className="lab">Why it asks</h3><Blocks blocks={why} /></section>;
 }
-export const SpareWhy = ({ need, at }) => <Why gate={useGate(need.gate && need.key, at).gate} need={need} spare />;
+export function SpareWhy({ need, at }) {
+  const { gate, full } = useGate(need.gate && need.key, at);
+  return need.gate && full.reading ? <i hidden data-reading /> : <Why gate={gate} need={need} spare />;
+}
 
-export const AskBox = ({ item: { need, task }, all, archived, full, children }) => <div className="askbox" data-nav><p className="askq">{inWords(questionText(need, task))}</p><Why gate={full.gate} need={need} spare /><Ask need={need} all={all} archived={archived} full={full} />{children}</div>;
+export const AskBox = ({ item: { need, task }, all, archived, full, children }) => <div className="askbox" data-nav><p className="askq">{inWords(questionText(need, task))}</p><Why full={full} need={need} spare /><Ask need={need} all={all} archived={archived} full={full} />{children}</div>;
 
 export function AskInPanel({ item, all, archived }) {
   const [words, write] = useState(null), link = useNeedsLink(), { gate, full } = useGate(item.need.key, all.at, words, write);

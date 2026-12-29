@@ -49,7 +49,7 @@ function Question({ item, gate, problem, all, task, on, archived, full, told }) 
     <Waits all={all} item={item} task={task} />
     <Due need={need} instead={gate?.default} />
     <ChiefStopped need={need} all={all} />
-    <Why gate={gate} need={need} />
+    <Why full={full} need={need} />
     {isDesign(need) && design && <div className="btns"><a className="b" href={link({ q: need.key, open: DESIGN })}>Open the design</a></div>}
     <Ask need={need} task={task} all={all} archived={!!archived} full={full} />
     {told}
