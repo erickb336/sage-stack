@@ -142,6 +142,14 @@ test("T1647 Update it and Remove it write a request that the owner can change an
   await side(page).getByText(/^Agents still use it\. \d+ counted agents started with it or opened it in 30 days\.$/).waitFor();
 });
 
+test("F-T1678-35: a wide table of a guide fits its panel, so no part of it is cut at the right edge", async t => {
+  const { page } = await guides(t);
+  await page.evaluate(hash => { location.hash = hash; }, `${GUIDES}&open=g.commands`);
+  const table = page.frameLocator(".panel iframe").locator("table").first();
+  await table.waitFor();
+  assert.ok(await table.evaluate(one => one.scrollWidth <= one.clientWidth && one.clientWidth > 300));
+});
+
 test("T1647 a principle whose role worked but has no record is not counted yet, never not in use", async t => {
   const { page } = await guides(t, { edit: logbooks => { record(logbooks); const file = join(logbooks, SHOP, "guides.jsonl"); writeFileSync(file, readFileSync(file, "utf8").split("\n").filter(line => !line.includes("principle-exhaust-the-design-space")).join("\n")); } });
   await page.getByRole("searchbox", { name: "Filter the guides" }).fill("exhaust the design");

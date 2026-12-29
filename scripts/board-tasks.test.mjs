@@ -10,7 +10,7 @@ import { boardOverview, taskPanel } from "../packages/sage-core/board-overview.m
 import { renderTaskText } from "../packages/sage-core/board-render.mjs";
 import { readBoardSources } from "../packages/sage-core/board-reader.mjs";
 import { loadBoardApp } from "../packages/sage-board/server.mjs";
-import { budgetOf } from "../packages/sage-board/reader.mjs";
+import { briefAbout, budgetOf } from "../packages/sage-board/reader.mjs";
 import { ABOUT, appTables, writeTasksLogbook } from "./fixtures/board-app.mjs";
 import { quietBoard } from "./fixtures/quiet-board.mjs";
 import { boardCommandPort } from "./fixtures/board-port.mjs";
@@ -244,6 +244,12 @@ test("T1083: /app/task/<key> gives the task panel its parts: your request, the b
   assert.equal(page.cost.peak, Math.max(...page.runs.map(run => run.peak ?? 0)), "an old row's count is its peak context, and the task shows the largest");
   const other = await (await fetch(`${base}/app/task/${b64(KEY("T40"))}`)).json();
   assert.deepEqual([other.request, other.brief], [null, {}], "F-T1678-8, -18, -34, -37: no request and no kept brief, so the panel has no text about the logbook");
+});
+
+test("F-T1678-33: the cost of a task names a budget only when one lead had the task, because the budget is of one lead", t => {
+  const w = world(t, { agents: true, about: true }), lead = { id: "R20", role: "lead", started: NOW }, budget = runs => briefAbout(w.logbook, { id: "T2" }, runs).budget;
+  assert.equal(budget([lead]).tokens, 1_500_000);
+  assert.equal(budget([{ ...lead, id: "R19", started: "2026-01-01T00:00:00.000Z" }, lead]), null);
 });
 
 test("T1083: a failing or unnamed report meets no line, and a brief that the board cannot read says so", async t => {

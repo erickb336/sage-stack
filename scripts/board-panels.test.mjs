@@ -225,5 +225,8 @@ test("T1631 finding 7: What you got shows the first line of a kept text without 
   const dir = tempDir("sage-board-got-", t);
   mkdirSync(join(dir, "for-users"));
   writeFileSync(join(dir, "for-users", "T1.md"), "- **One tap** pays, and `Undo` stays.\n");
-  assert.equal(gotLine(dir, null, { id: "T1", state: "merged", runs: [] }), "One tap pays, and Undo stays.");
+  const got = () => gotLine(dir, null, { id: "T1", state: "merged", runs: [] });
+  assert.equal(got(), "One tap pays, and Undo stays.");
+  writeFileSync(join(dir, "for-users", "T1.md"), "# Release notes\n\n| Before | After |\n| --- | --- |\n| two taps | one tap |\n\nThe Pay button works with one tap.\n");
+  assert.equal(got(), "The Pay button works with one tap.", "F-T1678-2: no heading and no row of a table is the news");
 });

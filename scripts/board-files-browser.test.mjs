@@ -91,6 +91,25 @@ test("T1678 A23, F-T1678-6, F-T1678-13, F-T1678-14, F-T1678-25: a double click o
   assert.equal(await page.locator("dialog").count(), 1, "a result of the jump box");
 });
 
+test("T1678 F-T1678-12: a double click on an answer in the panel of a milestone answers once and opens no task", async t => {
+  const f = await board(t, "each", { edit: root => { editTable(join(root, SHOP), "gates", rows => { rows.find(row => row.id === "G92").answer = ""; return rows; }); } });
+  const page = await openPaired(t, f, SHOP), hash = `#work?open=${q(`m.${key("M2")}`)}`;
+  let sent = 0;
+  page.on("request", request => { if (request.url().endsWith("/api/answer")) sent++; });
+  for (const answer of ["approve", "change", "drop"]) {
+    await page.goto(`${f.origin}/app/${hash}`);
+    const button = panel(page).getByRole("button", { name: answer });
+    await button.waitFor();
+    await page.waitForTimeout(600);
+    await button.dblclick();
+    await panel(page).locator("[data-answered]", { hasText: /^Sent/ }).waitFor();
+    assert.equal(await hashOf(page), hash, answer);
+    await panel(page).getByRole("button", { name: "Undo" }).click();
+    await button.waitFor();
+  }
+  assert.equal(sent, 3);
+});
+
 test("T1678 A26, F-T1678-3, F-T1678-7, F-T1678-11: a word of 148 letters in a question, an answer, a goal or a name wraps, and nothing scrolls to the side", async t => {
   const f = await board(t, "each", { edit: logbooks => {
     const dir = join(logbooks, SHOP);
