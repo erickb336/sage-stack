@@ -50,7 +50,8 @@ test("T1064, T1678: a report starts with its result in words, then each problem 
   const w = world(t), page = read(w, "T3", "report", "R5");
   assert.match(page.html, /<h1>Code review<\/h1><p class="says">It found 2 problems\.<\/p>/);
   assert.deepEqual(headings(page.html), ["1. A revoked limit still applies for 10 minutes.", "2. The limit field has no label.", "What it checked", "Not checked"], "a part with the word none does not show");
-  assert.match(page.html, /<details><summary class="muted">How to see it<\/summary><pre class="md">proof: npm test -- scripts\/limits-probe\.test\.mjs\nsaw: the limit 5 after revoke<\/pre><\/details>/);
+  assert.match(page.html, /<details><summary class="muted">How to see it<\/summary><pre class="md">src\/limits\.js:42\nproof: npm test -- scripts\/limits-probe\.test\.mjs\nsaw: the limit 5 after revoke<\/pre><\/details>/);
+  assert.match(page.html, /<p>The limit change works and its tests pass\./, "the counts of the first line stand in the sentence above, one time");
   assert.match(page.html, /<details><summary>The branch and its files<\/summary>/);
   assert.match(page.html, /<a href="https:\/\/github\.com\/sample-owner\/sample-app\/pull\/12">PR 12<\/a> · agent R5/);
   assert.doesNotMatch(page.html.replace(/<style>[\s\S]*?<\/style>/, ""), />(?:STATUS|RESULT|FINDINGS|EVIDENCE|QUESTIONS|NOT VERIFIED|BRANCH)<|In the logbook|<h2[^>]*>[^<]*\bF1\b/, "no field names and no keys");

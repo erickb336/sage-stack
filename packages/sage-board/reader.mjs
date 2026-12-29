@@ -295,7 +295,7 @@ export function notFoundPage(url) {
 
 const heading = name => cap(name.toLowerCase()), PARTS = { QUESTIONS: "What it asks", EVIDENCE: "What it checked", "NOT VERIFIED": "Not checked" }, SEVERITY = { high: "Serious", medium: "Medium", low: "Small" };
 const ROW_STATE = { __proto__: null, open: "Still open", closed: "Repaired", dismissed: "Set aside" }, stateOf = row => row?.movedTo ? "Moved to another task" : ROW_STATE[row?.status];
-const PLACE = /^(`?\S*[./]\S*:\d[\d,-]*`?)[\s:—–-]+(\S.*)$/, PROOF = /^(?:[-*+]\s+)?(?:proof|saw|steps):/i, isNone = text => !text || /^none\.?$/i.test(text);
+const PLACE = /^(`?\S*[./]\S*:\d[\d,-]*`?)[\s:—–-]+(\S.*)$/, PROOF = /^(?:[-*+]\s+)?(?:proof|saw|steps):|^`?\S*[./]\S*:\d[\d,-]*`?$/i, isNone = text => !text || /^none\.?$/i.test(text);
 export function readerPage({ model, configured, url, origin, render }) {
   const view = parseReaderUrl(url);
   if (!view) return null;

@@ -110,8 +110,8 @@ export function readReport(text, { requireComplete = false } = {}) {
   return { result, severities, findings, unreadable: Boolean(problem), ...(problem && { problem }) };
 }
 
-const GIVEN = /^(\W*)(?:done|ready|clean|pass(?:ed)?|findings|fail(?:ed)?)\b([*_]*)[ \t]*(?:[.:,;·—–-]+([*_]*)\s*|\n+|$)/i, SENTENCE = /.+?(?:[.!?](?=\s|$)|$)/g, ADDRESS = /https?:\/\/|\b[0-9a-f]{20,}\b/;
-export const withoutOutcome = text => cap(String(text ?? "").trim().replace(GIVEN, (all, before, closed, closes) => closed || closes ? "" : before).trim());
+const GIVEN = /^(\W*)(?:done|ready|clean|pass(?:ed)?|findings|fail(?:ed)?)\b([*_]*)[ \t]*(?:[.:,;·—–-]+([*_]*)\s*|\n+|$)/i, SENTENCE = /.+?(?:[.!?](?=\s|$)|$)/g, COUNTS = /^(?:\d+ (?:high|medium|low)\b(?:[,;·]| and)? ?)+(?:[.:]\s*|\n+|$)/i, ADDRESS = /https?:\/\/|\b[0-9a-f]{20,}\b/;
+export const withoutOutcome = text => cap(String(text ?? "").trim().replace(GIVEN, (all, before, closed, closes) => closed || closes ? "" : before).replace(COUNTS, "").trim());
 export function firstSentence(text) {
   const said = plainWords(withoutOutcome(text)).split("\n").map(line => line.trim()).filter(line => line && !line.startsWith("|")).flatMap(line => line.match(SENTENCE)).map(item => item.trim());
   return cap(said.find(item => !ADDRESS.test(item)) ?? said[0] ?? "");

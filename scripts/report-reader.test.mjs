@@ -1,7 +1,7 @@
 import "./test-env.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readReport, stopReason } from "../packages/sage-core/report-reader.mjs";
+import { readReport, stopReason, withoutOutcome } from "../packages/sage-core/report-reader.mjs";
 
 const lines = (...l) => l.join("\n");
 const report = (result, findings = "none") => ["STATUS done", `RESULT        ${result}`, "EVIDENCE x", `FINDINGS      ${findings}`, "QUESTIONS none", "NOT VERIFIED none", "BRANCH none"].join("\n");
@@ -181,3 +181,7 @@ for (const core of ["packages/sage-core", "plugins/sage/core", "plugins/sage-cod
     }
   });
 }
+
+test("T1678: the words of a result leave out the outcome and a bare count of findings, and keep each count that is part of a sentence", () => {
+  for (const [text, words] of [["FINDINGS: 1 medium, 3 low. The rest holds.", "The rest holds."], ["FINDINGS · 1 high and 2 low\nThe rest holds.", "The rest holds."], ["CLEAN. 1 low and 2 medium points are fixed.", "1 low and 2 medium points are fixed."], ["**PASS.** 4 of 5 pass.", "4 of 5 pass."], ["FINDINGS: 2 low", ""]]) assert.equal(withoutOutcome(text), words, text);
+});

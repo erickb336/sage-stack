@@ -214,8 +214,6 @@ A task keeps its column when it waits for you. Its card turns amber, says "Needs
 
 In Up next, the priority comes first, then the tasks that others wait for. A long column shows its first cards. "Show 4 more, 2 with no agent" says what is below, and a card of the first three groups is never there.
 
-"Same file as Shared limits" is only a note: two open branches change one file, and the second one to merge may need one more step.
-
 **The list** shows each task in one line, by step, milestone, priority or chief. It also has the older tasks, and those that you stopped. The old copy of a task that [moved to a shared logbook](#a-shared-project-on-the-board) comes last.
 
 <img alt="The list of the page Work, with SAMPLE DATA: the groups Needs you, Ready to merge and more, with one line for each task: its name, its step, its pull request and what it waits for." src="../assets/board-work-list.png" width="100%">
@@ -261,7 +259,7 @@ It shows, in this order:
 - its reports, one row each. The row says what the agent found, before you open it;
 - its design and its newest files;
 - its [agents over time](#the-agents-of-a-task-over-time), in one small picture;
-- what comes before and after it, and an open branch that changes the same file;
+- what comes before and after it, and an open branch that changes the same file. This is only a note: the second one to merge may need one more step;
 - your earlier answers, the cost, and "All files and history", one click away. The history has one sentence for each event.
 
 The line at the top names the milestone and the release of the task. A click opens each one in the same place:
