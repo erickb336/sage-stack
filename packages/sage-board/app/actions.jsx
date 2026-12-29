@@ -72,15 +72,16 @@ export function PairNote() {
   );
 }
 
-export function CopyButton({ text, className = "btn", children = "Copy" }) {
+export function CopyButton({ text, shows = false, className = "btn", children = "Copy" }) {
   const [copied, setCopied] = useState(null);
   const copy = () => Promise.resolve().then(() => navigator.clipboard.writeText(text)).then(() => setCopied(true), () => setCopied(false));
   return <>
     <button type="button" className={className} onClick={copy}>{copied ? "Copied" : children}</button>
+    {copied && shows && <p className="req">{text}</p>}
     {copied === false && <p className="refused" role="alert">This browser did not let the board copy. Select this text and copy it: <span className="picked">{text}</span></p>}
   </>;
 }
-export const CopyRequest = ({ text }) => <CopyButton text={controlsShown(text)} className="b calm">Copy the request</CopyButton>;
+export const CopyRequest = ({ text, shows }) => <CopyButton key={text} text={controlsShown(text)} shows={shows} className="b calm">Copy the request</CopyButton>;
 export const CopyCommand = ({ text }) => <div className="pair-cmd"><code>{text}</code><CopyButton text={text} /></div>;
 
 export function PairLine() {

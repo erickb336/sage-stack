@@ -240,6 +240,11 @@ test("T1677: since your last look counts the done tasks, the questions, merges t
   assert.match(since(8)[2][0], /stopped at 08:00\.$/);
 });
 
+test("F-T1677-44: a chief that went silent counts as a stopped project from the time when it became silent, 8 hours after its last sign, as its problem card says", () => {
+  const stops = (hours, look) => sinceOf(one("T1", { tasks: [task("T1", "reviewing"), task("T2", "building")], runs: [run("R1", "T2")], chiefs: { C1: live({ at: Date.parse(at(hours)) }) } }).page, Date.parse(at(look))).stopped.map(({ say }) => say);
+  assert.deepEqual([stops(9, 1.5), stops(9, 0.5), stops(7.9, 12)], [["Sample T1 in Sample maps stands still."], [], []]);
+});
+
 test("F-T1677-3, F-T1677-28: after your answer the task no longer waits for you: it moves when an agent works, else it says that the answer is sent, also with a stopped chief", () => {
   const after = (record, runs = []) => {
     const { model } = board(book({ chiefs: { C1: record }, tasks: [task("T1", "building")], runs, gates: [gate("G1", "T1")] })), [need] = model.needs;

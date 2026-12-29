@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { editTable } from "./fixtures/logbook-edit.mjs";
 import { board, hashOf, nextFrame, open } from "./fixtures/now-page.mjs";
 
-const SHOP = "sample-shop-5a0b1c", TELL = "Tell me when a question comes", key = id => `shared/${SHOP}/${id}`;
+const SHOP = "sample-shop-5a0b1c", TELL = "Tell me when a question comes", HOW = "A new question gives a notification when no board tab is in view. Keep one tab open.", key = id => `shared/${SHOP}/${id}`;
 const view = (page, on) => page.evaluate(on => { Object.defineProperty(document, "visibilityState", { configurable: true, get: () => on ? "visible" : "hidden" }); document.dispatchEvent(new Event("visibilitychange")); }, on);
 const waitIn = (page, done, arg) => page.waitForFunction(done, arg, { polling: 50 });
 const idle = page => waitIn(page, async () => { const { held, pending } = await navigator.locks.query(); return ![...held, ...pending].some(({ name }) => name === "sage-board-tell"); });
@@ -41,7 +41,7 @@ test("T1677: after one click, a new question comes as one notification while no 
   await minute(first);
   assert.equal(await first.evaluate(() => window.requests), 0, "no permission request before the click");
   await first.getByRole("button", { name: TELL }).click();
-  await first.getByText("This browser tells you when a question comes.").waitFor();
+  await first.getByText(HOW).waitFor();
   assert.equal(await first.evaluate(() => window.requests), 1);
   const second = await first.context().newPage(), both = [first, second];
   await second.clock.setFixedTime(f.now);
@@ -72,6 +72,7 @@ test("T1677: after one click, a new question comes as one notification while no 
   assert.equal(await hashOf(teller), `#needs?q=${encodeURIComponent(key("G72"))}`);
 
   await first.getByRole("button", { name: "Board menu" }).click();
+  assert.equal(await menuRow(first).locator("small").textContent(), HOW, "F-T1677-43: one text on Now and in the menu");
   await menuRow(first).click();
   await menuRow(first).filter({ hasText: "off" }).waitFor();
   await ask(both, "G76");

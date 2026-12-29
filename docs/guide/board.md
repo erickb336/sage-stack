@@ -81,9 +81,9 @@ The word at the top right says how fresh the page is: "live", "from 14:05, updat
 
 - **Needs you:** the oldest question, with its answers in a paired browser, the chief's pick first. A question that you cannot answer here says where to do it. Each other question is one row below it.
 - **After your answer,** the next question takes its place. A gray line keeps Undo until the chief takes the answer.
-- **A problem,** for example a [chief that stopped](#needs-you), has its own card, with a link to what you can do. "Nothing moves" shows when no agent works on your started tasks, with a request to copy for the chief.
-- **Since you looked:** the tasks done, the new questions and the stopped projects after your last look in this browser. Each count is a link to them. The newest three tasks stand below, with the first line of the text for users of each pull request, and a green dot on each new one.
-- **Your work now:** only the tasks that move, the next to finish first, each with its [time line](#the-time-line-of-a-task). A task that the chief put on hold is in this list only while an agent works on it. The card also names the time when the last one is likely done, and its counts are links to the tasks that wait for you or stand still.
+- **A problem,** for example a [chief that stopped](#needs-you), has its own card. The card says where to paste the request, "Copy the request" copies it and then shows the copied text, and a link opens the tasks. "Nothing moves" shows when no agent works on your started tasks, with a request to copy for the chief.
+- **Since you looked:** the tasks done, the new questions and the stopped projects after your last look in this browser. Each count is a link to them, and a chief with no sign of life for 8 hours counts as stopped. The newest three tasks stand below, with the first line of the text for users of each pull request, and a green dot on each new one.
+- **Your work now:** only the tasks that move, the next to finish first, each with its [time line](#the-time-line-of-a-task). A task that the chief put on hold is in this list only while an agent works on it. The card also names the time when the last one is likely done, and each count, for example "2 tasks stand still", opens the list of Work with only these tasks.
 - **Projects:** what moves in each project, and what it needs. A click on a project filters the board. The card and the names of the projects show only when the page has more than one project.
 
 **When a look ends:**
@@ -224,6 +224,7 @@ In Up next, the priority comes first, then the tasks that others wait for. A lon
 - The words of a state count together: `in review` finds the tasks in review, and `up next` those that are next.
 - Each more word finds fewer tasks: `in review checkout`.
 - A view shows only some tasks: for example, the board shows the open tasks and those done today. When the filter also finds others, it says so, for example "1 more match is only in the list", with a link that opens the list with the same filter.
+- A count on Now opens the list with its own filter, for example "2 tasks stand still". "Clear the filter" brings back all tasks, or your own filter.
 
 **Time** shows each started task on one time line, for 7 hours or 7 days. The 7 days also show the tasks that are done, and how long each one took. A long list shows its first rows, and "Show 40 more" adds the next ones.
 

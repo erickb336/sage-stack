@@ -12,6 +12,7 @@ const toldKeys = () => { try { const keys = JSON.parse(read(TOLD)); return Array
 const listeners = new Set(), changed = () => listeners.forEach(fn => fn());
 const listen = fn => { listeners.add(fn); addEventListener("storage", fn); return () => { listeners.delete(fn); removeEventListener("storage", fn); }; };
 const choice = () => !can ? null : read(CHOICE) !== "on" ? "off" : { granted: "on", denied: "blocked" }[Notification.permission] ?? "off";
+export const TELLS = "A new question gives a notification when no board tab is in view. Keep one tab open.";
 export const BLOCKED = "The browser blocks notifications from this page. Allow them for this page in the settings of the browser.";
 export const useNotifyChoice = () => useSyncExternalStore(listen, choice);
 

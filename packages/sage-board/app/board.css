@@ -200,6 +200,7 @@ a.pill:hover { color: var(--text); }
 .pillopt[aria-pressed="true"], .trow[aria-current] { background: var(--sel); color: var(--text); }
 .find { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 320px; max-width: 420px; min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 99px; background: var(--well); }
 .find:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+.find .lnk { margin-left: auto; }
 .find input { flex: 1; min-width: 0; text-overflow: ellipsis; min-height: 42px; border: 0; outline: 0; background: none; color: inherit; font: inherit; }
 .find input::placeholder { color: var(--muted); opacity: 1; }
 .lab { color: var(--muted); font: 12px/1.5 var(--mono); }
@@ -509,6 +510,7 @@ input:not([type]), input[type="text"], textarea { font: inherit; color: inherit;
 .back :is(th, td) { padding: 4px 8px; border: 1px solid var(--line); text-align: left; }
 .back pre { overflow-x: auto; }
 .req { margin: 16px 0 0; padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--well); font-size: 14px; overflow-wrap: anywhere; }
+.btns > .req { flex: 1 0 100%; order: 1; margin: 0; }
 .stops { margin: 16px 0 0; padding: 0; list-style: none; }
 .stops li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding: 10px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .stops a { font-weight: 550; text-underline-offset: 3px; }

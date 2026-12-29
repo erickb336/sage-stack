@@ -519,7 +519,7 @@ test("F-T1644-52: each kind of problem and question that the board makes for a t
   assert.deepEqual(missed, []);
 });
 
-test("F-T1644-52, T1648: a stopped chief is one problem on Now, in Needs you and in the panel of its task: Needs you and the panel show the folder and copy the text that Needs you shows, and Now links to it", async t => {
+test("F-T1644-52, T1648: a stopped chief is one problem on Now, in Needs you and in the panel of its task: each shows the folder and copies the same text, and F-T1677-40: Now shows the text that it copied and links to the tasks", async t => {
   const tasks = [{ name: "Slow uploads", state: "building", last: 5 }, { name: "Map colours", state: "reviewing", last: 6 }, { name: "Gift notes", state: "framed" }], quote = "Take up the work of Sample shop. The chief's chat ended at 09:00. These tasks wait: Slow uploads, Map colours. Go on with each one, or tell me what stops it.";
   const page = await open(t, await board(t, [{ id: SHOP, name: "Sample shop", chief: "stopped", tasks }], { edit: logbooks => bindCheckout(logbooks, join(logbooks, "..", "sample-shop"), SHOP, new Date().toISOString()) }), { hash: "#now" }), hero = page.locator(".hero"), side = panel(page).locator(".side");
   await page.evaluate(() => { navigator.clipboard.writeText = async text => { window.copied = text; }; });
@@ -528,8 +528,10 @@ test("F-T1644-52, T1648: a stopped chief is one problem on Now, in Needs you and
     assert.match(await visible(box), /Open a chat in the folder sample-shop and paste the request/i);
     return page.evaluate(() => { const { copied } = window; delete window.copied; return copied; });
   };
-  assert.match(await visible(hero), /^The chief of Sample shop stopped at 09:00\. .*See the 2 tasks and what to do$/);
-  await hero.getByRole("link", { name: "See the 2 tasks and what to do" }).click();
+  assert.match(await visible(hero), /^The chief of Sample shop stopped at 09:00\. .* Open a chat in the folder sample-shop and paste the request\. That chat takes up the 2 tasks\. Copy the request See the 2 tasks$/);
+  assert.equal(await read(hero), quote);
+  assert.deepEqual([await hero.getByRole("button").textContent(), await hero.locator(".req").textContent()], ["Copied", quote]);
+  await hero.getByRole("link", { name: "See the 2 tasks" }).click();
   await page.getByText(quote).waitFor();
   assert.equal(await read(page.locator("#ask")), quote);
   assert.deepEqual([await page.locator("#ask .stops a").allTextContents(), await page.locator(".nav .ct.bad").textContent()], [["Slow uploads", "Map colours"], "1 problem"]);

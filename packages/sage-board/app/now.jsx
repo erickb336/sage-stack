@@ -1,8 +1,8 @@
 import { useMemo } from "react";
 import { CopyCommand, CopyRequest } from "./actions.jsx";
-import { listLink, nowLink, taskLink } from "./address.js";
+import { listLink, nowLink, taskLink, workLink } from "./address.js";
 import { Ask, ChiefStopped, Due, SentLine, Unsent, subjectOf, unsentOf, useNeedsLink } from "./answers.jsx";
-import { BLOCKED, turnNotify, useNotifyChoice } from "./notify.js";
+import { BLOCKED, TELLS, turnNotify, useNotifyChoice } from "./notify.js";
 import { openPanel } from "./panel.js";
 import { Got } from "./results.jsx";
 import { useSeen } from "./seen.js";
@@ -24,17 +24,25 @@ function Estimates({ moves }) {
   </>;
 }
 
+export const COUNTS = {
+  __proto__: null,
+  moves: [["moves"], "task moves", "tasks move"],
+  asks: [["asks"], "task waits for you", "tasks wait for you"],
+  still: [["still", "problem"], "task stands still", "tasks stand still"],
+  started: [["rests", "unseen"], "more task is started", "more tasks are started"],
+};
+const countLink = (name, project) => workLink({ view: "list", project, q: name });
 function Work({ page, shown, project, names }) {
-  const { rows, questions: [question], problems: [problem] } = page, axis = useAxis(false), link = useNeedsLink(), blind = unseen(shown, "runs"), toList = listLink("work", project, "list");
-  const of = (...kinds) => rows.filter(card => kinds.includes(card.kind)), moves = of("moves"), still = of("still", "problem"), asks = of("asks"), other = of("rests", "unseen"), more = moves.length - ROWS;
-  const rest = [[more, "more task moves", "more tasks move", toList], [asks.length, "task waits for you", "tasks wait for you", link({ q: question?.key })], [still.length, "task stands still", "tasks stand still", problem ? link({ q: problem.key }) : toList], [other.length, "more task is started", "more tasks are started", toList]].filter(([count]) => count > 0);
+  const { rows } = page, axis = useAxis(false), blind = unseen(shown, "runs");
+  const of = name => rows.filter(card => COUNTS[name][0].includes(card.kind)), moves = of("moves"), still = of("still");
+  const rest = Object.keys(COUNTS).map(name => [name, of(name).length]).filter(([name, count]) => count > (name === "moves" ? ROWS : 0));
   return (
     <section className="nc work" aria-labelledby="work-h" data-part="work">
       <div className="nh"><h2 id="work-h">Your work now{" "}{(moves.length > 0 || !blind && !rows.some(card => card.task.agents)) && <span className="count">{moves.length ? plural(moves.length, "task moves", "tasks move", blind) : "no task moves"}</span>}</h2><a className="lnk" href={listLink("work", project)}>See all on Work</a></div>
       {moves.length ? <><Estimates moves={moves} /><Timeline cards={moves.slice(0, ROWS)} axis={axis} names={names} /></>
         : isStill(page) ? <div className="rowsof">{still.slice(0, ROWS).map(({ task, quiet }) => <a key={task.key} className="qrow" href={taskLink(task.key)} data-task={task.key} data-nav><b>{controlsShown(task.name)}</b><span>{[names.get(task.project), quiet ?? "no agent"].filter(Boolean).map(controlsShown).join(" · ")}</span></a>)}</div>
         : (blind || !rest.length) && <p className="muted">{blind ? CANNOT_TELL : "Nothing is started."}</p>}
-      {!isStill(page) && rest.length > 0 && <p className="rest">{rest.map(([count, one, many, href]) => <a key={many} href={href}>{plural(count, one, many)}</a>)}</p>}
+      {!isStill(page) && rest.length > 0 && <p className="rest">{rest.map(([name, count]) => <a key={name} href={countLink(name, project)}>{name === "moves" ? `See all ${count} tasks that move` : plural(count, ...COUNTS[name].slice(1))}</a>)}</p>}
     </section>
   );
 }
@@ -90,7 +98,8 @@ function Problems({ problems: [first, ...others], names }) {
     <section className="nc hero bad" tabIndex={-1} data-home="" aria-label="Problems" data-part="problems">
       <h2 className="rd">{controlsShown(first.say)}</h2>
       {first.more && <p>{controlsShown([first.more, first.wait].filter(Boolean).join(" "))}</p>}
-      <div className="btns"><a className="b calm" href={link({ q: first.key })}>{first.count ? `See the ${first.count === 1 ? "task" : `${first.count} tasks`} and what to do` : "See what to do"}</a></div>
+      {first.copy && <p className="muted">{controlsShown(first.next ?? "Paste the request in the chief's chat.")}</p>}
+      <div className="btns">{first.copy && <CopyRequest text={first.copy} shows />}<a className={first.copy ? "lnk" : "b calm"} href={link({ q: first.key })}>{first.count ? `See the ${first.count === 1 ? "task" : `${first.count} tasks`}` : "See what to do"}</a></div>
       {others.length > 0 && <div className="rowsof">{others.slice(0, LATEST).map(({ key, say, short, project }) => <a key={key} className="qrow" href={link({ q: key })} data-nav><b>{controlsShown(short ?? say)}</b><span>{controlsShown(names.get(project))}</span></a>)}</div>}
       {more > 0 && <a className="lnk more" href={link({ q: others[LATEST].key })}>See {plural(more, "more problem")}</a>}
     </section>
@@ -100,7 +109,7 @@ function Problems({ problems: [first, ...others], names }) {
 function TellMe() {
   const choice = useNotifyChoice();
   return choice === "off" ? <div className="btns"><button type="button" className="b" onClick={() => turnNotify(true)}>Tell me when a question comes</button></div>
-    : choice && <p className="muted" role="status">{choice === "on" ? "This browser tells you when a question comes." : BLOCKED}</p>;
+    : choice && <p className="muted" role="status">{choice === "on" ? TELLS : BLOCKED}</p>;
 }
 
 const GO_ON = "No agent works on any started task. Go on with the work, or tell me what stops it.";
@@ -112,7 +121,7 @@ export function Calm({ page, project }) {
     <p>No agent works on your {still === 1 ? "started task" : `${still} started tasks`}, and no question waits for you.</p>
     <p className="muted">Paste the request in {waiting.length === 1 ? `the chat of the chief of ${controlsShown(waiting[0].name)}` : "the chat of each chief"}.</p>
     <p className="req">{GO_ON}</p>
-    <div className="btns"><CopyRequest text={GO_ON} /><a className="lnk" href={listLink("work", project, "list")}>See the {still === 1 ? "task" : `${still} tasks`}</a></div>
+    <div className="btns"><CopyRequest text={GO_ON} /><a className="lnk" href={countLink("still", project)}>See the {still === 1 ? "task" : `${still} tasks`}</a></div>
   </>;
   return <>
     <p className="q">{blind ? "Nothing that the board can read needs you." : "Nothing needs you."}</p>

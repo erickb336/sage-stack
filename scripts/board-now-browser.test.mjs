@@ -28,7 +28,7 @@ test("T1677 Now: each question with its project, what changed today, and only th
   assert.equal(await others.first().getAttribute("href"), `#needs?q=${q(key(NOTES, "G1"))}`);
   assert.deepEqual((await lines(rowsOf(page))).map(line => line.split(" | ").slice(0, 3).join(" | ")), ["Price alerts | Sample shop | fixing a problem · no estimate yet", "Slow uploads | Sample maps | no estimate yet", "Search filters | Sample notes | no estimate yet", "Checkout fix | Sample shop | no estimate yet", "Tag colours | Sample notes | no estimate yet"]);
   assert.match((await rowsOf(page).locator(".sr").allTextContents())[0], /^, now in Build\. Build since \d\d:\d\d, Lead since \d\d:\d\d$/);
-  assert.deepEqual([await link("3 tasks wait for you").getAttribute("href"), await link("3 tasks stand still").getAttribute("href")], [`#needs?q=${q(key(SHOP, "G1"))}`, "#work?view=list"]);
+  assert.deepEqual([await link("3 tasks wait for you").getAttribute("href"), await link("3 tasks stand still").getAttribute("href")], ["#work?view=list&q=asks", "#work?view=list&q=still"]);
   assert.deepEqual(await lines(page.locator("[data-part=projects] li")), ["Sample maps | 1 task moves, 2 with no agent | 1 question", "Sample notes | 2 tasks move, 1 done today | 1 question", "Sample shop | 2 tasks move, 1 with no agent, 2 done today | 1 question"]);
   assert.match((await lines(page.locator("[data-part=since] li")))[0], /^Order emails \| \d\d:\d\d \| Sample shop · Buyers get one email for each order\. Before, some got two\.$/);
   assert.match(await page.title(), /^\(3\) Now/);
@@ -44,8 +44,7 @@ test("T1631 states: calm, no agent at work, a stopped agent, an unread logbook, 
   assert.match((await lines(still.locator("[data-part=work]")))[0], /^Your work now no task moves \| See all on Work \| Price alerts \| Sample shop · no agent \| Map colours \| Sample maps · last activity 3 days ago/);
   const stopped = await page("stopped");
   assert.equal(await hero(stopped).count(), 0, "a problem never stands beside the words that nothing needs you");
-  assert.match(await stopped.locator("[data-part=problems]").innerText(), /^Slow uploads in Sample maps stands still\.\s+The chief gave its last sign at 10:00, so nobody may see it\. 1 task waits: Slow uploads\.\s+See the task and what to do$/);
-  assert.equal(await stopped.locator("[data-part=problems] a").getAttribute("href"), await stopped.locator("[data-part=work] .rest a", { hasText: "5 tasks stand still" }).getAttribute("href"));
+  assert.match(await stopped.locator("[data-part=problems]").innerText(), /^Slow uploads in Sample maps stands still\.\s+The chief gave its last sign at 10:00, so nobody may see it\. 1 task waits: Slow uploads\.\s+Paste the request in the chief's chat\. If that chat is gone, open a chat in the project's folder and paste the request\.\s+Copy the request\s+See the task$/);
   assert.equal(await stopped.locator(".nav .ct.bad").textContent(), "1 problem");
   const damaged = await page("damaged");
   assert.match(await damaged.locator(".banner").innerText(), /^The board cannot read all of Sample notes\. This page leaves out its agents\.\s+Copy the request$/);
@@ -112,6 +111,35 @@ test("F-T1631-56, F-T1631-63: for each mix of started tasks, the counts, the sen
     assert.equal(await page.locator(".acards [data-run]:has(.lab:not(:empty))").filter({ hasNotText: "! failed" }).count(), agents + 1, mix);
     await page.context().close();
   }
+});
+
+test("F-T1677-41, F-T1677-46: each count under Your work now opens exactly the tasks that it counts, with all projects and with one; the page shows this filter, and clears it back to the owner's own", async t => {
+  const moving = Array.from({ length: 9 }, (_, i) => `Sample part ${i + 1}`), shop = [...moving.map(name => ({ ...alpha, name })), { name: "Shared lists", state: "awaiting-you", asks: ASK, asked: 1 }, { name: "Start page", state: "awaiting-you", asks: SENT, asked: 1 }, { ...beta, name: "Gift wrap" }];
+  const stopped = { id: MAPS, name: "Sample maps", chief: "stopped", tasks: [{ ...beta, name: "Map colours" }, { ...beta, name: "Map tiles" }] }, asks = ["1 task waits for you", ["Shared lists"]], started = ["1 more task is started", ["Start page"]];
+  const page = await open(t, await board(t, [...shopAnd(shop), stopped]), { hash: "#work?view=list" }), counts = page.locator("[data-part=work] .rest a"), filter = page.locator("p.find"), own = page.locator(".find input");
+  await own.fill("Gift");
+  for (const [project, ...expected] of [
+    ["all", ["See all 10 tasks that move", [...moving, "Search filters"], "10 tasks move"], asks, ["3 tasks stand still", ["Gift wrap", "Map colours", "Map tiles"]], started],
+    [MAPS, ["2 tasks stand still", ["Map colours", "Map tiles"]]],
+    [SHOP, ["See all 9 tasks that move", moving, "9 tasks move"], asks, ["1 task stands still", ["Gift wrap"]], started],
+  ]) {
+    await page.locator(".nav [data-bar=now]").click();
+    await page.locator(`.scope [data-project="${project}"]`).click();
+    await page.locator(`.scope [data-project="${project}"][aria-current]`).waitFor();
+    assert.deepEqual(await counts.allTextContents(), expected.map(([text]) => text), project);
+    for (const [text, names, says = text] of expected) {
+      await counts.filter({ hasText: text }).click();
+      await filter.waitFor();
+      while (await page.locator(".wgroup .kmore").count()) await page.locator(".wgroup .kmore").first().click();
+      assert.deepEqual([await filter.textContent(), (await page.locator(".wr b").allTextContents()).sort()], [`${says}Clear the filter`, names], `${project}: ${text}`);
+      await page.goBack();
+      await counts.first().waitFor();
+    }
+  }
+  await counts.filter({ hasText: "stands still" }).click();
+  await filter.getByRole("link", { name: "Clear the filter" }).click();
+  await own.waitFor();
+  assert.deepEqual([await own.inputValue(), await page.locator(".wr b").allTextContents(), await hashOf(page)], ["Gift", ["Gift wrap"], `#work?view=list&p=${SHOP}`], "the owner's own filter is back");
 });
 
 test("F-T1631-56, F-T1631-63: before an answer, just after it and after its Undo, Now says which tasks move", async t => {

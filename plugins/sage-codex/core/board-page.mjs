@@ -159,7 +159,7 @@ export function nowOf(facts, project = null) {
 }
 
 export function sinceOf({ done, questions, problems }, from) {
-  const later = at => time(at) > from, stopped = problems.filter(({ chief }) => chief?.stopped && later(stoppedAt(chief)));
+  const later = at => time(at) > from, stopped = problems.filter(({ chief }) => (chief?.stopped || chief?.silent) && later(stoppedAt(chief)));
   return { done: done.filter(task => later(task.doneAt)), questions: questions.filter(({ need }) => later(need.askedAt)), stopped };
 }
 
