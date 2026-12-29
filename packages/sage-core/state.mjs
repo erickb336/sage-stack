@@ -2889,25 +2889,25 @@ const addedRow = (d, keeps) => {
 const addedSteps = (task, decisions) => list(task.route).filter((b) => decisions.some((d) => d.task === task.id && addedIn(d).includes(b)));
 const kindsOf = (task, docs, decisions) => cleanKinds(docs?.only ? addedSteps(task, decisions) : list(task.route));
 const cleanCycles = (task, rows, docs, decisions) => [...new Set(rows.map((r) => r.cycle))].filter((c) => kindsOf(task, docs, decisions).every((k) => rows.some((r) => r.cycle === c && r.kind === k))).length;
-const docsOf = (dir, checkout, sha, mergedInto) => (checkout === undefined ? null : checkoutFact("docs", [checkout, sha, jsonObject(join(dir, "config.json"))?.docs_paths, mergedInto], null));
+const docsOf = (dir, checkout, sha, mergedInto, fact = checkoutFact) => (checkout === undefined ? null : fact("docs", [checkout, sha, jsonObject(join(dir, "config.json"))?.docs_paths, mergedInto], null));
 
-function carryProblem(checkout, from, head, rows, mergedInto) {
+function carryFact(checkout, from, head, rows, mergedInto, fact) {
   const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
   const ends = (r) => FOUND.includes(r.kind);
   if (rows.some((r) => same(r.sha, head) && ends(r))) return "it has a findings or qa-fail verdict of its own, so only its own cycles count";
   const between = new Set(rows.filter((r) => ends(r) && /^[0-9a-f]{40}$/.test(r.sha) && !same(r.sha, from) && !same(r.sha, head)).map((r) => r.sha));
-  return checkoutFact("carry", [checkout, from, head, [...between], mergedInto], "the board has not read the checkout yet");
+  return fact("carry", [checkout, from, head, [...between], mergedInto], "the board has not read the checkout yet");
 }
 
-function carryOver(checkout, task, head, all, mergedInto) {
+function carryOver(checkout, task, head, all, mergedInto, fact = checkoutFact) {
   const own = all.filter((r) => String(r.sha).toLowerCase() === String(head).toLowerCase());
   if (!task || checkout === undefined) return { rows: own };
   const earlier = new Map();
   for (const r of all) if (r.sha !== head && /^[0-9a-f]{40}$/.test(r.sha) && REVIEWED.includes(r.kind)) (earlier.get(r.sha) ?? earlier.set(r.sha, []).get(r.sha)).push(r);
   const [best] = [...earlier].reverse().map(([sha, rows]) => ({ sha, rows, n: cleanCycles(task, rows) })).filter((c) => c.n).sort((a, b) => b.n - a.n);
   if (!best || cleanCycles(task, own) >= best.n) return { rows: own };
-  const why = carryProblem(checkout, best.sha, head, all, mergedInto);
-  return why ? { rows: own, why: `The cycles of ${best.sha} do not carry to this SHA: ${why}.` } : { rows: [...own.filter((r) => !REVIEWED.includes(r.kind)), ...best.rows], from: best.sha };
+  const found = carryFact(checkout, best.sha, head, all, mergedInto, fact);
+  return typeof found === "string" ? { rows: own, why: `The cycles of ${best.sha} do not carry to this SHA: ${found}.` } : { rows: [...own.filter((r) => !REVIEWED.includes(r.kind)), ...best.rows], from: best.sha, nearby: found.nearby };
 }
 
 function takenAt(decisions, id) {
@@ -3123,7 +3123,11 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
     }
     sha = String(sha).toLowerCase();
     pr &&= prNumber(String(pr));
-    const docsMemo = new Map(), docsAt = (dir) => (docsMemo.has(dir) ? docsMemo : docsMemo.set(dir, docsOf(dir, gitOf(dir), sha, mergedInto))).get(dir);
+    const facts = new Map(), factOnce = (kind, args, fallback) => {
+      const key = JSON.stringify([kind, args]);
+      return (facts.has(key) ? facts : facts.set(key, checkoutFact(kind, args, fallback))).get(key);
+    };
+    const docsAt = (dir) => docsOf(dir, gitOf(dir), sha, mergedInto, factOnce);
     seen.docs = home ? docsAt(home) : logbook !== null ? docsAt(join(root, logbook)) : null;
     const cfg = config(env, home);
     const broken = Object.keys(cfg).find((k) => cfg[k] === "invalid");
@@ -3175,11 +3179,11 @@ function judgeMerge(sha, env, { cycles, pr, readOnly, head, project: folder, loc
       const checkoutRoot = gitOf(dir);
       const lint = lintNeed(checkoutRoot, mergedAt && mergedInto), shut = archivedIn(dir), docs = docsAt(dir);
       const checked =[...new Set([...rows.map((r) => r.task), ...ofPr])].map((id) => {
-        const task = byId.get(id), carry = carryOver(gitOf(dir), task, sha, ledgerOf.get(id) ?? [], mergedAt && mergedInto), own = carry.rows;
+        const task = byId.get(id), carry = carryOver(gitOf(dir), task, sha, ledgerOf.get(id) ?? [], mergedAt && mergedInto, factOnce), own = carry.rows;
         const held = task?.state === "held" && { ok: false, reason: `${id} is held: only the sage moves a held task, and it does not merge until then.` };
         const judged = judge(dir, task, findingsOf.get(id) ?? [], decisionsOf.get(id) ?? [], id, own, task ? Math.max(cycles ?? 0, cyclesFor(task, cfg)) : cycles, { repaired, cfg, pr, from: carry.from, lint, docs, runs: runsOf.get(id) ?? [], gates, ledger: ledgerOf.get(id) ?? [] });
         if (task && docs?.only) seen.late = [...new Set([...(seen.late ?? []), ...addedSteps(task, decisionsOf.get(id) ?? []).filter((b) => cleanKinds([b]).length)])];
-        const nearby = carry.from && checkoutFact("nearby", [gitOf(dir), carry.from, sha], false) ? "; main changed lines next to the PR's change, so a review can check that its meaning holds" : "";
+        const nearby = carry.nearby ? "; main changed lines next to the PR's change, so a review can check that its meaning holds" : "";
         const note = carry.from ? (own.some((r) => r.kind === "checks-pass") ? `cycles carried from ${carry.from}: same PR diff, clean remerge, CI passed${nearby}` : `cycles of ${carry.from} carry once CI passes: same PR diff, clean remerge${nearby}`) : carry.why;
         const done = note && judged.ok && carry.from ? judged.reason.replace(/ on this SHA$/, `, ${note}`) : judged.reason;
         const tail = note && !judged.ok ? ` ${carry.from ? `(${note})` : note}` : "";
