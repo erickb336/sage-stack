@@ -2,10 +2,11 @@ import { tempDir } from "./test-env.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { ownDiff } from "../packages/sage-core/checkout-facts.mjs";
 import { buildBoardModel, landingRule, readBoardSources } from "../packages/sage-core/index.mjs";
 import { keepReport } from "../plugins/sage/skills/sage/sage.mjs";
 import { backed, reportFor } from "./verdict-backing.mjs";
@@ -411,4 +412,82 @@ test("T1683 o: one merge check reads the own diff of each head once and never as
   t.diagnostic(`${calls.length} git calls, ${diffs.length} of them diff-tree, ${bytes} bytes of output`);
   assert.equal(diffs.length, 2, "one own diff for each of the two heads");
   assert.ok(bytes < PICTURE_BYTES, `the whole output of git (${bytes} bytes) is smaller than one picture (${PICTURE_BYTES} bytes)`);
+});
+
+test("T1683 p: no carry when main made one of the pull request's picture changes too: a changed, an added, a deleted picture and a changed file mode", (t) => {
+  const w = world(t);
+  const at = (name) => join(w.project, name), [changed, added] = [picture(), picture()];
+  const base = w.main({ "changed.png": picture(), "deleted.png": picture(), "mode.png": picture() });
+  w.merge();
+  const cases = {
+    "a changed picture": () => writeFileSync(at("changed.png"), changed),
+    "an added picture": () => writeFileSync(at("added.png"), added),
+    "a deleted picture": () => rmSync(at("deleted.png")),
+    "a changed file mode": () => chmodSync(at("mode.png"), 0o755),
+  };
+  for (const change of Object.values(cases)) change();
+  const h1 = w.work({ "src.js": "x\n" });
+  w.reviewed(h1);
+  for (const [name, change] of Object.entries(cases)) {
+    w.git("reset", "-q", "--hard", h1);
+    w.git("branch", "-q", "-f", "main", base);
+    w.git("checkout", "-q", "main");
+    change();
+    w.main({});
+    const h2 = w.merge();
+    w.verdicts(h2, "checks-pass");
+    assert.equal(w.refused(h2), notCarried(h1, "the pull request's own diff changed (its changed lines, git diff -U0, are not the same)"), name);
+  }
+});
+
+function heads(t) {
+  const w = world(t);
+  const base = { ".gitattributes": "*.lock -diff\n*.pic diff\n", "a.png": picture(), "b.lock": "1\n2\n", "c.pic": Buffer.from([0, 1, 10]), "d.js": "1\n\n3\n4\n\n6\n7\n8\n9\n10\n11\n12\n13" };
+  const main = w.main(base);
+  w.git("reset", "-q", "--hard", main);
+  const head = (from, change) => {
+    w.git("reset", "-q", "--hard", from);
+    change((name) => join(w.project, name));
+    return w.work({}, "head");
+  };
+  return { w, main, head };
+}
+const write = (name, bytes) => (at) => writeFileSync(at(name), bytes);
+const odd = " a b\tc\n\"d\\.png";
+const [one, two] = [picture(), picture()];
+
+const DIFFERENT = [
+  ["a changed picture has other bytes", write("a.png", one), write("a.png", two)],
+  ["an added picture has other bytes", write("new.png", one), write("new.png", two)],
+  ["a picture is deleted on one head and changed on the other", (at) => rmSync(at("a.png")), write("a.png", one)],
+  ["an added picture has another mode", write("new.png", one), (at) => { writeFileSync(at("new.png"), one); chmodSync(at("new.png"), 0o755); }],
+  ["a changed picture has another mode", write("a.png", one), (at) => { writeFileSync(at("a.png"), one); chmodSync(at("a.png"), 0o755); }],
+  ["a picture with a space, a tab, a newline, a quote and a backslash in its name has other bytes", write(odd, one), write(odd, two)],
+  ["a text file that an attribute calls binary has other text", write("b.lock", "1\n2a\n"), write("b.lock", "1\n2b\n")],
+  ["a picture that an attribute calls text has another byte after a zero byte", write("c.pic", Buffer.from([0, 0xfe, 10])), write("c.pic", Buffer.from([0, 0xff, 10]))],
+  ["a line has other text after a carriage return", write("e.txt", "a\r@@ 1\n"), write("e.txt", "a\r@@ 2\n")],
+  ["a line has another indent", write("e.py", "if a:\n  b\nc\n"), write("e.py", "if a:\n  b\n  c\n")],
+];
+
+test("T1683 q: the own diffs of two heads are not the same when one file is another change, also a picture or another binary file", (t) => {
+  const { w, main, head } = heads(t);
+  const own = (change) => ownDiff(w.project, main, head(main, (at) => { change(at); writeFileSync(at("other.js"), "same\n"); })).own;
+  assert.deepEqual(DIFFERENT.filter(([, first, second]) => own(first) === own(second)).map(([name]) => name), [], "these cases compare as the same change");
+});
+
+test("T1683 r: the own diff stays the same when main changes other lines of the same files, and near tells a change of main within three lines", (t) => {
+  const { w, main, head } = heads(t);
+  w.git("config", "diff.suppressBlankEmpty", "true");
+  const text = readFileSync(join(w.project, "d.js"), "utf8"), own = (at) => writeFileSync(at("d.js"), readFileSync(at("d.js"), "utf8").replace("\n4\n", "\n4p\n").replace("\n11\n", "\n11p\n"));
+  const reviewed = ownDiff(w.project, main, head(main, (at) => { own(at); writeFileSync(at("a.png"), one); }));
+  const onMain = (change) => {
+    const moved = head(main, (at) => writeFileSync(at("d.js"), change(text)));
+    return ownDiff(w.project, moved, head(moved, (at) => { own(at); writeFileSync(at("a.png"), one); }));
+  };
+  assert.deepEqual(onMain((before) => `0\n0\n0\n0\n${before}`.replace("\n1\n", "\n1m\n")).own, reviewed.own, "new line numbers");
+  for (const [name, change] of [["a blank line next to it", (before) => before.replace("3\n4", "\n3\n4")], ["the end of the file with no newline", (before) => `${before}\n`]]) {
+    const now = onMain(change);
+    assert.equal(now.own, reviewed.own, name);
+    assert.notEqual(now.near, reviewed.near, name);
+  }
 });
