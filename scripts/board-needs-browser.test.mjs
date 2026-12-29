@@ -265,7 +265,7 @@ test("F-T1639-2, -3, -4: with a filter, Needs you opens and keeps the questions 
 test("T1648: a new question takes its first answer at once; after an answer, a second click or key within 0.5 s answers nothing", { timeout: 60_000 }, async t => {
   const f = await board(t, "question"), page = await openPaired(t, f, ALL, "#needs"), choices = ask(page).locator("button[data-key]:enabled");
   await ready(page);
-  await page.evaluate(() => { let frozen = performance.now(); performance.now = () => frozen; window.passes = ms => { frozen += ms; }; });
+  await page.evaluate(() => { let frozen = Math.ceil(performance.now()); performance.now = () => frozen; window.passes = ms => { frozen += ms; }; });
   await page.keyboard.press("1");
   await shows(page, CRASH);
   assert.equal(await choices.count(), 2, "the buttons of the next question look ready");
