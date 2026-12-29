@@ -1,6 +1,6 @@
 import { createContext, startTransition, useEffect, useState, useSyncExternalStore } from "react";
 import { askedText, when } from "./time.js";
-import { applyDelta } from "../../sage-core/board-page.mjs";
+import { EACH, applyDelta } from "../../sage-core/board-page.mjs";
 
 const RETRY_MS = 5000, TICK_MS = 60_000;
 export const PROJECT = /^(?:[A-Za-z0-9_-]{1,80}\/)?[a-z0-9-]+-[0-9a-f]{6}$/;
@@ -17,8 +17,10 @@ const clocks = new Set(), listen = fn => { clocks.add(fn); return () => clocks.d
 const tick = () => { if (still) return; now = new Date().toISOString(); for (const fn of clocks) fn(); };
 const holdClock = lost => { if (still !== lost) { still = lost; tick(); } };
 setInterval(tick, TICK_MS);
+document.addEventListener("visibilitychange", tick);
 export const useNow = () => useSyncExternalStore(listen, () => now);
 export const useHour = () => useSyncExternalStore(listen, () => new Date(now).setMinutes(0, 0, 0));
+export const useStep = () => useSyncExternalStore(listen, () => Math.floor(Date.parse(now) / 60_000 / EACH));
 export const Timed = ({ children }) => children(useNow());
 export const Asked = ({ at }) => askedText(at, useNow());
 

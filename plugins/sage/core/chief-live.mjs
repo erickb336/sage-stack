@@ -183,7 +183,7 @@ export function boardChiefs({ rows, live = {}, names = {}, runs = [], waits = []
       checkout: beat?.checkout ?? null, sageMode: stopped ? null : beat?.sageMode ?? null, autopilot: stopped ? null : autopilot, lastAutopilot: autopilot, beats: sessionState(beat ?? { at: null }, {}, now, null).state === "live", silent,
       heartbeat: iso(heartbeat), agents: running, tasks: owners.filter((chief) => chief === row.id).length,
       session: state, reason, endedAt: iso(record?.endedAt ?? null), confirmed: !!record?.confirmed, lost: stopped ? running : 0,
-      passOnAt: state === "quiet" && !gates && heartbeat !== null ? iso(heartbeat + PASS_ON_MS) : null, quietAt: state === "live" && !running && heartbeat !== null ? iso(heartbeat + STOPPED_MS + 1) : null,
+      silentAt: stopped || silent || heartbeat === null ? null : iso(heartbeat + PASS_ON_MS), quietAt: state === "live" && !running && heartbeat !== null ? iso(heartbeat + STOPPED_MS + 1) : null,
       waitsForOwner: state === "quiet" && gates > 0, stopped,
     };
   });

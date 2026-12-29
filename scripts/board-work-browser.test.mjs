@@ -240,7 +240,7 @@ test("T1644 answer: a question in the panel takes your answer, the card goes on,
   const f = await board(t, "each"), page = await openPaired(t, f, SHOP, `${WORK}?${opened("T5")}`), ask = panel(page).locator("[data-need]");
   await shows(page, "Shared lists");
   await ask.getByRole("button", { name: PICK }).click();
-  await panel(page).getByText(`Sent: ${PICK} for Shared lists`).waitFor();
+  await panel(page).getByText(`Sent. Shared lists: you chose “${PICK}”.`).waitFor();
   assert.deepEqual([await ask.count(), await focused(page), await panel(page).getByText("Your answer is sent. The chief goes on when it picks it up.").count()], [0, "Shared lists", 1]);
   await item(page, "T5").filter({ hasText: "answer sent" }).waitFor();
   assert.equal(await column(page, "Plan").locator(".lab .am").count(), 0, "the column has no question for you now");
@@ -427,7 +427,8 @@ const M2 = `${WORK}?open=${q(`m.${key("M2")}`)}`, STUCK = /Milestone 2: Sharing 
 
 test("F-T1644-34: a milestone's panel shows its problem, also when you open it from Now, and in an archived project", async t => {
   const page = await open(t, await board(t, "each", { edit: logbooks => { editTable(join(logbooks, SHOP), "gates", rows => rows.filter(row => row.id !== "G5")); stuck(logbooks); } }), { hash: "#now" });
-  await page.getByRole("link", { name: "Open the milestone" }).click();
+  await page.locator("[data-part=problems]", { hasText: "Milestone 2: Sharing is stuck." }).getByRole("link", { name: "See what to do" }).click();
+  await page.getByRole("link", { name: "The milestone: Sharing" }).click();
   await shows(page, "Sharing");
   assert.match(await visible(panel(page).locator(".askbox.bad")), STUCK);
   const put = await open(t, await board(t, "each", { edit: logbooks => { stuck(logbooks); archive(logbooks); } }), { hash: M2 });
@@ -442,11 +443,11 @@ test("F-T1644-34: a milestone that waits for your approval asks in its panel: yo
   const f = await board(t, "each", { edit: asksAgain }), page = await openPaired(t, f, SHOP, M2), ask = panel(page).locator("[data-need]");
   await ask.getByText("Approve milestone M2?").waitFor();
   await ask.getByRole("button", { name: "approve" }).click();
-  await panel(page).getByText("Sent: approve for Sharing").waitFor();
+  await panel(page).getByText("Sent. Sharing: you chose “approve”.").waitFor();
   assert.deepEqual([await ask.count(), await focused(page)], [0, "Sharing"]);
   await f.server.idle();
   await page.reload();
-  await panel(page).getByText("Sent: approve for Sharing").waitFor();
+  await panel(page).getByText("Sent. Sharing: you chose “approve”.").waitFor();
   await panel(page).getByRole("button", { name: "Undo" }).click();
   await ask.getByRole("button", { name: "approve" }).waitFor();
   const reader = await open(t, f, { hash: M2 });
@@ -464,8 +465,8 @@ const TASK_NEEDS = [
   ["gate", { name: "Shared lists", state: "building", ...asks("Two lists, or one?") }, "Two lists, or one?"],
   ["gate", { name: "Start page", state: "awaiting-you", ...asks("Which page?", { kind: "design" }) }, "Approve the design of Start page? asked 1 h ago Open the design to answer"],
   ["design", { name: "Help page", state: "awaiting-you" }, "Approve the design of Help page? Answer in the chief's chat."],
-  ["merge", { name: "Price labels", state: "verified", verdicts: ["checks-pass", "review-clean"] }, `Merge Price labels into main? ${IN_CHAT}`],
-  ["merge", { name: "Order emails", state: "verified" }, `Merge Order emails into main? The board has not checked it. ${IN_CHAT} The chief runs the merge check first.`],
+  ["merge", { name: "Price labels", state: "verified", verdicts: ["checks-pass", "review-clean"] }, "Merge PR 23, Price labels, into main? asked 1 h ago", IN_CHAT],
+  ["merge", { name: "Order emails", state: "verified" }, `Merge PR 24, Order emails, into main? The board has not checked it. ${IN_CHAT} The chief runs the merge check first.`],
   ["none", { name: "Login page", state: "reviewing", chief: "C2" }, "No agent works on it now."],
   ["gate", { name: "Tag colours", state: "building", ...asks(HANDOVER, { options: "approve|decline", kind: "replace", chief: "C2" }) }, "An older sage asked to move this task to another chief. An answer only closes the question and moves nothing."],
   ["none", { name: "Slow uploads", ...SILENT }, "Stopped in Build, and the board cannot tell if its chief works.", `1 task of Sample shop waits for its chief. ${PASTE}`],
@@ -518,7 +519,7 @@ test("F-T1644-52: each kind of problem and question that the board makes for a t
   assert.deepEqual(missed, []);
 });
 
-test("F-T1644-52, T1648: a stopped chief is one problem on Now, in Needs you and in the panel of its task: each shows the folder, and each copies the text that Needs you shows", async t => {
+test("F-T1644-52, T1648: a stopped chief is one problem on Now, in Needs you and in the panel of its task: each shows the folder and copies the same text, and F-T1677-40: Now shows the text that it copied and links to the tasks", async t => {
   const tasks = [{ name: "Slow uploads", state: "building", last: 5 }, { name: "Map colours", state: "reviewing", last: 6 }, { name: "Gift notes", state: "framed" }], quote = "Take up the work of Sample shop. The chief's chat ended at 09:00. These tasks wait: Slow uploads, Map colours. Go on with each one, or tell me what stops it.";
   const page = await open(t, await board(t, [{ id: SHOP, name: "Sample shop", chief: "stopped", tasks }], { edit: logbooks => bindCheckout(logbooks, join(logbooks, "..", "sample-shop"), SHOP, new Date().toISOString()) }), { hash: "#now" }), hero = page.locator(".hero"), side = panel(page).locator(".side");
   await page.evaluate(() => { navigator.clipboard.writeText = async text => { window.copied = text; }; });
@@ -527,8 +528,9 @@ test("F-T1644-52, T1648: a stopped chief is one problem on Now, in Needs you and
     assert.match(await visible(box), /Open a chat in the folder sample-shop and paste the request/i);
     return page.evaluate(() => { const { copied } = window; delete window.copied; return copied; });
   };
-  assert.equal(await hero.locator(".q").textContent(), "The chief of Sample shop stopped at 09:00.");
+  assert.match(await visible(hero), /^The chief of Sample shop stopped at 09:00\. .* Open a chat in the folder sample-shop and paste the request\. That chat takes up the 2 tasks\. Copy the request See the 2 tasks$/);
   assert.equal(await read(hero), quote);
+  assert.deepEqual([await hero.getByRole("button").textContent(), await hero.locator(".req").textContent()], ["Copied", quote]);
   await hero.getByRole("link", { name: "See the 2 tasks" }).click();
   await page.getByText(quote).waitFor();
   assert.equal(await read(page.locator("#ask")), quote);
@@ -544,12 +546,12 @@ test("F-T1648-217, F-T1648-229: a question of a stopped chief shows one chat to 
   const bind = logbooks => bindCheckout(logbooks, join(logbooks, "..", "sample-shop"), SHOP, new Date().toISOString()), hero = page => page.locator(".hero");
   const asks = { question: "Send a daily email?", options: "yes|no" }, first = await open(t, await board(t, [{ id: SHOP, name: "Sample shop", chief: "stopped", tasks: [{ name: "Daily email", state: "awaiting-you", asks, asked: 6 }] }], { edit: bind }), { hash: "#now" });
   assert.equal(await hero(first).locator(".warnline").textContent(), "The chief of Sample shop stopped at 09:00. Your answer will be saved, but nothing starts until you open a chat in the folder sample-shop.");
-  assert.doesNotMatch(await hero(first).locator(".pill").textContent(), /1 of 1/, "F-T1648-8: one question has no count");
-  await first.evaluate(({ task, project }) => window.boardSend({ set: { needs: [{ key: `${task}/merge/0`, kind: "merge", question: "Autopilot is off.", more: [], gate: null, task: { key: task, id: "T1", name: "Daily email" }, project, askedAt: null }] } }), { task: key("T1"), project: SHOP });
-  await hero(first).locator(".q", { hasText: "Merge Daily email into main?" }).waitFor();
+  assert.equal(await hero(first).locator("h2").innerText(), "Needs you 1 question");
+  await first.evaluate(({ task, project }) => window.boardSend({ set: { needs: [{ key: `${task}/merge/0`, kind: "merge", question: "Autopilot is off.", more: [], gate: null, task: { key: task, id: "T1", name: "Daily email" }, project, askedAt: null, pr: "20" }] } }), { task: key("T1"), project: SHOP });
+  await hero(first).locator(".q", { hasText: "Merge PR 20, Daily email, into main?" }).waitFor();
   assert.equal(await hero(first).locator(".warnline").textContent(), "The chief of Sample shop stopped at 09:00.");
   assert.equal(await hero(first).locator(".btns b").textContent(), "Open a chat in the folder sample-shop, and say there to merge it.");
-  assert.equal(await hero(first).locator(".pill").count(), 0, "F-T1648-8: one question with no time has no pill");
+  assert.equal(await hero(first).locator(".q + .muted").textContent(), "Daily email", "a question with no time shows none");
 });
 
 test("F-T1644-55: the hint of the filter is whole on the board and in the list, at each width, with and without an open task", async t => {

@@ -41,7 +41,7 @@ export async function open(t, { origin, now }, { hash = "", width = 1440, height
   await context.route("**/*", route => /^http:\/\/127\.0\.0\.1:\d+\//.test(route.request().url()) ? route.continue() : route.abort());
   if (hold) await context.route(`${origin}/app/events`, () => {});
   await context.addInitScript(value => origin !== "null" && localStorage.setItem("board-theme", value), theme);
-  if (seen) await context.addInitScript(at => origin !== "null" && localStorage.setItem("board-seen", at), new Date(now - seen * 3_600_000).toISOString());
+  if (seen) await context.addInitScript(at => { if (origin !== "null" && !localStorage.getItem("board-seen")) localStorage.setItem("board-seen", JSON.stringify({ mark: at, lastInView: at })); }, now - seen * 3_600_000);
   await context.addInitScript(countRowRenders);
   await context.addInitScript(() => {
     const real = window.performance, neverStepsBack = { now: () => real.now() };

@@ -182,6 +182,7 @@ export { sessionsLine } from "./chief-live.mjs";
 export { setCommitIdentity } from "./logbook-fields.mjs";
 export { sharedRoot } from "./shared-root.mjs";
 export { shellCommands } from "./command-reader.mjs";
+export { spentWords } from "./state-words.mjs";
 export { stableOn } from "./logbook-fields.mjs";
 export { startDeadline } from "./host-limits.mjs";
 export { startsInSageMode } from "./logbook-fields.mjs";

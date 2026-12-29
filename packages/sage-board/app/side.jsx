@@ -1,5 +1,5 @@
 import { Fragment, useState } from "react";
-import { otherCounts, span, tokens } from "./agent.jsx";
+import { RunTime, otherCounts, span, tokens } from "./agent.jsx";
 import { AgentPanel, History } from "./agent-panel.jsx";
 import { CopyRequest } from "./actions.jsx";
 import { AGENTS, DESIGN, isGuide, isWide, milestoneLink, opened, releaseLink, taskLink } from "./address.js";
@@ -13,7 +13,7 @@ import { DesignPanel, FileLine, FilePanel } from "./material.jsx";
 import { chiefName, controlsShown, inWords, readLink } from "./task.jsx";
 import { clock, partly, plural } from "./time.js";
 import { TaskTime } from "./timeline.jsx";
-import { Asked, Timed, heldAnswer, pathOf, useAnswer } from "./use-model.js";
+import { Asked, heldAnswer, pathOf, useAnswer } from "./use-model.js";
 import { openedBefore } from "./use-page.js";
 import { StepBars, barLook, checksText, doneText, says } from "./work.jsx";
 import { unseen } from "../../sage-core/board-page.mjs";
@@ -36,21 +36,21 @@ function Answers({ all, facts, mine, archived }) {
   </>;
 }
 
-function RunLine({ run, now }) {
+function RunLine({ run }) {
   const [note, tone] = agentNote(run) ?? [];
   return <li><a className="hp" href={taskLink(run.task.key, run.id)} data-run={run.id}>
-    <span>{cap(agentWord(run.role))}</span><span className="lab">{run.status !== "queued" && (run.ended ? clock(run.ended, now) : <Timed>{now => span(Date.parse(now) - Date.parse(run.started))}</Timed>)}</span>
+    <span>{cap(agentWord(run.role))}</span><span className="lab"><RunTime run={run} /></span>
     {note && <span className={tone || "muted"}>{run.look && run.why ? cap(inWords(run.why)) : note}</span>}
   </a></li>;
 }
 
-function AtWork({ card, all, projectName, blind, now }) {
+function AtWork({ card, all, projectName, blind }) {
   const { task, quiet, kind } = card, runs = all.agents.flatMap(book => book.runs).filter(run => run.task.key === task.key && (["running", "queued"].includes(run.status) || run.look && kind !== "problem"));
   const still = kind === "still" && !runs.some(run => run.status === "queued");
   if (!runs.length && !blind && !still) return null;
   return <Section label={kind === "problem" && !task.agents && runs.length ? "Stopped agents" : "At work now"}>
     {blind ? <p>{CANNOT_TELL}</p> : still && <p>{cap(NO_AGENT)}.{quiet && ` The ${quiet.replace("activity", "activity was")}.`}</p>}
-    {runs.length > 0 && <ul>{runs.map(run => <RunLine key={run.id} run={run} now={now} />)}</ul>}
+    {runs.length > 0 && <ul>{runs.map(run => <RunLine key={run.id} run={run} />)}</ul>}
     {!blind && still && <CopyRequest text={goOnRequest({ project: projectName, task, quiet })} />}
   </Section>;
 }
@@ -89,12 +89,11 @@ function Decided({ decisions, now }) {
   </li>)}</ul></details>;
 }
 
-const hours = ms => span(ms).replace(/ 0 min$/, "");
 function Cost({ cost, brief, blind }) {
   if (!blind && !cost.runs) return null;
   const of = (limit, show) => limit ? ` of ${show(limit)}` : "", { budget } = brief;
   return <details><summary>Cost</summary>{blind ? <p>{CANNOT_TELL}</p> : <dl className="kv">
-    <div><dt>Agent time</dt><dd>{cost.timed ? `${hours(cost.ms)}${of(budget?.ms, hours)}` : UNKNOWN}</dd></div>
+    <div><dt>Agent time</dt><dd>{cost.timed ? `${span(cost.ms)}${of(budget?.ms, span)}` : UNKNOWN}</dd></div>
     <div><dt>Tokens</dt><dd>{cost.counted ? `${partly(tokens(cost.weighted), true, cost.uncounted)}${of(budget?.tokens, tokens)}, weighted` : "not measured"}{otherCounts(cost) && <span className="muted"><br />{otherCounts(cost)}</span>}</dd></div>
     <div><dt>Agents</dt><dd>{cost.runs}</dd></div>
   </dl>}</details>;
@@ -173,7 +172,7 @@ function TaskPanel({ card, facts, all, side, now }) {
       <Answers all={all} facts={facts} mine={mine} archived={project.archived} />
       <Problems problems={facts.problemsOf(task.key)} clock={facts.clock} />
       <Archived project={project} />
-      {!project.archived && <AtWork card={card} all={all} projectName={project.name} blind={!task.ended && hidden("runs")} now={now} />}
+      {!project.archived && <AtWork card={card} all={all} projectName={project.name} blind={!task.ended && hidden("runs")} />}
       <Late card={card} facts={facts} all={all} hidden={hidden} now={now} />
     </Frame>
   );

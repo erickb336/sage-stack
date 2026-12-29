@@ -49,14 +49,14 @@ Two marks are not states:
 
 ## The board in the browser
 
-<img alt="The page Now with SAMPLE DATA: your work now with one time line for each task, the question that needs you with its two answers, the task that is next to finish, the projects, and what you got today." src="../assets/board-light.png#gh-light-mode-only" width="100%">
-<img alt="The page Now with SAMPLE DATA: your work now with one time line for each task, the question that needs you with its two answers, the task that is next to finish, the projects, and what you got today." src="../assets/board-dark.png#gh-dark-mode-only" width="100%">
+<img alt="The page Now with SAMPLE DATA: what came today, then your work now with one time line for each task that moves. Beside them, the question that needs you with its two answers, and the next question in one row." src="../assets/board-light.png#gh-light-mode-only" width="100%">
+<img alt="The page Now with SAMPLE DATA: what came today, then your work now with one time line for each task that moves. Beside them, the question that needs you with its two answers, and the next question in one row." src="../assets/board-dark.png#gh-dark-mode-only" width="100%">
 
 The board opens on **Now**, and shows its last saved read at once, with its age, while it reads again. The bar has five pages:
 
 | Page | What it answers |
 | --- | --- |
-| **Now** | What needs me, what finishes next, and what did I get today? |
+| **Now** | What changed since I looked, what needs my answer, and what moves? |
 | **Needs you** | Which questions and problems wait for me, what does each answer lead to, and what does it cost? |
 | **Work** | Where is each task, and why does it wait? It has four views: Board, List, Time and Order. |
 | **Agents** | Who works now, and on what? What guides them? |
@@ -66,7 +66,7 @@ The board opens on **Now**, and shows its last saved read at once, with its age,
 
 **The jump box** opens with ⌘K (Ctrl+K on other systems) or `/`, and with the button "Jump to anything" at the top right. See [Jump to anything](#jump-to-anything).
 
-**The menu** (`···`) has light or dark, the projects with [Archive](#archive-a-project), the keys, [this browser](#act-from-the-board), "About this board", and "Stop the board". "About this board" says when the board read the logbooks, how many of the [places for agents](#agents) are in use, and how much space the logbooks take.
+**The menu** (`···`) has light or dark, [the notification of a question](#a-notification-when-a-question-comes), the projects with [Archive](#archive-a-project), the keys, [this browser](#act-from-the-board), "About this board", and "Stop the board". "About this board" says when the board read the logbooks, how many of the [places for agents](#agents) are in use, and how much space the logbooks take.
 
 The word at the top right says how fresh the page is: "live", "from 14:05, updates now", "not updated since 14:05" when a new read failed, or "not running" when the board stopped. Then a note says how to start it: type `show board` in a chief's chat. The page stays as it was at its last read, and the answers wait until the board runs again.
 
@@ -79,16 +79,30 @@ The word at the top right says how fresh the page is: "live", "from 14:05, updat
 
 ### Now
 
-- **Needs you:** the oldest question in full, with its answers in a paired browser, the chief's pick first. A question that you cannot answer here says where to do it. When no question waits, a problem shows here, for example a [chief that stopped](#needs-you), or the words "Nothing moves" when no agent works on your started tasks.
-- **Your work now:** each started task that is not done, first those with a problem, then those that wait for you, then those that move. Each row has a [time line](#the-time-line-of-a-task). A row says "no agent works on it now" when nothing moves the task, and after one day also when the last activity was.
-- **The numbers below the rows** count each task by its agents, also a task that waits for you: "Tasks moving" has an agent at work, and "No agent" is started and has none.
-- **Next to finish:** the task whose [likely finish](#the-likely-finish) ends first, and the two after it. A task that is on hold or in repair says so here too. When no task has a range, the card says why, for example "2 tasks wait for you and 1 waits for an agent", with a link to the tasks.
-- **Projects:** a click on a project filters the board. The order is the same as in the project filter.
-- **What you got today:** each task that was done today, with the first line of its pull request's text for users that says what changed. A line shows where you looked last in this browser.
+- **Needs you:** the oldest question, with its answers in a paired browser, the chief's pick first. A question that you cannot answer here says where to do it. Each other question is one row below it.
+- **After your answer,** the next question takes its place. A gray line keeps Undo until the chief takes the answer.
+- **A problem,** for example a [chief that stopped](#needs-you), has its own card. The card says where to paste the request, "Copy the request" copies it and then shows the copied text, and a link opens the tasks. "Nothing moves" shows when no agent works on your started tasks, with a request to copy for the chief.
+- **Since you looked:** the tasks done, the new questions and the stopped projects after your last look in this browser. Each count is a link to them, and a chief with no sign of life for 8 hours counts as stopped. The newest three tasks stand below, with the first line of the text for users of each pull request, and a green dot on each new one.
+- **Your work now:** only the tasks that move, the next to finish first, each with its [time line](#the-time-line-of-a-task). A task that the chief put on hold is in this list only while an agent works on it. The card also names the time when the last one is likely done, and each count, for example "2 tasks stand still", opens the list of Work with only these tasks.
+- **Projects:** what moves in each project, and what it needs. A click on a project filters the board. The card and the names of the projects show only when the page has more than one project.
+
+**When a look ends:**
+
+- The board keeps the time when you last saw it, on any of its pages. This time stays in your browser.
+- When you come back after 30 minutes or more, "Since you looked" counts from that time. A shorter break or a reload changes nothing.
+- Before your first look has an end, the card says "Today".
+
+### A notification when a question comes
+
+On Now, when nothing needs you, or in the menu, choose **Tell me when a question comes**. The browser asks you once to allow it. From then on, it shows a notification with the project and the question, and a click opens that question.
+
+- It comes only while the board is open in a tab and no tab of the board is in view. With no open tab, nothing comes.
+- Each question comes once. Several questions in one minute come as one notification with a count.
+- The same place in the menu turns it off at once. When the browser blocks notifications, the menu says so. Allow them for the page in the settings of the browser.
 
 ### The time line of a task
 
-Now, the view Time and an open task show the same time line. The line "now" moves each minute.
+Now, the view Time and an open task show the same time line. The line with the clock moves each minute.
 
 | Mark | What it shows |
 | --- | --- |
@@ -103,22 +117,22 @@ Now, the view Time and an open task show the same time line. The line "now" move
 
 A bar with a cut left edge started before the first time on the line. A box that fades at the right edge goes on after the last time. The words beside the name give the full range.
 
-An open task also gives the time of each step in words. "Build 1 h 6 min and again since 11:42" means that the earlier builds took 1 h 6 min, and that a new one runs since 11:42.
+An open task also gives the time of each step in words. "Build 1 h 06 and again since 11:42" means that the earlier builds took 1 h 6 min, and that a new one runs since 11:42.
 
 ### The likely finish
 
-"25 min to 2.6 h left" says how much longer the task will take when the agents work without a stop. It comes from the finished tasks of the same size in the same project, from the same step on:
+"25 min to 2 h 40 left" says how much longer the task will take when the agents work without a stop. It comes from the finished tasks of the same size in the same project, from the same step on:
 
-- The board leaves out the tasks that took less time than this task has already used.
-- Of the others, the range leaves out the shortest fifth and the longest fifth. So a task can finish before the range or after it.
+- The range leaves out the shortest fifth and the longest fifth of these tasks. So a task can finish before the range or after it.
+- The likely finish is a time of the day, so the range gets shorter while the agents work.
 - The time that a task waited for you, or had no agent, does not count.
 
 | The words | What they mean |
 | --- | --- |
-| "25 min to 2.6 h left" | The likely finish, in steps of 5 minutes. |
+| "25 min to 2 h 40 left" | The likely finish, in steps of 5 minutes. |
 | "no estimate yet" | Fewer than 8 finished tasks compare with this one. |
 | "likely finish not known" | The board cannot read when the earlier tasks finished. |
-| "longer than usual" | The task took longer than each finished task of its size. |
+| "longer than usual" | The task took longer than its range. |
 | "waits for you" | Your answer comes first, so there is no range. |
 | "no agent works on it now" | An agent must start first, so there is no range. |
 
@@ -127,10 +141,10 @@ An open task also gives the time of each step in words. "Build 1 h 6 min and aga
 <img alt="The page Needs you, with SAMPLE DATA: the list of what waits, the question with one card for each answer, its next step and its cost, the chief's pick first, and the pages to read first." src="../assets/board-question-light.png#gh-light-mode-only" width="100%">
 <img alt="The page Needs you, with SAMPLE DATA: the list of what waits, the question with one card for each answer, its next step and its cost, the chief's pick first, and the pages to read first." src="../assets/board-question.png#gh-dark-mode-only" width="100%">
 
-The page shows one question in full, and the list of all that waits for you. The order is the same as on Now: the questions with answers, the oldest first, then the merges that wait for you, then the problems.
+The page shows one question in full, and the list of all that waits for you. The order is the same as on Now: the questions and the merges that wait for you, the oldest first, then the problems.
 
 - **Each answer** says what it leads to and what it costs, with the chief's pick first. One click on "Choose" sends it, in a [paired browser](#act-from-the-board).
-- **After your answer,** the next question opens. The line "Sent" in the list has Undo until the chief takes the answer. In a narrow window, the last answer stays at the bottom of the screen.
+- **After your answer,** the next question opens. The line "Sent" in the list has Undo until the chief takes the answer.
 - **A due time** shows in amber under the question and in the list, when the chief gave one. The answer that the chief takes without you stands beside it.
 - **To read first** has the pages that the question names, then the design and the pages of its task. A page opens over the question, with the answers under it.
 - **A design question** has the button "Open the design". "Approve with your words" opens a field for your words. The question stays while this field or a page is open, also when an earlier answer did not arrive: a line under the question says so.
@@ -153,7 +167,7 @@ A design is one row, "Design", and it opens with its versions side by side.
 - **"Looking for files…"** stands in the box while the board still looks and nothing else matches.
 - **Esc** closes the box and brings you back. When the box opened something, Esc or Back closes that too, and the focus returns to where you were before the box. If a panel was open below the box, Back returns to it, and Esc closes all of them and goes to the page.
 
-### Keys and small screens
+### Keys
 
 Press `?` for this list:
 
@@ -172,9 +186,7 @@ Press `?` for this list:
 - **No key works while you type** in a field.
 - **To turn off the keys of one character,** use the switch "Single-letter keys" in the same list, for example when you use voice control. ⌘K, Enter, Esc and the arrow keys still work. This browser keeps your choice.
 
-The board works down to 390 px wide, with the bar at the bottom. It is for this Mac only: it has no remote access. A link from an older board still opens the right page: `#stats`, for example, opens Results.
-
-<img alt="The page Now at the width of a phone, 390 pixels, with SAMPLE DATA: the question with its answers in one column, then your work now, and the bar with five pages at the bottom." src="../assets/board-phone.png" width="40%">
+The board is for this Mac only: it has no remote access. A link from an older board still opens the right page: `#stats`, for example, opens Results.
 
 ### Work
 
@@ -212,6 +224,7 @@ In Up next, the priority comes first, then the tasks that others wait for. A lon
 - The words of a state count together: `in review` finds the tasks in review, and `up next` those that are next.
 - Each more word finds fewer tasks: `in review checkout`.
 - A view shows only some tasks: for example, the board shows the open tasks and those done today. When the filter also finds others, it says so, for example "1 more match is only in the list", with a link that opens the list with the same filter.
+- A count on Now opens the list with its own filter, for example "2 tasks stand still". "Clear the filter" brings back all tasks, or your own filter.
 
 **Time** shows each started task on one time line, for 7 hours or 7 days. The 7 days also show the tasks that are done, and how long each one took. A long list shows its first rows, and "Show 40 more" adds the next ones.
 
@@ -284,12 +297,6 @@ A file opens in the panel too: from a task, an agent, a question or the jump box
 
 **A design** shows its last two versions side by side. The tabs show one version in full, with its notes. A design with candidates has a tab for each.
 
-### On a phone
-
-<img alt="The board of the page Work at the width of a phone, 390 pixels, with SAMPLE DATA: five tabs with a count, and the cards of one column under them." src="../assets/board-work-phone.png" width="40%">
-
-At 390 px, Work shows one column at a time, with five tabs. It opens on the first column with something for you, else on the column nearest to done.
-
 ## Agents
 
 <img alt="The page Agents with SAMPLE DATA: the two chiefs with their state, then one card for each task with an agent at work: its step, its likely finish, and its agents." src="../assets/board-agents-light.png#gh-light-mode-only" width="100%">
@@ -357,7 +364,7 @@ A click on an agent opens it in the panel: how long it has worked or how it ende
 <img alt="The page Results with SAMPLE DATA: what you got today, yesterday, this week and last week, the tasks done each week with the agent time and the tokens, and the cost of the project." src="../assets/board-results-light.png#gh-light-mode-only" width="100%">
 <img alt="The page Results with SAMPLE DATA: what you got today, yesterday, this week and last week, the tasks done each week with the agent time and the tokens, and the cost of the project." src="../assets/board-results.png#gh-dark-mode-only" width="100%">
 
-- **What you got:** each task that was done in the last 7 days, the newest first, with what changed for you. A line shows where you looked last in this browser. The older tasks are in the list of Work.
+- **What you got:** each task that was done in the last 7 days, the newest first, with what changed for you. A green dot marks each one that came [after your last look](#now). The older tasks are in the list of Work.
 - **Tasks done each week:** the last 8 weeks. A click on a bar shows the agent time and the tokens of that week. With fewer than two weeks of work, the page says so and draws no chart.
 - **What each project got and cost:** the tasks done, the agent time and the tokens in 8 weeks. The tokens of Codex are their own count, because the two providers do not count in the same way.
 
@@ -404,8 +411,6 @@ The first answer wins. When you answered in a chat or on a card first, the board
 The board never merges: a merge that waits for you says "merge it in the chief's chat", or which chat to open when that chief stopped.
 
 The panels show what the agents made: briefs, reports, Markdown pages and designs. They run no script of their own, and a design prototype runs in a sandbox that cannot act for the board.
-
-<img alt="The page Needs you at the width of a phone, 390 pixels, with SAMPLE DATA: the answers stack in one column, above the bar with five pages." src="../assets/board-narrow.png" width="40%">
 
 ## Archive a project
 

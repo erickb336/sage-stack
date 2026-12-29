@@ -6,6 +6,7 @@ import { Dialog } from "./dialog.jsx";
 import { Icon } from "./icons.jsx";
 import { Jump } from "./jump.jsx";
 import { KeyList } from "./keys.jsx";
+import { BLOCKED, TELLS, turnNotify, useNotifyChoice } from "./notify.js";
 import { closePanel, openPanel, usePanel } from "./panel.js";
 import { Marked } from "./projects.jsx";
 import { atLeast, clock, plural } from "./time.js";
@@ -15,9 +16,10 @@ import { WHAT_IS_THIS } from "../../sage-core/state-words.mjs";
 const Item = ({ to, label, children }) => <button type="button" className="mi" onClick={() => openPanel(to)}><span>{label}{children && <small>{children}</small>}</span><span aria-hidden="true">›</span></button>;
 
 function Menu({ all, theme, flip }) {
-  const paired = useAccess() === "paired", archived = all?.projects.filter(project => project.archived).length;
+  const paired = useAccess() === "paired", archived = all?.projects.filter(project => project.archived).length, tells = useNotifyChoice();
   return <div className="mlist">
     <button type="button" className="mi" onClick={flip}><span>Light or dark</span><span className="mono">{theme}</span></button>
+    {tells && <button type="button" className="mi" onClick={() => turnNotify(tells === "off")}><span>Tell me when a question comes<small>{tells === "blocked" ? BLOCKED : TELLS}</small></span><span className="mono">{tells}</span></button>}
     {all && <Item to="projects" label="Projects">{plural(all.projects.length - archived, "project")}{archived > 0 && `, ${archived} archived`}</Item>}
     <Item to="keys" label="Keys" />
     <Item to="pair" label="This browser">{paired ? "Paired. You can answer here." : "Only reads. Pair it to answer here."}</Item>

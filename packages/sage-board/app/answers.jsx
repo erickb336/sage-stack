@@ -9,7 +9,7 @@ import { DESIGN_OPTIONS, WORDS_MAX, answerNames, answerState, isDesign, nextStep
 
 const DOUBLE_CLICK_TIME = 500;
 let sent = new Map(), sentAt = -Infinity;
-const isDoubleClick = () => performance.now() - sentAt < DOUBLE_CLICK_TIME;
+const isDoubleClick = event => event.detail > 1 || performance.now() - sentAt < DOUBLE_CLICK_TIME;
 const listeners = new Set(), listen = fn => { listeners.add(fn); return () => listeners.delete(fn); };
 const put = (key, answer) => { sent = new Map(sent); if (answer) sent.set(key, answer); else sent.delete(key); listeners.forEach(fn => fn()); };
 const useSent = () => useSyncExternalStore(listen, () => sent);
@@ -48,7 +48,6 @@ export function useAnswers(model) {
 }
 
 const orderOf = need => need.options.map((option, i) => [option, i]).sort(([a], [b]) => (b === need.recommendation) - (a === need.recommendation));
-export const hasPick = need => !!need.options?.includes(need.recommendation);
 
 export const bare = text => controlsShown(text).replace(/\.$/, "");
 function NotSent({ answer, name, children }) {
@@ -74,18 +73,18 @@ function Leads({ need, option, rows, gate }) {
 
 function Choices({ need, archived, full, children }) {
   const writes = useAccess(), lost = useContext(LinkLost), last = useSent().get(need.key), words = full?.words ?? null;
-  const canAnswer = writes === "paired" && !archived, off = lost || full?.reading, choose = (option, text, asked = need) => { if (isDoubleClick()) return; send(asked, option, text); full?.write(null); };
+  const canAnswer = writes === "paired" && !archived, off = lost || full?.reading, choose = (event, option, text, asked = need) => { if (isDoubleClick(event)) return; send(asked, option, text); full?.write(null); };
   const button = (option, i, place, label) => {
     const digit = place < 3 ? place + 1 : undefined;
-    return <button type="button" key={option} className={`b${option === need.recommendation ? " first" : ""}`} disabled={off} data-key={digit} aria-label={label && `${label}: ${controlsShown(option)}`} onClick={() => isDesign(need) && option === DESIGN_OPTIONS[1] ? isDoubleClick() || full.write("") : choose(i)}>{label ?? controlsShown(option)}{digit && <kbd aria-hidden="true">{digit}</kbd>}</button>;
+    return <button type="button" key={option} className={`b${option === need.recommendation ? " first" : ""}`} disabled={off} data-key={digit} aria-label={label && `${label}: ${controlsShown(option)}`} onClick={event => isDesign(need) && option === DESIGN_OPTIONS[1] ? isDoubleClick(event) || full.write("") : choose(event, i)}>{label ?? controlsShown(option)}{digit && <kbd aria-hidden="true">{digit}</kbd>}</button>;
   };
-  const refused = last?.refused && <NotSent answer={last}>{canAnswer && last.refused.again && <button type="button" className="b" disabled={off} onClick={() => choose(last.option, last.words, last.need)}>Try again</button>}</NotSent>;
+  const refused = last?.refused && <NotSent answer={last}>{canAnswer && last.refused.again && <button type="button" className="b" disabled={off} onClick={event => choose(event, last.option, last.words, last.need)}>Try again</button>}</NotSent>;
   if (isDesign(need) && !full) return <>{refused}<div className="btns">{children}</div></>;
   return <>
     {refused}
     {words !== null && canAnswer ? <div className="words">
       <label><b>{DESIGN_OPTIONS[1]}</b><br /><span className="muted">Your words go with your answer.</span><textarea autoFocus value={words} maxLength={WORDS_MAX} rows={3} onChange={event => full.write(event.target.value)} /></label>
-      <div className="btns"><button type="button" className="b first" disabled={off || !words.trim()} onClick={() => choose(need.options.indexOf(DESIGN_OPTIONS[1]), words)}>Send</button><button type="button" className="b" onClick={() => full.write(null)}>Back</button></div>
+      <div className="btns"><button type="button" className="b first" disabled={off || !words.trim()} onClick={event => choose(event, need.options.indexOf(DESIGN_OPTIONS[1]), words)}>Send</button><button type="button" className="b" onClick={() => full.write(null)}>Back</button></div>
     </div>
       : full ? <ul className="opts">{orderOf(need).map(([option, i], place) => <li key={option} className={option === need.recommendation ? "pick" : undefined}>
         <div><h3>{controlsShown(option)}{option === need.recommendation && <span className="pill">the chief's pick</span>}</h3><Leads need={need} option={option} rows={full.rows} gate={full.gate} /></div>{canAnswer && button(option, i, place, "Choose")}
@@ -100,10 +99,10 @@ function Choices({ need, archived, full, children }) {
 }
 
 export function Ask({ need, task, all, archived = false, full }) {
-  const writes = useAccess(), next = nextStep(need, stoppedFor(all, need)), link = useNeedsLink();
+  const next = nextStep(need, stoppedFor(all, need)), link = useNeedsLink();
   const design = need.gate && isDesign(need) && !full;
   const more = design ? <a className="b first" href={link({ q: need.key, open: DESIGN })}>Open the design to answer</a>
-    : need.gate && !full && <a className="lnk" href={link({ q: need.key })}>{writes === "paired" && !next ? "See the costs first" : "Read the full question"}</a>;
+    : need.gate && !full && <a className="lnk" href={link({ q: need.key })}>Read it first</a>;
   if (next && !design) return <div className="btns"><b>{next}</b>{more || !full && task && <a className="lnk" href={taskLink(task.key)}>{task.pr ? "See the checks first" : "Open the task"}</a>}</div>;
   return <Choices key={need.key} need={need} archived={archived} full={full}>{more}</Choices>;
 }
@@ -127,5 +126,5 @@ export function ChiefStopped({ need, all }) {
 
 export function SentLine({ item, all }) {
   const stop = !item.sending && stoppedFor(all, item);
-  return <p className="sent" role="status" data-answered={item.key}><span>{stop ? <><b>Saved.</b> {subjectOf(all, item)}: you chose “{bare(item.answer)}”. Nothing starts until {controlsShown(openChat(stop.folder))}.</> : <>{answerState(item).line}: <b>{controlsShown(item.answer)}</b> for {subjectOf(all, item)}</>}</span><UndoButton logbook={item.logbook} gate={item.gateId} disabled={item.sending} onDone={result => result.ok && put(item.key, null)} /></p>;
+  return <p className="sent" role="status" data-answered={item.key}><span><b>{stop ? "Saved" : answerState(item).line}.</b> {subjectOf(all, item)}: you chose “{bare(item.answer)}”.{stop && ` Nothing starts until ${controlsShown(openChat(stop.folder))}.`}</span><UndoButton logbook={item.logbook} gate={item.gateId} disabled={item.sending} onDone={result => result.ok && put(item.key, null)} /></p>;
 }

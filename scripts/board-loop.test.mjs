@@ -36,7 +36,7 @@ export function* matrix() {
 
 const NOW = {
   framed: /^In the backlog|at work on the plan/, designing: /the design/, "awaiting-you": /^You answered gate G3/, briefed: /^Briefed|at work on the (build|investigation)/,
-  building: /the (build|investigation)/, held: /^Held/, replan: /new plan/, reviewing: /review|failed/, repairing: /repair round 1 of 3/, verifying: /^The chief checks/,
+  building: /the (build|investigation)/, held: /^Held|at work on the (build|investigation)/, replan: /new plan/, reviewing: /review|failed/, repairing: /repair round 1 of 3/, verifying: /^The chief checks/,
   verified: /^Verified/, "pr-ready": /^Verified/, merged: /^(Merged|Done)\.$/, concluded: /^(Concluded|Closed with no merge)\./, abandoned: /^Abandoned\.$/,
 };
 const CURRENT = ["run", "stale", "idle", "need", "fail"];

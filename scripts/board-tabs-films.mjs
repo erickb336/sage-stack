@@ -1,8 +1,8 @@
 import { WHOLE, director } from "./board-clip-films.mjs";
 
 const SAY = { now: "Now: what finishes next", needs: "Needs you: one click answers", agents: "Agents: who does what", results: "Results: what you got" };
-const REST = { now: { x: 472, y: 417, z: 1.33 }, needs: { x: 632, y: 330, z: 1.36 }, agents: { x: 768, y: 415, z: 1.32 }, got: { x: 350, y: 352, z: 1.5 }, weeks: { x: 880, y: 348, z: 1.64 } };
-const START = 0, LAPSE = 40, STEP = 5, ease = p => p < 0.5 ? 2 * p * p : 1 - (-2 * p + 2) ** 2 / 2;
+const REST = { now: { x: 472, y: 350, z: 1.33 }, needs: { x: 632, y: 330, z: 1.36 }, agents: { x: 768, y: 415, z: 1.32 }, got: { x: 350, y: 352, z: 1.5 }, weeks: { x: 880, y: 348, z: 1.64 } };
+const START = 0, LAPSE = 40, STEP = 5, WORK_AT = 440, ease = p => p < 0.5 ? 2 * p * p : 1 - (-2 * p + 2) ** 2 / 2;
 
 function installMotionInBoardPage() {
   const ease = p => p <= 0 ? 0 : p >= 1 ? 1 : 1 - (1 - p) ** 3, draw = window.film.draw, soft = p => p <= 0 ? 0 : p >= 1 ? 1 : p < 0.5 ? 4 * p ** 3 : 1 - (-2 * p + 2) ** 3 / 2;
@@ -93,6 +93,7 @@ export async function tabs(context) {
   Object.assign(d.st.you, { x: 752, y: 350 });
   await d.play(0.3);
   d.cam(REST.now, 0.85);
+  await run("scroll", WORK_AT, d.st.t, 0.85);
   await d.play(0.4);
   const frames = Math.round(2.2 * fps);
   let model = START;
@@ -105,6 +106,7 @@ export async function tabs(context) {
   await run("lapseEnd");
   await d.play(0.35);
 
+  await run("scroll", 0, d.st.t, 0.5);
   await goTo("needs");
   d.cam(REST.needs, 0.6);
   const answer = board.locator("#root #ask .opts button").first(), button = await d.box(answer);
@@ -154,6 +156,7 @@ export async function tabs(context) {
 export async function tabsStill(context) {
   const d = director(context);
   await context.moveTo(LAPSE);
+  await context.board.evaluate(y => scrollTo(0, y), WORK_AT);
   d.st.cap = { text: SAY.now, a: 1 };
   d.cam(REST.now, 0.1);
   await d.play(0.2);

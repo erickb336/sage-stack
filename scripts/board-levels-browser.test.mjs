@@ -107,7 +107,7 @@ test("T1216 J1, T1631: one click on a choice on Now answers the question, with U
   const onNow = w.answered("G1");
   assert.equal(onNow.via, "board");
   assert.match(await hero(page).locator(".q").textContent(), /^Approve the design of /, "the next question takes the place");
-  await sent.filter({ hasText: /^Sent: yes for .+Undo$/ }).waitFor();
+  await sent.filter({ hasText: /^Sent\. .+: you chose “yes”\.Undo$/ }).waitFor();
   await shot(page, "answered-1440");
   await sent.getByRole("button", { name: "Undo" }).click();
   assert.equal(await until(page, () => !w.answered("G1")), true, "Undo takes the answer back");
@@ -182,7 +182,7 @@ test("F-T1631-16: when the reply of a saved answer is lost, the answer shows as 
   await unsent.getByRole("button", { name: "Try again" }).click();
   await lost;
   assert.equal((await until(page, () => w.answered("G1")))?.answer, "yes");
-  await page.locator(`[data-answered="${w.key("G1")}"]`, { hasText: "Sent: yes for" }).locator("button:enabled").waitFor();
+  await page.locator(`[data-answered="${w.key("G1")}"]`, { hasText: "you chose “yes”" }).locator("button:enabled").waitFor();
   assert.deepEqual([tries, await unsent.count()], [1, 0]);
   await page.unroute("**/api/answer");
   await page.route("**/api/answer", route => route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ ok: false, first: "yes", text: "Another answer came first: \"yes\". The first answer counts." }) }));
@@ -270,7 +270,7 @@ test("T1216: each level shows its empty state in one line, not empty cards", asy
   const origin = await fixture(t), { page } = await newPage(t, 1440);
   await page.goto(`${origin}/app/#project?key=quiet-app-def456`);
   await hero(page).locator(".q", { hasText: "Nothing needs you." }).waitFor();
-  assert.deepEqual([await hero(page).locator(".muted").textContent(), await page.locator("[data-part=work] > .muted").textContent(), await page.locator("[data-part=got] p").textContent()], ["Nothing is started.", "Nothing moves in this project.", "Nothing yet today."]);
+  assert.deepEqual([await hero(page).locator(".muted").first().textContent(), await page.locator("[data-part=work] > .muted").textContent(), await page.locator("[data-part=since] .muted").first().textContent()], ["No task moves now.", "Nothing is started.", "Nothing yet today."]);
   await shot(page, "l1-empty-1440");
   await page.goto(`${origin}/app/#milestone?key=${KEY("M3")}`);
   await page.locator(".side h2", { hasText: "Sign-in rework" }).waitFor();
@@ -440,9 +440,9 @@ test("F-T1631-9 Now: 1, 2 and 3 answer only the question that is selected or has
   await choices(page).first().waitFor();
   const before = await places();
   await quiet("nothing selected");
-  await page.locator("[data-part=work] .trow").nth(1).focus();
-  await quiet("another task selected");
-  await hero(page).getByRole("link", { name: "See the costs first" }).focus();
+  await hero(page).locator(".qrow").first().focus();
+  await quiet("the row of another question selected");
+  await hero(page).getByRole("link", { name: "Read it first" }).focus();
   assert.deepEqual(await hints(page), ["1", "2"], "the focus is in the card");
   await page.evaluate(() => document.activeElement.blur());
   await page.keyboard.press("j");
@@ -465,7 +465,7 @@ test("F-T1631-9 Now: 1, 2 and 3 answer only the question that is selected or has
   assert.equal((await until(page, () => w.answered(gates[second])))?.answer, "no");
   const third = await next(second);
   assert.deepEqual(await hints(page), ["1", "2"], "the next question after an answer has the focus");
-  await page.getByRole("link", { name: "See the costs first" }).focus();
+  await page.getByRole("link", { name: "Read it first" }).focus();
   await doubleClickTime(page);
   await page.keyboard.press("1");
   assert.equal((await until(page, () => w.answered(gates[third])))?.answer, "yes", "1 answers from a link in the card");
@@ -596,7 +596,7 @@ test("T1250 keys: ? lists the keys and Esc closes the list; o opens the row; g t
   await page.keyboard.press("Escape");
   await page.locator("dialog").waitFor({ state: "detached" });
 
-  await page.keyboard.press("j"); await page.keyboard.press("j");
+  await page.locator(".trow").first().focus();
   const first = await selected(page);
   await page.keyboard.press("o");
   await page.locator(".side").waitFor();

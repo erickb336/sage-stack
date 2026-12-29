@@ -176,19 +176,19 @@ test("T1054: the keyboard reaches the skip link, each page link, the menu, the f
       return { name: element.getAttribute("aria-label") ?? element.textContent.trim(), ring: `${style.outlineStyle} ${style.outlineWidth}` };
     }));
   }
-  assert.deepEqual(reached.map(item => item.name), ["Go to the page", "sage, go to Now", "Now", "Needs you2 questions", "Work", "Agents", "Results", "Jump to anything", "Board menu", "All", "sample-app, needs you", "Read the full question"]);
+  assert.deepEqual(reached.map(item => item.name), ["Go to the page", "sage, go to Now", "Now", "Needs you2 questions", "Work", "Agents", "Results", "Jump to anything", "Board menu", "All", "sample-app, needs you", "Read it first"]);
   for (const item of reached) assert.equal(item.ring, "solid 2px", item.name);
 });
 
 test("F-T1065-5, -8, -11, T1054: ages count from the time now, not from the last logbook read, and a lost link keeps the last data and says its time", async t => {
-  const { page, server } = await open(t, { clock: true }), asked = page.locator("[data-part=needs] .pill");
+  const { page, server } = await open(t, { clock: true }), asked = page.locator("[data-part=needs] .q + .muted");
   assert.match(await asked.textContent(), /asked 3 h ago/);
   await page.clock.fastForward("02:00:00");
   await asked.filter({ hasText: "asked 5 h ago" }).waitFor();
   await server.close();
   await page.locator(".banner", { hasText: /You see it as it was at .*\d\d:\d\d\. To start it, type show board in a chief's chat\./ }).waitFor();
   assert.match(await page.locator("header .live").textContent(), /^not running$/);
-  assert.equal(await page.locator(".trow").count(), 4, "the last data stays");
+  assert.deepEqual([await page.locator(".trow").count(), await asked.count()], [1, 1], "the last data stays");
 });
 
 test("F-T1065-10: a question and a task name with a word of 400 characters wrap inside their cards", async t => {
@@ -277,7 +277,7 @@ test("F-T1168-8: a board that only reads says so once on Now", async t => {
   const { page } = await open(t, { viewport: { width: 390, height: 900 } });
   const body = await page.locator("body").innerText(), count = pattern => body.match(pattern)?.length ?? 0;
   assert.equal(count(/only reads/g), 1, "one read-only note");
-  assert.equal(count(/the chief's chat/g), 1, "one place to answer: the chief's chat");
+  assert.equal(count(/Answer in the chief's chat/g), 1, "one place to answer: the chief's chat");
   assert.equal(count(/Pair/g), 0, "no pairing advice on a board that cannot pair");
 });
 

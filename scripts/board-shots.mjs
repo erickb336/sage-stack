@@ -15,7 +15,7 @@ import { boardCommandPort } from "./fixtures/board-port.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const KEY = id => encodeURIComponent(`shared/sample-app-abc123/${id}`);
-const WIDE = { width: 1440, height: 900 }, PHONE = { width: 390, height: 844 };
+const WIDE = { width: 1440, height: 900 };
 const PAGES = {
   dark: ["/app/", "dark", "whole"],
   light: ["/app/", "light", "whole"],
@@ -23,7 +23,6 @@ const PAGES = {
   "work-list": ["/app/#work?view=list", "dark", WIDE],
   "work-time": ["/app/#work?view=time", "dark", "whole"],
   "work-order": ["/app/#work?view=order", "dark", "whole"],
-  "work-phone": ["/app/#work", "dark", PHONE],
   task: [`/app/#work?open=${KEY("T3")}`, "dark", WIDE],
   lanes: [`/app/#work?open=${KEY("T3/agents")}`, "dark", WIDE],
   design: [`/app/#work?open=${KEY("T10/design")}`, "dark", WIDE],
@@ -35,8 +34,6 @@ const PAGES = {
   question: [`/app/#needs?q=${KEY("G4")}`, "dark"],
   file: [`/app/#work?open=${KEY("T3/report/R5")}`, "dark", WIDE],
   jump: ["/app/#work", "dark", WIDE, "shared"],
-  narrow: [`/app/#needs?q=${KEY("G4")}`, "dark", PHONE],
-  phone: ["/app/", "dark", PHONE],
 };
 for (const name of ["question", "work", "work-time", "agents", "guides", "results"]) PAGES[`${name}-light`] = [PAGES[name][0], "light", ...PAGES[name].slice(2)];
 export const SHOTS = {

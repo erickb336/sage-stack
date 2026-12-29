@@ -826,7 +826,7 @@ test("T266-LEAD-SHOWN: status counts a lead run like any run, and the chat board
   s.ok("run", "add", "T1", "--role", "implementer", "--branch", "claude/t1");
   assert.match(s.ok("status"), /^agents {2}2 runs · 2 running · about 0k weighted tokens · 0 measured, 0 not measured$/m);
   const board = s.ok("board", "this");
-  assert.match(board, /\n### Moving now\n- ▶ t: in the plan, 2 agents at work, \d+ min\.\n/u, board);
+  assert.match(board, /\n### Moving now\n- ▶ t: in the plan, 2 agents at work, (?:under 1|\d+) min\.\n/u, board);
 });
 
 test("#118 point 4: logbookView gives a task's one running lead run, nothing for none, and throws on an oversized table", async () => {

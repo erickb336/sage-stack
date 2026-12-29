@@ -724,14 +724,14 @@ test("T1173: the board gives each session its state: live, quiet with its pass-o
   };
   const runs = [{ chief: "C1", status: "running" }, { chief: "C4", status: "done" }, { chief: "C5", status: "running" }, { chief: "C5", status: "done" }];
   const chiefs = boardChiefs({ rows, live, runs, waits: ["C3"], owners: ["C1", "C1", "C2", "C4", "C5", "C5", "C5"], now: T0 });
-  const pick = ({ id, session, reason, stopped, passOnAt, endedAt, confirmed, tasks, agents, lost, waitsForOwner }) => ({ id, session, reason, stopped, passOnAt, endedAt, confirmed, tasks, agents, lost, waitsForOwner });
+  const pick = ({ id, session, reason, stopped, endedAt, confirmed, tasks, agents, lost, waitsForOwner }) => ({ id, session, reason, stopped, endedAt, confirmed, tasks, agents, lost, waitsForOwner });
   assert.deepEqual(chiefs.map(pick), [
-    { id: "C1", session: "live", reason: null, stopped: false, passOnAt: null, endedAt: null, confirmed: true, tasks: 2, agents: 1, lost: 0, waitsForOwner: false },
-    { id: "C2", session: "quiet", reason: null, stopped: false, passOnAt: iso(T0 + 5 * HOUR), endedAt: null, confirmed: true, tasks: 1, agents: 0, lost: 0, waitsForOwner: false },
-    { id: "C3", session: "quiet", reason: null, stopped: false, passOnAt: null, endedAt: null, confirmed: true, tasks: 0, agents: 0, lost: 0, waitsForOwner: true },
-    { id: "C4", session: "stopped", reason: "quiet-8h", stopped: true, passOnAt: null, endedAt: null, confirmed: true, tasks: 1, agents: 0, lost: 0, waitsForOwner: false },
-    { id: "C5", session: "stopped", reason: "ended", stopped: true, passOnAt: null, endedAt: iso(T0 - 2 * HOUR), confirmed: true, tasks: 3, agents: 1, lost: 1, waitsForOwner: false },
-    { id: "C6", session: "live", reason: null, stopped: false, passOnAt: null, endedAt: null, confirmed: false, tasks: 0, agents: 0, lost: 0, waitsForOwner: false },
+    { id: "C1", session: "live", reason: null, stopped: false, endedAt: null, confirmed: true, tasks: 2, agents: 1, lost: 0, waitsForOwner: false },
+    { id: "C2", session: "quiet", reason: null, stopped: false, endedAt: null, confirmed: true, tasks: 1, agents: 0, lost: 0, waitsForOwner: false },
+    { id: "C3", session: "quiet", reason: null, stopped: false, endedAt: null, confirmed: true, tasks: 0, agents: 0, lost: 0, waitsForOwner: true },
+    { id: "C4", session: "stopped", reason: "quiet-8h", stopped: true, endedAt: null, confirmed: true, tasks: 1, agents: 0, lost: 0, waitsForOwner: false },
+    { id: "C5", session: "stopped", reason: "ended", stopped: true, endedAt: iso(T0 - 2 * HOUR), confirmed: true, tasks: 3, agents: 1, lost: 1, waitsForOwner: false },
+    { id: "C6", session: "live", reason: null, stopped: false, endedAt: null, confirmed: false, tasks: 0, agents: 0, lost: 0, waitsForOwner: false },
   ]);
 });
 

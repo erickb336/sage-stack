@@ -495,7 +495,7 @@ test("T305: a repair is its own step, round n of m, then Review again; the round
   const card = oneTask(task("T1", "repairing", { pr: "52", round: "1" }), { ledger, runs }, [], { max_rounds: 4 });
   assert.deepEqual(line(card), ["Plan: done", "Build: done", "Review 1 of 1: fail", "Repair, round 1 of 4: run", "Review again: wait", "Merge: wait"]);
   assert.equal(card.loop.steps[2].detail, "The code review found problems on aaaaaaa.");
-  assert.equal(card.loop.steps[3].detail, "The builder (run R3) is at work. It started 2 h 10 min ago.", "R1075-4: whole sentences");
+  assert.equal(card.loop.steps[3].detail, "The builder (run R3) is at work. It started 2 h 10 ago.", "R1075-4: whole sentences");
   assert.deepEqual([card.loop.now.text, card.loop.next], ["The builder is at work on repair round 1 of 4.", "The reviews start again at cycle 1 on the new commit."]);
 });
 
@@ -520,7 +520,7 @@ test("T305, R1071-2, R1076-3: an investigation shows Plan, Investigate, Evidence
   assert.deepEqual(verifying.loop.steps[2].parts, [["evidence review", "done"]], "a done step's parts are done, not 'not known yet'");
   assert.deepEqual([verifying.loop.now.text, verifying.loop.next], ["The chief checks the evidence review before the conclusion.", "The conclusion. The report comes to you."], "no doubled colon");
   const reviewing = oneTask(task("T1", "reviewing", { size: "investigate", route }), { runs: [{ id: "R19", task: "T1", role: "evidence-review", status: "running", started: now }] });
-  assert.deepEqual([line(reviewing)[2], reviewing.loop.steps[2].detail, reviewing.loop.next], ["Evidence review: run", "The evidence review checks the report. The report checker (run R19) is at work. It started 0 min ago.", "The conclusion. The report comes to you."]);
+  assert.deepEqual([line(reviewing)[2], reviewing.loop.steps[2].detail, reviewing.loop.next], ["Evidence review: run", "The evidence review checks the report. The report checker (run R19) is at work. It started under 1 min ago.", "The conclusion. The report comes to you."]);
   assert.deepEqual(line(oneTask(task("T1", "building", { size: "investigate", route }))), ["Plan: done", "Investigate: idle", "Evidence review: wait", "Conclude: wait"]);
   assert.deepEqual(line(oneTask(task("T1", "concluded", { size: "investigate", route }), evidence)), ["Plan: done", "Investigate: done", "Evidence review: done", "Conclude: done"]);
 });
@@ -529,7 +529,7 @@ test("T305: a run's time is minutes or hours up to 24 h; after 24 h it gives the
   const { runClock } = await import("../packages/sage-core/board-model.mjs");
   const at = Date.parse(now);
   assert.deepEqual(runClock("2026-10-08T19:20:00Z", at, null), { text: "40 min", stale: false });
-  assert.deepEqual(runClock("2026-10-08T16:55:00Z", at, null), { text: "3 h 5 min", stale: false });
+  assert.deepEqual(runClock("2026-10-08T16:55:00Z", at, null), { text: "3 h 05", stale: false });
   assert.deepEqual(runClock("2026-10-05T08:00:00Z", at, "2026-10-05T08:00:00Z"), { text: "since 5 Oct", stale: true, since: "5 Oct" });
   assert.deepEqual(runClock("2026-10-05T08:00:00Z", at, "2026-10-08T12:00:00Z"), { text: "since 5 Oct", stale: false }, "a change in the last 24 h: not stale");
   const card = oneTask(task("T1", "building"), { runs: [{ id: "R5", task: "T1", role: "implementer", status: "running", started: "2026-10-05T08:00:00Z" }] });

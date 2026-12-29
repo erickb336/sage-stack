@@ -3,13 +3,19 @@ const hour = new Intl.DateTimeFormat([], HOUR), day = new Intl.DateTimeFormat([]
 
 export const when = at => full.format(new Date(at));
 export const dayOf = at => day.format(new Date(at));
-export const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+export const plural = (count, one, many = `${one}s`, some) => `${atLeast(count, some)} ${count === 1 && !some ? one : many}`;
 export const partly = (words, some, missing) => !missing ? words : some ? `${words} or more` : "?";
 export const atLeast = (count, some) => !some ? count : count ? `${count}+` : "?";
 export function clock(at, now = at) {
   const date = new Date(at ?? NaN);
   if (Number.isNaN(date.getTime())) return "a time not recorded";
   return date.toDateString() === new Date(now).toDateString() ? hour.format(date) : `${day.format(date)} ${hour.format(date)}`;
+}
+export function lookedAt(at, now) {
+  const date = new Date(at), yesterday = new Date(now);
+  if (date.toDateString() === yesterday.toDateString()) return ago(date.toISOString(), now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  return date.toDateString() === yesterday.toDateString() ? `yesterday ${hour.format(date)}` : clock(date, now);
 }
 export function ago(from, to) {
   const minutes = Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 60000));

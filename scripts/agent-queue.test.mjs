@@ -642,7 +642,7 @@ test("T1062 F-T1062-4, F-T1062-7: an admitted run's clock starts at its admissio
   assert.notEqual(r4.started, queuedAt, "the 40 minutes in the queue are not agent time");
   assert.equal(r4.started, r4.admitted, "the run starts when it is admitted");
   const card = buildBoardModel(readBoardSources(boardRoots(w))).tasks.find((task) => task.id === "T1");
-  assert.equal(card.runClocks.R4.text, "0 min", "the board's clock counts from the admission");
+  assert.equal(card.runClocks.R4.text, "under 1 min", "the board's clock counts from the admission");
 });
 
 const decisionRows = (w) => readFileSync(join(storeDir(w.project, w.env), "decisions.tsv"), "utf8").trim().split("\n").slice(1).map((line) => line.split("\t"));

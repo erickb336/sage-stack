@@ -167,28 +167,28 @@ test("T1159 F-T1159-45, F-T1159-44: a browser can pair before the first task, an
   assert.deepEqual(problems, []);
 });
 
-test("T1159 F-T1159-13: a damaged board-seen value in the browser shows no line of an earlier visit, never Invalid Date", async t => {
+test("T1159 F-T1159-13: a damaged board-seen value in the browser counts as no earlier look, never Invalid Date", async t => {
   const w = await board(t), context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: "dark", timezoneId: ZONE_AT_NOON });
   t.after(() => context.close());
   await context.addInitScript(() => { localStorage.setItem("board-seen", "sample garbage"); sessionStorage.setItem("board-seen", "not a time"); });
   await context.route("**/*", route => route.request().url().startsWith(`${w.base}/`) ? route.continue() : route.abort());
   const page = await context.newPage();
   await page.goto(`${w.base}/app/`);
-  await page.locator("[data-part=got] li").first().waitFor();
-  assert.equal(await page.locator(".seen").count(), 0);
+  await page.locator("[data-part=since] li").first().waitFor();
+  assert.equal(await page.locator("#since-h").textContent(), "Today");
   assert.doesNotMatch(await page.locator("main").innerText(), /Invalid|NaN/);
 });
 
 test("T1159 F-T1159-41, F-T1159-43: Back to Now from a page that the bar opened returns to the same scroll place", async t => {
   const w = await board(t), { page } = await open(t, w, "/app/#now", { width: 1440, height: 420 });
-  await page.locator("[data-part=got] li").first().waitFor();
+  await page.locator("[data-part=since] li").first().waitFor();
   for (const [selector, opened] of [[".nav a[data-bar=agents]", ".acards section"], [".nav a[data-bar=work]", ".kan [data-task]"]]) {
     await page.evaluate(() => scrollTo(0, 160));
     await page.locator(selector).first().evaluate(link => link.click());
     await page.locator(opened).first().waitFor();
     assert.equal(await page.evaluate(() => scrollY), 0, "the new page opens at its top");
     await page.goBack();
-    await page.locator("[data-part=got] li").first().waitFor();
+    await page.locator("[data-part=since] li").first().waitFor();
     await page.waitForFunction(() => Math.abs(scrollY - 160) < 2);
   }
 });

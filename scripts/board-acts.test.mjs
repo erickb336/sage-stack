@@ -2,8 +2,8 @@ import "./test-env.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { cardCache } from "../packages/sage-core/board-model.mjs";
-import { headlineOf, stoppedFor } from "../packages/sage-core/board-page.mjs";
-import { nextStep, questionText } from "../packages/sage-core/state-words.mjs";
+import { boardFacts, headlineOf, nowOf, sinceOf, stoppedFor } from "../packages/sage-core/board-page.mjs";
+import { chiefMark, nextStep, questionText } from "../packages/sage-core/state-words.mjs";
 import { BOOK, NOW, at, board, book, clock, ended, gate, live, quiet, run, task, told, verified } from "./fixtures/board-chiefs.mjs";
 
 const one = (id, rest, options) => { const shown = board(book(rest), options); return { ...shown, ...shown.card(id) }; };
@@ -61,14 +61,14 @@ test("row 6: a teammate's missing review asks no question, also when autopilot i
   for (const record of [live(), live({ autopilot: false }), ended()]) assert.deepEqual(says(one("T1", { ...checked(), chiefs: { C1: record } }, { landing: () => ({ ok: false, review: true, reason: "needs a review" }) })), ["review", "Waits for review", "", "a teammate approves it on GitHub", 0, 0]);
 });
 
-test("row 7: with autopilot off, the merge is one question with a live, a quiet and a stopped chief, and comes after the questions with answers", () => {
+test("row 7: with autopilot off, the merge is one question with a live, a quiet and a stopped chief, and stands in the order of the time that it became ready", () => {
   for (const record of [live(), quiet(), live({ at: Date.parse(at(9)) }), ended()]) {
     const shown = one("T1", { ...checked(), chiefs: { C1: { ...record, autopilot: false } } }), [{ need }] = shown.page.questions;
     assert.deepEqual(says(shown), ["merge", ...YOU, 1, 0]);
-    assert.deepEqual([questionText(need, "Sample T1"), need.question], ["Merge Sample T1 into main?", "Autopilot is off, so the merge waits for you."]);
+    assert.deepEqual([questionText(need, "Sample T1"), need.question], ["Merge PR 30, Sample T1, into main?", "Autopilot is off, so the merge waits for you."]);
   }
-  const { task: ready, ledger } = verified("T1"), { page } = board(book({ chiefs: { C1: live({ autopilot: false }) }, tasks: [ready, task("T2", "building")], ledger, gates: [gate("G1", "T2", { at: at(0.1) })] }));
-  assert.deepEqual(page.questions.map(({ need }) => need.kind), ["gate", "merge"]);
+  const { task: ready, ledger } = verified("T1"), order = asked => board(book({ chiefs: { C1: live({ autopilot: false }) }, tasks: [ready, task("T2", "building")], ledger, gates: [gate("G1", "T2", { at: at(asked) })] })).page.questions.map(({ need }) => [need.kind, need.askedAt]);
+  assert.deepEqual([order(0.1), order(2)], [[["merge", at(1)], ["gate", at(0.1)]], [["gate", at(2)], ["merge", at(1)]]]);
 });
 
 test("F-T1648-217, F-T1648-230: the merge question of a stopped or a missing chief has one step, in the chat that the owner opens; a chief with a chat keeps its own", () => {
@@ -96,11 +96,35 @@ test("F-T1648-207: a chief with no sign of life for 8 hours promises no merge, a
     assert.deepEqual(card(shown(tables, 7.9)), ["merges", "Ready to merge", "gd", "Merges by itself, its chat is quiet"], why);
     const late = shown(tables, 8.1), [problem] = late.page.problems;
     assert.deepEqual([...card(late), late.says], ["stuck", "Stopped", "rd", "its chief is quiet", "stopped in Review, and its chief is quiet"], why);
-    assert.deepEqual([problem.say, problem.more, problem.count, late.page.problems.length], ["Sample T1 in Sample maps stands still.", "The chief is quiet, so nobody may see it.", 1, 1], why);
+    assert.deepEqual([problem.say, problem.more, problem.count, late.page.problems.length], ["Sample T1 in Sample maps stands still.", "The chief gave its last sign at 03:54, so nobody may see it. Only the merge is left.", 1, 1], why);
     assert.equal(late.raw.tasks[0].loop.now.text, "Verified.", why);
     assert.deepEqual([shown(tables, 8.1, false).task.act.case, shown(tables, 8.1, null).task.act.case], ["merge", "unsure"], why);
     assert.notEqual(late.model.chiefs[0].session, "stopped", "the pages that show the chief do not change");
   }
+});
+
+test("F-T1677-29 to -32, -24: a chief silent for 8 hours is one problem in each row that waits for the chief, and Agents says the same", () => {
+  const rest = checked(), other = [task("T2", "building")], agent = run("R2", "T2"), refused = { landing: () => ({ ok: false, reason: "T1 refused." }) };
+  const shown = (tables, hours, options) => one("T1", { ledger: rest.ledger, ...tables, chiefs: { C1: live({ at: Date.parse(at(hours)) }) } }, options);
+  for (const [why, before, tables, options] of [
+    ["its own agent row still runs", "merges", { tasks: rest.tasks, runs: [run("R1", "T1")] }],
+    ["the merge check refused it", "refused", { tasks: [...rest.tasks, ...other], runs: [agent] }, refused],
+    ["its agent failed", "idle", { tasks: [task("T1", "building"), ...other], runs: [run("R1", "T1", "failed"), agent] }],
+    ["no agent works on it", "idle", { tasks: [task("T1", "building"), ...other], runs: [agent] }],
+  ]) {
+    assert.equal(shown(tables, 7.9, options).task.act.case, before, why);
+    const late = shown(tables, 8.1, options), [chief] = late.model.chiefs;
+    assert.deepEqual([late.task.act.case, late.tag, late.tone, late.text, late.page.problems.length, late.page.problems[0].count], ["stuck", "Stopped", "rd", "its chief is quiet", 1, 1], why);
+    assert.doesNotMatch(late.says, /chief repairs/, why);
+    assert.match(late.page.problems[0].more, /^The chief gave its last sign at 03:54, so nobody may see it\./, why);
+    assert.equal(chiefMark(chief), "quiet", why);
+  }
+  const merge = shown({ tasks: rest.tasks, runs: [run("R1", "T1")] }, 8.1).page.problems[0];
+  assert.match(merge.more, /Only the merge is left\.$/);
+  assert.equal(merge.rows[0].said, "only the merge is left");
+  assert.equal(shown({ tasks: [task("T1", "building")], runs: [run("R1", "T1")] }, 8.1).task.act.case, "works", "a working agent moves its task");
+  const { model } = board(book({ chiefs: { C1: live({ at: Date.parse(at(7)) }) }, tasks: other, runs: [agent] }));
+  assert.equal(model.next, Date.parse(at(-1)), "the board reads again when the 8 hours end");
 });
 
 test("row 9: with autopilot not known, the owner is asked, and the text says that the board cannot tell", () => {
@@ -145,7 +169,7 @@ test("a task offered to the other provider waits for its chat, and is no problem
 
 test("F-T1648-106: a task in a state that the board does not know is a problem, never up next or moving", () => {
   const shown = one("T1", { tasks: [task("T1", "dreaming")], runs: [run("R1", "T1")] });
-  assert.deepEqual([shown.task.act.case, shown.kind, shown.page.moving, shown.page.next, shown.page.problems.length], ["odd", "problem", 0, 0, 1]);
+  assert.deepEqual([shown.task.act.case, shown.kind, shown.page.moving, shown.page.problems.length], ["odd", "problem", 0, 1]);
   assert.equal(headlineOf(shown.model, clock).label, "Problem");
 });
 
@@ -203,4 +227,51 @@ test("the due time of an open question shows with the question, and never after 
   assert.deepEqual(read("yes").page.questions, []);
   const cards = cardCache(), dueOf = due => one("T1", { tasks: [task("T1", "building")], gates: [gate("G1", "T1")], dues: { G1: due } }, { cards }).page.questions[0].need.due;
   assert.deepEqual([dueOf("20:00 today"), dueOf("21:00 today")], ["20:00 today", "21:00 today"], "F-T1648-222: a changed due time changes the kept card");
+});
+
+test("T1677: since your last look counts the done tasks, the questions, merges too, and the chiefs that stopped after it, and nothing from before", () => {
+  const { task: ready, ledger } = verified("T1"), end = (of, hours) => ({ at: at(hours), task: of, decision: "state merged", why: "" }), other = { key: "shared/sample-notes-def456", name: "sample-notes-def456" };
+  const { page } = board([
+    book({ chiefs: { C1: live({ autopilot: false }) }, tasks: [ready, task("T2", "building"), task("T3", "merged"), task("T4", "merged")], ledger, gates: [gate("G1", "T2", { at: at(6) })], decisions: [end("T3", 0.5), end("T4", 7)] }),
+    { ...book({ chiefs: { C1: ended() }, tasks: [task("T1", "building")] }), ...other },
+  ]);
+  const since = hours => { const { done, questions, stopped } = sinceOf(page, Date.parse(at(hours))); return [done.map(task => task.id), questions.map(({ need }) => need.kind), stopped.map(({ say }) => say)]; };
+  assert.deepEqual([8, 5, 3, 0.75, 0.25].map(since).map(([done, asks, stops]) => [done, asks, stops.length]), [[["T3", "T4"], ["gate", "merge"], 1], [["T3"], ["merge"], 1], [["T3"], ["merge"], 0], [["T3"], [], 0], [[], [], 0]]);
+  assert.match(since(8)[2][0], /stopped at 08:00\.$/);
+});
+
+test("F-T1677-44: a chief that went silent counts as a stopped project from the time when it became silent, 8 hours after its last sign, as its problem card says", () => {
+  const stops = (hours, look) => sinceOf(one("T1", { tasks: [task("T1", "reviewing"), task("T2", "building")], runs: [run("R1", "T2")], chiefs: { C1: live({ at: Date.parse(at(hours)) }) } }).page, Date.parse(at(look))).stopped.map(({ say }) => say);
+  assert.deepEqual([stops(9, 1.5), stops(9, 0.5), stops(7.9, 12)], [["Sample T1 in Sample maps stands still."], [], []]);
+});
+
+test("F-T1677-3, F-T1677-28: after your answer the task no longer waits for you: it moves when an agent works, else it says that the answer is sent, also with a stopped chief", () => {
+  const after = (record, runs = []) => {
+    const { model } = board(book({ chiefs: { C1: record }, tasks: [task("T1", "building")], runs, gates: [gate("G1", "T1")] })), [need] = model.needs;
+    const facts = boardFacts({ ...model, needs: [], answered: [{ key: need.key, gateId: need.gate, logbook: need.logbook, task: need.task, project: need.project, owner: need.owner, answer: "yes", at: NOW }] }, { now: Date.parse(NOW), clock }), [card] = facts.cards;
+    return [card.kind, card.tag, card.tone, card.text, nowOf(facts).questions.length];
+  };
+  assert.deepEqual(after(live()), ["rests", null, "", "answer sent", 0]);
+  assert.deepEqual(after(ended()), ["rests", null, "", "answer sent", 0]);
+  assert.deepEqual(after(live(), [run("R1", "T1")]), ["moves", null, "", "no estimate yet", 0]);
+});
+
+test("F-T1677-8, F-T1677-26: a task that did not start is in Up next with each reason, and never in Your work now", () => {
+  for (const [why, rest] of Object.entries({ "you told it to wait": { tasks: [task("T1", "framed")], decisions: [told("T1")] }, "offered to the other provider": { tasks: [task("T1", "framed", { offer: "codex" })] }, "waits for another task": { tasks: [task("T1", "building", { waits: "T2" }), task("T2", "framed")] } })) {
+    const { step, kind, page } = one("T1", rest);
+    assert.deepEqual([step, kind, page.rows.length], ["Up next", "next", 0], why);
+  }
+});
+
+test("T1677: a task that the chief put on hold moves only while an agent works on it, and then each text says that the agent works", () => {
+  const held = runs => one("T1", { tasks: [task("T1", "held")], runs }), works = held([run("R1", "T1")]), rests = held([]);
+  assert.deepEqual([works.kind, works.more, works.tag, works.says, works.page.moving, works.page.still], ["moves", "an agent works", "An agent works", "goes on hold when the work ends, 1 agent at work", 1, 0]);
+  assert.deepEqual([works.raw.tasks[0].loop.now.text, works.raw.tasks[0].loop.steps[1].detail], ["The builder is at work on the build.", "The builder (run R1) is at work. It started 2 h ago."]);
+  assert.deepEqual([rests.kind, rests.more, rests.tag, rests.says, rests.page.moving, rests.page.still], ["still", "on hold by the chief", "On hold by the chief", "held by the chief", 0, 1]);
+  assert.equal(rests.raw.tasks[0].loop.now.text, "Held by the chief.");
+});
+
+test("F-T1677-21, F-T1677-27: a task on hold whose agent still works is no work that moves, in the headline and on Now", () => {
+  const { page, model } = one("T1", { tasks: [task("T1", "building")], runs: [run("R1", "T1")], decisions: [told("T1")] });
+  assert.deepEqual([page.moving, page.projects[0].moving, headlineOf(model, clock).label], [0, 0, "All is quiet"]);
 });

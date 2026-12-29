@@ -2,7 +2,7 @@ const q = encodeURIComponent;
 const hashOf = (path, params) => { const text = Object.entries(params).filter(([, value]) => value).map(([name, value]) => `${name}=${q(value)}`).join("&"); return `#${path}${text ? `?${text}` : ""}`; };
 export const nowLink = project => hashOf("now", { p: project });
 export const needsLink = ({ project, q, open } = {}) => hashOf("needs", { p: project, q, open });
-export const workLink = ({ view, project, open } = {}) => hashOf("work", { view, p: project, open });
+export const workLink = ({ view, project, q, open } = {}) => hashOf("work", { view, p: project, q, open });
 const MILESTONE = "m.", RELEASE = "r.", GUIDE = "g.", START = "s.", GUIDES = "guides", IN_TASK = /^(.+?\/T[1-9]\d*)(?:\/(.+))?$/;
 export const DESIGN = "design", AGENTS = "agents";
 export const taskLink = (key, thing) => workLink({ open: thing ? `${key}/${thing}` : key });

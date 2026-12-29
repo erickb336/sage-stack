@@ -34,7 +34,7 @@ test("T1644: each state is in its column with its mark, and a column starts with
 
 test("T1644: each open state, with an agent, with no agent and with a question: the column holds, the question comes first, and only a repair and a question have a tag", t => {
   const STEP = { framed: "Plan", designing: "Plan", replan: "Plan", briefed: "Build", building: "Build", repairing: "Build", held: "Build", reviewing: "Review", verifying: "Review" };
-  const TAGS = { repairing: ["Fixing a problem", "A problem to fix"], held: ["On hold by the chief", "On hold by the chief"] };
+  const TAGS = { repairing: ["Fixing a problem", "A problem to fix"], held: ["An agent works", "On hold by the chief"] };
   const asks = { question: "Two lists, or one?", options: "Two|One", recommendation: "Two" };
   for (const [state, step] of Object.entries(STEP)) {
     const task = { name: "Alpha", state }, [busy = null, idle = null] = TAGS[state] ?? [];
@@ -49,7 +49,7 @@ test("T1644: each open state, with an agent, with no agent and with a question: 
 
 test("T1644: with autopilot off, the merge waits for you, and the question says that the merge check did not run", t => {
   const merge = cardOf(t, { name: "Alpha", state: "verified" });
-  assert.deepEqual([merge.tag, questionText(merge.question.need, merge.question.task)], ["Needs you", "Merge Alpha into main? The board has not checked it."]);
+  assert.deepEqual([merge.tag, questionText(merge.question.need, merge.question.task)], ["Needs you", "Merge PR 20, Alpha, into main? The board has not checked it."]);
   assert.match(merge.question.need.question, /^Autopilot is off, so the merge waits for you\. The merge check is not checked/);
 });
 
@@ -79,7 +79,7 @@ test("F-T1644-18: the old copy of a moved task is never done: it counts in no nu
   const facts = factsOf(raw), page = nowOf(facts), copies = facts.cards.filter(card => card.task.moved);
   assert.deepEqual(copies.map(card => [card.task.name, card.end, card.text, card.task.moved]), [["Price labels", "T4"], ["Checkout fix", "T1"], ["Gift notes", "T3"]].map(([name, live]) => [name, "moved", "moved to the shared logbook", `shared/${book}/${live}`]));
   assert.deepEqual(facts.cards.slice(-3), copies, "the live tasks come first");
-  assert.deepEqual([page.rows.map(row => row.task.key), page.next, page.done.map(task => task.key)], [[`shared/${book}/T1`, `shared/${book}/T2`], 1, [`shared/${book}/T4`]]);
+  assert.deepEqual([page.rows.map(row => row.task.key), page.done.map(task => task.key)], [[`shared/${book}/T1`, `shared/${book}/T2`], [`shared/${book}/T4`, `claude/${book}/T3`]]);
   assert.deepEqual(["shared", "claude"].map(from => { const { done, total, stopped, moved } = facts.progress(`${from}/${book}/M1`); return [done, total, stopped, moved]; }), [[1, 3, 0, 0], [1, 1, 0, 3]]);
   assert.doesNotMatch(renderTaskText(raw.tasks.find(task => task.key === `claude/${book}/T2`)), /did not take it/);
 });

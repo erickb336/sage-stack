@@ -13,26 +13,11 @@ const got = page => page.locator(".got li"), costs = page => page.locator(".cost
 const results = async (t, state, view = {}, more) => { const f = await board(t, state, more), page = await open(t, f, { hash: "#results", ...view }); await page.locator(".resultspage").waitFor(); return { f, page }; };
 const names = async page => (await lines(got(page))).map(line => line.split(" | ")[0]);
 
-test("T1645 Results: what you got, newest first, in the words of each change, with a line where you last looked", async t => {
+test("T1645 Results: what you got, newest first, in the words of each change, and each result after your last look is new", async t => {
   const { page } = await results(t, "question", { seen: 1 });
-  assert.deepEqual(await lines(got(page)), ["Order emails | 11:36 | Sample shop · Buyers get one email for each order. Before, some got two.", "Price labels | 11:12 | Sample shop · Each price shows its currency.", "you looked here at 11:00", "Faster search | 10:48 | Sample notes · A search answers in 0.4 seconds. Before, it took 3."]);
+  assert.deepEqual(await lines(got(page)), ["Order emails | , new | 11:36 | Sample shop · Buyers get one email for each order. Before, some got two.", "Price labels | , new | 11:12 | Sample shop · Each price shows its currency.", "Faster search | 10:48 | Sample notes · A search answers in 0.4 seconds. Before, it took 3."]);
   assert.equal(await got(page).first().locator("a").getAttribute("href"), `#work?open=${encodeURIComponent(`shared/${SHOP}/T6`)}`);
   assert.equal(await page.getByRole("link", { name: "Older tasks are in Work, List" }).getAttribute("href"), "#work?view=list");
-});
-
-test("T1645: the line keeps its place while you read Results, also after a reload and on Now, and moves when you leave Results", async t => {
-  const { f, page } = await results(t, "question", { seen: 1 });
-  await page.reload();
-  await got(page).first().waitFor();
-  assert.equal((await names(page))[2], "you looked here at 11:00");
-  editTable(join(f.logbooks, NOTES), "tasks", rows => { rows.find(row => row.id === "T2").state = "merged"; return rows; });
-  editTable(join(f.logbooks, NOTES), "decisions", rows => [...rows, { ...rows[0], at: f.now.toISOString(), task: "T2", decision: "state merged" }]);
-  await got(page).filter({ hasText: "Search filters" }).waitFor();
-  assert.equal((await names(page))[3], "you looked here at 11:00");
-  await page.clock.setFixedTime(new Date(f.now.getTime() - 60_000));
-  await page.locator(".nav [data-bar=now]").click();
-  await page.locator("[data-part=got] li").first().waitFor();
-  assert.deepEqual((await lines(page.locator("[data-part=got] li"))).map(line => line.split(" | ")[0]), ["Search filters", "you looked here at 11:59", "Order emails", "Price labels"]);
 });
 
 test("T1645: the weeks show the tasks, the agent time and the tokens; a press on a week shows its numbers; the tokens of Codex are a count of their own", async t => {
@@ -90,10 +75,10 @@ test("T1645: with too little data the page says so, with no empty chart; what th
 test("F-T1645-1, F-T1645-3: Results and Agents show no second count of what needs you: the bar alone counts, by the rule of Now, without an archived project", async t => {
   const f = await board(t, NOW_STATES.question.map(item => item.id === MAPS ? { ...item, archived: true } : item));
   editTable(join(f.logbooks, NOTES), "runs", rows => rows.map(run => run.status === "running" ? { ...run, started: new Date(f.now - 30 * 3_600_000).toISOString() } : run));
-  const page = await open(t, f), bar = page.locator(".nav [data-bar=needs]"), hero = page.locator("[data-part=needs] .pill");
+  const page = await open(t, f), bar = page.locator(".nav [data-bar=needs]"), hero = page.locator("[data-part=needs] .count");
   await hero.waitFor();
   const on = await bar.innerText();
-  assert.match(await hero.textContent(), /^1 of 2/);
+  assert.equal(await hero.textContent(), "2 questions");
   for (const name of ["results", "agents"]) {
     await page.locator(`.nav [data-bar=${name}]`).click();
     await page.locator(`.${name}page`).waitFor();

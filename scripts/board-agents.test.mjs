@@ -90,7 +90,7 @@ test("T1224: the usual top length is the 90th percentile of done runs, for each 
   const other = { ...book("other-abcdef", [...tens("implementer", 50, 30), run("R4", "implementer", 200)]), key: "claude/other-abcdef" };
   const model = agents(claude([sample, other], [implementerSlot("slot-1", "R1", 20), implementerSlot("slot-2", "R2", 20), slot("slot-3", ["project-sample", "role-sage_qa", "run-R3"], 20), implementerSlot("slot-4", "R4", 20, "other")]));
   const byRun = Object.fromEntries(rows(model).map(agent => [agent.runId, agent]));
-  assert.deepEqual([flagOf(byRun.R1), byRun.R1.why], [LOOK, "no note for 20 min, and past 1 h 30 min, the usual top length of an implementer run here"], "9 of the 10 implementer runs took 90 min or less");
+  assert.deepEqual([flagOf(byRun.R1), byRun.R1.why], [LOOK, "no note for 20 min, and past 1 h 30, the usual top length of an implementer run here"], "9 of the 10 implementer runs took 90 min or less");
   assert.equal(flagOf(byRun.R2), "none", "89 min is not past 90 min");
   assert.equal(flagOf(byRun.R3), "none", "the qa step has its own usual length, 900 min");
   assert.equal(flagOf(byRun.R4), "none", "the other project has its own usual length for implementers, 270 min");

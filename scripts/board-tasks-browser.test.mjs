@@ -185,13 +185,14 @@ test("T1083, T1644: a part with no data says why, never a blank", async t => {
   }
 });
 
-test("T1061 (F-T1061-26), T1644: a problem of a milestone on Now links to its milestone, which opens beside Now, also when no task is in it", async t => {
+test("T1061 (F-T1061-26), T1644: a problem of a milestone shows on Now, and its link leads to the milestone, also when no task is in it", async t => {
   const { page, base, logbook } = await open(t, { stuck: true });
-  await page.locator("[data-part=needs]", { hasText: "Also: Milestone 3: Sign-in rework is stuck." }).waitFor();
+  const problem = page.locator("[data-part=problems]", { hasText: "Milestone 3: Sign-in rework is stuck." });
+  await problem.waitFor();
   editTable(logbook, "gates", rows => rows.map(row => ({ ...row, answer: row.answer || "yes" })));
-  await page.locator("[data-part=needs]", { hasText: "Milestone 3: Sign-in rework is stuck" }).getByRole("link", { name: "Open the milestone" }).click();
+  await problem.getByRole("link", { name: "See what to do" }).click();
+  await page.getByRole("link", { name: "The milestone: Sign-in rework" }).click();
   await shows(page, "Sign-in rework");
-  assert.equal(await page.locator("main h1").textContent(), "Now");
   await page.goto(`${base}/app/#milestone?key=${encodeURIComponent(KEY("M10"))}`);
   await shows(page, "Empty stuck");
 });

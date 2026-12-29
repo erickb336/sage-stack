@@ -1,13 +1,13 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { listLink, milestoneLink, taskLink, workLink } from "./address.js";
 import { Icon } from "./icons.jsx";
-import { Lines } from "./now.jsx";
+import { COUNTS, Lines } from "./now.jsx";
 import { chiefName, controlsShown } from "./task.jsx";
 import { askedText, atLeast, plural } from "./time.js";
 import { Timeline, useAxis } from "./timeline.jsx";
 import { Asked } from "./use-model.js";
 import { byTime, neverHidden, unseen } from "../../sage-core/board-page.mjs";
-import { CANNOT_TELL, FINISH_FROM, FREE, PRIORITIES, UP_NEXT, cap, doesMore, doesNow, prName, questionText } from "../../sage-core/state-words.mjs";
+import { CANNOT_TELL, FREE, PRIORITIES, UP_NEXT, cap, doesMore, doesNow, prName, questionText } from "../../sage-core/state-words.mjs";
 
 const FOLD = 6, LONG = 12, LONG_FOLD = 5, LINES = 8, MORE_ROWS = 100, GROUPS = 12, TIME_ROWS = 20, SOME = 40, MOVED_MS = 2000, FILTER_MAX = 80;
 const COLUMNS = [["Up next", "next", "Next"], ["Plan", "plan", "Plan"], ["Build", "build", "Build"], ["Review", "review", "Review"], ["Done", "end", "Done"]];
@@ -212,11 +212,10 @@ function List({ cards, by, context }) {
 
 const More = ({ hidden, more = 0, set }) => (hidden > 0 || more > 0) && <button type="button" className="kmore" onClick={() => set(hidden ? more + SOME : 0)}>{hidden ? `Show ${Math.min(SOME, hidden)} more` : "Show fewer"}</button>;
 
-function Time({ cards, axis, of, open }) {
+function Time({ cards, axis, of, names, open }) {
   const [rows, setRows] = useKept("time", {}), more = rows[of] ?? 0, shown = cards.slice(0, TIME_ROWS + more);
   return <section className="nc" aria-label="Work over time">
-    <Timeline cards={shown} axis={axis} open={open} />
-    {shown.some(card => card.finish?.high) && <p className="muted from">{FINISH_FROM}</p>}
+    <Timeline cards={shown} axis={axis} names={names} open={open} />
     <More hidden={cards.length - shown.length} more={more} set={more => setRows({ ...rows, [of]: more })} />
   </section>;
 }
@@ -277,7 +276,7 @@ function Order({ cards, facts, context, unread, on }) {
   </div>;
 }
 
-const ALL = () => true, started = card => !card.task.ended && (card.kind !== "next" || card.bars.length > 0) || !!card.question;
+const ALL = () => true, started = card => !card.task.ended && (card.kind !== "next" || card.bars.some(([mark]) => mark !== "Wait")) || !!card.question;
 const VIEWS = {
   board: ["Board", card => !card.task.ended || card.today || card.question],
   list: ["List", ALL],
@@ -287,8 +286,8 @@ const VIEWS = {
 };
 const RANGES = { time: "7 hours", week: "7 days" };
 export function Work({ facts, page, project }) {
-  const [kept, setFilter] = useKept("filter", ""), filter = kept.slice(0, FILTER_MAX), on = plain(filter) !== " ", [by, setBy] = useKept("group", "step"), { view = "board", open } = page, axis = useAxis(view === "week"), moved = useMoved(facts.cards);
-  const names = useMemo(() => new Map(facts.model.projects.map(item => [item.key, item.name])), [facts.model.projects]), scope = useMemo(() => project ? [project] : [...facts.live.values()], [project, facts.live]), own = useMemo(() => facts.cards.filter(card => project ? card.task.project === project.key : facts.live.has(card.task.project)), [facts, project]);
+  const only = COUNTS[page.q], [kept, setFilter] = useKept("filter", ""), filter = only ? "" : kept.slice(0, FILTER_MAX), on = plain(filter) !== " ", [by, setBy] = useKept("group", "step"), { view = "board", open } = page, axis = useAxis(view === "week"), moved = useMoved(facts.cards);
+  const names = useMemo(() => new Map(facts.model.projects.map(item => [item.key, item.name])), [facts.model.projects]), scope = useMemo(() => project ? [project] : [...facts.live.values()], [project, facts.live]), own = useMemo(() => facts.cards.filter(card => (project ? card.task.project === project.key : facts.live.has(card.task.project)) && (!only || only[0].includes(card.kind))), [facts, project, only]);
   const context = { open, rows: facts.tasks, names: project ? NO_NAMES : names, progress: facts.progress };
   const found = useFiltered(own, { ...context, names }, filter), cards = useMemo(() => found.filter(card => VIEWS[view][1](card, axis)), [found, view, axis]), inList = on ? found.length - cards.length : 0;
   const link = to => workLink({ view: to !== "board" && to, project: project?.key, open }), place = VIEWS[view][0] ? view : "time";
@@ -298,14 +297,14 @@ export function Work({ facts, page, project }) {
       <div className="pills" role="group" aria-label="View">{Object.entries(VIEWS).map(([to, [name]]) => name && <a key={to} className="pillopt" href={link(to)} aria-current={place === to ? "true" : undefined}>{name}</a>)}</div>
       {place === "time" && <div className="pills" role="group" aria-label="Time shown">{Object.entries(RANGES).map(([to, name]) => <a key={to} className="pillopt" href={link(to)} aria-current={view === to ? "true" : undefined}>{name}</a>)}</div>}
       {view === "list" && <div className="pills" role="group" aria-label="Group by">{Object.entries(GROUPINGS).map(([key, [name]]) => <button key={key} type="button" className="pillopt" aria-pressed={by === key} onClick={() => setBy(key)}>{name}</button>)}</div>}
-      <label className="find"><Icon name="find" /><span className="sr">Filter</span><input type="search" value={filter} maxLength={FILTER_MAX} onChange={event => setFilter(event.target.value)} placeholder="Filter: a name, 32, P0, bug, Codex" autoComplete="off" /></label>
+      {only ? <p className="find"><Icon name="find" />{plural(own.length, ...only.slice(1))}<a className="lnk" href={link("list")}>Clear the filter</a></p> : <label className="find"><Icon name="find" /><span className="sr">Filter</span><input type="search" value={filter} maxLength={FILTER_MAX} onChange={event => setFilter(event.target.value)} placeholder="Filter: a name, 32, P0, bug, Codex" autoComplete="off" /></label>}
       <span className="lab" role="status">{atLeast(found.filter(card => !card.task.ended).length, unseen(scope))} open</span>
     </div>
     <p className="sr" role="status">{moved?.text}</p>
     {on && !cards.length ? <section className="nc none-found" data-home=".find input"><h2>{inList ? "No match in this view." : `No task${project ? ` of ${controlsShown(project.name)}` : ""} matches.`}</h2>{more}<button type="button" className="lnk" onClick={() => setFilter("")}>Clear the filter</button></section>
       : <>{more}{view === "list" ? <List cards={cards} by={by} context={context} /> : view === "order" ? <Order cards={cards} facts={facts} context={context} unread={unseen(scope)} on={on} />
         : view === "board" ? <Board cards={cards} moved={moved} context={context} scope={scope} project={project?.key} />
-        : cards.length ? <Time cards={[...cards].sort(byTime)} axis={axis} of={`${view} ${project?.key} ${filter}`} open={open} /> : <section className="nc none-found"><h2>{unseen(scope) ? CANNOT_TELL : "No task is started."}</h2></section>}</>}
+        : cards.length ? <Time cards={[...cards].sort(byTime)} axis={axis} of={`${view} ${project?.key} ${filter}`} names={facts.live.size > 1 ? context.names : NO_NAMES} open={open} /> : <section className="nc none-found"><h2>{unseen(scope) ? CANNOT_TELL : "No task is started."}</h2></section>}</>}
   </>;
 }
 

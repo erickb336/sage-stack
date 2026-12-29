@@ -261,7 +261,7 @@ test("F-T1645-35: after an answer under a design in the panel of a task, the des
   const page = await openPaired(t, f, SHOP, `#work?open=${q(`${key("T5")}/design`)}`);
   await panel(page).getByRole("button", { name: /^Choose: Approve$/ }).click();
   const sent = panel(page).locator(".sent");
-  await sent.filter({ hasText: "Sent: Approve for Shared lists" }).waitFor();
+  await sent.filter({ hasText: "Sent. Shared lists: you chose “Approve”." }).waitFor();
   await sent.getByRole("button", { name: "Undo" }).click();
   await panel(page).getByRole("button", { name: /^Choose: Approve$/ }).waitFor();
 });

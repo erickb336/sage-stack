@@ -11,13 +11,15 @@ import { useKeys } from "./keys.jsx";
 import { Panel } from "./menu.jsx";
 import { Needs } from "./needs.jsx";
 import { Loading, Now, Start } from "./now.jsx";
+import { useNotify } from "./notify.js";
 import { openPanel } from "./panel.js";
 import { ProjectFilter, projectNamed } from "./projects.jsx";
 import { Results } from "./results.jsx";
+import { useLook } from "./seen.js";
 import { Side } from "./side.jsx";
 import { controlsShown } from "./task.jsx";
 import { clock } from "./time.js";
-import { Filter, LinkLost, mediaHook, useHour, useModel } from "./use-model.js";
+import { Filter, LinkLost, mediaHook, useModel, useStep } from "./use-model.js";
 import { usePage } from "./use-page.js";
 import { Work, WorkLoading } from "./work.jsx";
 import { boardFacts, missingOf, nowOf } from "../../sage-core/board-page.mjs";
@@ -80,13 +82,15 @@ function Bar({ page, scope, asked, problems }) {
 const useWide = mediaHook("(min-width: 1240px)");
 
 export function App() {
-  const read = useModel("/app/events"), { link, notice } = read, hour = useHour(), all = useAnswers(read.model), [page, side] = usePage(!!all), wide = useWide();
+  const read = useModel("/app/events"), { link, notice } = read, step = useStep(), all = useAnswers(read.model), [page, side] = usePage(!!all), wide = useWide();
   const [theme, flip] = useTheme(), stopped = useStopped(), held = useHeld(!all && !notice && link === "connecting");
   const { path, project: asked, open } = page, project = all && projectNamed(all.projects, asked), scope = all ? project?.key : asked;
-  const now = useMemo(() => new Date().toISOString(), [all, hour]), facts = useMemo(() => all && boardFacts(all, { now: Date.parse(now), clock: at => clock(at, now) }), [all, now]);
+  const now = useMemo(() => new Date().toISOString(), [all, step]), facts = useMemo(() => all && boardFacts(all, { now: Date.parse(now), clock: at => clock(at, now) }), [all, now]);
   const everywhere = useMemo(() => facts && nowOf(facts), [facts]), here = useMemo(() => project ? nowOf(facts, project.key) : everywhere, [everywhere, project?.key]);
   const questions = everywhere?.questions.length ?? 0, problems = everywhere?.problems.length ?? 0;
   useReadAhead(everywhere?.questions);
+  useLook();
+  useNotify(everywhere?.questions);
   useKeys(open && all ? { ...side, key: open } : null);
   useEffect(() => { document.title = `${questions ? `(${questions}) ` : ""}${page.name} · sage board`; }, [questions, page.name]);
   if (stopped) return <Stopped at={stopped} />;
