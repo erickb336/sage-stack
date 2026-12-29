@@ -540,6 +540,18 @@ test("F-T1644-52, T1648: a stopped chief is one problem on Now, in Needs you and
   assert.equal(await cardsIn(page, "Up next").then(all => all.join()), "Gift notes");
 });
 
+test("F-T1648-217, F-T1648-229: a question of a stopped chief shows one chat to open: a merge says to merge it there, and an answer will be saved", async t => {
+  const bind = logbooks => bindCheckout(logbooks, join(logbooks, "..", "sample-shop"), SHOP, new Date().toISOString()), hero = page => page.locator(".hero");
+  const asks = { question: "Send a daily email?", options: "yes|no" }, first = await open(t, await board(t, [{ id: SHOP, name: "Sample shop", chief: "stopped", tasks: [{ name: "Daily email", state: "awaiting-you", asks, asked: 6 }] }], { edit: bind }), { hash: "#now" });
+  assert.equal(await hero(first).locator(".warnline").textContent(), "The chief of Sample shop stopped at 09:00. Your answer will be saved, but nothing starts until you open a chat in the folder sample-shop.");
+  assert.doesNotMatch(await hero(first).locator(".pill").textContent(), /1 of 1/, "F-T1648-8: one question has no count");
+  await first.evaluate(({ task, project }) => window.boardSend({ set: { needs: [{ key: `${task}/merge/0`, kind: "merge", question: "Autopilot is off.", more: [], gate: null, task: { key: task, id: "T1", name: "Daily email" }, project, askedAt: null }] } }), { task: key("T1"), project: SHOP });
+  await hero(first).locator(".q", { hasText: "Merge Daily email into main?" }).waitFor();
+  assert.equal(await hero(first).locator(".warnline").textContent(), "The chief of Sample shop stopped at 09:00.");
+  assert.equal(await hero(first).locator(".btns b").textContent(), "Open a chat in the folder sample-shop, and say there to merge it.");
+  assert.equal(await hero(first).locator(".pill").count(), 0, "F-T1648-8: one question with no time has no pill");
+});
+
 test("F-T1644-55: the hint of the filter is whole on the board and in the list, at each width, with and without an open task", async t => {
   const page = await open(t, await board(t, "each"), { hash: WORK }), cut = [];
   for (const width of [390, 641, 900, 1240, 1440]) for (const hash of [WORK, LIST, `${WORK}?${opened("T9")}`, `${LIST}&${opened("T9")}`]) {

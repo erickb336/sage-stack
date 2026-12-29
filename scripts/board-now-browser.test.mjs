@@ -237,8 +237,16 @@ test("T1631 filter with 10 projects and 112 open tasks: three names and the rest
   assert.deepEqual([await rowsOf(page).count(), await page.locator("[data-part=projects] li").count(), await page.locator("[data-part=got] li").count()], [8, 4, 3]);
   const named = place => page.locator(`${place} [data-project]:not([data-project=all])`).evaluateAll(all => all.slice(0, 3).map(link => link.dataset.project));
   assert.deepEqual(await named(".scope"), await named("[data-part=projects]"), "F-T1648-14: one order of the projects");
+  const marksOf = links => links.map(link => [link.dataset.project, link.querySelector("i")?.className ?? null, link.querySelector(".sr")?.textContent ?? null]);
+  const bad = await page.evaluate(() => {
+    const { projects, needs } = window.boardModel, project = projects.find(item => !needs.some(need => need.project === item.key)).key;
+    window.boardSend({ set: { needs: [...needs.slice(1), { key: `${project}/M9/missing`, kind: "missing", question: "T1 names M9.", more: [], gate: null, task: null, project, askedAt: null }] } });
+    return project;
+  });
   await page.getByRole("button", { name: "+7 more" }).click();
   const list = page.getByRole("dialog", { name: "Projects" });
+  const filter = await page.locator(".scope [data-project]:not([data-project=all])").evaluateAll(marksOf), all = await list.locator("[data-project]").evaluateAll(marksOf);
+  assert.deepEqual([all.slice(0, 3), all.find(([project]) => project === bad)], [filter, [bad, "rdsq", ", has a problem"]], "F-T1648-215, F-T1648-227: the list has the order and the marks of the filter");
   assert.equal(await list.locator("[data-project]").count(), 10);
   await list.getByRole("searchbox", { name: "Find a project" }).fill("kit");
   await list.getByRole("link", { name: /Sample kitchen/ }).click();

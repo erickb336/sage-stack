@@ -29,7 +29,7 @@ function Answers({ all, facts, mine, archived }) {
       {item.need.askedAt && <p className="muted"><Asked at={item.need.askedAt} /></p>}
       <Due need={item.need} />
       <ChiefStopped need={item.need} all={all} />
-      <Ask need={item.need} archived={archived} />
+      <Ask need={item.need} all={all} archived={archived} />
     </div>)}
     {all.answered.filter(mine).map(item => <SentLine key={item.key} item={item} all={all} />)}
     <Unsent all={all} answers={unsentOf(all, questions.map(({ key }) => key)).filter(({ need }) => mine(need))} />

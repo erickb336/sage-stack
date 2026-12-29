@@ -144,7 +144,7 @@ function AtWork({ all, facts, project, now }) {
   const { cards, waits } = useMemo(() => atWork(all, facts, task => inScope(task) && ofChief(task, chief)), [all.agents, facts, project, chief?.key]), hidden = cards.length - most;
   const [book] = all.agents, full = book && book.mac >= book.limit && waits.length;
   return <>
-    {full > 0 && <p className="banner" role="status"><span><b>{plural(full, "task waits", "tasks wait")} for a free agent.</b> {book.mac} of {book.limit} places for agents are in use on this Mac now. {full === 1 ? "It" : "Each one"} starts by itself when a place is free.</span></p>}
+    {full > 0 && <p className="banner" role="status"><span><b>{plural(full, "task waits", "tasks wait")} for a free agent,</b> because {plural(book.limit, "agent")} is the most that you allow at once, in all projects together. {full === 1 ? "It" : "Each one"} starts by itself.</span></p>}
     <div className="agentspage">
       <Chiefs chiefs={chiefs} chosen={chief?.key} choose={choose} more={setOpened} now={now} blind={unseen(scope)} />
       <div>

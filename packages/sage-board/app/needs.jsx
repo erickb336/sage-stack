@@ -61,7 +61,7 @@ function Question({ item, gate, problem, all, task, archived, full, told }) {
     <Due need={need} instead={gate?.default} />
     <ChiefStopped need={need} all={all} />
     {isDesign(need) && design && <div className="btns"><a className="b" href={link({ q: need.key, open: DESIGN })}>Open the design</a></div>}
-    <Ask need={need} task={task} archived={!!archived} full={full} />
+    <Ask need={need} task={task} all={all} archived={!!archived} full={full} />
     {told}
     {archived && <div className="btns"><RestoreButton project={archived} /></div>}
     {problem && <p className="muted then" role="status">The board cannot read the rest of this question now.</p>}
@@ -129,7 +129,7 @@ export function Needs({ page, facts, all, project, q, open: asked, elsewhere, th
     </section>}
     {(about || gate?.material.items.length > 0) && !reading && <Material gate={gate} q={key} about={about} isTask={!!task} subject={task ? controlsShown(task.name) : item && subjectOf(all, need ?? item.need ?? {})}>{gate?.material.items.length ? "To read first" : "Look closer"}</Material>}
     {open && (!q || key === q) && <Side open={open} facts={facts} all={all} side={side} now={now} theme={theme} question={waitsForIt ? <>
-      {gate && need && <div className="askbox" data-nav><p className="askq">{inWords(gate.message?.title ?? questionText(need, item.task))}</p><Ask need={need} archived={!!archived} full={full} /></div>}
+      {gate && need && <div className="askbox" data-nav><p className="askq">{inWords(gate.message?.title ?? questionText(need, item.task))}</p><Ask need={need} all={all} archived={!!archived} full={full} /></div>}
       {told}
     </> : null} />}
   </div>;

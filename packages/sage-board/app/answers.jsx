@@ -99,8 +99,8 @@ function Choices({ need, archived, full, children }) {
   </>;
 }
 
-export function Ask({ need, task, archived = false, full }) {
-  const writes = useAccess(), next = nextStep(need), link = useNeedsLink();
+export function Ask({ need, task, all, archived = false, full }) {
+  const writes = useAccess(), next = nextStep(need, stoppedFor(all, need)), link = useNeedsLink();
   const design = need.gate && isDesign(need) && !full;
   const more = design ? <a className="b first" href={link({ q: need.key, open: DESIGN })}>Open the design to answer</a>
     : need.gate && !full && <a className="lnk" href={link({ q: need.key })}>{writes === "paired" && !next ? "See the costs first" : "Read the full question"}</a>;
@@ -122,7 +122,7 @@ export function Due({ need, instead }) {
 }
 export function ChiefStopped({ need, all }) {
   const stop = stoppedFor(all, need);
-  return stop && <p className="warnline"><b>{controlsShown(stoppedHead(stop, at => clock(at, all.at)))}</b> {need.gate ? "Your answer is saved, but nothing starts" : "Nothing starts"} until {controlsShown(openChat(stop.folder))}.</p>;
+  return stop && <p className="warnline"><b>{controlsShown(stoppedHead(stop, at => clock(at, all.at)))}</b>{!nextStep(need) && ` Your answer will be saved, but nothing starts until ${controlsShown(openChat(stop.folder))}.`}</p>;
 }
 
 export function SentLine({ item, all }) {

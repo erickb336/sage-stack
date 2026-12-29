@@ -89,7 +89,7 @@ function repairBoard(kind, session, shared = true, { gates = [], ...task } = {})
 }
 
 test("F-T1374-81: a held task or a task in replan, with a real repair on its head, is never a repair in the headline: the owner or its chief decides first", () => {
-  const hold = answer => ({ id: "G1", task: "T1", question: "T1 is held after 3 rounds. What now?", options: "merge as it is|one more round|keep held", recommendation: "keep held", default: "", answer, at: at(0.5) });
+  const hold = answer => ({ id: "G1", task: "T1", question: "T1 is held after 3 rounds. What now?", options: "merge as it is|one more round|keep held", recommendation: "keep held", default: "", answer, at: at(0.5), kind: "hold" });
   const kept = { state: "held", round: "3", hold: "round", gates: [hold("keep held")] }, asked = { ...kept, gates: [hold("")] }, replan = { state: "replan", round: "3", keys: "F1" };
   for (const kind of ["qa-fail", "checks-fail"]) for (const session of ["stopped", "live"]) for (const shared of [true, false]) {
     const why = `${kind}, chief ${session}, ${shared ? "shared" : "one provider"}`;

@@ -32,7 +32,7 @@ function Work({ page, shown, project }) {
 }
 
 const Big = ({ finish }) => { const [[low, unit], [high, last]] = rangeOf(finish); return <>{low}{unit !== last && <small> {unit} </small>}–{high} <small>{last}</small></>; };
-const NO_RANGE = [["problem", "has a problem", "have a problem"], ["asks", "waits for you", "wait for you"], ["sent", "has your answer", "have your answer"], ["none", "has too few finished tasks to compare with", "have too few finished tasks to compare with"], ["longer", "takes longer than usual", "take longer than usual"], ["held", "is on hold", "are on hold"], ["merges", "merges by itself", "merge by themselves"], ["checks", "waits for the merge check", "wait for the merge check"], ["review", "waits for review", "wait for review"], ["refused", "has a problem to fix", "have a problem to fix"], ["offered", "waits for another chat", "wait for another chat"], ["still", "waits for an agent", "wait for an agent"]];
+const NO_RANGE = [["problem", "has a problem", "have a problem"], ["asks", "waits for you", "wait for you"], ["sent", "has your answer", "have your answer"], ["none", "has no estimate yet", "have no estimate yet"], ["longer", "takes longer than usual", "take longer than usual"], ["held", "is on hold", "are on hold"], ["merges", "merges by itself", "merge by themselves"], ["checks", "waits for its last checks", "wait for their last checks"], ["review", "waits for review", "wait for review"], ["refused", "has a problem to fix", "have a problem to fix"], ["offered", "waits for another chat", "wait for another chat"], ["still", "waits for an agent", "wait for an agent"]];
 const whyNoRange = ({ task, kind, question, finish }) => kind === "asks" && !question ? "sent" : kind === "moves" ? finish ? "longer" : "none" : kind === "rests" ? task.act.case : kind === "still" && task.state === "held" ? "held" : kind;
 function noRangeWords(rows) {
   const parts = [];
@@ -45,9 +45,8 @@ function Next({ page: { rows, soon: [first, ...others], moving }, shown, project
     <section className="nc next" aria-labelledby="next-h" data-part="next">
       <h2 id="next-h">Next to finish</h2>
       {first ? <>
-        <a href={taskLink(first.task.key)} data-task={first.task.key} data-nav><span className="big" aria-hidden="true"><Big finish={first.finish} /></span><span className="sr">{finishWords(first.finish)}: </span><span className="muted">{controlsShown(first.task.name)}, {first.more ?? `now in ${first.step.toLowerCase()}`}</span></a>
+        <a href={taskLink(first.task.key)} data-task={first.task.key} data-nav><span className="big" title={FINISH_FROM} aria-hidden="true"><Big finish={first.finish} /></span><span className="sr">{finishWords(first.finish)}: </span><span className="muted">{controlsShown(first.task.name)}, {first.more ?? `now in ${first.step.toLowerCase()}`}</span></a>
         {others.slice(0, SOON).map(({ task, finish, more }) => <a key={task.key} className="hp" href={taskLink(task.key)} data-task={task.key} data-nav><span>{controlsShown(task.name)}</span><span className="muted">{rangeWords(finish)}</span>{more && <span className="muted">{more}</span>}</a>)}
-        <p className="muted from">{FINISH_FROM}</p>
       </> : blind ? <p className="muted">{CANNOT_TELL}</p>
         : !rows.length ? <><p className="stand">No likely finish yet.</p><p className="muted">It shows when an agent starts.</p></>
         : <><p className="stand">{moving ? "No likely finish yet." : "No agent works now."}</p><p className="muted">{!moving && "So no task has a likely finish. "}{noRangeWords(rows)}.{!moving && last && <> The last activity was <Timed>{now => ago(last, now)}</Timed>.</>}</p><a className="lnk" href={listLink("work", project, "list")}>See these tasks</a></>}
@@ -60,22 +59,24 @@ export function Waits({ all, item: { need, name }, task, pick }) {
   return <p className="muted">{need.kind === "merge" ? inWords([need.question, ...need.more].join(" ")) : `${subjectOf(all, need) || controlsShown(name)} waits for this.`}{pr && <> Its pull request is {pr}.</>}{pick && " The first answer is the chief's pick."}</p>;
 }
 
+const Pill = ({ count, at }) => (count > 1 || at) && <span className="pill">{count > 1 && `1 of ${count}`}{count > 1 && at && " · "}{at && <Asked at={at} />}</span>;
+
 function Question({ item, all, count, rows }) {
   const { need } = item, task = need.task && rows.get(need.task.key), paired = useAccess() === "paired", text = questionText(need, item.task);
   return <div data-nav tabIndex={-1}>
-    <div className="nh"><h2 className="am">Needs you</h2><span className="pill">1 of {count}{need.askedAt && <> · <Asked at={need.askedAt} /></>}</span></div>
+    <div className="nh"><h2 className="am">Needs you</h2><Pill count={count} at={need.askedAt} /></div>
     <p className="q">{controlsShown(text)}</p>
     <Waits all={all} item={item} task={task} pick={paired && need.gate && !isDesign(need) && hasPick(need)} />
     <Due need={need} />
     <ChiefStopped need={need} all={all} />
-    <Ask need={need} task={task} />
+    <Ask need={need} task={task} all={all} />
   </div>;
 }
 
 function Problem({ problem, count, rows }) {
   const { say, more, copy, next, about, wait, count: tasks, key } = problem, link = useNeedsLink();
   return <>
-    <div className="nh"><h2 className="rd">A problem</h2><span className="pill">1 of {count}</span></div>
+    <div className="nh"><h2 className="rd">A problem</h2><Pill count={count} /></div>
     <p className="q">{controlsShown(say)}</p>
     {more && <p>{controlsShown(more)}{wait && ` ${controlsShown(wait)}`}</p>}
     {next && <p className="muted">{controlsShown(next)}</p>}

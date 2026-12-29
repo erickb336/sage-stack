@@ -170,7 +170,7 @@ export function boardOverview(model) {
     projects: (model.projects ?? []).map(project => ({ key: project.key, name: names.get(project.key), sub: project.sub, folder: folderOf(project.path), books: project.books, list: project.list, needs: needsOf.get(project.key)?.length ?? 0,
       agents: project.agents, open: openOf.get(project.key)?.length ?? 0, lastActivity: project.lastActivity, archived: project.archived, mixed: project.mixed ?? null, problem: project.problem ?? null, unread: project.unread ?? [],
       kept: { tasks: project.tasks, ...project.kept }, archivedAt: project.archivedAt ?? null })),
-    chiefs: chiefs.map(({ sageMode, lastAutopilot, beats, confirmed, lost, passOnAt, quietAt, ...chief }) => chief),
+    chiefs: chiefs.map(({ sageMode, lastAutopilot, beats, silent, confirmed, lost, passOnAt, quietAt, ...chief }) => chief),
     needs,
     answered: tasks.flatMap(task => task.boardAnswers.map(item => ({ ...item, task: named(task), project: task.group }))).sort((a, b) => (time(a.at) ?? 0) - (time(b.at) ?? 0)),
     tasks: rows,

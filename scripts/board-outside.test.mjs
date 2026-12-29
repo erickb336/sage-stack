@@ -134,7 +134,7 @@ function blockedGitWorld(verified, others = []) {
   return w;
 }
 const UNCHECKED = /^The merge check is not checked yet on [0-9a-f]{7}: the board is still reading the project's checkout\.$/;
-const merges = (model, name = "blocked") => model.tasks.filter(task => task.project === `${name}-abc123`).map(task => task.ready ? "ready" : task.merge);
+const merges = (model, name = "blocked") => model.tasks.filter(task => task.project === `${name}-abc123`).map(task => task.merge ?? "ready");
 
 test("T1321 (F-T1321-2): while a checkout's files wait, a board with two verified tasks there starts in its normal time, says that the merge check is not checked yet, and checks it when the read ends", async t => {
   const w = blockedGitWorld(2);
@@ -143,6 +143,7 @@ test("T1321 (F-T1321-2): while a checkout's files wait, a board with two verifie
   assert.ok(first.at < START_MS, `the board gave its first model ${first.at} ms after it listened`);
   assert.equal(merges(first.model).length, 2, "the model has both verified tasks");
   for (const why of merges(first.model)) assert.match(why, UNCHECKED, "each verified task says that its merge check is not checked yet");
+  assert.deepEqual([first.model.tasks.filter(task => task.project === "blocked-abc123").map(task => task.act.case), first.model.needs.filter(need => need.kind === "merge")], [["checks", "checks"], []], "F-T1648-221: the board asks for no merge while the real merge rule still reads");
   const ONE_READER_START_AND_THE_CHECKS_GIT_READS_ON_A_BUSY_RUNNER = 3 * START_MS;
   w.release();
   const checked = await board.until(model => merges(model).every(why => why && !UNCHECKED.test(why)), ONE_READER_START_AND_THE_CHECKS_GIT_READS_ON_A_BUSY_RUNNER, "the model with the merge checks after the read ended");

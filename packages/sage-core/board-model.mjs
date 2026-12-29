@@ -6,7 +6,7 @@ import { ENDED, MET, breakdownGate, dead, endedByMerge, gateLines, lostWhy, mile
 import { MOVED_COPY, TABLE_FACTS, agentWord, chiefName, heldWords, isKnown, taskWord } from "./state-words.mjs";
 import { AGENT_QUIET_MS, agentFlag, agentFlagAt, flagRank, isSilent, needsLook, usualTop } from "./agent-flag.mjs";
 import { boardChiefs } from "./chief-live.mjs";
-import { SIDES, toldTo } from "./pickup.mjs";
+import { SIDES, keptHold, toldTo } from "./pickup.mjs";
 import { STOP_STATES } from "./routes.mjs";
 import { checkoutLabel, plainName } from "./shared-root.mjs";
 import { DESIGN_GATE } from "./design-copy.mjs";
@@ -109,21 +109,21 @@ const ACTS = [
   ["left", "chief", f => f.gone && (f.merge ? f.merge.refused || !f.merge.review && f.autopilot === true : f.started && !f.works)],
   ["refused", "chief", f => f.merge?.refused],
   ["review", "teammate", f => f.merge?.review],
-  ["merges", "chief", f => f.merge && f.autopilot === true],
-  ["checks", "board", f => f.merge?.reading],
+  ["merges", "chief", f => f.merge && f.autopilot === true && !f.silent],
+  ["checks", "board", f => f.merge?.reading && f.autopilot !== true],
   ["merge", "owner", f => f.merge && f.autopilot === false],
-  ["unsure", "owner", f => f.merge],
+  ["unsure", "owner", f => f.merge && f.autopilot === null],
   ["works", "agent", f => f.works],
-  ["stuck", "chief", f => f.started && f.failed && !f.live && !STOP_STATES.includes(f.state)],
+  ["stuck", "chief", f => f.merge && f.silent || f.started && f.failed && !f.live && !STOP_STATES.includes(f.state)],
   ["idle", "chief", f => f.started],
   ["next", "nobody", () => true],
 ];
 function actOf(task, runs) {
   const { state, moved, waitLine, offer, mergeCheck: merge, boss } = task, running = runs.filter(run => run.status === "running"), works = running.some(run => !isSilent(run));
   const facts = { state, moved, waitLine, offer, merge, works, running: running.length, told: task.told, asked: task.reasons.some(({ kind }) => kind !== "merge"), ended: ENDED.includes(state), started: state !== "framed", failed: failedIn(task, runs),
-    autopilot: boss.autopilot, gone: ["stopped", "none"].includes(boss.state), live: boss.state === "live" && (works || !running.length || boss.beats) };
-  const [name, who] = ACTS.find(([, , when]) => when(facts));
-  return { case: name, who, ...(name === "held" && { words: task.told }), ...(name === "offered" && { to: offer }), ...(boss.state !== "live" && { chief: boss.state }) };
+    autopilot: boss.autopilot, silent: boss.silent, gone: ["stopped", "none"].includes(boss.state), live: boss.state === "live" && (works || !running.length || boss.beats) };
+  const [name, who] = ACTS.find(([, , when]) => when(facts)), chief = boss.silent || name === "merges" && !boss.beats ? "quiet" : boss.state;
+  return { case: name, who, ...(name === "held" && { words: task.told }), ...(name === "offered" && { to: offer }), ...(chief !== "live" && { chief }) };
 }
 
 function stepLine(task, runs) {
@@ -131,7 +131,7 @@ function stepLine(task, runs) {
   const required = cycles.length, judged = !route.includes("build") || !!head, { act } = task, byItself = act.case === "merges";
   const state = PHASE[task.state] ? task.state : "abandoned", build = route.includes("build"), sha = head ? head.slice(0, 7) : null;
   const [gate] = task.gates, answered = !gate && gates.length && (gates.at(-1).answer || boardAnswer(gates.at(-1))) ? gates.at(-1) : null;
-  const kept = state === "held" && saidTo(answered) === HOLD_OPTIONS[2];
+  const kept = keptHold(task, gates);
   const running = runs.filter(run => run.status === "running"), live = running.filter(run => !needsLook(run.flag)), queued = runs.filter(run => run.place);
   const flagged = running.filter(run => needsLook(run.flag)).sort((a, b) => flagRank(a.flag) - flagRank(b.flag));
   const partOfRun = run => !needsLook(run?.flag) ? "run" : run.flag.level === "red" ? "lost" : "stale";
@@ -211,11 +211,11 @@ function stepLine(task, runs) {
   const name = step === "review" ? NAME.review : NAME[step] ?? "";
   const needs = reasons.length ? reasons.map(reason => `${reason.text}${reason.recommendation ? `${reason.text.includes(LINE) ? LINE : " "}I recommend: ${reason.recommendation}` : ""}`).join(reasons.some(reason => reason.text.includes(LINE)) ? LINE : " ") : null;
   const CHIEF = { __proto__: null,
-    held: () => `${task.hold === "round" ? `Held after ${plural(Number(task.round) || 0, "repair round")} that did not make it clean.` : "Held by the chief."}${kept ? ` You answered gate ${answered.id}: ${HOLD_OPTIONS[2]}.` : answered ? ` You answered gate ${answered.id}, so the chief moves it on.` : ""}`,
+    held: () => `${task.hold === "round" ? `Held after ${plural(Number(task.round) || 0, "repair round")} that did not make it clean.` : "Held by the chief."}${kept ? ` You answered gate ${kept.id}: ${HOLD_OPTIONS[2]}.` : answered ? ` You answered gate ${answered.id}, so the chief moves it on.` : ""}`,
     replan: () => `The last repair round did not fix its findings, so the task needs a new plan.${answered ? ` You answered gate ${answered.id}.` : ""}`,
     "awaiting-you": () => `You answered gate ${answered.id}. The chief moves the design on.`,
     verifying: () => build ? "The chief checks the verdicts before the merge." : "The chief checks the evidence review before the conclusion.",
-    verified: () => merge && !merge.ok ? merge.text : build ? `Verified. Autopilot merges ${task.pr ? `PR ${task.pr}` : "it"}.` : "Verified. The chief concludes it.",
+    verified: () => merge && !merge.ok ? merge.text : build ? `Verified.${byItself ? ` Autopilot merges ${task.pr ? `PR ${task.pr}` : "it"}.` : ""}` : "Verified. The chief concludes it.",
   };
   CHIEF["pr-ready"] = CHIEF.verified;
   const IDLE = { __proto__: null, framed: "In the backlog. No agent works on it.", briefed: `Briefed. No agent works on ${designOpen ? "the design that joined the route" : NAME.build} yet.` };
@@ -393,7 +393,7 @@ function card(source, project, group, task, now, graph, landing, waits, moved, b
     ...rows(project, "findings", task).map(row => ({ ...row, movedFrom: (moves.to.get(task.id) ?? NONE).find(({ move }) => move.key === row.key)?.row.task ?? null })),
     ...(moves.from.get(task.id) ?? NONE).map(({ row, move }) => ({ severity: move.severity ?? "", summary: row.decision.slice(row.decision.indexOf(":") + 1).trim(), ...found(move.to, move.key), run: move.from ?? "", task: task.id, key: move.was, status: "moved", reason: "", movedTo: move.to })),
   ];
-  const result = { key: `${project.key}/${task.id}`, source: source.id, sourceLabel: source.label, providerStandIn: standInOf(source, project), repository: githubRepository(pr?.data.repository) ?? githubRepository(project.repository), lastActivity, headBasis, project: project.key, group: group.key, projectName: group.name, archived: group.archived, milestone: task.milestone ? { key: `${project.key}/${task.milestone}`, id: task.milestone, name: milestone?.name ?? null, pilot: milestone?.pilot === task.id } : null, waits, waitLine: moved ? null : waitLine(task, waits), priority: PRIORITIES.includes(task.priority) ? task.priority : "", kind: TASK_KINDS.includes(task.kind) ? task.kind : "", ...Object.fromEntries(["id", "title", "size", "risk", "route", "state", "branch", "pr", "round", "keys", "hold", "request"].map(field => [field, task[field] ?? ""])), prEvidence: pr, currentHead: head, completedAt, boardAnswers, visible: !DONE.includes(task.state) || completedAt !== null && completedAt <= now && completedAt >= now - DONE_MS, agents, inferredWork: inferred, cycles, carriedFrom: carry?.from ?? null, requiredCycles: required, maxRounds: positive(source.config?.max_rounds) ?? 3, reasons: oldCopyAsksNothing ? NONE : reasons, problems, failedRun: failedRun?.id ?? null, boss, told: toldWords(task, rows(project, "decisions", task), allGates), offer: SIDES.includes(task.offer) && task.offer !== chiefOf(task.chief)?.provider ? task.offer : null, runs, ledger, gates: oldCopyAsksNothing ? NONE : gates, findings, decisions: rows(project, "decisions", task).slice(-10), decisionRows: rows(project, "decisions", task), gateRows: allGates, peOpen: theTool().peOpen(task, rows(project, "decisions", task), runs), brief, briefFields: briefFields(brief), projectCheck, mergeCheck: merge, loop: null, changedFiles: files && { ...files.data, observedAt: files.observedAt }, mayConflict: [], runClocks: Object.fromEntries(runs.filter(run => run.status === "running").map(run => [run.id, run.clock])), goneRun: writer?.checkoutGone ? writer.id : null, artifacts: records.filter(record => record.kind === "artifact").map(record => ({ ...record, content: project.contents?.[record.id] ?? null })), diagnostics: [...project.diagnostics], ...holderOf(project, task, label), ...movedIn(project, task), ...(moved && { moved }) };
+  const result = { key: `${project.key}/${task.id}`, source: source.id, sourceLabel: source.label, providerStandIn: standInOf(source, project), repository: githubRepository(pr?.data.repository) ?? githubRepository(project.repository), lastActivity, headBasis, project: project.key, group: group.key, projectName: group.name, archived: group.archived, milestone: task.milestone ? { key: `${project.key}/${task.milestone}`, id: task.milestone, name: milestone?.name ?? null, pilot: milestone?.pilot === task.id } : null, waits, waitLine: moved ? null : waitLine(task, waits), priority: PRIORITIES.includes(task.priority) ? task.priority : "", kind: TASK_KINDS.includes(task.kind) ? task.kind : "", ...Object.fromEntries(["id", "title", "size", "risk", "route", "state", "branch", "pr", "round", "keys", "hold", "approvals", "request"].map(field => [field, task[field] ?? ""])), prEvidence: pr, currentHead: head, completedAt, boardAnswers, visible: !DONE.includes(task.state) || completedAt !== null && completedAt <= now && completedAt >= now - DONE_MS, agents, inferredWork: inferred, cycles, carriedFrom: carry?.from ?? null, requiredCycles: required, maxRounds: positive(source.config?.max_rounds) ?? 3, reasons: oldCopyAsksNothing ? NONE : reasons, problems, failedRun: failedRun?.id ?? null, boss, told: toldWords(task, rows(project, "decisions", task), allGates), offer: SIDES.includes(task.offer) && task.offer !== chiefOf(task.chief)?.provider ? task.offer : null, runs, ledger, gates: oldCopyAsksNothing ? NONE : gates, findings, decisions: rows(project, "decisions", task).slice(-10), decisionRows: rows(project, "decisions", task), gateRows: allGates, peOpen: theTool().peOpen(task, rows(project, "decisions", task), runs), brief, briefFields: briefFields(brief), projectCheck, mergeCheck: merge, loop: null, changedFiles: files && { ...files.data, observedAt: files.observedAt }, mayConflict: [], runClocks: Object.fromEntries(runs.filter(run => run.status === "running").map(run => [run.id, run.clock])), goneRun: writer?.checkoutGone ? writer.id : null, artifacts: records.filter(record => record.kind === "artifact").map(record => ({ ...record, content: project.contents?.[record.id] ?? null })), diagnostics: [...project.diagnostics], ...holderOf(project, task, label), ...movedIn(project, task), ...(moved && { moved }) };
   if (DONE.includes(task.state) && completedAt !== null) { soon(completedAt); soon(completedAt + DONE_MS + 1); }
   result.act = actOf(result, runs);
   if (["merge", "unsure"].includes(result.act.case)) result.reasons = [...result.reasons, { kind: "merge", unchecked: !merge.ok, text: `${result.act.case === "merge" ? "Autopilot is off" : "The board cannot tell if autopilot is on"}, so the merge waits for you.${merge.ok ? "" : ` ${merge.text}`}` }];
@@ -404,10 +404,9 @@ const DONE_MS = 7 * 86400000, OUTSIDE_MS = 60_000;
 
 export const failedNow = (run, runs, now) => { const ended = time(run.ended); return ended !== null && ended > now - DAY_MS && ended <= now && !runs.some(other => other.role === run.role && time(other.started) > time(run.started)); };
 const TOLD_MAX = 160, textCut = text => { const points = [...text]; return points.length > TOLD_MAX ? `${points.slice(0, TOLD_MAX - 1).join("").trimEnd()}…` : text || null; };
-const saidTo = gate => gate?.answer || boardAnswer(gate)?.answer;
 function toldWords(task, decisions, gates) {
   const said = toldTo(task, decisions).map(row => row.decision);
-  if (task.state === "held" && !said.length && saidTo(gates.at(-1)) === HOLD_OPTIONS[2]) said.push(HOLD_OPTIONS[2]);
+  if (!said.length && keptHold(task, gates)) said.push(HOLD_OPTIONS[2]);
   return textCut(said.join(" · ").replace(/\s+/gu, " ").trim());
 }
 const chiefTag = owner => chiefName(owner.id, owner.provider);
@@ -831,10 +830,10 @@ function chiefsOf(project, now) {
   const waits = gates.filter(gate => { const task = open.get(gate.task); return task && (openGate(gate, task) || boardAnswer(gate)); }).map(gate => ownerOf(gate, open.get(gate.task)));
   return boardChiefs({ rows: project.chiefs ?? NONE, live: project.chiefLive, names: project.chiefNames, runs: runningIn(project.tables.runs ?? NONE), waits, owners: [...open.values()].map(task => task.chief), now }).map(chief => ({ key: `${project.key}/${chief.id}`, ...chief }));
 }
-const NO_BOSS = { state: null, autopilot: null, beats: false };
+const NO_BOSS = { state: null, autopilot: null, beats: false, silent: false };
 function bossOf(project, task, chiefs) {
   if (!chiefs || !project.chiefs) return NO_BOSS;
-  if (task.chief) { const own = chiefs.find(chief => chief.id === task.chief); return own ? { state: own.session, autopilot: own.lastAutopilot, beats: own.beats } : NO_BOSS; }
+  if (task.chief) { const own = chiefs.find(chief => chief.id === task.chief); return own ? { state: own.session, autopilot: own.lastAutopilot, beats: own.beats, silent: own.silent } : NO_BOSS; }
   const of = state => chiefs.some(chief => chief.session === state);
   return { ...NO_BOSS, state: of("live") ? "live" : chiefs.every(chief => chief.stopped) ? "none" : of("quiet") ? "quiet" : null };
 }

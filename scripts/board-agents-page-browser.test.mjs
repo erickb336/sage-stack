@@ -79,7 +79,7 @@ test("F-T1631-15, T1645: only when each place is taken, one line says how many t
   writeFileSync(join(f.logbooks, "config.json"), JSON.stringify({ max_agents: 6 }));
   const full = await open(t, f, { hash: "#agents" });
   await full.locator(".banner").waitFor();
-  assert.equal(await full.locator(".banner").innerText(), "2 tasks wait for a free agent. 6 of 6 places for agents are in use on this Mac now. Each one starts by itself when a place is free.");
+  assert.equal(await full.locator(".banner").innerText(), "2 tasks wait for a free agent, because 6 agents is the most that you allow at once, in all projects together. Each one starts by itself.");
 });
 
 test("T1645: with 239 agents, each card shows 6 and says how many more; a changed agent draws its row alone, and a minute draws no row and no card", async t => {

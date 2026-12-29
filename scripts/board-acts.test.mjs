@@ -2,8 +2,8 @@ import "./test-env.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { cardCache } from "../packages/sage-core/board-model.mjs";
-import { headlineOf } from "../packages/sage-core/board-page.mjs";
-import { questionText } from "../packages/sage-core/state-words.mjs";
+import { headlineOf, stoppedFor } from "../packages/sage-core/board-page.mjs";
+import { nextStep, questionText } from "../packages/sage-core/state-words.mjs";
 import { BOOK, NOW, at, board, book, clock, ended, gate, live, quiet, run, task, told, verified } from "./fixtures/board-chiefs.mjs";
 
 const one = (id, rest, options) => { const shown = board(book(rest), options); return { ...shown, ...shown.card(id) }; };
@@ -32,8 +32,9 @@ test("row 3: the owner's wait shows the owner's words and asks nobody, also when
     assert.deepEqual([...says(shown), shown.page.moving], ["held", "On hold", "", words, 0, 0, 0]);
     assert.match(shown.says, /^on hold: you said “wait until the maps are done”/);
   }
-  const kept = one("T1", { tasks: [task("T1", "held", { round: "3", hold: "round" })], gates: [gate("G1", "T1", { question: "T1 is held after 3 rounds. What now?", options: "merge as it is|one more round|keep held", answer: "keep held" })] });
-  assert.deepEqual(says(kept).slice(0, 4), ["held", "On hold", "", "you said “keep held”"]);
+  const kept = one("T1", { tasks: [task("T1", "held", { round: "3", hold: "round" })], gates: [gate("G1", "T1", { question: "T1 is held after 3 rounds. What now?", options: "merge as it is|one more round|keep held", answer: "keep held", kind: "hold" }), gate("G2", "T1", { answer: "yes" })] });
+  assert.deepEqual(says(kept).slice(0, 4), ["held", "On hold", "", "you said “keep held”"], "F-T1648-223: also after a later answer, as sage pickup reads it");
+  assert.equal(kept.raw.tasks[0].loop.next, "It waits for you.");
   const long = one("T1", { tasks: [task("T1", "framed")], decisions: [told("T1", `wait\n${"very ".repeat(90)}long`)] }).task.act.words;
   assert.ok([...long].length === 160 && long.endsWith("…") && !long.includes("\n"), "long words are cut to one line");
 });
@@ -70,6 +71,15 @@ test("row 7: with autopilot off, the merge is one question with a live, a quiet 
   assert.deepEqual(page.questions.map(({ need }) => need.kind), ["gate", "merge"]);
 });
 
+test("F-T1648-217, F-T1648-230: the merge question of a stopped or a missing chief has one step, in the chat that the owner opens; a chief with a chat keeps its own", () => {
+  const step = chiefs => { const { model, page: { questions: [{ need }] } } = one("T1", { ...checked(chiefs ? {} : { task: { chief: "" } }), chiefs: chiefs ?? {} }); return nextStep(need, stoppedFor(model, need)); };
+  for (const C1 of [ended({ autopilot: false }), live({ autopilot: false, at: Date.parse(at(9)) })]) assert.equal(step({ C1 }), "Open a chat in the folder sample-maps, and say there to merge it.");
+  assert.equal(step(null), "Open a chat in the folder sample-maps, and say there to merge it.");
+  for (const C1 of [live({ autopilot: false }), quiet({ autopilot: false })]) assert.equal(step({ C1 }), "Merge it in the chief's chat. The chief runs the merge check first.");
+  assert.equal(nextStep({ kind: "move", gate: "G9" }, { folder: "sample-maps" }), "Open a chat in the folder sample-maps, and answer there.");
+  assert.equal(nextStep({ kind: "gate", gate: "G1", options: ["yes", "no"] }, { folder: "sample-maps" }), null, "the board takes the answer");
+});
+
 test("row 8: with autopilot on, nobody asks for the merge; a quiet chat is named, and a stopped chief takes the task into its problem", () => {
   assert.deepEqual(says(one("T1", checked())), ["merges", "Ready to merge", "gd", "Merges by itself", 0, 0]);
   const blind = one("T1", checked(), { landing: null });
@@ -78,14 +88,31 @@ test("row 8: with autopilot on, nobody asks for the merge; a quiet chat is named
   assert.deepEqual(says(one("T1", { ...checked(), chiefs: { C1: ended() } })), ["left", "Stopped", "rd", "chief stopped 08:00", 0, 1]);
 });
 
+test("F-T1648-207: a chief with no sign of life for 8 hours promises no merge, also when an agent row still runs or a question waits", () => {
+  const rest = checked(), busy = { tasks: [...rest.tasks, task("T2", "building")], ledger: rest.ledger }, agent = { ...busy, runs: [run("R1", "T2")] }, question = { ...busy, gates: [gate("G1", "T2")] };
+  const shown = (tables, hours, autopilot = true, more) => one("T1", { ...tables, chiefs: { C1: live({ at: Date.parse(at(hours)), autopilot, ...more }) } }), card = ({ task, tag, tone, text }) => [task.act.case, tag, tone, text];
+  assert.equal(shown(agent, 8.1, true, { ended: "off", endedAt: Date.parse(at(8)) }).task.act.case, "stuck", "also when sage mode went off and the agent goes on");
+  for (const [why, tables] of Object.entries({ agent, question })) {
+    assert.deepEqual(card(shown(tables, 7.9)), ["merges", "Ready to merge", "gd", "Merges by itself, its chat is quiet"], why);
+    const late = shown(tables, 8.1), [problem] = late.page.problems;
+    assert.deepEqual([...card(late), late.says], ["stuck", "Stopped", "rd", "its chief is quiet", "stopped in Review, and its chief is quiet"], why);
+    assert.deepEqual([problem.say, problem.more, problem.count, late.page.problems.length], ["Sample T1 in Sample maps stands still.", "The chief is quiet, so nobody may see it.", 1, 1], why);
+    assert.equal(late.raw.tasks[0].loop.now.text, "Verified.", why);
+    assert.deepEqual([shown(tables, 8.1, false).task.act.case, shown(tables, 8.1, null).task.act.case], ["merge", "unsure"], why);
+    assert.notEqual(late.model.chiefs[0].session, "stopped", "the pages that show the chief do not change");
+  }
+});
+
 test("row 9: with autopilot not known, the owner is asked, and the text says that the board cannot tell", () => {
   const shown = one("T1", { ...checked(), chiefs: { C1: live({ autopilot: null }) } });
   assert.deepEqual([...says(shown), shown.page.questions[0].need.question], ["unsure", ...YOU, 1, 0, "The board cannot tell if autopilot is on, so the merge waits for you."]);
+  const undated = one("T1", { ...checked(), chiefs: { C1: live({ at: null }) } });
+  assert.deepEqual([undated.task.act.case, undated.model.chiefs[0].autopilot], ["unsure", null], "F-T1648-211: a live file with no valid time does not tell autopilot");
 });
 
 test("rows 7 to 9: a merge check that the board still reads asks for no merge; one that it cannot run says so in the question", () => {
   const reading = { landing: () => ({ ok: false, unread: true, reading: true, reason: "the board is still reading" }) };
-  assert.deepEqual(says(one("T1", { ...checked(), chiefs: { C1: live({ autopilot: false }) } }, reading)), ["checks", "Checks run", "", "the board reads the merge check", 0, 0]);
+  assert.deepEqual(says(one("T1", { ...checked(), chiefs: { C1: live({ autopilot: false }) } }, reading)), ["checks", "Checks run", "", "the checks before the merge run", 0, 0]);
   const blind = one("T1", { ...checked(), chiefs: { C1: live({ autopilot: false }) } }, { landing: null });
   assert.match(blind.page.questions[0].need.question, /^Autopilot is off, so the merge waits for you\. The merge check is not checked on 7777777/);
 });
@@ -174,4 +201,6 @@ test("the due time of an open question shows with the question, and never after 
   const read = answer => one("T1", { tasks: [task("T1", "building")], gates: [gate("G1", "T1", { answer })], dues: { G1: "20:00 today" } });
   assert.deepEqual(read("").page.questions.map(({ need }) => need.due), ["20:00 today"]);
   assert.deepEqual(read("yes").page.questions, []);
+  const cards = cardCache(), dueOf = due => one("T1", { tasks: [task("T1", "building")], gates: [gate("G1", "T1")], dues: { G1: due } }, { cards }).page.questions[0].need.due;
+  assert.deepEqual([dueOf("20:00 today"), dueOf("21:00 today")], ["20:00 today", "21:00 today"], "F-T1648-222: a changed due time changes the kept card");
 });

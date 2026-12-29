@@ -18,7 +18,7 @@ export function useGate(key, at, words, write) {
   return { gate, problem, full: { gate, reading: !gate && !problem, rows, words, write } };
 }
 
-export function AskInPanel({ item, at, archived }) {
-  const [words, write] = useState(null), { full } = useGate(item.need.key, at, words, write);
-  return <div className="askbox" data-nav><p className="askq">{inWords(questionText(item.need, item.task))}</p><Ask need={item.need} archived={archived} full={full} /></div>;
+export function AskInPanel({ item, all, archived }) {
+  const [words, write] = useState(null), { full } = useGate(item.need.key, all.at, words, write);
+  return <div className="askbox" data-nav><p className="askq">{inWords(questionText(item.need, item.task))}</p><Ask need={item.need} all={all} archived={archived} full={full} /></div>;
 }

@@ -62,7 +62,7 @@ The board opens on **Now**, and shows its last saved read at once, with its age,
 | **Agents** | Who works now, and on what? What guides them? |
 | **Results** | What did I get, and what did it cost? |
 
-**The project filter** at the top right shows all projects or one, and it stays when you change the page. With more than four projects, it shows three and a list with a search. The first names are the projects with a question, then those with a problem, then those with work that moves.
+**The project filter** at the top right shows all projects or one, and it stays when you change the page. With more than four projects, it shows three and a list with a search, in the same order and with the same marks. The first names are the projects with a question, then those with a problem, then those with work that moves.
 
 **The jump box** opens with ⌘K (Ctrl+K on other systems) or `/`, and with the button "Jump to anything" at the top right. See [Jump to anything](#jump-to-anything).
 
@@ -134,7 +134,7 @@ The page shows one question in full, and the list of all that waits for you. The
 - **A due time** shows in amber under the question and in the list, when the chief gave one. The answer that the chief takes without you stands beside it.
 - **To read first** has the pages that the question names, then the design and the pages of its task. A page opens over the question, with the answers under it.
 - **A design question** has the button "Open the design". "Approve with your words" opens a field for your words. The question stays while this field or a page is open, also when an earlier answer did not arrive: a line under the question says so.
-- **A chief that stopped** is one problem, with its started tasks. Open a chat in the folder that the page names, and paste the text that "Copy the request" copies: that chat takes up the tasks. A question of this chief says that nothing starts until you open the chat.
+- **A chief that stopped** is one problem, with its started tasks. Open a chat in the folder that the page names, and paste the text that "Copy the request" copies: that chat takes up the tasks. A question of this chief says that nothing starts until you open the chat, and a merge says to ask for it there.
 - **Another problem** says what happened, and gives a request to copy for the chief.
 
 The board asks you for a merge only when autopilot is off for the chief of the task, or when the board cannot tell. A task that you told to wait says "On hold" with your words, and its merge is no question.
@@ -188,7 +188,7 @@ The board has a column for each step of a task:
 | **Up next** | Tasks that did not start, and tasks that wait for another task. A card says "free to start", what it waits for, or why it cannot start. |
 | **Plan** | The chief and its agents settle what to build. |
 | **Build** | Agents build it, repair it or look for the cause of a problem. A task on hold stays here. |
-| **Review** | Reviews, tests and the merge check. "Ready to merge" shows only when the merge check agrees. The card is green and says "Merges by itself" when autopilot is on. |
+| **Review** | Reviews, tests and the merge check. "Ready to merge" shows only when the merge check agrees. The card is green and says "Merges by itself" when autopilot is on, until its chief gave no sign of life for 8 hours: then it is a problem. |
 | **Done today** | What was merged or concluded today, and an older task that still has a question for you. "Earlier results" opens Results. |
 
 A task keeps its column when it waits for you. Its card turns amber, says "Needs you" and shows the question. In each column, the cards come in this order:
@@ -307,7 +307,7 @@ The page shows who works now, and on what. Each task with an agent at work has o
 | ! failed | The agent stopped with a problem. |
 | activity not known | A Codex agent: Codex sends no activity notes yet, so the board cannot tell a quiet agent from one that works. |
 
-**The places for agents** are one limit for all projects on this Mac. When all are in use and a task waits for one, a line at the top says how many tasks wait.
+**The places for agents** are one limit for all projects on this Mac. When all are in use and a task waits for one, a line at the top says how many tasks wait, and how many agents you allow at once.
 
 **The chiefs** stand beside the cards. Each one shows whether it is live, quiet or stopped, its open tasks, and whether it merges by itself or after your yes.
 
@@ -401,7 +401,7 @@ The board says "On its way" until your Mac has the answer, then "Sent". When an 
 
 The first answer wins. When you answered in a chat or on a card first, the board shows where and when, and a later board answer is not recorded. The line "Not sent" with the answer that counts then stays until you close it.
 
-The board never merges: a merge that waits for you says "merge it in the chief's chat".
+The board never merges: a merge that waits for you says "merge it in the chief's chat", or which chat to open when that chief stopped.
 
 The panels show what the agents made: briefs, reports, Markdown pages and designs. They run no script of their own, and a design prototype runs in a sandbox that cannot act for the board.
 

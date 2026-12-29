@@ -38,6 +38,7 @@ test("T1646 Now: Next to finish names the range that ends first and the two afte
     await next.locator("[data-task]").first().waitFor();
     assert.deepEqual(await next.locator("[data-task]").evaluateAll(all => all.map(link => link.dataset.task.split("/").at(-1))), ["T2", "T4", "T5"], at);
     assert.equal(await next.locator(".sr").textContent(), "15 to 50 min left: ");
+    assert.deepEqual([(await next.innerText()).includes("From finished tasks"), await next.locator(".big").getAttribute("title")], [false, "From finished tasks of the same size in the same project."], "F-T1648-212: the basis of the range is its help text");
     assert.equal(await item(page, "T2").first().locator(".sr").textContent(), ", now in Review. Plan 15 min, Build 39 min, Review since 11:30, Lead since 10:36");
     for (const hash of ["#now", TIME, WEEK, ORDER]) {
       await page.goto(`${f.origin}/app/${hash}`);
@@ -64,8 +65,8 @@ test("F-T1646-9: when no task has a range, Next to finish says why with the same
     [[{ ...waits, last: undefined, agents: ["lead"] }], `${NOT_YET}1 task waits for you.`],
     [[{ ...quiet, state: "held" }], `${NONE}1 task is on hold. The last activity was 30 min ago.`],
     [[{ ...quiet, state: "held" }, { ...quiet, state: "held" }, quiet, waits], `${NONE}1 task waits for you, 2 are on hold and 1 waits for an agent. The last activity was 30 min ago.`],
-    [[new_, waits], `${NOT_YET}1 task waits for you and 1 has too few finished tasks to compare with.`],
-    [[long, { ...new_, size: "large" }, ...past], `${NOT_YET}1 task has too few finished tasks to compare with and 1 takes longer than usual.`],
+    [[new_, waits], `${NOT_YET}1 task waits for you and 1 has no estimate yet.`],
+    [[long, { ...new_, size: "large" }, ...past], `${NOT_YET}1 task has no estimate yet and 1 takes longer than usual.`],
   ];
   const idOf = i => `sample-shop-${i.toString(16)}a0b1c`;
   const f = await board(t, mixes.map(([tasks], i) => ({ id: idOf(i), name: `Sample shop ${i}`, tasks, chief: "quiet" }))), page = await open(t, f), next = page.locator("[data-part=next]");

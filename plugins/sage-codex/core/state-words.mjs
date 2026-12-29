@@ -72,7 +72,7 @@ export const NEEDS = {
   __proto__: null,
   gate: { rung: "question" },
   design: { rung: "question" },
-  merge: { rung: "question", next: "Merge it in the chief's chat. The chief runs the merge check first.", say: (task, need) => `Merge ${task} into main?${need.unchecked ? " The board has not checked it." : ""}` },
+  merge: { rung: "question", next: "Merge it in the chief's chat. The chief runs the merge check first.", there: "say there to merge it", say: (task, need) => `Merge ${task} into main?${need.unchecked ? " The board has not checked it." : ""}` },
   move: { rung: "question" },
   lost: { rung: "problem", say: () => "The approval of a milestone is lost.", request: lostRow }, stuck: { rung: "problem", next: IN_CHAT },
   missing: { rung: "problem", say: () => "A milestone is missing from the logbook.", request: lostRow }, orphan: { rung: "problem", say: () => "A task is missing from the logbook.", request: lostRow },
@@ -81,7 +81,10 @@ export const NEEDS = {
 };
 const OTHER_NEED = { rung: "question" };
 export const needRow = need => NEEDS[need?.kind] ?? OTHER_NEED;
-export const nextStep = need => { const { rung, next } = needRow(need); return next ?? (rung === "question" && !(need.gate && need.options?.length) ? IN_CHAT : null); };
+export function nextStep(need, stop) {
+  const { rung, next, there = "answer there" } = needRow(need), step = next ?? (rung === "question" && !(need.gate && need.options?.length) ? IN_CHAT : null);
+  return step && stop ? `Open a chat ${folderText(stop.folder)}, and ${there}.` : step;
+}
 const neverOf = (wait, nameOf) => wait.odd ? "its waits cell is not a task id" : wait.breakdown ? `the breakdown of its milestone is ${wait.breakdown.state === "dropped" ? "dropped" : "lost"}`
   : wait.loop ? `its waits make a loop through ${nameOf(wait.id)}` : wait.state === null ? `${wait.id} is not in the logbook` : `${nameOf(wait.id)} was stopped`;
 export function waitText({ waits = [] }, nameOf, before = "after") {
@@ -217,6 +220,7 @@ const chatOf = provider => `a ${provider.charAt(0).toUpperCase()}${provider.slic
 const why = ({ act: { chief } }, { at, name }) => chief === "none" ? "because no chat works as its chief" : chief === "stopped" ? `because ${name ? `the chief of ${name}` : "its chief"} stopped`
   : chief === "quiet" ? "and its chief is quiet" : "and the board cannot tell if its chief works";
 const stoppedIn = (task, facts) => `stopped in ${stepOf(task)}${facts.at ? ` at ${facts.at}` : ""}, ${why(task, facts)}`;
+const lastChecks = () => "the checks before the merge run";
 const YOURS = ["Needs you", "am"], waitsForYou = () => "waits for you";
 const byItself = ({ act: { chief } }) => chief === "quiet" ? "Merges by itself, its chat is quiet" : "Merges by itself";
 const checkedFirst = task => task.mergeCheck?.ok ? "ready to merge" : "not checked by the board";
@@ -235,7 +239,7 @@ const CASES = {
   refused: { tag: ["A problem to fix", ""], row: () => "the merge check refused it", says: () => "the merge check refused it, so the chief repairs it" },
   review: { tag: ["Waits for review", ""], row: () => "a teammate approves it on GitHub" },
   merges: { tag: ["Ready to merge", "gd"], row: byItself, says: task => `${checkedFirst(task)}. ${byItself(task).replace("Merges", "It merges").replace(", its", ", but its")}` },
-  checks: { tag: ["Checks run", ""], row: () => "the board reads the merge check", says: () => "the checks before the merge run" },
+  checks: { tag: ["Checks run", ""], row: lastChecks, says: lastChecks },
 };
 const STOPPED = ["left", "stuck"];
 export const hasStopped = act => STOPPED.includes(act?.case);

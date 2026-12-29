@@ -384,6 +384,7 @@ a.hp:hover { background: var(--hover); }
 .panel-in h2 { margin: 16px 0 0; font-size: 30px; font-weight: 450; letter-spacing: -.022em; line-height: 1.2; overflow-wrap: anywhere; }
 .panel-in h3 { margin-top: 12px; color: var(--muted); font: 12px var(--mono); }
 .mi { display: flex; justify-content: space-between; align-items: center; gap: 16px; width: 100%; min-height: 52px; padding: 12px; border: 0; border-radius: 12px; background: none; text-align: left; text-decoration: none; }
+.mi :is(.amdot, .rdsq) { display: inline-block; margin-right: 8px; vertical-align: middle; }
 .mi small { display: block; color: var(--muted); font-size: 13px; }
 .mi small.am { color: var(--need); }
 .mlist { margin: 0 -12px; }
