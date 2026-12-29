@@ -81,7 +81,7 @@ test("T1126 S18: Work opens at its top", async t => {
 
 test("T1126 S12, T1644: a merged task says first what changed for you, and where the text is from; an open task has no such part", async t => {
   const w = await board(t), { page } = await open(t, w, "/app/#work"), CHANGE = "What changed for you";
-  for (const [id, lines] of [["T1", ["Each install gets the same files.", "The lock file stays as it is.", "From its pull request."]], ["T20", ["ready. Sign-in shows one clear message when a session ends.", "From the lead's report."]], ["T21", ["The logbook keeps no text of this change."]], ["T3", null]]) {
+  for (const [id, lines] of [["T1", ["Each install gets the same files.", "The lock file stays as it is.", "From its pull request."]], ["T20", ["Sign-in shows one clear message when a session ends.", "From the lead's report."]], ["T21", null], ["T3", null]]) {
     await page.goto(`${w.base}${taskPage(id)}`);
     await page.locator(".side-facts", { hasText: `Task ${id} ` }).waitFor();
     const first = page.locator(".side section").first();

@@ -2,7 +2,7 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import { PairBox, linkProject, post, useAccess } from "./actions.jsx";
 import { AlertIcon } from "./icons.jsx";
 import { closePanel, openPanel } from "./panel.js";
-import { ago, plural } from "./time.js";
+import { ago, dayOf, plural } from "./time.js";
 
 const UNDO_MS = 10_000;
 let state = { busy: null, note: null };
@@ -12,7 +12,6 @@ const useArchive = () => useSyncExternalStore(fn => { listeners.add(fn); return 
 let undoTimer;
 
 export const askArchive = key => { set({ note: null }); openPanel("archive", key); };
-const day = at => new Date(at).toLocaleDateString([], { day: "numeric", month: "short" });
 
 const logbookNames = (labels = []) => labels.length ? `The ${labels.join(" and ")} ${labels.length === 1 ? "logbook" : "logbooks"}` : "A logbook";
 const noteFromBoard = (note, shown) => {
@@ -87,7 +86,7 @@ function Note({ note, shown }) {
 
 function Banner({ project, projects, now }) {
   const writes = useAccess(), fromChat = linkProject && projects.find(item => item.key === linkProject || item.books.some(book => book.endsWith(`/${linkProject}`)))?.key === project.key;
-  const since = project.archivedAt ? <>Archived on {day(project.archivedAt)}, {ago(project.archivedAt, now)}.</> : "Archived.";
+  const since = project.archivedAt ? <>Archived on {dayOf(project.archivedAt)}, {ago(project.archivedAt, now)}.</> : "Archived.";
   return (
     <div className="banner archived" role="status" data-archived={project.key}>
       <div>

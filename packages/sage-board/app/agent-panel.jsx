@@ -6,10 +6,9 @@ import { chiefName, inWords } from "./task.jsx";
 import { clock } from "./time.js";
 import { Timed, pathOf, useAnswer } from "./use-model.js";
 import { unseen } from "../../sage-core/board-page.mjs";
-import { agentDoes, agentNote, agentWord, cap, isStopped, runWord } from "../../sage-core/state-words.mjs";
+import { agentDoes, agentNote, agentWord, cap, isStopped, runWord, sentence } from "../../sage-core/state-words.mjs";
 
 const hasEnded = run => isStopped(run) || !["running", "queued"].includes(run.status);
-const sentence = text => text.replace(/[^.!?…]$/, "$&.");
 function State({ run, failure, now }) {
   const why = failure ?? run.why, said = why ? ` ${sentence(cap(inWords(why)))}` : "", [, tone] = agentNote(run) ?? [], since = <Timed>{now => age(run, Date.parse(now))}</Timed>, does = agentDoes(run.role);
   const [state, note] = run.status === "queued" ? [`It waits for a free place, ${ordinal(run.place ?? 0)} in the queue.`]

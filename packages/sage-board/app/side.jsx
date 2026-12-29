@@ -194,7 +194,7 @@ function MilestonePanel({ open, group, release, facts, all, side }) {
   const bars = own.filter(card => !card.end || card.end === "done").sort((a, b) => (b.end === "done") - (a.end === "done")), shown = every ? tasks : tasks.slice(0, TASKS), of = release ?? facts.releaseOf({ milestone: { key } });
   return (
     <Frame open={open} side={side} name={release ? `${MARKS.release} ${group.name}` : group.name} crumb={<>{project.name}{!release && of && <> › <a href={releaseLink(of.key)}>{MARKS.release} {of.name}</a></>} › {release ? "Release" : "Milestone"}</>}>
-      {group.goal ? <Text text={group.goal} /> : group.goal === null && <p className="muted">The logbook keeps no goal for this {release ? "release" : "milestone"}.</p>}
+      {group.goal && <Text text={group.goal} />}
       {total > 0 && <span className="bars many" aria-hidden="true">{bars.slice(0, BARS).map(card => <span key={card.task.key}><i className={card.end ?? (card.step === UP_NEXT && !card.question ? undefined : barLook(card))} /></span>)}</span>}
       <p className="muted">{[doneText(progress), group.said].filter(Boolean).join(". ")}</p>
       <Answers all={all} facts={facts} mine={mine} archived={project.archived} />

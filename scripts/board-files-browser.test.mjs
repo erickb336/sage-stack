@@ -109,14 +109,15 @@ test("T1678 A26, F-T1678-3, F-T1678-7, F-T1678-11: a word of 148 letters in a qu
   }
 });
 
-test("T1678 B24: a picture of a design shows its whole height", async t => {
+test("T1678: a picture of each version of a design shows its whole height", async t => {
   const f = await board(t, "each");
-  pageFile("T5", "designs/v1/version.json", JSON.stringify({ about: "One long screen." }));
-  pageFile("T5", "designs/v1/screen.svg", `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 1280" width="320" height="1280"><rect width="320" height="1280" fill="#dde4ee"/></svg>`);
-  const page = await open(t, f, { hash: `#work?open=${q(`${key("T5")}/design`)}` }), picture = page.locator(".ver img");
-  await picture.waitFor();
-  await page.waitForFunction(() => document.querySelector(".ver img").naturalHeight > 0);
-  assert.equal(await picture.evaluate(one => Math.round(one.getBoundingClientRect().height / one.getBoundingClientRect().width)), 4);
+  for (const name of ["v1", "v2"]) {
+    pageFile("T5", `designs/${name}/version.json`, JSON.stringify({ about: "One long screen." }));
+    pageFile("T5", `designs/${name}/screen.svg`, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 1280" width="320" height="1280"><rect width="320" height="1280" fill="#dde4ee"/></svg>`);
+  }
+  const page = await open(t, f, { hash: `#work?open=${q(`${key("T5")}/design`)}` }), pictures = page.locator(".ver img");
+  await page.waitForFunction(() => { const all = [...document.querySelectorAll(".ver img")]; return all.length === 2 && all.every(one => one.naturalHeight > 0); });
+  assert.deepEqual(await pictures.evaluateAll(all => all.map(one => Math.round(one.getBoundingClientRect().height / one.getBoundingClientRect().width))), [4, 4]);
 });
 
 test("T1678 F-T1678-30: two open design questions of one task name their version in the list", async t => {
@@ -148,10 +149,4 @@ test("T1678 F-T1678-1, F-T1678-5, F-T1678-31: no page and no panel shows a hidde
     marks += (await page.locator("body").innerText()).split("\\u202e").length - 1;
   }
   assert.ok(marks > 10, `the marks show, ${marks}`);
-});
-
-test("T1678 F-T1678-12, F-T1678-16: a task that did not start says so one time in the panel of its milestone", async t => {
-  const page = await open(t, await board(t, "each"), { hash: `#work?open=${q(`m.${key("M2")}`)}` }), row = panel(page).getByRole("link", { name: /^Trip notes/ });
-  await row.waitFor();
-  assert.equal((await row.innerText()).match(/not started/g).length, 1);
 });

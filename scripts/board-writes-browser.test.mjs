@@ -119,9 +119,9 @@ test("T1059: the owner pairs once, then answers with full context, undoes, renam
   await click(page.locator(".nav [data-bar=needs]"));
   await page.locator("#ask .q", { hasText: MESSAGE.title }).waitFor();
   assert.equal(clicks, 1, "J1: one click opens the question with its full context");
-  await page.locator("#ask .back").waitFor();
+  await page.locator("#ask .why").waitFor();
   const view = await page.locator("#ask").textContent();
-  for (const part of ["Where", "The rule for viewers.", "Default", "The chief adds the copy action.", "About 1 to 2 h of agent time.", "the chief's pick"]) assert.ok(view.includes(part), `the view shows ${part}`);
+  for (const part of ["Why it asks", "The sample task sets what each person may do", "The rule for viewers.", "If you do not answer: The task waits.", "The chief adds the copy action.", "About 1 to 2 h of agent time.", "the chief's pick"]) assert.ok(view.includes(part), `the view shows ${part}`);
   await w.shot("t1059-question");
   await choose(page, "no").click();
   await page.locator(".qlist .sent").getByText(/^Sent\. .+: you chose “no”\./).waitFor();

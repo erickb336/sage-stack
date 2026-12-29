@@ -73,7 +73,7 @@ function Chief({ item, now, chosen, choose, more }) {
     <li>
       <button type="button" className="chf" aria-pressed={chosen} data-chief={chief.key} onClick={() => choose(chosen ? null : chief.key)}>
         <span className="nh"><b>{titleOf(chief)}</b><span className={`lab ${tone}`}>{look}</span></span>
-        <span className="muted">{[chief.named && chiefName(chief.id, chief.provider), place && place, tasksOf(item), isStopped(chief) ? `since ${clock(stoppedAt(chief), now)}` : chief.silent ? `last sign ${clock(chief.heartbeat, now)}` : mergesOf(chief)].filter(Boolean).join(" · ")}</span>
+        <span className="muted">{[chief.named && chiefName(chief.id, chief.provider), place, tasksOf(item), isStopped(chief) ? `since ${clock(stoppedAt(chief), now)}` : chief.silent ? `last sign ${clock(chief.heartbeat, now)}` : mergesOf(chief)].filter(Boolean).join(" · ")}</span>
       </button>
       <button type="button" className="lnk" aria-label={`More and rename: ${titleOf(chief)}`} aria-haspopup="dialog" onClick={() => more(chief.key)}>More and rename</button>
     </li>

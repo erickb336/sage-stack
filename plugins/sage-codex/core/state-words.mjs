@@ -65,7 +65,7 @@ export function taskWord(card) {
   return { word: state === "framed" ? "not started" : "in progress", reason: problems[0]?.text ?? `${cap(phraseOf(card))}.` };
 }
 
-const sentence = text => text.replace(/[^.?!]$/, "$&.");
+export const sentence = text => text.replace(/[^.?!…]$/, "$&.");
 const IN_CHAT = "Answer in the chief's chat.";
 const lostRow = (project, need) => `In ${project}: ${sentence(need.question)} Repair the logbook, then tell me what you changed.`;
 const repairRequest = project => `The board cannot read the logbook of ${project}. Repair the logbook, then tell me what you changed.`;
@@ -137,7 +137,7 @@ export const PRIORITIES = ["P0", "P1", "P2", "P3"];
 export const WORDS = ["not started", "waiting", "needs you", "in progress", "done", "stopped"];
 export const LOOK_AT_IT = "Look at it", STOPPED_NO_REPORT = "Stopped without a report", ACTIVITY_UNKNOWN = "activity unknown";
 export const FLAGS = ["failed", "blocked", LOOK_AT_IT, STOPPED_NO_REPORT];
-export const UNKNOWN = "unknown", MILESTONE_UNKNOWN = "Milestone unknown", CANNOT_TELL = "The board cannot tell.";
+export const UNKNOWN = "unknown", CANNOT_TELL = "The board cannot tell.";
 export const MARKS = { __proto__: null, "not started": "○", waiting: "⧗", "needs you": "?", "in progress": "▶", done: "✓", stopped: "■", problem: "!", unknown: "◌", milestone: "◫", release: "◎", "cannot start": "⊘" };
 export const KINDS = { design: ["◇", "Design"], ui: ["▢", "UI"], orchestration: ["⋈", "Orchestration"], optimization: ["↗", "Optimization"], "bug-fix": ["✱", "Bug fix"], logbook: ["≡", "Logbook"], docs: ["¶", "Docs"], security: ["▲", "Security"], providers: ["⊞", "Providers"], checks: ["⊨", "Checks"], eval: ["⌖", "Eval"] };
 

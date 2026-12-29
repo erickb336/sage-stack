@@ -50,11 +50,11 @@ test("the panel of a task reaches the designs and the scores of arena-only, mixe
         assert.equal((await page.goto(task)).status(), 200);
         await page.locator(".side .folds").waitFor();
         const saved = hasDesign || ["arena-only", "versions-only"].includes(state), hasScores = hasArena && state !== "versions-only";
-        const designs = page.locator(".side").getByRole("link", { name: /^Designs?[ ,]/ }), entry = page.locator(".side").getByRole("link", { name: "The scores of the candidates" });
+        const designs = page.locator(".side").getByRole("link", { name: /^(The design|\d+ designs to compare)/ }), entry = page.locator(".side").getByRole("link", { name: "The scores of the candidates" });
         await shot(`${state}-${name}-task`);
         assert.equal(await designs.count(), Number(saved), `${state} ${name}: designs entry`);
         if (saved) {
-          assert.equal(await designs.innerText(), hasDesign ? "Design, 1 version" : "Designs to compare, 3");
+          assert.equal(await designs.innerText(), hasDesign ? "The design" : "3 designs to compare");
           await designs.click();
           await page.locator(".side .ver").first().waitFor();
           assert.equal(await page.locator(".side .ver").count(), hasDesign ? 1 : 3, `${state} ${name}: versions side by side`);
@@ -71,7 +71,7 @@ test("the panel of a task reaches the designs and the scores of arena-only, mixe
           const arena = `${origin}${readerUrl(ARENA_KEY, "arena")}`;
           if (hasScores) assert.equal(await entry.getAttribute("href"), readerUrl(ARENA_KEY, "arena"));
           await page.goto(arena);
-          assert.match(await page.locator("h1").innerText(), /Arena of T1/);
+          assert.match(await page.locator("h1").innerText(), /^The candidates of SAMPLE DATA/);
           if (state !== "versions-only") {
             assert.equal(await page.locator("section.card").count(), 3);
             const failed = page.locator("section.card").nth(2);

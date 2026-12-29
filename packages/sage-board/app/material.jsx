@@ -13,7 +13,7 @@ import { SCRIPT_PAGE_NOTE, agentWord, isDesign, reportName } from "../../sage-co
 const SANDBOX = { __proto__: null, reader: "allow-same-origin allow-popups allow-popups-to-escape-sandbox", prototype: "allow-scripts" };
 const OWN = /^(brief|report)\/(R[1-9]\d*)$/, SAFE = /^(?!.*\.\.)[\w./-]+$/, IN_READER = /^\/read\/[^/]+\/page\/(.+)$/;
 const OWN_NAMES = { brief: role => `What the ${role} was asked`, report: () => "Report" };
-const pagesPath = key => { const [, book, task] = key.split("/"); return `/pages/${book}/${task}/`; };
+const pagesPath = (key = "") => { const [, book, task] = key.split("/"); return `/pages/${book}/${task}/`; };
 
 function shapeOf(key, thing) {
   const [file, at] = thing.split("#"), [, kind, run] = OWN.exec(file) ?? [], pages = pagesPath(key) + file;
@@ -39,7 +39,7 @@ export function Material({ gate, q }) {
   </section>;
 }
 
-function Shown({ item, name, version, taskKey, theme, side }) {
+export function Shown({ item, name, version, taskKey, theme, side }) {
   const src = item.frame === "reader" && theme === "light" ? `${item.src}&theme=light` : item.src, size = useRef(null);
   useEffect(() => () => size.current?.disconnect(), []);
   const loaded = ({ target: frame }) => {
