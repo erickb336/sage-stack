@@ -282,7 +282,7 @@ function taskStop({ task, run, quiet }, at, clock) {
 function chiefProblem({ name, chief, state, folder, other, tasks }, clock) {
   const count = tasks.length, all = theTasks(count), still = `${count === 1 ? `${tasks[0].task.name} in ${name} stands` : `${count} tasks in ${name} stand`} still.`, at = state === "stopped" ? clock(stoppedAt(chief)) : null, open = `Open a chat ${folderText(folder)} and paste the request.`;
   const [say, more, short, began] = {
-    stopped: () => [stoppedHead({ name, chief, at: stoppedAt(chief) }, clock), `Its chat ${chief.reason === QUIET_8H ? "was quiet for 8 hours" : "is not its chief now"}, so nobody moves ${count === 1 ? "this task" : "these tasks"}.`, "The chief stopped", ` The chief stopped at ${at}.`],
+    stopped: () => [stoppedHead({ name, chief, at: stoppedAt(chief) }, clock), `Its chat ${chief.reason === QUIET_8H ? "was quiet for 8 hours" : "is no longer the chief"}, so nobody moves ${count === 1 ? "this task" : "these tasks"}.`, "The chief stopped", ` The chief stopped at ${at}.`],
     none: () => [stoppedHead({ name }), `No chat works as its chief, so nobody moves ${count === 1 ? "this task" : "these tasks"}.`, "No chief", " No chief's chat works on it now."],
     quiet: () => [still, `${chief?.heartbeat ? `The chief gave its last sign at ${clock(chief.heartbeat)}` : "The chief is quiet"}, so nobody may see it.${tasks.every(({ task }) => onlyMerge(task)) ? " Only the merge is left." : ""}`, "Work stands still", ""],
   }[state]?.() ?? [still, "The board cannot tell if the chief works.", "Work stands still", ""];
@@ -380,7 +380,7 @@ export function guideRequest(act, guide, use, day) {
   const known = !use.counted ? "sage has no record of its use yet." : guide.state === "used" ? `${guideUsed(guide, use, day)}${requestScope(use)}` : guide.state === "uncounted" ? `Its use is not counted yet. ${note}` : `${none} ${note}`;
   const what = `the ${GUIDE_KINDS[guide.kind]} “${guide.title}” (${guide.name}, the file ${guide.file} of the plugin)`;
   return act === "remove" ? `Remove ${what} from sage. ${known} Before you remove it, find each text that names it. Show me what changes before you merge.`
-    : `Update ${what} of sage.${use.counted && guide.state === "unknown" ? ` ${known} Find out why, then propose the new text, or who gets it.` : `\nWhat I want to change: …\nIf I name no change, propose a clearer text. ${known}`} Show me the old and the new text side by side before you merge.`;
+    : `Update ${what} of sage.${use.counted && guide.state !== "rare" && unusedIn([guide]).length ? ` ${known} Find out why, then propose the new text, or who gets it.` : `\nWhat I want to change: …\nIf I name no change, propose a clearer text. ${known}`} Show me the old and the new text side by side before you merge.`;
 }
 
 const ENDED_AS = { __proto__: null, merged: "The change was merged.", concluded: "The task ended with its report.", abandoned: "The task was stopped for good.", designing: "Its design started.", building: "Its build started.", reviewing: "Its review started.", verifying: "Its last checks started.", held: "The chief put it on hold." };

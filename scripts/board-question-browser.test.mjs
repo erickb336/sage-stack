@@ -283,7 +283,7 @@ test("T1156 F-T1156-36, -43, -45: the list of projects counts each question as t
   const banner = page.locator(".banner.archived");
   await banner.waitFor();
   assert.match(await banner.textContent(), /1 agent finishes its current run, and nothing new starts\. The logbook is whole\./, "F-T1156-45: the banner names the running agent");
-  await page.getByRole("button", { name: "Board menu" }).click();
+  await page.getByRole("button", { name: "Menu" }).click();
   await page.getByRole("dialog").getByRole("button", { name: /^Projects/ }).click();
   assert.match(await page.getByRole("dialog", { name: "Projects" }).innerText(), /3 questions/, "F-T1156-36: the archived row says that questions wait");
 });

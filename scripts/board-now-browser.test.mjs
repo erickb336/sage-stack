@@ -26,7 +26,7 @@ test("T1677 Now: each question with its project, what changed today, and only th
   assert.equal(await hero(page).getByText("Sample shop · Shared lists · asked 3 h ago").count(), 1);
   assert.deepEqual(await lines(others), ["Send crash reports on their own, or ask each time? | Sample notes · 42 min ago", "Approve the design of Start page? | Sample maps · 15 min ago"]);
   assert.equal(await others.first().getAttribute("href"), `#needs?q=${q(key(NOTES, "G1"))}`);
-  assert.deepEqual((await lines(rowsOf(page))).map(line => line.split(" | ").slice(0, 3).join(" | ")), ["Price alerts | Sample shop | fixing a problem · no estimate yet", "Slow uploads | Sample maps | no estimate yet", "Search filters | Sample notes | no estimate yet", "Checkout fix | Sample shop | no estimate yet", "Tag colours | Sample notes | no estimate yet"]);
+  assert.deepEqual((await lines(rowsOf(page))).map(line => line.split(" | ").slice(0, 3).join(" | ")), ["Price alerts | Sample shop | fixing a problem · in Build since 11:42", "Slow uploads | Sample maps | in Build since 11:42", "Search filters | Sample notes | in Build since 11:42", "Checkout fix | Sample shop | in Review since 11:42", "Tag colours | Sample notes | in Plan since 11:42"]);
   assert.match((await rowsOf(page).locator(".sr").allTextContents())[0], /^, now in Build\. Build since \d\d:\d\d, Lead since \d\d:\d\d$/);
   assert.deepEqual([await link("3 tasks wait for you").getAttribute("href"), await link("3 tasks stand still").getAttribute("href")], ["#work?view=list&q=asks", "#work?view=list&q=still"]);
   assert.deepEqual(await lines(page.locator("[data-part=projects] li")), ["Sample maps | 1 task moves, 2 with no agent | 1 question", "Sample notes | 2 tasks move, 1 done today | 1 question", "Sample shop | 2 tasks move, 1 with no agent, 2 done today | 1 question"]);
@@ -41,7 +41,7 @@ test("T1631 states: calm, no agent at work, a stopped agent, an unread logbook, 
   assert.equal(await calm.locator(".nav .ct").count(), 0);
   const still = await page("still");
   assert.match(await hero(still).innerText(), /^Nothing moves\.\s+No agent works on your 11 started tasks, and no question waits for you\.\s+Paste the request in the chat of each chief\.\s+No agent works on any started task\. Go on with the work, or tell me what stops it\.\s+Copy the request\s+See the 11 tasks/);
-  assert.match((await lines(still.locator("[data-part=work]")))[0], /^Your work now no task moves \| See all on Work \| Price alerts \| Sample shop · no agent \| Map colours \| Sample maps · last activity 3 days ago/);
+  assert.match((await lines(still.locator("[data-part=work]")))[0], /^Your work now no task moves \| See all on Work \| Price alerts \| Sample shop · no agent \| Map colours \| Sample maps · no agent for 3 days/);
   const stopped = await page("stopped");
   assert.equal(await hero(stopped).count(), 0, "a problem never stands beside the words that nothing needs you");
   assert.match(await stopped.locator("[data-part=problems]").innerText(), /^Slow uploads in Sample maps stands still\.\s+The chief gave its last sign at 10:00, so nobody may see it\. 1 task waits: Slow uploads\.\s+Paste the request in the chief's chat\. If that chat is gone, open a chat in the project's folder and paste the request\.\s+Copy the request\s+See the task$/);
@@ -390,13 +390,15 @@ test("F-T1631-12: with few tasks, the rows and the counts of Your work now stay 
   assert.ok(at.slice(1).every((row, i) => row.top - at[i].bottom <= 72), JSON.stringify(at));
 });
 
-test("F-T1631-13: on a first visit, the first screen of each page shows an example that is marked as one", async t => {
+test("F-T1631-13, T1679: on a first visit each page shows three steps and, on the first screen, two examples that are marked and do nothing", async t => {
   const f = await board(t, "first");
-  for (const [width, height] of [[390, 844], [1440, 900]]) for (const [bar, hash] of [["now", "#now"], ["needs", "#needs"], ["work", "#tasks"], ["work", "#pull-requests"], ["agents", "#agents"], ["results", "#stats"]]) {
-    const page = await open(t, f, { hash, width, height }), example = page.locator(`[data-example=${bar === "now" ? "work" : bar}]`), at = `${hash}, ${width} px`;
-    await page.locator("[data-part=start]").waitFor();
-    const end = width === 390 ? (await page.locator(".nav").boundingBox()).y : height;
-    for (const part of [example.locator(".ex", { hasText: "EXAMPLE" }), example.locator(".trow .hd, .nrow, .q").first()]) { const { y, height: tall } = await part.boundingBox(); assert.ok(y + tall <= end, `${at}: ends at ${y + tall}, the screen ends at ${end}`); }
+  for (const hash of ["#now", "#needs", "#tasks", "#pull-requests", "#agents", "#stats"]) {
+    const page = await open(t, f, { hash });
+    assert.deepEqual(await page.locator(".start li > b").allTextContents(), ["Open a chat", "Turn sage on", "Ask for something"], hash);
+    assert.deepEqual(await page.locator(".examples .ex").allTextContents(), ["Example", "Example"]);
+    assert.deepEqual(await page.locator(".examples :is(a, button)").evaluateAll(all => all.map(item => item.disabled)), [true, true]);
+    const { y, height } = await page.locator(".examples").boundingBox();
+    assert.ok(y + height <= 900, `${hash}: the examples end at ${y + height} px`);
     await page.context().close();
   }
 });
@@ -449,31 +451,33 @@ test("T1631 widths and themes: nothing is wider than the screen, each text meets
 });
 
 test("T1631 menu: it holds the theme, the projects, the keys, the pairing and the stop; Esc closes it and gives the focus back; the first Tab goes to the page", async t => {
-  const page = await open(t, await board(t, "question")), button = page.getByRole("button", { name: "Board menu" });
+  const page = await open(t, await board(t, "question")), button = page.getByRole("button", { name: "Menu" });
   await hero(page).waitFor();
   await page.keyboard.press("Tab");
   assert.equal(await page.evaluate(() => document.activeElement.textContent), "Go to the page");
   await page.keyboard.press("Enter");
   assert.equal(await page.evaluate(() => document.activeElement.id), "main");
   await button.click();
-  const menu = page.getByRole("dialog", { name: "Board" });
+  const menu = page.getByRole("dialog", { name: "Menu" });
   assert.deepEqual((await lines(menu.locator(".mi"))).map(line => line.split(" | ")[0]), ["Light or dark", "Tell me when a question comes", "Projects", "Keys", "This browser", "About this board", "Stop the board"]);
   await menu.getByRole("button", { name: /Light or dark/ }).click();
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "light");
   await menu.getByRole("button", { name: /^About/ }).click();
   await page.getByRole("dialog", { name: "About this board" }).getByText(/sage runs AI agents on code projects/).waitFor();
-  await page.getByRole("button", { name: "‹ Board" }).click();
+  await page.getByRole("button", { name: "‹ Menu" }).click();
   await page.keyboard.press("Escape");
   await menu.waitFor({ state: "detached" });
-  assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Board menu");
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Menu");
 });
 
-test("T1631 unpaired and read-only: Now shows the question with no button to answer, and says how to answer", async t => {
+test("T1631 unpaired and read-only: Now shows the answers turned off, and says how to answer; a click on one sends nothing", async t => {
   const page = await open(t, await board(t, "question"));
   await hero(page).waitFor();
-  assert.equal(await hero(page).getByRole("button", { name: PICK }).count(), 0);
-  assert.match(await hero(page).innerText(), /This browser only reads\. Pair it once, then answer here\./);
-  assert.equal(await hero(page).locator("code").textContent(), "show board");
+  assert.deepEqual(await hero(page).locator("button[data-key]").evaluateAll(all => all.map(button => button.disabled)), [true, true]);
+  assert.match(await hero(page).innerText(), /This browser cannot answer yet\. Type show board in a chief's chat, and open the link that it gives you\./);
+  await page.evaluate(() => { navigator.clipboard.writeText = async text => { window.copied = text; }; });
+  await hero(page).getByRole("button", { name: /^Copy/ }).click();
+  assert.equal(await page.evaluate(() => window.copied), "show board");
   const reads = await open(t, await board(t, "question", { writes: false }));
   assert.match(await hero(reads).innerText(), /This board only reads\. Answer in the chief's chat\./);
 });

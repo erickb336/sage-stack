@@ -71,7 +71,7 @@ test("T1677: after one click, a new question comes as one notification while no 
   await teller.locator("#ask .q", { hasText: "G72" }).waitFor();
   assert.equal(await hashOf(teller), `#needs?q=${encodeURIComponent(key("G72"))}`);
 
-  await first.getByRole("button", { name: "Board menu" }).click();
+  await first.getByRole("button", { name: "Menu" }).click();
   assert.equal(await menuRow(first).locator("small").textContent(), HOW, "F-T1677-43: one text on Now and in the menu");
   await menuRow(first).click();
   await menuRow(first).filter({ hasText: "off" }).waitFor();
@@ -84,7 +84,7 @@ test("T1677: a refused permission is said on Now and in the menu, with how to ch
   const { first, ask } = await tabs(t, "denied"), SAID = "The browser blocks notifications from this page. Allow them for this page in the settings of the browser.";
   await first.getByRole("button", { name: TELL }).click();
   await first.locator("[data-part=needs]").getByText(SAID).waitFor();
-  await first.getByRole("button", { name: "Board menu" }).click();
+  await first.getByRole("button", { name: "Menu" }).click();
   await menuRow(first).filter({ hasText: SAID }).waitFor();
   await view(first, false);
   await ask([first], "G71");

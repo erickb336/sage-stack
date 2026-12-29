@@ -15,7 +15,7 @@ const says = locator => locator.locator(".hd > span:last-child").innerText();
 const fits = page => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
 const shop = (tasks, more) => [{ id: SHOP, name: "Sample shop", tasks, ...more }];
 const BASIS = "From finished tasks of the same size in the same project.";
-const CASES = [["T2", "5 to 35 min left"], ["T6", "no estimate yet"], ["T7", "longer than usual"], ["T9", "no agent works on it now"], ["T1", "waits for you"]];
+const CASES = [["T2", "5 to 35 min left"], ["T6", "in Plan since 11:45"], ["T7", "longer than usual"], ["T9", "no agent"], ["T1", "waits for you"]];
 
 test("T1646: each case of the likely finish says the same words on Now, on a card, in the panel and in Time", async t => {
   const f = await board(t, "time"), page = await open(t, f);
@@ -276,7 +276,7 @@ test("T1646 and T1639: the jump box opens a task over Time and Order, and Esc gi
     await page.keyboard.press("j"); await page.keyboard.press("j"); await page.keyboard.press("j");
     const before = await page.evaluate(() => [location.hash, scrollY, document.activeElement.dataset.task]);
     assert.ok(before[2], view);
-    await page.keyboard.press("/");
+    await page.keyboard.press("ControlOrMeta+k");
     await page.keyboard.type("login");
     await page.keyboard.press("Enter");
     await panel(page).locator("h2").filter({ hasText: "Login page" }).waitFor();
@@ -300,7 +300,7 @@ test("F-T1646-17, F-T1646-23: Order says when no task waits, and Order, Time and
   await blind.goto(`${f.origin}/app/${TIME}`);
   await blind.getByRole("heading", { name: "The board cannot tell." }).waitFor();
   const noTimes = await open(t, await board(t, "time", { damage: `${SHOP}/decisions.tsv` }));
-  for (const hash of ["#now", TIME]) { await noTimes.goto(noTimes.url().split("#")[0] + hash); await item(noTimes, "T2").first().waitFor(); assert.equal(await says(item(noTimes, "T2").first()), "likely finish not known", hash); }
+  for (const hash of ["#now", TIME]) { await noTimes.goto(noTimes.url().split("#")[0] + hash); await item(noTimes, "T2").first().waitFor(); assert.equal(await says(item(noTimes, "T2").first()), "in Review since 11:30", hash); }
 });
 
 test("F-T1646-15: a hidden character in the name of a milestone shows in the title and in the name for a screen reader", async t => {

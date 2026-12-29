@@ -93,7 +93,6 @@ const weeksOf = (share, count) => DID.flatMap(([tasks, spent], week) => Array.fr
 const claude = spent => ({ spend_weighted: String(spent * 40_000) }), codex = spent => ({ usage_provider: "codex", tokens: String(spent * 30_000) });
 const team = (n, roles = ["code-reviewer", "implementer", "qa"]) => [["lead", 5, null], ...Array.from({ length: n - 1 }, (_, i) => [roles[i % roles.length], 4.8 - i * 0.02, null])];
 const LONG = "Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft of the sample shop";
-const wentOf = (count, tokens, leadOf = i => i % 4 === 0) => Array.from({ length: count }, (_, i) => { const last = 2 + i * 9; return { name: `Sample part ${i + 1}`, state: "merged", last, got: "The page opens in 0.4 seconds. Before, it took 3.", runs: [...leadOf(i) ? [["lead", last + 4, last + 2.2, tokens(20)]] : [], ["lead", last + 2, last, tokens(20)], ["implementer", last + 1.9, last + 0.9, tokens(48)], ["code-reviewer", last + 0.8, last + 0.4, tokens(32)]] }; });
 const HELPERS = ["implementer", "code-reviewer", "qa", "implementer"];
 const underLead = (from, to, helpers, more) => { const each = (from - (to ?? 0)) / (helpers + 1); return [["lead", from, to, more], ...Array.from({ length: helpers }, (_, i) => [HELPERS[i % HELPERS.length], from - 0.05 - i * each, from - 0.1 - (i + 1) * each])]; };
 const leadsOf = (sizes, hours, gap = 0.5) => sizes.flatMap((helpers, i) => { const from = (sizes.length - i) * (hours + gap); return underLead(from, i === sizes.length - 1 ? null : from - hours, helpers, i === 2 ? { status: "failed" } : {}); });
@@ -106,7 +105,6 @@ const overTime = [
   { name: "Price alerts", state: "repairing", runs: [["pe", 30, 29.8], ["lead", 29, 27], ["implementer", 28.9, 28], ["implementer", 27.9, 27.2, { status: "failed" }], ["lead", 6, null], ["implementer", 5.9, 5, { round: "2", status: "blocked" }], ["designer", 5, 4.5, { candidate: "A" }], ["qa", 4.4, 4.2, { status: "question" }], ["security-reviewer", 4, null, { status: "done" }], ["code-reviewer", 0.1, null, { status: "queued" }]] },
 ];
 export const NOW_STATES = {
-  went: [book("sample-shop-5a0b1c", "Sample shop", wentOf(12, claude)), book("sample-notes-6b1c2d", "Sample notes", wentOf(10, codex, () => false), { provider: "codex" }), book("sample-maps-7c2d3e", "Sample maps", wentOf(4, claude))],
   lanes: [book("sample-shop-5a0b1c", "Sample shop", overTime)],
   question: three(tasks => tasks),
   calm: three(answered),

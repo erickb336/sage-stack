@@ -185,7 +185,7 @@ test("F-T1640-5: At work now and the lane of the same Codex agent say the same: 
   await panel(page).getByText("activity not known").waitFor();
   await panel(page).locator(".strip").click();
   await lanes(page).first().waitFor();
-  assert.deepEqual(await said(page), ["Builder | at work · activity not known · 18 min"]);
+  assert.deepEqual(await said(page), ["Builder | at work · 18 min"]);
 });
 
 test("F-T1640-9: after a reload inside an agent, Back returns to its lane", async t => {

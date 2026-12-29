@@ -23,11 +23,11 @@ const alpha = (runs, more) => ({ name: "Alpha", state: "building", runs, ...more
 
 test("T1646: the likely finish is a range from at least 8 finished tasks of the same project and size that worked as long in this step", t => {
   const works = [["implementer", 0.5, null]];
-  assert.deepEqual([0, 7].map(count => cardOf(t, alpha(works), past(count)).text), ["no estimate yet", "no estimate yet"]);
+  assert.deepEqual([0, 7].map(count => cardOf(t, alpha(works), past(count)).text), ["in Build since 10:00", "in Build since 10:00"]);
   const card = cardOf(t, alpha(works), past(8));
   assert.deepEqual([card.text, card.finish.low, card.finish.high], ["35 min to 1 h 05 left", 35, 65], "8 tasks took 60 to 102 min, and this one worked for 30");
-  assert.equal(cardOf(t, alpha(works), past(8, { size: "large" })).text, "no estimate yet", "a task of another size does not count");
-  assert.equal(cardOf(t, alpha(works), [], { more: [{ id: "sample-maps-7c2d3e", name: "Sample maps", tasks: past(8) }] }).text, "no estimate yet", "a task of another project does not count");
+  assert.equal(cardOf(t, alpha(works), past(8, { size: "large" })).text, "in Build since 10:00", "a task of another size does not count");
+  assert.equal(cardOf(t, alpha(works), [], { more: [{ id: "sample-maps-7c2d3e", name: "Sample maps", tasks: past(8) }] }).text, "in Build since 10:00", "a task of another project does not count");
   assert.equal(cardOf(t, alpha([["implementer", 5, null]]), past(8)).text, "longer than usual");
 });
 
@@ -52,7 +52,7 @@ test("T1646: a break and a wait for you do not count as work, now and in the pas
 test("T1646: the other cases have no range, and each says its own words", t => {
   const asks = { question: "Two?", options: "yes|no" };
   const says = (runs, more) => { const { text, finish, gap } = cardOf(t, alpha(runs, more), past(8)); return [text, finish, gap]; };
-  assert.deepEqual(says([["implementer", 1, 0.5]]), ["no agent works on it now", null, "None"]);
+  assert.deepEqual(says([["implementer", 1, 0.5]]), ["no agent", null, "None"]);
   assert.deepEqual(says([["implementer", 1, null]], { asks, asked: 0.5 }), ["waits for you", null, "Wait"]);
   assert.deepEqual(says([["lead", 0.5, null]]).slice(0, 2), ["35 min to 1 h 05 left", { low: 35, high: 65, by: minutes(-65 / 60) * MINUTE }], "a lead that builds alone has a likely finish");
 });

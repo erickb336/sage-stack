@@ -43,16 +43,16 @@ test("T1647 a short record says since when and how many agents, and does not cal
   assert.match(await words(page.locator(".gtools")), /Since \w+ \d+ · 8 of \d+ agents counted\. No record: \d+ Codex agents and \d+ more\. The chief's openings are not counted yet\./);
   assert.match(await words(page.locator(".gtotal")), /guides have a use since .* It is too early to say that a guide is not in use: that needs 30 counted agents\./);
   assert.equal(await group(page, "No use yet").count(), 1);
-  assert.doesNotMatch((await page.locator(".gpage h2").allInnerTexts()).join(), /Not in use/);
+  assert.doesNotMatch((await page.locator(".gpage h2").allInnerTexts()).join(), /Not used/);
 });
 
 test("T1647 with a full record the unused guides come first with their reason, and the big number is the number of their rows", async t => {
   const { f, page } = await guides(t);
   const names = await page.locator(".gpage > section[aria-label]").evaluateAll(all => all.map(item => item.getAttribute("aria-label")));
-  assert.deepEqual(names, ["All guides", "Not in use, and sage does not know why", "Not in use: no role gets it", "Not in use: for rare work", "Principles", "Skills", "Other guides", "Not counted yet"]);
+  assert.deepEqual(names, ["All guides", "Not used", "Not used: no role gets it", "Not used: for rare work", "Principles", "Skills", "Other guides", "Not counted yet"]);
   const counts = await page.locator(".gpage > section.unused h2 .lab").allInnerTexts(), unused = counts.slice(0, 3).reduce((sum, count) => sum + Number(count), 0);
   assert.match(await words(page.locator(".gtotal")), new RegExp(`^${unused} of \\d+ guides are not in use: no role gets them, or no counted agent opened them in 30 days`));
-  assert.match(await words(group(page, "Not in use: for rare work")), /Agent-ready tools Only a task that adds a tool needs it\./);
+  assert.match(await words(group(page, "Not used: for rare work")), /Agent-ready tools Only a task that adds a tool needs it\./);
   const answer = await (await fetch(`${f.origin}/app/guides`)).json(), used = answer.guides.find(guide => guide.name === "working-rules");
   assert.equal(await row(page, "working-rules").locator(".gnum").innerText(), `${used.used}\nagents`);
   await group(page, "Principles").getByRole("button", { name: /^Show \d+ more$/ }).press("Enter");
@@ -77,7 +77,7 @@ test("T1647 the filter of a project counts only its agents, and a project of Cod
 test("T1647 a logbook that the board cannot read in part gives no strong word", async t => {
   const { page } = await guides(t, { damage: join(MAPS, "runs.tsv") });
   assert.match(await words(page.locator(".gtools")), /The board cannot read a part of the record\./);
-  assert.doesNotMatch((await page.locator(".gpage h2").allInnerTexts()).join(), /Not in use/);
+  assert.doesNotMatch((await page.locator(".gpage h2").allInnerTexts()).join(), /Not used/);
 });
 
 test("T1647 with the keyboard: a row opens its panel, the text shows, Escape and Back give the focus back, and a reload keeps the panel", async t => {

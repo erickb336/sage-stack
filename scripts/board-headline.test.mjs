@@ -452,19 +452,19 @@ test("T1631 Now: the order of the rows, the words of each, and the counts", () =
     ["Sample chief records", "problem", "the board cannot tell if its chief works", "Build"],
     ["Sample sync design", "asks", "waits for you", "Plan"],
     ["Sample crash reports", "asks", "waits for you", "Plan"],
-    ["Sample shared limits", "moves", "no estimate yet", "Review"],
+    ["Sample shared limits", "moves", "in Review since clock 1794569400000", "Review"],
   ]);
   assert.deepEqual([now.moving, now.still], [1, 0], "a task counts in one place: a question and a problem are no task with no agent; one that waits for another and has no agent is not started");
 });
 
-test("T1631 Now: a started task with no agent comes last, says so, and names its last activity after one day", () => {
+test("T1631 Now: a started task with no agent comes last, says so, and says for how long after one day", () => {
   const model = shown([book(quiet())]), later = page(model, null, Date.parse(NOW) + 49 * 3_600_000);
   const textIn = ({ rows }, name) => rows.filter(row => row.task.name === name).map(row => [row.text, row.quiet])[0];
   assert.deepEqual(page(model).rows.map(row => row.kind), ["still", "still", "still", "still"]);
-  assert.deepEqual(textIn(page(model), "Sample shared limits"), ["no agent works on it now", null]);
-  assert.deepEqual(textIn(later, "Sample shared limits"), ["no agent works on it now", "last activity 2 days ago"]);
+  assert.deepEqual(textIn(page(model), "Sample shared limits"), ["no agent", null]);
+  assert.deepEqual(textIn(later, "Sample shared limits"), ["no agent for 2 days", "2 days"]);
   assert.equal(model.tasks.find(task => task.id === "T10").lastActivity, null);
-  assert.deepEqual(textIn(later, "Sample sync design"), ["no agent works on it now", null], "a task with no recorded activity claims none");
+  assert.deepEqual(textIn(later, "Sample sync design"), ["no agent", null], "a task with no recorded activity claims none");
 });
 
 test("T1631 Now: a project filter keeps the questions, problems, rows and results of that project, and the list of projects stays whole", () => {

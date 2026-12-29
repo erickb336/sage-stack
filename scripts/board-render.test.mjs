@@ -81,7 +81,7 @@ const twoBooks = (live, old, extra = {}) => buildBoardModel([{ id: "sample", lab
 
 test("T314 R1040-2: the status leaves archived tasks out of Tasks and Owner, and one line counts the archived projects and what needs you there", () => {
   const status = renderBoardStatus(twoBooks([row("T1", "framed"), row("T2", "awaiting-you")], [row("T1", "awaiting-you"), row("T2", "building"), row("T3", "awaiting-you")]));
-  assert.deepEqual(status.split("\n").slice(0, 4), ["Tasks: framed 1 · awaiting-you 1", "Agents: 0 recorded running · 0 inferred PRs", "Owner: 1 need you", "Archived: 1 project · 2 need you"], "T383 item 6: the count is of items, not of tasks");
+  assert.deepEqual(status.split("\n").slice(0, 4), ["Tasks: framed 1 · awaiting-you 1", "Agents: 0 recorded running", "Owner: 1 need you", "Archived: 1 project · 2 need you"], "T383 item 6: the count is of items, not of tasks");
   assert.equal(renderBoardStatus(twoBooks([row("T1", "framed")], [])).split("\n")[3], "Archived: 1 project · 0 need you", "an archived project without tasks still counts");
   assert.ok(!renderBoardStatus(sample([row("T1", "framed")])).includes("Archived"), "no archived project: no line");
 });
@@ -345,7 +345,7 @@ test("T1217: task, gate, milestone, chief and PR ids show only on the Ref line, 
   const text = digest();
   assert.ok(text.includes("\n- ▶ Free hook slots: in the build, 1 agent at work, 20 min.\n"), text);
   assert.ok(!text.includes(LONG_TITLE.slice(0, 30)));
-  assert.match(text, /▶ The board answers while…: built, in review, 0 of 1 cycle clean, /, "a known 0 clean cycles shows as a count; the task in the build has none");
+  assert.match(text, /▶ The board answers while…: built, in review, /, "F-T1679-1: the words of a review have no count of cycles");
   const lines = text.split("\n"), ref = lines.at(-1);
   const id = /\b(?:[TGMRC][1-9]\d*|PR \d+)\b|c0ffee1/;
   assert.deepEqual(lines.slice(0, -1).filter(line => id.test(line)), [], "no id above the Ref line");

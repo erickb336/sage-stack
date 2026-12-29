@@ -7,7 +7,7 @@ import { NOW_STATES } from "./fixtures/board-now.mjs";
 import { editTable } from "./fixtures/logbook-edit.mjs";
 import { board, hashOf, minutesLater, nextFrame, open, openPaired, repainted } from "./fixtures/now-page.mjs";
 
-const SHOP = "sample-shop-5a0b1c", NOTES = "sample-notes-6b1c2d", TASK = `shared/${SHOP}/T1`, q = encodeURIComponent;
+const SHOP = "sample-shop-5a0b1c", NOTES = "sample-notes-6b1c2d", MAPS = "sample-maps-7c2d3e", TASK = `shared/${SHOP}/T1`, q = encodeURIComponent;
 const cards = page => page.locator(".acards > section"), chiefs = page => page.locator(".chiefs li");
 const lines = async locator => (await locator.allInnerTexts()).map(text => text.replace(/\s*\n\s*/g, " | "));
 const agents = async (t, state, view = {}, more) => { const f = await board(t, state, more), page = await open(t, f, { hash: "#agents", ...view }); await page.locator("main h1").waitFor(); return { f, page }; };
@@ -17,16 +17,11 @@ test("T1645 Agents: each task has one card with its agents in the owner's words;
   const { page } = await agents(t, "flags");
   await cards(page).first().waitFor();
   assert.deepEqual((await lines(cards(page))).map(line => line.replace(/Donau\S+/, "Long name")), [
-    "Price alerts | Review | sample-notes · chief stopped 09:00 | Lead | started 00:00 | ! stopped with no report | Security reviewer | started 01:00 | ! stopped with no report",
-    "Checkout fix | Build | Sample shop · no estimate yet | Lead | 2 h | Builder | 11:42 | ! failed",
+    "Checkout fix | Build | Sample shop · in Build | Lead | 2 h | Builder | 11:42 | ! failed",
     "Shared lists | Plan | Sample shop · waits for you | Lead | 3 h",
-    "Long name | Build | Sample shop · no estimate yet | Lead | 26 h | Tester | 1 min",
-    "Slow uploads | Plan | Sample shop · no estimate yet | Designer · candidate A | 24 min | Designer · candidate B | 24 min",
+    "Long name | Build | Sample shop · in Build | Lead | 26 h | Tester | 1 min",
+    "Slow uploads | Plan | Sample shop · in Plan since 11:36 | Designer · candidate A | 24 min | Designer · candidate B | 24 min",
   ]);
-  await cards(page).first().locator("a").first().click();
-  await page.locator(".side a[data-run]", { hasText: "started 00:00" }).first().waitFor();
-  assert.doesNotMatch(await page.locator(".side").innerText(), /12 h/, "F-T1677-14, F-T1677-20: an agent that stopped has no time that still grows");
-  await page.goBack();
   const first = cards(page).filter({ hasText: "Checkout fix" });
   assert.equal(await first.locator("a").first().getAttribute("href"), `#work?open=${q(TASK)}`);
   await first.locator("a", { hasText: "Lead" }).click();
@@ -39,37 +34,65 @@ test("T1645 Agents: each task has one card with its agents in the owner's words;
   assert.match(await page.locator(".side h2 + p").textContent(), /^It stopped at 11:42, after 1 h\. It left no reason\. It writes the change and its tests\.$/);
 });
 
-test("T1645 chiefs: the card says who works, for how many tasks and who merges; the panel gives the rest, and one press shows only its tasks", async t => {
-  const { page } = await agents(t, "flags"), names = async () => (await cards(page).locator("h2").allTextContents()).map(name => name.slice(0, 12));
+test("T1679 Agents: the stopped chief comes first with the name of its project, one red card names the tasks that wait, and its link opens what to do", async t => {
+  const { page } = await agents(t, "flags"), stop = page.getByRole("region", { name: "The chief of sample-notes stopped at 09:00." });
+  await stop.waitFor();
+  assert.deepEqual(await lines(chiefs(page)), ["sample-notes | ■ stopped | Codex · 2 tasks wait", "Sample shop | ● live | Claude · 4 tasks"]);
+  assert.equal(await stop.locator("p").innerText(), "2 tasks wait: Price alerts, Old import.");
+  assert.equal(await cards(page).filter({ hasText: "Price alerts" }).count(), 0, "the red card is the one place of its tasks");
+  await page.locator(".tools", { hasText: "6 agents on 4 tasks. Merges are automatic." }).waitFor();
+  await stop.getByRole("link", { name: "What to do" }).click();
+  await page.locator("#ask", { hasText: "The chief of sample-notes stopped at 09:00." }).waitFor();
+});
+
+test("F-T1677-14, F-T1677-20: an agent whose chief stopped has no time that still grows", async t => {
+  const { page } = await agents(t, "flags", { hash: `#work?open=${q(`shared/${NOTES}/T1`)}` });
+  await page.locator(".side a[data-run]", { hasText: "started 00:00" }).first().waitFor();
+  assert.doesNotMatch(await page.locator(".side").innerText(), /12 h/);
+});
+
+test("T1645, T1679 chiefs: a click on a chief opens its facts, and one press there shows only its tasks", async t => {
+  const { page } = await agents(t, "question"), names = () => cards(page).locator("h2").allTextContents();
   await cards(page).first().waitFor();
-  assert.deepEqual(await lines(chiefs(page)), ["Claude · C1 | ● live | Sample shop · 4 tasks · merges by itself | More and rename", "Codex · C1 | ■ stopped | sample-notes · 2 tasks · since 09:00 | More and rename"]);
-  const codex = page.locator(`[data-chief="shared/${NOTES}/C1"]`), more = page.getByRole("button", { name: "More and rename: Codex · C1" });
+  const codex = page.locator(`[data-chief="shared/${NOTES}/C1"]`), panel = page.getByRole("dialog", { name: "Sample notes" }), all = await names();
   await codex.press("Enter");
-  assert.deepEqual([await codex.getAttribute("aria-pressed"), await names()], ["true", ["Price alerts"]]);
-  await page.reload();
-  await page.getByText("Only the tasks of Codex · C1.").waitFor();
-  assert.deepEqual(await names(), ["Price alerts"], "a reload keeps the choice");
-  await page.locator(".only").getByRole("button", { name: "Show all tasks" }).click();
-  assert.equal((await names()).length, 5);
-  await more.press("Enter");
-  const panel = page.getByRole("dialog", { name: "Codex · C1" });
-  assert.match(await panel.innerText(), /■ stopped since 09:00\. Any free session can take its tasks, but not one that waits for your word\.[\s\S]*Pair this browser to rename the chief\./);
+  assert.match(await panel.innerText(), /● live[\s\S]*Codex · C1[\s\S]*Pair this browser to rename the chief\./);
   await page.keyboard.press("Escape");
   await panel.waitFor({ state: "detached" });
-  assert.equal(await more.evaluate(button => button === document.activeElement), true, "the focus goes back to the button");
-  await more.click();
-  await panel.getByRole("button", { name: "Show only its tasks" }).click();
-  assert.deepEqual([await panel.count(), await names()], [0, ["Price alerts"]]);
+  assert.equal(await codex.evaluate(button => button === document.activeElement), true, "the focus goes back to the chief");
+  await codex.click();
+  await panel.getByRole("button", { name: "Show only its tasks" }).press("Enter");
+  assert.deepEqual([await panel.count(), await names()], [0, ["Search filters", "Tag colours"]]);
+  await page.reload();
+  await page.getByText("Only the tasks of the chief of Sample notes.").waitFor();
+  assert.deepEqual(await names(), ["Search filters", "Tag colours"], "a reload keeps the choice");
+  await page.getByRole("button", { name: "Show all tasks" }).press("Enter");
+  assert.deepEqual((await names()).sort(), all.sort());
+  assert.notEqual(await page.evaluate(() => document.activeElement.tagName), "BODY", "the button went away, and the focus is on the page's next control");
 });
 
 test("T1645 rename: a paired browser gives a chief a name, and an empty name brings the default back", async t => {
   const f = await board(t, "calm"), page = await openPaired(t, f, [SHOP, NOTES], "#agents"), item = chiefs(page).filter({ hasText: "Sample shop" });
-  const rename = async name => { await item.getByRole("button", { name: /^More and rename/ }).click(); const panel = page.getByRole("dialog"); await panel.getByLabel("Name").fill(name); await panel.getByRole("button", { name: "Rename" }).click(); await panel.locator(".done").waitFor(); await page.keyboard.press("Escape"); };
+  const rename = async name => { await item.getByRole("button").click(); const panel = page.getByRole("dialog"); await panel.getByLabel("Name").fill(name); await panel.getByRole("button", { name: "Rename" }).click(); await panel.locator(".done").waitFor(); await page.keyboard.press("Escape"); };
   await rename("Shop chief");
-  await item.locator("b", { hasText: "Shop chief" }).waitFor();
-  assert.match((await lines(item))[0], /^Shop chief \| ● live \| Claude · C1 · Sample shop · 5 tasks/);
+  await item.filter({ hasText: "Shop chief · Claude" }).waitFor();
   await rename("");
-  await item.locator("b", { hasText: "Claude · C1" }).waitFor();
+  await item.filter({ hasText: "Shop chief" }).waitFor({ state: "detached" });
+});
+
+test("F-T1679-53: when an agent starts or ends, no other card moves, and the card of an agent that ended stays at its place", async t => {
+  const { f, page } = await agents(t, "question"), places = () => cards(page).evaluateAll(all => Object.fromEntries(all.map(card => { const { left, top } = card.getBoundingClientRect(); return [card.getAttribute("aria-label"), [left, top]]; })));
+  await cards(page).first().waitFor();
+  const before = await places(), names = Object.keys(before), third = names[2];
+  editTable(join(f.logbooks, SHOP), "runs", rows => [...rows, { ...rows[0], id: "R90", task: "T4", role: "implementer", status: "running", started: new Date(f.now - 60_000).toISOString(), ended: "" }]);
+  await cards(page).filter({ hasText: "Order history" }).waitFor();
+  const { "Order history": last, ...others } = await places();
+  assert.deepEqual(others, before);
+  assert.ok(last[1] >= Math.max(...Object.values(before).map(([, top]) => top)), "the new card comes last");
+  const folder = { "Slow uploads": MAPS, "Search filters": NOTES, "Tag colours": NOTES, "Checkout fix": SHOP, "Price alerts": SHOP }[names[0]];
+  editTable(join(f.logbooks, folder), "runs", rows => rows.map(run => run.status === "running" ? { ...run, status: "done", ended: f.now.toISOString() } : run));
+  await cards(page).first().filter({ hasText: "no agent" }).waitFor();
+  assert.deepEqual([(await places())[names[0]], (await places())[third]], [before[names[0]], before[third]]);
 });
 
 test("F-T1631-15, T1645: only when each place is taken, one line says how many tasks wait for a free agent", async t => {

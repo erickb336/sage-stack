@@ -218,7 +218,11 @@ A task keeps its column when it waits for you. Its card turns amber, says "Needs
 
 In Up next, the priority comes first, then the tasks that others wait for. A long column shows its first cards. "Show 4 more, 2 with no agent" says what is below, and a card of the first three groups is never there.
 
-**The list** shows each task in one line, by step, milestone, priority or chief. Its columns are the task, its project (or its milestone, when you chose one project), its step, its priority, its pull request and its state now. Each column stands at the same place in each group. It also has the older tasks, and those that you stopped. The old copy of a task that [moved to a shared logbook](#a-shared-project-on-the-board) comes last.
+**The list** shows each task in one line, by step, milestone, priority or chief. It also has the older tasks, and those that you stopped.
+
+Its columns are the task, its project, its step, its priority, its pull request and its state now. With one project chosen, the milestone stands in place of the project. Each column stands at the same place in each group.
+
+The old copy of a task that [moved to a shared logbook](#a-shared-project-on-the-board) comes last.
 
 <img alt="The list of the page Work, with SAMPLE DATA: the groups Needs you, Ready to merge and more, with one line for each task: its name, its step, its pull request and what it waits for." src="../assets/board-work-list.png" width="100%">
 
@@ -385,7 +389,9 @@ A number that the board could not read in full shows as "3+", "45 h or more" or 
 
 **Pair a browser once.** Send `show board` in a chief's chat, and click the link in its reply: one click opens the board and pairs the browser, within 10 minutes.
 
-With no chat open, open the board's menu and choose **This browser**. It gives a command, `node <board folder>/cli.mjs board --pair`: run it in Terminal, then type its code there. A browser that is not paired shows everything, also the answers. Their buttons are off until you pair it.
+With no chat open, open the board's menu and choose **This browser**. It gives a command, `node <board folder>/cli.mjs board --pair`: run it in Terminal, then type its code there.
+
+A browser that is not paired shows everything, also the answers. Their buttons are off until you pair it.
 
 With a paired browser, you can:
 

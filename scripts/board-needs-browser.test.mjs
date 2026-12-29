@@ -56,13 +56,13 @@ test("T1639 Needs you: every open question in the order of Now, the chief's pick
   const f = await board(t, "question"), page = await open(t, f, { hash: "#needs" });
   await page.locator("#ask dl").first().waitFor();
   assert.deepEqual(await groups(page), [["Questions", LISTS, CRASH, DESIGN]]);
-  assert.deepEqual((await ask(page).locator(".opts li").allInnerTexts()).map(text => text.split("\n").filter(Boolean)), [
+  assert.deepEqual((await ask(page).locator(".opts li > div").allInnerTexts()).map(text => text.split("\n").filter(Boolean)), [
     [PICK, "the chief's pick", "Next", "The plan adds a \"Copy to my lists\" button.", "Cost", "1 to 2 h more agent time"], ["No", "Next", "Viewers can only read the list.", "Cost", "No extra time"]]);
   await ask(page).getByText("Shared lists waits for this.").waitFor();
   assert.deepEqual(await page.locator(".mat li").allInnerTexts(), ["The plan", "Prototype"]);
   assert.equal(await ask(page).locator(".nh a").innerText(), "Shared lists", "the name of the task opens it");
-  assert.equal(await ask(page).locator("button[data-key]").count(), 0, "a browser that is not paired reads");
-  await ask(page).getByText(/^This browser only reads\. Pair it once, then answer here\./).waitFor();
+  assert.deepEqual(await ask(page).locator("button[data-key]").evaluateAll(all => all.map(button => button.disabled)), [true, true], "a browser that is not paired shows the answers, turned off");
+  await ask(page).getByText("This browser cannot answer yet. Type show board in a chief's chat, and open the link that it gives you.").waitFor();
   await list(page).getByRole("link", { name: CRASH }).click();
   await shows(page, CRASH);
   assert.equal(await hashOf(page), `#needs?q=${q(key(NOTES, "G1"))}`);
@@ -356,7 +356,7 @@ test("T1639 jump box: the field keeps the focus and names the chosen row; the ar
   const page = await open(t, await board(t, "each"), { hash: "#work" }), box = page.getByRole("combobox"), chosen = () => page.evaluate(() => { const row = document.getElementById(document.activeElement.getAttribute("aria-activedescendant")); return [row?.firstChild.textContent, row?.getAttribute("aria-selected")]; });
   await page.getByRole("button", { name: "Jump to anything" }).click();
   await box.fill("check");
-  assert.deepEqual(await page.getByRole("option").evaluateAll(all => all.map(row => row.getAttribute("aria-label"))), ["Checkout fix, Sample shop · no estimate yet", "Checkout, Sample shop", "Lead, Checkout fix, Sample shop", "Code reviewer, Checkout fix, Sample shop"]);
+  assert.deepEqual(await page.getByRole("option").evaluateAll(all => all.map(row => row.getAttribute("aria-label"))), ["Checkout fix, Sample shop · Review", "Checkout, Sample shop", "Lead, Checkout fix, Sample shop", "Code reviewer, Checkout fix, Sample shop"]);
   assert.deepEqual(await page.locator("#jump-list .lab").allInnerTexts(), ["Tasks", "Milestones", "Agents"], "and no empty place for files");
   const seen = [await chosen()];
   for (const press of ["ArrowDown", "ArrowUp", "ArrowUp"]) { await page.keyboard.press(press); seen.push(await chosen()); }
@@ -366,7 +366,7 @@ test("T1639 jump box: the field keeps the focus and names the chosen row; the ar
   await page.getByText("Nothing matches. Try a name, or a number like 32.").waitFor();
   assert.deepEqual([await box.getAttribute("aria-expanded"), await box.getAttribute("aria-activedescendant")], ["false", null]);
   const moved = await open(t, await board(t, "moved"), { hash: "#work" });
-  await moved.keyboard.press("/");
+  await moved.keyboard.press("ControlOrMeta+k");
   await moved.getByRole("combobox").fill("Checkout fix");
   assert.equal(await moved.getByRole("option").filter({ hasText: /^Checkout fix/ }).count(), 1);
 });
@@ -375,7 +375,7 @@ test("T1639 jump box with 1,600 tasks: it draws 9 rows at most, bounds a long pa
   const f = await board(t, "large"), page = await open(t, f), box = page.getByRole("combobox"), rows = page.getByRole("option"), FOUND = "**/app/find?**";
   await hero(page).locator(".q").waitFor();
   await page.route(FOUND, route => route.abort());
-  await page.keyboard.press("/");
+  await page.keyboard.press("ControlOrMeta+k");
   for (const [text, most] of [["s", 9], ["se", 9], ["work", 9]]) { await box.fill(text); assert.equal(await rows.count(), most, text); }
   await box.fill("");
   await box.evaluate(field => { field.focus(); document.execCommand("insertText", false, "search ".repeat(20_000)); });
@@ -408,12 +408,12 @@ test("T1639 keys: g with n, i, w, a or r opens each page; the switch in Keys tur
     await page.keyboard.press("Escape");
     await page.locator("dialog").waitFor({ state: "detached" });
   }
-  await page.getByRole("button", { name: "Board menu" }).click();
+  await page.getByRole("button", { name: "Menu" }).click();
   await page.getByRole("button", { name: /^Keys/ }).click();
   await letters.click();
   await page.keyboard.press("Escape");
   await page.locator("dialog").waitFor({ state: "detached" });
-  await page.keyboard.press("/");
+  await page.keyboard.press("ControlOrMeta+k");
   await page.getByRole("combobox").waitFor();
 });
 
@@ -593,7 +593,7 @@ test("F-T1639-14: the open jump box makes its index again when a name changes, a
   await hero(page).locator(".q").waitFor();
   await f.server.idle(); await nextFrame(page);
   await page.evaluate(() => { window.splits = 0; const { split } = String.prototype; String.prototype.split = function (...args) { window.splits++; return split.apply(this, args); }; });
-  await page.keyboard.press("/");
+  await page.keyboard.press("ControlOrMeta+k");
   await page.getByRole("option").first().waitFor();
   const whole = await split();
   assert.ok(whole > 1600, `the first index reads each name, ${whole}`);
@@ -617,7 +617,7 @@ test("F-T1639-15, T1678: a question with no kept message shows its answers, with
 
 test("F-T1639-16, -19: the jump box finds a milestone by its number, and says how many matches it leaves out", async t => {
   const page = await open(t, await board(t, "each"), { hash: "#work" }), box = page.getByRole("combobox"), said = () => page.locator(".jump [role=status]");
-  await page.keyboard.press("/");
+  await page.keyboard.press("ControlOrMeta+k");
   await box.fill("M2");
   assert.deepEqual(await page.getByRole("option").evaluateAll(all => all.map(row => row.firstChild.textContent)), ["Sharing"]);
   await box.fill("sample shop");
@@ -630,8 +630,8 @@ test("F-T1639-16, -19: the jump box finds a milestone by its number, and says ho
     }
     return [jump.querySelector("[role=status]").textContent, names];
   });
-  const [, shown, all] = /^(\d+) of (\d+) results\. Type more to find the others\.$/.exec(line);
-  assert.ok(Number(shown) === names && Number(all) > 9);
+  assert.match(line, /^\d+ more\. Type more letters\.$/);
+  assert.equal(names, 9);
   await box.fill("");
   assert.equal(await said().evaluate(line => line.classList.contains("sr")), true, "no words about matches before a search");
 });
@@ -681,7 +681,7 @@ test("F-T1646-40: in the jump box a whole word or number goes before a part of o
     { id: "sample-garden-5a0b1c", name: "Sample garden", tasks: tasks(["Search history 132", "History 32", "Address history 32", "Checkout 25", "Address history 3"]) },
     { id: "sample-shop-2-6b1c2d", name: "Sample shop 2", tasks: tasks(["Checkout 12", "Checkout 32", "Checkout 2", "Login 132", "Login 32"]) }]);
   const page = await open(t, f, { hash: "#now" }), box = page.getByRole("combobox");
-  await page.keyboard.press("/");
+  await page.keyboard.press("ControlOrMeta+k");
   for (const [text, first] of [["garden address 32", "Address history 32, Sample garden"], ["garden 32", "History 32, Sample garden"], ["history 3", "Address history 3, Sample garden"], ["checkout 2", "Checkout 2, Sample shop 2"], ["shop 2 login 32", "Login 32, Sample shop 2"], ["shop 2 4", "Login 132, Sample shop 2"], ["histo", "History 32, Sample garden"]]) {
     await box.fill(text);
     assert.ok((await page.getByRole("option").first().getAttribute("aria-label")).startsWith(first), `${text}: ${await page.getByRole("option").first().getAttribute("aria-label")}`);

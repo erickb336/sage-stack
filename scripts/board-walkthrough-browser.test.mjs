@@ -97,7 +97,7 @@ test("T1376: on Results the stop question draws above every card, in light and d
     await page.getByText(/^This browser is paired\./).waitFor();
     await page.goto(`${w.base}/app/#results`);
     await page.locator(".resultspage").waitFor();
-    await page.getByRole("button", { name: "Board menu" }).click();
+    await page.getByRole("button", { name: "Menu" }).click();
     if (theme === "light") await page.getByRole("button", { name: /^Light or dark/ }).click();
     assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), theme);
     await page.getByRole("button", { name: /^Stop the board/ }).click();
@@ -118,7 +118,7 @@ test("T1376: on Results the stop question draws above every card, in light and d
 
 test("T1126 F-T1126-9, F-T1126-6: on a phone a paired browser can stop the board from the menu, and the question fits the screen; a browser that only reads is told to ask the chief", async t => {
   const w = await board(t), phone = { width: 390, height: 844 };
-  const ask = async page => { await page.getByRole("button", { name: "Board menu" }).click(); await page.getByRole("button", { name: /^Stop the board/ }).click(); };
+  const ask = async page => { await page.getByRole("button", { name: "Menu" }).click(); await page.getByRole("button", { name: /^Stop the board/ }).click(); };
   const reader = await open(t, w, "/app/", phone);
   await ask(reader.page);
   assert.equal(await reader.page.getByText("Ask the chief to stop the board.").isVisible(), true);
@@ -130,7 +130,7 @@ test("T1126 F-T1126-9, F-T1126-6: on a phone a paired browser can stop the board
   await shoot(page, "F9-confirm-390.png");
   await dialog.getByRole("button", { name: "Keep it open" }).click();
   await dialog.waitFor({ state: "detached" });
-  assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Board menu", "F-T1126-6: the focus returns to the button that opened the menu");
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Menu", "F-T1126-6: the focus returns to the button that opened the menu");
   assert.deepEqual(w.stops, []);
   await ask(page);
   await dialog.getByRole("button", { name: "Stop the board" }).click();
@@ -161,7 +161,7 @@ test("T1159 F-T1159-45, F-T1159-44: a browser can pair before the first task, an
   const start = page.locator("[data-part=start]");
   await start.getByRole("button", { name: "Copy" }).click();
   assert.equal(await start.getByRole("alert").textContent(), "This browser did not let the board copy. Select this text and copy it: sage mode");
-  await page.getByRole("button", { name: "Board menu" }).click();
+  await page.getByRole("button", { name: "Menu" }).click();
   await page.getByRole("button", { name: /^This browser/ }).click();
   await page.getByLabel("Pairing code").waitFor();
   assert.deepEqual(problems, []);

@@ -61,7 +61,7 @@ test("T1645 with the keyboard only: a release opens its milestone, that opens a 
   const box = page.getByRole("combobox"), from = page.locator(".acards a[data-task]").first();
   await from.focus();
   const row = await focused(page);
-  await page.keyboard.press("/");
+  await page.keyboard.press("ControlOrMeta+k");
   await box.fill("1.0");
   await page.getByRole("option", { name: /^◎ 1\.0/ }).waitFor();
   await page.keyboard.press("Enter");
@@ -78,7 +78,7 @@ test("T1645 with the keyboard only: a release opens its milestone, that opens a 
   assert.deepEqual([await hashOf(page), await focused(page)], ["#agents", row]);
 });
 
-const jumpTo = async (page, words, name) => { await page.keyboard.press("/"); await page.getByRole("combobox").fill(words); await page.getByRole("option", { name }).first().waitFor(); await page.keyboard.press("Enter"); await panel(page).waitFor(); };
+const jumpTo = async (page, words, name) => { await page.keyboard.press("ControlOrMeta+k"); await page.getByRole("combobox").fill(words); await page.getByRole("option", { name }).first().waitFor(); await page.keyboard.press("Enter"); await panel(page).waitFor(); };
 const closed = page => panel(page).waitFor({ state: "detached" });
 test("F-T1645-27, F-T1645-34: after the jump box opens a file, a task, an agent or a milestone, Esc and Back bring the focus to the place before it; when that row is gone, no other row gets it", async t => {
   const f = await board(t, "each"), pages = join(process.env.SAGE_WORKTREES, SHOP, "pages", "T9");
@@ -189,7 +189,7 @@ test("F-T1645-41, F-T1645-50: the jump box says that it looks for files until th
   pagesOf("T9", { "zebra.md": "# Sample\n" });
   let ready = false;
   await page.route("**/app/find?**", route => ready ? route.continue() : route.fulfill({ status: 503, body: "" }));
-  await page.keyboard.press("/");
+  await page.keyboard.press("ControlOrMeta+k");
   const refused = page.waitForResponse(answer => answer.status() === 503);
   await page.getByRole("combobox").fill("zebra");
   await refused;
@@ -240,7 +240,7 @@ test("F-T1645-18: while the board reads the files for a longer text, or when tha
   const question = `#needs?q=${q(key("G5"))}`, page = await open(t, f, { hash: question }), text = page.getByText("Viewers can only read the list."), box = page.getByRole("combobox"), files = page.getByRole("option", { name: /^notes-/ });
   await text.waitFor();
   await page.route("**/app/find?q=notes-one*", route => route.abort());
-  await page.keyboard.press("/");
+  await page.keyboard.press("ControlOrMeta+k");
   await box.fill("notes");
   await files.nth(1).waitFor();
   await box.fill("notes-one");
@@ -307,7 +307,7 @@ test("T1645: with the link to the files slow, the jump box shows the names that 
   let release;
   const held = new Promise(done => { release = done; });
   await page.route("**/app/find?**", async route => { await held; await route.continue(); });
-  await page.keyboard.press("/");
+  await page.keyboard.press("ControlOrMeta+k");
   await box.fill("plan");
   await box.fill("price");
   await page.getByRole("option", { name: /^Price alerts/ }).first().waitFor();

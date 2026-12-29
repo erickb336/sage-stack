@@ -610,16 +610,6 @@ test("F-T625-2, F-T625-5 and F-T625-6: a checkout name loses bidi characters; a 
   assert.match(renderTaskText(t320), /^R90 Claude · qa · checkout lantern \(not checked\) · in progress · /m);
 });
 
-test("T656: inferred work on an open PR reads the owning chief's provider, not the codex/ prefix of the branch, which a takeover keeps", () => {
-  const head = "c".repeat(40), at = iso();
-  const pr = (taskId, number) => ({ id: `O${number}`, task: taskId, kind: "pr", source: "sample recorder", basis: "observed", observedAt: at, recordedAt: at, data: { number, head, state: "open" } });
-  const tasks = [task("T1", "Taken from Codex", "reviewing", { chief: "C1", branch: "codex/t1-retry", pr: "12" }), task("T2", "Codex work", "reviewing", { chief: "C2", branch: "sage/t2-sync", pr: "13" })];
-  const project = { key: `shared/${FOLDER}`, name: FOLDER, shared: true, chiefs: [{ id: "C1", provider: "claude" }, { id: "C2", provider: "codex" }], diagnostics: [], tables: { tasks }, observations: { version: 1, records: [pr("T1", 12), pr("T2", 13)] } };
-  const model = buildBoardModel([{ id: "shared", label: "Shared", diagnostics: [], projects: [project] }], { now: at });
-  assert.deepEqual(model.tasks.map(item => [item.id, item.inferredWork]), [["T1", false], ["T2", true]]);
-  assert.equal(model.counts.inferredWork, 1);
-});
-
 test("F-T624-24 and F-T624-19: a shared run with no chief stands in as Unknown, not Shared; an old logbook's milestone names that logbook", t => {
   const w = world(t), model = modelOf(w.sources), t322 = card(model, "T322");
   assert.match(renderTaskText(t322), /^R430 Unknown \(the run names no chief\) · implementer · done/m);

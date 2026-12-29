@@ -37,7 +37,7 @@ test("T1644 board: five columns with their counts; what needs you comes first; t
   assert.deepEqual(await cardsIn(page, "Build"), ["Price alerts", "Map legend", "Slow uploads", "Old map tiles", "Search filters", "Photo upload"]);
   assert.deepEqual(await cardsIn(page, "Done"), ["Order emails"], "the board shows only what is done today");
   assert.match(await item(page, "T5").innerText(), /^Needs you\nShared lists\nSample shop · Sharing\nCan a viewer copy a shared list into their own lists\?\nasked 3 h ago$/);
-  assert.match(await item(page, "T13").innerText(), /no agent works on it now\nlast activity 3 days ago/);
+  assert.match(await item(page, "T13").innerText(), /no agent for 3 days/);
   assert.equal(await item(page, "T13").evaluate(card => getComputedStyle(card).borderTopStyle), "dashed", "a card with no agent also differs without its words");
   assert.match(await item(page, "T8").innerText(), /looks for the cause/);
   assert.equal(await page.locator(".tools [role=status]").textContent(), "15 open");
@@ -138,8 +138,8 @@ test("T1644 milestone: it opens from a task and from the list, shows its goal, i
 
 test("T1644 list: the groups in the order of what you do first; each group shows 6 rows, then 100 more at a time; the group and the lengths hold after a reload", async t => {
   const page = await open(t, await board(t, "each"), { hash: LIST });
-  await until(() => groups(page), ["Needs you", "Stopped or cannot start", "Fixing a problem", "In review", "Building", "Planning", "No agent works on it now", "Up next", "Done today", "Done earlier", "Stopped by you"]);
-  assert.match(await item(page, "T9").innerText(), /Checkout fix\s+Sample shop · Checkout\s+Review\s+PR 28\s+no estimate yet/);
+  await until(() => groups(page), ["Needs you", "Problems", "Fixing a problem", "Review", "Build", "Plan", "No agent", "Up next", "Done today", "Done earlier", "Stopped by you"]);
+  assert.match(await item(page, "T9").innerText(), /Checkout fix\s+Sample shop\s+Review\s+P0\s+PR 28\s+in Review since 11:42/);
   for (const [by, first] of [["Priority", "P0"], ["Chief", "Claude · C1"], ["Milestone", "Sharing"]]) {
     await page.getByRole("button", { name: by, exact: true }).click();
     assert.equal((await groups(page))[0], first);
@@ -161,7 +161,7 @@ test("T1644 filter: it finds a task by its name, number, milestone, pull request
     assert.deepEqual(await all(), found, text);
   }
   await find(page).fill("c1 claude");
-  assert.equal(await page.locator(".tools [role=status]").textContent(), "15 open");
+  assert.equal(await visible(page.locator(".tools [role=status]")), "15 open, 2 more in the list");
   await find(page).fill("zebra");
   await page.getByRole("heading", { name: "No task matches." }).waitFor();
   await page.getByRole("button", { name: "Clear the filter" }).click();
@@ -260,7 +260,7 @@ test("T1644 answer: an answer that the logbook refuses stays in the panel with i
   const reader = await open(t, f, { hash: `${WORK}?${opened("T5")}` });
   await shows(reader, "Shared lists");
   assert.equal(await panel(reader).getByText("Can a viewer copy a shared list into their own lists?").count() > 0, true);
-  assert.deepEqual([await panel(reader).getByRole("button", { name: PICK }).count(), await panel(reader).getByText("Pair it once, then answer here.").count()], [0, 1]);
+  assert.deepEqual([await panel(reader).getByRole("button", { name: PICK }).isDisabled(), await panel(reader).getByText("This browser cannot answer yet.").count()], [true, 1]);
 });
 
 test("T1644 repaint: one changed task draws one card on the board and one row in the list, and the change is small", async t => {
@@ -348,7 +348,7 @@ test("T1644 states: a lost link keeps the panel and stops its answers; a project
 test("F-T1644-18: the old copy of a moved task says that it moved, never that it is done: the filter and each group give the live task first, and the copy's panel leads to it", async t => {
   const page = await open(t, await board(t, "moved"), { hash: LIST }), copy = page.locator(`.main [data-task="claude/${SHOP}/T2"]`), order = () => page.locator(".main .wr").evaluateAll(all => all.map(row => row.dataset.task));
   await copy.waitFor();
-  assert.deepEqual(await groups(page), ["Building", "Up next", "Done today", "Done earlier", "Moved to the shared logbook"]);
+  assert.deepEqual(await groups(page), ["Build", "Up next", "Done today", "Done earlier", "Moved to the shared logbook"]);
   assert.equal(await visible(copy), "Gift notes Sample shop · Checkout P1 · ui moved to the shared logbook");
   await find(page).fill("gift notes");
   assert.deepEqual(await order(), [key("T3"), `claude/${SHOP}/T2`]);
@@ -372,7 +372,7 @@ test("F-T1644-18: the old copy of a moved task says that it moved, never that it
 test("F-T1644-25: the filter of the board says how many matches are only in the list, and its link opens the list with the same filter", async t => {
   const page = await open(t, await board(t, "each"), { hash: WORK }), main = page.locator("main"), toList = main.getByRole("link", { name: "Open the list" });
   await item(page, "T9").waitFor();
-  for (const [text, board, says, list] of [["why uploads", [], "1 match is only in the list.", ["Why uploads stop"]], ["badges", ["Gift notes"], "1 more match is only in the list.", ["Gift notes", "Badges"]], ["T1", null, "2 more matches are only in the list.", null]]) {
+  for (const [text, board, says, list] of [["why uploads", [], "0 open, 1 more in the list", ["Why uploads stop"]], ["badges", ["Gift notes"], "1 open, 1 more in the list", ["Gift notes", "Badges"]], ["T1", null, "7 open, 2 more in the list", null]]) {
     await find(page).fill(text);
     await main.getByText(says).waitFor();
     if (board) assert.deepEqual(await names(page.locator(".kan [data-task]")), board, text);
@@ -413,7 +413,7 @@ test("F-T1644-33: each text on a card, on a row and in the title of a group find
   await page.getByRole("link", { name: "List", exact: true }).click();
   for (const by of ["Step", "Milestone", "Priority", "Chief"]) { await page.getByRole("button", { name: by, exact: true }).click(); await each(".wr"); }
   await page.getByRole("button", { name: "Step", exact: true }).click();
-  for (const [text, tasks] of [["up next", ["Order history", "Gift notes", "Trip notes"]], ["Building", ["Slow uploads"]], ["planning", ["Share by link"]], ["free to start", []], ["no estimate", ["Price alerts", "Checkout fix", "Slow uploads", "Share by link"]],
+  for (const [text, tasks] of [["up next", ["Order history", "Gift notes", "Trip notes"]], ["build", ["Price alerts", "Map legend", "Slow uploads", "Old map tiles", "Search filters", "Photo upload"]], ["free to start", []], ["since 11", ["Price alerts", "Checkout fix", "Slow uploads", "Share by link"]],
     ["in review", ["Checkout fix", "Map colours", "Offline maps"]], ["in revi", ["Checkout fix", "Map colours", "Offline maps"]], ["in review checkout", ["Checkout fix"]], ["checkout in review", ["Checkout fix"]], ["#28", ["Checkout fix"]], ["pr28", ["Checkout fix"]], ["PR 28", ["Checkout fix"]], ["fix checkout", ["Order history", "Checkout fix", "Price alerts"]]]) {
     await find(page).fill(text);
     assert.deepEqual((await names(page.locator(".main .wr"))).sort(), [...tasks].sort(), text);
@@ -452,10 +452,10 @@ test("F-T1644-34: a milestone that waits for your approval asks in its panel: yo
   await ask.getByRole("button", { name: "approve" }).waitFor();
   const reader = await open(t, f, { hash: M2 });
   await panel(reader).getByText("Approve milestone M2?").waitFor();
-  assert.deepEqual([await panel(reader).getByRole("button", { name: "approve" }).count(), await panel(reader).getByText("Pair it once, then answer here.").count()], [0, 1]);
+  assert.deepEqual([await panel(reader).getByRole("button", { name: "approve" }).isDisabled(), await panel(reader).getByText("This browser cannot answer yet.").count()], [true, 1]);
   const put = await openPaired(t, await board(t, "each", { edit: logbooks => { asksAgain(logbooks); archive(logbooks); } }), SHOP, M2);
   await panel(put).getByText("Restore the project to answer.").waitFor();
-  assert.equal(await panel(put).getByRole("button", { name: "approve" }).count(), 0);
+  assert.equal(await panel(put).getByRole("button", { name: "approve" }).isDisabled(), true);
 });
 
 const asks = (question, more) => ({ asks: { question, options: "yes|no", recommendation: "yes", ...more }, asked: 1 }), SILENT = { state: "building", agents: ["implementer"], chief: "C3" };
@@ -520,7 +520,7 @@ test("F-T1644-52: each kind of problem and question that the board makes for a t
 });
 
 test("F-T1644-52, T1648: a stopped chief is one problem on Now, in Needs you and in the panel of its task: each shows the folder and copies the same text, and F-T1677-40: Now shows the text that it copied and links to the tasks", async t => {
-  const tasks = [{ name: "Slow uploads", state: "building", last: 5 }, { name: "Map colours", state: "reviewing", last: 6 }, { name: "Gift notes", state: "framed" }], quote = "Take up the work of Sample shop. The chief's chat ended at 09:00. These tasks wait: Slow uploads, Map colours. Go on with each one, or tell me what stops it.";
+  const tasks = [{ name: "Slow uploads", state: "building", last: 5 }, { name: "Map colours", state: "reviewing", last: 6 }, { name: "Gift notes", state: "framed" }], quote = "Take up the work of Sample shop. The chief stopped at 09:00. These tasks wait: Slow uploads, Map colours. Go on with each one, or tell me what stops it.";
   const page = await open(t, await board(t, [{ id: SHOP, name: "Sample shop", chief: "stopped", tasks }], { edit: logbooks => bindCheckout(logbooks, join(logbooks, "..", "sample-shop"), SHOP, new Date().toISOString()) }), { hash: "#now" }), hero = page.locator(".hero"), side = panel(page).locator(".side");
   await page.evaluate(() => { navigator.clipboard.writeText = async text => { window.copied = text; }; });
   const read = async box => {
