@@ -6,7 +6,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { REPORT_FIELDS, TEAM, VERDICT_ROLES, briefSections, leadStopped, missingBriefFields, missingFields, proofAssignment, stopReason } from "../core/index.mjs";
 import { tool } from "../skills/sage/sage.mjs";
-import { briefProject, modeDirectory, readState, saveState } from "./hook-state.mjs";
+import { briefProject, modeDirectory, readState } from "./hook-state.mjs";
 import { finishProof } from "./proof-copy.mjs";
 
 const UNREAD = "sage: the report check could not read this agent's stop, so it did not check its report.";
@@ -52,7 +52,7 @@ function childProjectFile({ thread, role, task, run }, env) {
   return join(modeDirectory(env), "children", key + ".json");
 }
 
-function claim(path, record, key, late) {
+function claim(path, record, key) {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const temporary = `${path}.${randomUUID()}`;
   writeFileSync(temporary, JSON.stringify(record), { flag: "wx", mode: 0o600 });
@@ -62,20 +62,14 @@ function claim(path, record, key, late) {
   } catch (error) {
     if (error.code !== "EEXIST") throw error;
   } finally { rmSync(temporary, { force: true }); }
-  try { return readState(path)?.[key] === record[key]; } catch (error) {
-    const start = JSON.stringify({ [key]: record[key] }).slice(0, -1), cut = late && error instanceof SyntaxError && readFileSync(path, "utf8");
-    if (typeof cut !== "string" || !(cut.startsWith(start) || start.startsWith(cut))) throw error;
-    if (!claim(`${path}.late`, record, key)) return false;
-    saveState(path, record);
-    return true;
-  }
+  return readState(path)?.[key] === record[key];
 }
 
 function bindChild(child, view, cwd, env, late) {
-  if (!claim(childProjectFile(child, env), { project: cwd }, "project", late)) return false;
+  if (!claim(childProjectFile(child, env), { project: cwd }, "project")) return false;
   const tip = late || child.role === "lead" ? "" : branchHead(cwd, child.run, env, view);
   const file = bindingOf(cwd, child.run, env);
-  if (!claim(file, { thread: child.thread, tip, late }, "thread", late)) return false;
+  if (!claim(file, { thread: child.thread, tip, late }, "thread")) return false;
   const bound = readState(file);
   return { tip: bound.tip === tip ? tip : "" };
 }

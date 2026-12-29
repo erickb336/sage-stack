@@ -575,10 +575,8 @@ test("T1672: two children that lose their starts at the same time each get their
   assert.deepEqual(w.verdicts(), []);
 });
 
-test("T1672: of two children of one run that lose their starts at the same time, one gets the run, also over an empty claim", async t => {
+test("T1672: of two children of one run that lose their starts at the same time, one gets the run", async t => {
   const w = reviewing(t), { run, name } = w.agent("qa");
-  mkdirSync(join(w.book, "kept"));
-  writeFileSync(join(w.book, "kept", `${run}.child`), "");
   const inputs = ["one", "two"].map((id) => {
     const file = join(w.dir, `${id}.jsonl`);
     writeFileSync(file, JSON.stringify({ type: "session_meta", payload: { id, agent_path: `/root/${name}` } }) + "\n");
@@ -590,29 +588,32 @@ test("T1672: of two children of one run that lose their starts at the same time,
   assert.equal(w.kept(run).text, inputs[winner].last_assistant_message);
 });
 
-const CUTS = { "an empty": () => "", "a cut": (text) => text.slice(0, 20), "a claim cut after its key in the": (text) => text.slice(0, -3) };
-for (const [form, spoil] of [
-  ["no claim of the run", (w) => rmSync(join(w.book, "kept", "R1.child"))],
-  ...Object.entries(CUTS).flatMap(([how, cut]) => [
-    [`${how} claim of the run`, (w) => { const file = join(w.book, "kept", "R1.child"); writeFileSync(file, cut(readFileSync(file, "utf8"))); }],
-    [`${how} project file`, (w) => { rmSync(join(w.book, "kept", "R1.child")); writeFileSync(w.childFile(), cut(readFileSync(w.childFile(), "utf8"))); }],
-  ]),
-]) test(`T1672: a start that was killed and left ${form} blocks no late bind, which records no verdict`, t => {
+test("T1672: a start that was killed and left no claim of the run blocks no late bind, which records no verdict", t => {
   const w = reviewing(t), { run, name } = w.agent("qa");
   w.note(name);
   rmSync(join(w.book, "briefs", `${run}.md`));
-  spoil(w);
+  rmSync(join(w.book, "kept", `${run}.child`));
   for (const again of [false, true]) assert.deepEqual(w.stop(name, { stop_hook_active: again }), { systemMessage: LATE(run) });
   assert.deepEqual([w.kept(run).sha, w.text(`briefs/${run}.md`), w.verdicts()], ["", brief(), []]);
 });
 
-test("T1672: a cut claim that names another child still holds the run", t => {
-  const w = reviewing(t), { run, name } = w.agent("qa"), claim = join(w.book, "kept", `${run}.child`);
-  mkdirSync(join(w.book, "kept"));
-  writeFileSync(claim, '{"thread":"zz-another-child","ti');
-  assert.match(w.stop(name).systemMessage, /could not check the logbook or thread binding for R1\.$/);
-  assert.equal(readFileSync(claim, "utf8"), '{"thread":"zz-another-child","ti');
-  assert.equal(w.kept(run), null);
+test("T1672: a start that is killed while it writes its claim of the run leaves no half-made claim, and the late bind gets the run", t => {
+  const w = reviewing(t), { run, name } = w.agent("qa"), killer = join(w.dir, "killer.mjs");
+  writeFileSync(killer, `import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const write = fs.writeFileSync;
+fs.writeFileSync = (path, text, options) => {
+  if (!String(path).includes("${run}.child")) return write(path, text, options);
+  write(path, text.slice(0, 20), options);
+  process.exit(9);
+};
+syncBuiltinESMExports();
+`);
+  const killed = spawnSync(process.execPath, ["--import", killer, HOOK], { input: JSON.stringify(w.start(name)), encoding: "utf8", env: w.env });
+  assert.equal(killed.status, 9, killed.stderr);
+  assert.ok(existsSync(w.childFile()));
+  assert.equal(w.text(`kept/${run}.child`), undefined);
+  assert.deepEqual(w.stop(name), { systemMessage: LATE(run) });
 });
 
 test("T1672: a start that was killed after its whole bind keeps its commit and its verdict, and its stop writes the missing brief copy", t => {
