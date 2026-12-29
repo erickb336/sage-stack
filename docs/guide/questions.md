@@ -45,7 +45,7 @@ A task is held when its repair rounds are spent (`max_rounds`, 3 by default) and
 
 | Answer | What happens |
 | --- | --- |
-| merge as it is | The task leaves the hold with no repair round. It still needs its clean cycles, so the chief moves or dismisses the open findings as you say. |
+| merge as it is | The task leaves the hold with no repair round. It still needs its clean cycles, so the chief moves or dismisses the open medium and high findings as you say. |
 | one more round | The task gets one more repair round. |
 | keep held | Nothing changes. The task waits for you, and no other session takes it. |
 
@@ -53,7 +53,9 @@ Only your answer lifts a hold. With autopilot on, the chief can give itself more
 
 ## A finding that needs you
 
-A review or QA finding has a severity. A medium or high finding blocks the merge, so the lead fixes it in a repair round. A low finding never blocks a merge: it stays on the task's polish list, or moves to a follow-up task.
+A review or QA finding has a severity. A medium or high finding blocks the merge, so the lead fixes it in a repair round.
+
+A low finding stays on its task as a record: it blocks nothing and gets no follow-up task. The chief makes an exception only when a user would meet the problem in normal use, or when an open task will change that place anyway.
 
 The chief asks you before a medium or high finding moves to a follow-up task or is dismissed, because then it no longer blocks the merge. Answer "move" or "dismiss": an answer such as "keep" clears nothing.
 

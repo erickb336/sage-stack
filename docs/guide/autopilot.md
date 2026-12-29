@@ -40,7 +40,7 @@ Each review and QA run reports findings, each with a severity: high, medium or l
 | Medium or high, shown again by its proof | The lead fixes it in a repair round. The next full cycle on the new commit confirms the fix. |
 | Medium, not shown again | The lead drops it and lists it in its report. |
 | High, not shown again or with no proof | The chief decides. |
-| Low | It stays on the task's polish list, or moves to a follow-up task. It never starts a round. |
+| Low | It stays on the task as a record. It starts no round and gets no follow-up task. |
 
 A task has 3 repair rounds by default (`max_rounds`). After the last one, the task is held, and the chief asks you a [hold question](questions.md#a-hold-question).
 

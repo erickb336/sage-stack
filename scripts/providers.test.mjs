@@ -876,6 +876,7 @@ test("T1262: printed Codex role references resolve outside the installed plugin"
         join(f.plugin, "skills/sage/references/commands.md"),
         join(f.plugin, "core/references/ci-repair.md"),
         join(f.plugin, "core/references/proof-check.md"),
+        join(f.plugin, "core/references/cycles-and-merges.md"),
         join(f.plugin, "core/references/helper-gaps.md"),
         join(f.plugin, "core/references/ci-repair.md"),
       ]);

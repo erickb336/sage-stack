@@ -518,7 +518,7 @@ test("T553: role.mjs lead adds the Codex steps to the lead's text, and no other 
 test("T553, T947, T1411: a lead's steps run the proof check, then the triage, which records the verdict, then the round; the gate records each report (F-T552-22)", () => {
   const text = renderRole("lead");
   const section = text.slice(text.indexOf("**A report with findings.**"), text.indexOf("**The pull request.**"));
-  const steps = ["1. The proof check", "2. `finding_triage`", "3. A low finding never joins a round", "4. `round`"].map((step) => section.indexOf(step));
+  const steps = ["1. The proof check", "2. `finding_triage`", "3. A low finding ends with its task", "4. `round`"].map((step) => section.indexOf(step));
   assert.ok(steps.every((at) => at > 0), String(steps));
   assert.match(text, /the report gate records the run at the helper's stop, from the report that it kept/);
   assert.deepEqual(steps, [...steps].sort((a, b) => a - b), "the order of the steps");

@@ -1538,7 +1538,7 @@ for (const [name, own, other] of pairs) {
     for (const state of ["briefed", "building", "reviewing"]) w.owner("task", "T1", "set", `state=${state}`);
     w.owner("run", "add", "T1", "--role", "qa");
     w.owner("finding", "add", "T1", "--source", "qa", "--severity", "low", "--summary", "a typo", "--run", "R1", "--class", "other");
-    assert.throws(() => w.owner("finding", "triage", "T1", "F-T1-1", "fix"), /F-T1-1 is low, and a low finding never joins a repair round\. A low finding stays open on the task's polish list/);
+    assert.throws(() => w.owner("finding", "triage", "T1", "F-T1-1", "fix"), /F-T1-1 is low, and a low finding never joins a repair round\. A low finding ends with its task/);
     assert.throws(() => w.owner("round", "T1"), /T1 has no open findings marked fix that a round takes/);
     assert.equal(row(w.cells("tasks"), "T1").round, "0");
   });
