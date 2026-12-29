@@ -7,7 +7,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { buildBoardModel } from "../packages/sage-core/board-model.mjs";
 import { readBoardSources } from "../packages/sage-core/board-reader.mjs";
-import { readReport } from "../packages/sage-core/index.mjs";
+import { PAGE_TYPES, fileKind, readReport } from "../packages/sage-core/index.mjs";
 import { renderMarkdown } from "../packages/sage-board/markdown.mjs";
 import { oldQuestion, readerPage, readerUrl, recordedPages } from "../packages/sage-board/reader.mjs";
 import { loadBoardApp } from "../packages/sage-board/server.mjs";
@@ -405,4 +405,15 @@ test("T1077: the reader links another page's heading in GitHub's form", t => {
   writeFileSync(join(w.pages, "T3", "links.md"), "# Links\n\n[the news](news.md#whats-new)\n");
   assert.match(read(w, "T3", "page", "links.md").html, /<a href="\/read\/[\w-]+\/page\/news\.md#h-whats-new">the news<\/a>/, "F-T1077-34: the link names the id");
   assert.match(read(w, "T3", "page", "news.md").html, /<h2 id="h-whats-new">/, "F-T1077-34: that the other page's heading has");
+});
+
+test("T1678 A12, B31: a file in the panel has the colours of the board in both themes, and one table says the kind of each file that the board serves", t => {
+  const css = readFileSync(join(ROOT, "packages/sage-board/app/board.css"), "utf8"), own = /<style>([\s\S]*?)<\/style>/.exec(read(world(t), "T3", "report", "R5").html)[1];
+  const tokens = (text, block) => new Map([...block.exec(text)[1].matchAll(/(--[\w-]+):\s*([^;}]+)/g)].map(([, name, value]) => [name, value.replace(/\s+/g, "")]));
+  for (const theme of [/^:root\s*\{([^}]*)\}/m, /:root\[data-theme="?light"?\]\s*\{([^}]*)\}/]) {
+    const board = tokens(css, theme), file = [...tokens(own, theme)];
+    assert.ok(file.length > 10);
+    assert.deepEqual(file.filter(([name, value]) => board.get(name) !== value), []);
+  }
+  assert.deepEqual(Object.keys(PAGE_TYPES).filter(type => !fileKind(`a.${type}`)), []);
 });

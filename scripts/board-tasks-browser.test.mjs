@@ -151,6 +151,14 @@ test("T1061, T1644: an open task reads again when the logbook changes; it says s
   await shows(page, "This task is not on the board");
 });
 
+test("F-T1678-20: a file that changes while it is open shows its new text", async t => {
+  const { page, logbook } = await open(t, { documents: true }, work("T3/notes.md")), text = words => panel(page).frameLocator("iframe").getByText(words);
+  await text("Sample notes.").waitFor();
+  writeFileSync(join(process.env.SAGE_WORKTREES, "sample-app-abc123", "pages", "T3", "notes.md"), "# Notes\n\nThe second text.\n");
+  appendFileSync(join(logbook, "decisions.tsv"), `${new Date().toISOString()}\tT3\tsample decision\t\n`);
+  await text("The second text.").waitFor();
+});
+
 test("T1061 (F-T1061-12), T1083: a title of 3,000 characters with no space wraps in the panel, on its card and in the list, at 390 and 1440 px", async t => {
   const { page, base } = await open(t, { edge: true }, "/app/#work");
   for (const width of [390, 1440]) for (const path of ["/app/#work", "/app/#work?view=list", work("T60")]) {
