@@ -181,7 +181,7 @@ test("T1137: Archive from the list of projects asks first, names what the logboo
   await page.getByText("quarry is archived.").waitFor();
   await page.goto(`${w.origin}/app/#now`);
   await now(page);
-  assert.equal(await page.locator(`[data-part=projects] [data-project="${basename(w.dirs.quarry)}"], .scope [data-project="${basename(w.dirs.quarry)}"]`).count(), 0, "F-T1159-19: a plain link shows no archived project");
+  await page.waitForFunction(project => !document.querySelector(`:is([data-part=projects], .scope) [data-project="${project}"]`), basename(w.dirs.quarry)).catch(() => assert.fail("F-T1159-19: a plain link shows no archived project"));
   const other = await browser.newContext({ viewport: { width: 1440, height: 1000 }, colorScheme: "dark" });
   t.after(() => other.close());
   const fresh = await other.newPage();
