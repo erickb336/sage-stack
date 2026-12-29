@@ -1,10 +1,10 @@
 import { existsSync, lstatSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PHRASES, readModeFile, startsInSageMode } from "sage-core";
 import { privateDirectory, readState, saveState, stateKey } from "./hook-state.mjs";
 import { sessionMeta } from "./report-gate.mjs";
-import { RECORD_RANGE, RECORD_VERSION } from "./owner-record.mjs";
+import { autopilotSwitch, RECORD_RANGE, RECORD_VERSION, validKey } from "./owner-record.mjs";
 import { modeDirectory } from "./sage-codex-hook.mjs";
 import { saveStartMark } from "./start-mark.mjs";
 import { ASK_INSTALL, hookState, stableWarning } from "./entries.mjs";
@@ -13,6 +13,7 @@ import { tool } from "../skills/sage/sage.mjs";
 
 const ON_PHRASE = Object.keys(PHRASES).find((phrase) => PHRASES[phrase].sage === true);
 const RESET_UNAVAILABLE = 'sage: the hook could not turn autopilot off in the saved mode of this session. Autopilot still merges nothing until the owner sends "autopilot on" again in this session.';
+const REMINDER = 'Autopilot is off. To turn it back on, send "autopilot on" alone in this chat.';
 
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 
@@ -152,28 +153,41 @@ function startMode(input, env) {
 }
 
 function resetAutopilot(input, env) {
-  if (input.source !== "startup" && input.source !== "resume") return undefined;
-  if (typeof input.session_id !== "string" || !input.session_id || "agent_id" in input) return RESET_UNAVAILABLE;
+  if (!["startup", "resume", "clear"].includes(input.source)) return {};
+  if (typeof input.session_id !== "string" || !input.session_id || "agent_id" in input) return { warning: RESET_UNAVAILABLE };
   try {
     const dir = modeDirectory(env);
     privateDirectory(dir);
     const file = join(dir, `${stateKey(input)}.json`);
     const { state, damaged } = readModeFile(readState, file);
-    if (damaged) return RESET_UNAVAILABLE;
-    if (state.autopilot === true) saveState(file, { ...state, autopilot: false });
-  } catch { return RESET_UNAVAILABLE; }
-  return undefined;
+    if (damaged) return { warning: RESET_UNAVAILABLE };
+    const forget = input.source !== "resume" && "reminder" in state;
+    if (forget) delete state.reminder;
+    if (forget || state.autopilot === true) saveState(file, { ...state, autopilot: false });
+    return { state };
+  } catch { return { warning: RESET_UNAVAILABLE }; }
+}
+
+function remind(input, state, record) {
+  if (state?.sage !== true || !state.reminder || !validKey(state.key)) return false;
+  const { reminder, key } = state;
+  if (typeof input.cwd !== "string" || !isAbsolute(input.cwd) || reminder.cwd !== input.cwd || state.transcript !== input.transcript_path) return false;
+  if (!record.root || !record.main || record.fork || record.session !== input.session_id) return false;
+  if (typeof reminder.sage !== "boolean" || !Number.isInteger(record.turns.get(key.turn))) return false;
+  return autopilotSwitch(record, reminder, key).on === true;
 }
 
 export function sessionStatus(input, { pluginRoot, codexHome, launcherVersion, env = process.env }) {
   if (input?.hook_event_name !== "SessionStart") return undefined;
-  const resetWarning = resetAutopilot(input, env);
+  const { warning: resetWarning, state } = resetAutopilot(input, env);
   const start = startMode(input, env);
-  const markWarning = ["startup", "resume", "clear"].includes(input.source) ? saveStartMark(modeDirectory(env), input, start.on === true) : undefined;
+  let reminder;
+  const onResume = record => { if (remind(input, state, record)) reminder = REMINDER; };
+  const markWarning = ["startup", "resume", "clear"].includes(input.source) ? saveStartMark(modeDirectory(env), input, start.on === true, onResume) : undefined;
   const plugin = readJson(join(pluginRoot, ".codex-plugin/plugin.json")).version;
   const version = codexVersion(input.transcript_path);
   const hooks = hookState(codexHome, env), total = hooks.events.length;
-  const limits = [resetWarning, start.warning, markWarning].filter(Boolean);
+  const limits = [reminder, resetWarning, start.warning, markWarning].filter(Boolean);
   const stale = hooks.events.filter((e) => e.state !== "ok").length, untrusted = hooks.present - hooks.trusted;
   if (stale) limits.push(`sage: ${stale} of the ${total} sage hook entries in ${hooks.file} ${stale === 1 ? "is" : "are"} missing or changed, so some sage rules do not run. To fix them, ${ASK_INSTALL}`);
   const [is, they, them] = untrusted === 1 ? ["is", "it does", "it"] : ["are", "they do", "them"];
@@ -188,7 +202,7 @@ export function sessionStatus(input, { pluginRoot, codexHome, launcherVersion, e
   const status = [
     `sage ${plugin} is installed. Codex ${version ?? "version unknown"}. sage hooks: ${hooks.trusted} of ${total} are trusted (by their trust records; Codex checks each hash).`,
     sageOn(input, env) ? `sage mode is on in this session${start.on ? ", because this project starts each session in sage mode" : ""}.` : `To start sage mode, the user sends this message alone: ${ON_PHRASE}`,
-    'Autopilot is off at each start of a session. To turn it on, the user sends "autopilot on" alone, while sage mode is on.',
+    ...(reminder ? [] : ['Autopilot is off at each start of a session. To turn it on, the user sends "autopilot on" alone, while sage mode is on.']),
     ...limits,
   ].join("\n");
   return { ...(limits.length ? { systemMessage: limits.join("\n") } : {}), hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: status } };
