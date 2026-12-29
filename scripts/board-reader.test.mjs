@@ -283,10 +283,10 @@ test("T1634: with a decisions.tsv and a runs.tsv of 10 MB each, the board shows 
   longLogbook(small, rows, "sample");
   const dir = longLogbook(large, rows, "sample ".repeat(380).trim());
   for (const name of ["decisions.tsv", "runs.tsv"]) assert.ok(statSync(join(dir, name)).size >= 10 * 1024 * 1024, `${name} is at least 10 MB`);
-  const facts = model => ({ diagnostics: model.diagnostics, needs: model.milestoneNeeds.map(need => need.title), tasks: model.tasks.map(task => ({ id: task.id, done: task.completedAt, runs: task.runs.length, decisions: taskPanel(model, task.key).log.map(entry => entry.text.split(" · ")[0]) })) });
+  const facts = model => ({ diagnostics: model.diagnostics, needs: model.milestoneNeeds.map(need => need.title), tasks: model.tasks.map(task => ({ id: task.id, done: task.completedAt, runs: task.runs.length, decisions: taskPanel(model, task.key).log.map(entry => entry.text) })) });
   const expected = facts(longModel(small));
   assert.deepEqual([expected.diagnostics, expected.needs, expected.tasks.length], [[], [], LONG_TASKS]);
-  assert.ok(expected.tasks.every(task => task.done !== null && task.runs === rows / LONG_TASKS && task.decisions.includes("state merged")));
+  assert.ok(expected.tasks.every(task => task.done !== null && task.runs === rows / LONG_TASKS && task.decisions.includes("The change was merged.")));
   assert.deepEqual(facts(longModel(large)), expected);
 });
 
