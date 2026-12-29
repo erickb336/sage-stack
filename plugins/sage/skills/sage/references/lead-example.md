@@ -4,10 +4,16 @@ This page goes with the lead's file (`agents/lead.md`): its words `sage` and `wa
 
 ## A worked example
 
-Task T1 (small: build, code review, QA), framed, its lead run R1, branch `sage/t1-example`, PR 12, 1 clean cycle. The state tool records each review and QA run at its stop, so the lead types no `finding add`, `verdict` or `run done` for it. R7's brief names the fix key F-T1-1 of its role, and R7's clean verdict on the repair's commit closes it; the low finding F-T1-2 stays on the polish list. A line that starts with `$` is a command that you run; `→` is what that command prints. `>` starts a helper; `<` is a report at its agent's stop, with its indented lines. `!` is what the sage does: `! sage …` is its state tool command, and `! stop R<n>` stops a helper with no report. `<sha>` is the full head SHA of the branch at that point.
+Task T1 (small: build, code review, QA), framed, its lead run R1, branch `sage/t1-example`, PR 12, 1 clean cycle. The state tool records each review and QA run at its stop, so the lead types no `finding add`, `verdict` or `run done` for it. R7's brief names the fix key F-T1-1 of its role, and R7's clean verdict on the repair's commit closes it; the low findings F-T1-2 and F-T1-4 stay open. A line that starts with `$` is a command that you run; `→` is what that command prints. `>` starts a helper; `<` is a report at its agent's stop, with its indented lines. `!` is what the sage does: `! sage …` is its state tool command, and `! stop R<n>` stops a helper with no report. `<sha>` is the full head SHA of the branch at that point.
 
 ```text
 $ sage status
+$ sage logbook
+→ <logbook>
+$ cat <logbook>/tasks.tsv
+$ cat <logbook>/runs.tsv
+$ cat <logbook>/findings.tsv
+$ cat <logbook>/ledger.tsv
 $ sage standing
 $ sage pages T1
 $ sage task T1 set state=briefed
@@ -87,7 +93,6 @@ $ sage run add T1 --role qa
 < R9 PASS: - Q3 low README.md:40 a sentence of 31 words
 $ wait T1
 → R9 stopped · qa · PASS · findings low · sha <sha7> · recorded: F-T1-4 low · verdict qa-pass, cycle 1
-$ sage finding triage T1 F-T1-4 dismiss --reason=style-only
 $ gh pr checks 12
 → build pass
 $ sage task T1 set state=verifying

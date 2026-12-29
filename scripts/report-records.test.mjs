@@ -86,7 +86,7 @@ test("T1411 walk: a medium and a low finding, a round with only the medium, a re
   const proof = s.stop("qa", report({ result: "PASS", evidence: "\n- F-T1-1 reproduced", sha: s.h1 }), s.h1);
   assert.match(proof.out, /done · a proof check: F-T1-1 reproduced$/);
   assert.match(s.asLead("finding", "triage", "T1", "F-T1-1", "fix", "--proof", proof.run), new RegExp(`· ${review.run}'s verdict findings on ${s.h1.slice(0, 7)}, cycle 1$`));
-  assert.match(s.leadNo("finding", "triage", "T1", "F-T1-2", "fix"), /F-T1-2 is low, and a low finding never joins a repair round\. A low finding stays open on the task's polish list/);
+  assert.match(s.leadNo("finding", "triage", "T1", "F-T1-2", "fix"), /F-T1-2 is low, and a low finding never joins a repair round\. A low finding ends with its task/);
   assert.match(s.asLead("round", "T1"), /^T1 repairing · round 1 of 3 · fix F-T1-1 · after the repair's commit and its CI, move T1 to reviewing: the next cycle confirms each fix, with code-reviewer in it$/);
   assert.match(s.leadNo("task", "T1", "set", "state=reviewing"), /has verdicts already, so the repair's commit is not on the branch yet/);
   const h2 = s.commit("the repair");
@@ -97,7 +97,7 @@ test("T1411 walk: a medium and a low finding, a round with only the medium, a re
   s.ok("verdict", "T1", "--sha", h2, "--kind", "checks-pass");
   s.asLead("task", "T1", "set", "state=verifying");
   const findings = s.table("findings");
-  assert.deepEqual(findings.map((f) => [f.key, f.severity, f.status, f.run, f.class]), [["F-T1-1", "medium", "closed", review.run, "other"], ["F-T1-2", "low", "open", review.run, "other"]], "the low stays open on the polish list");
+  assert.deepEqual(findings.map((f) => [f.key, f.severity, f.status, f.run, f.class]), [["F-T1-1", "medium", "closed", review.run, "other"], ["F-T1-2", "low", "open", review.run, "other"]], "the low stays open");
   assert.deepEqual(s.table("ledger").filter((r) => r.run).map((r) => [r.sha === s.h1 ? "H1" : "H2", r.kind, r.cycle, r.run, r.pr]),
     [["H1", "qa-pass", "1", qa.run, "7"], ["H1", "findings", "1", review.run, "7"], ["H2", "review-clean", "1", again.run, "7"], ["H2", "qa-pass", "1", s.table("runs").at(-1).id, "7"]]);
   assert.ok(s.table("runs").filter((r) => r.role !== "lead").every((r) => r.status === "done" && r.ended), "every helper run ended at its stop");
@@ -378,7 +378,7 @@ test("T1411 cut 3: round takes no low finding as a fix key, also a low one triag
   s.stop("code-reviewer", report({ result: "FINDINGS", findings: LOW, sha: s.h1 }), s.h1);
   const file = join(s.dir, "findings.tsv"), [head, ...rows] = readFileSync(file, "utf8").trim().split("\n"), cols = head.split("\t");
   writeFileSync(file, [head, ...rows.map((row) => row.split("\t").with(cols.indexOf("triage"), "fix").join("\t"))].join("\n") + "\n");
-  assert.match(s.leadNo("round", "T1"), /T1 has no open findings marked fix that a round takes: a round takes only medium and high findings\. A low finding stays open on the task's polish list/);
+  assert.match(s.leadNo("round", "T1"), /T1 has no open findings marked fix that a round takes: a round takes only medium and high findings\. A low finding ends with its task/);
   assert.match(s.no("finding", "triage", "T1", "F-T1-1", "fix"), /a low finding never joins a repair round\..*the chief raises it first \(sage finding add T1 --key F-T1-1 --severity medium\), then triages it fix/);
   s.ok("finding", "add", "T1", "--key", "F-T1-1", "--severity", "medium");
   s.ok("finding", "triage", "T1", "F-T1-1", "fix");

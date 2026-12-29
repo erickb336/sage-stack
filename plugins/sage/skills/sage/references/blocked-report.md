@@ -10,7 +10,7 @@ Read the task's row in tasks.tsv (its state, PR, round and the round's fix `keys
 
 The state tool never moves a high finding to a follow-up task, and moves a medium fix key of the round only after the user's answer. To move a medium fix key (for example while the task is held or in replan), ask the user first with `sage gate add <T> --question "Move <K> to a follow-up task?" --options "move|keep" --recommend <a> --message <file>`; after the answer move, run `sage finding move <T> <K> --to "<title>" --gate <G>`. Never dismiss a finding because the lead names it as `repeat of F-<x>`: that label is only information. Triage it fix (`sage finding triage <T> <K> fix`) when it is medium or high, so that it joins the next round with F-<x>, or the replan when the round fixed none of its keys. Before you move a new medium one, check in findings.tsv that the round closed no fix key with the same source: when it did, the finding may repeat that key, so do not move it; triage it fix for the next round.
 
-**A low finding** never joins a round: it stays on the polish list, or you dismiss it, or move it with no gate. When the user marks one important, raise it first (`sage finding add <T> --key <K> --severity medium`), then triage it fix. Only you dismiss or move a fix key, never a lead.
+**A low finding** ends with its task. Only you dismiss or move a fix key, never a lead.
 
 **The checks** (`Left: the checks`):
 - The full tests run on the Mac, there are no checks (no CI), or a job never started, for any cause (and no job that started failed): follow `core/references/checks-without-ci.md`, because GitHub's checks do not decide then.

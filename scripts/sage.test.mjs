@@ -179,7 +179,7 @@ test("T671: an open low finding, at any triage, never blocks verifying, verified
   assert.equal(s.ok("merge-check", "--sha", SHA, "--cycles", "1"), "T1 may merge: 1 clean cycle on this SHA", "two open lows, one marked fix, do not block the merge");
   assert.match(s.ok("task", "T1", "set", "state=verifying"), /^T1 verifying/);
   assert.match(s.ok("task", "T1", "set", "state=verified"), /^T1 verified/);
-  assert.deepEqual(rows(s.dir, "findings").filter((f) => f.task === "T1").map((f) => `${f.key}:${f.status}`), ["F-T1-1:open", "F-T1-2:open"], "the lows stay open, on the polish list");
+  assert.deepEqual(rows(s.dir, "findings").filter((f) => f.task === "T1").map((f) => `${f.key}:${f.status}`), ["F-T1-1:open", "F-T1-2:open"], "the lows stay open");
 
   finding(s, "T2", "--source", "qa", "--severity", "low", "--summary", "a vague name");
   finding(s, "T2", "--source", "code-reviewer", "--severity", "medium", "--summary", "a lost write");
@@ -198,7 +198,7 @@ test("T671: an investigation reaches verifying and concluded with an open low fi
   assert.equal(s.no("task", "T1", "set", "state=concluded"), "sage: T1 has open findings: F-T1-2 (not triaged). Close or dismiss each one first.");
   s.ok("finding", "triage", "T1", "F-T1-2", "dismiss", "--reason", "the command is in the notes");
   assert.match(s.ok("task", "T1", "set", "state=concluded"), /^T1 concluded/, "the open low does not block the conclusion");
-  assert.equal(rows(s.dir, "findings")[0].status, "open", "and it stays on the polish list");
+  assert.equal(rows(s.dir, "findings")[0].status, "open", "and it stays open");
 });
 
 test("T671: triage clears a findings verdict whose medium is dismissed while a low of the same run stays open", () => {
@@ -221,7 +221,7 @@ test("repair rounds are bounded, and a round that fixes nothing re-plans the tas
   toReviewing(s, "T1");
   assert.match(s.no("round", "T1"), /no open findings marked fix/);
   finding(s, "T1", "--source", "qa", "--severity", "low", "--summary", "a typo in the error");
-  assert.match(s.no("finding", "triage", "T1", "F-T1-1", "fix"), /^sage: F-T1-1 is low, and a low finding never joins a repair round\. A low finding stays open on the task's polish list and never blocks a merge; dismiss it with a reason \(sage finding triage <T> <K> dismiss --reason "<r>"\)/, "T1411 cut 3: the triage of a low to fix is refused, and the line names the polish list and the dismissal");
+  assert.match(s.no("finding", "triage", "T1", "F-T1-1", "fix"), /^sage: F-T1-1 is low, and a low finding never joins a repair round\. A low finding ends with its task: it stays open as a record and never blocks a merge\./, "T1411 cut 3: the triage of a low to fix is refused, and the line says what happens to it");
   finding(s, "T1", "--source", "qa", "--severity", "high", "--summary", "crash");
   s.ok("finding", "triage", "T1", "F-T1-2", "fix");
   assert.equal(s.ok("round", "T1"), "T1 repairing · round 1 of 3 · fix F-T1-2 · after the repair's commit and its CI, move T1 to reviewing: the next cycle confirms each fix, with qa in it", "the low finding stays out of the round");
@@ -1331,7 +1331,7 @@ test("T1411 cut 3: a low fix row of an older logbook joins no round; the chief r
   const file = join(s.dir, "findings.tsv");
   writeFileSync(file, readFileSync(file, "utf8").replace("\tlow\tl\t\t\topen\t", "\tlow\tl\tfix\t\topen\t"));
   assert.equal(rows(s.dir, "findings")[0].triage, "fix", "the older logbook has a low finding triaged fix");
-  assert.match(s.no("round", "T1"), /^sage: T1 has no open findings marked fix that a round takes: a round takes only medium and high findings\. A low finding stays open on the task's polish list/);
+  assert.match(s.no("round", "T1"), /^sage: T1 has no open findings marked fix that a round takes: a round takes only medium and high findings\. A low finding ends with its task/);
   assert.match(s.ok("finding", "add", "T1", "--key", "F-T1-1", "--severity", "medium"), /^F-T1-1 open again · medium · T1$/);
   assert.equal(rows(s.dir, "findings")[0].triage, "", "a raise opens the finding again, with no triage");
   s.ok("finding", "triage", "T1", "F-T1-1", "fix");
@@ -2401,7 +2401,7 @@ test("clean-rule: a cycle is clean when no medium or high finding is open, and a
   for (const kind of ["checks-pass", "qa-pass"]) s.ok("verdict", "T1", "--sha", SHA, "--kind", kind);
   finding(s, "T1", "--source", "code-reviewer", "--severity", "low", "--summary", "a typo");
   finding(s, "T1", "--source", "code-reviewer", "--severity", "low", "--summary", "a vague name");
-  const clean = (kind, ok) => `sage: T1 has no open medium or high finding, so ${kind} is refused. If this review found a medium or high problem, record it first: sage finding add T1 --source <role> --severity <medium or high> --summary "<the problem>", then ${kind} again. If it found only low ones, its cycle is clean: record ${ok}. An open low finding never blocks a merge; it stays on the task's polish list.`;
+  const clean = (kind, ok) => `sage: T1 has no open medium or high finding, so ${kind} is refused. If this review found a medium or high problem, record it first: sage finding add T1 --source <role> --severity <medium or high> --summary "<the problem>", then ${kind} again. If it found only low ones, its cycle is clean: record ${ok}. An open low finding never blocks a merge.`;
   assert.deepEqual([s.no("verdict", "T1", "--sha", SHA, "--kind", "findings"), s.no("verdict", "T1", "--sha", SHA, "--kind", "qa-fail")], [clean("findings", "review-clean"), clean("qa-fail", "qa-pass")]);
   s.ok("verdict", "T1", "--sha", SHA, "--kind", "review-clean");
   assert.equal(s.ok("merge-check", "--sha", SHA, "--cycles", "1"), "T1 may merge: 1 clean cycle on this SHA", "an open low finding never blocks the merge");
@@ -2599,7 +2599,7 @@ test("F-R64-1: a refused findings or qa-fail verdict names the finding first, so
   s.ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "t4", "--size", "tiny");
   s.ok("verdict", "T1", "--sha", SHA, "--kind", "checks-pass");
   finding(s, "T1", "--source", "qa", "--severity", "low", "--summary", "a typo");
-  assert.equal(s.no("verdict", "T1", "--sha", SHA, "--kind", "qa-fail"), `sage: T1 has no open medium or high finding, so qa-fail is refused. If this review found a medium or high problem, record it first: sage finding add T1 --source <role> --severity <medium or high> --summary "<the problem>", then qa-fail again. If it found only low ones, its cycle is clean: record qa-pass. An open low finding never blocks a merge; it stays on the task's polish list.`);
+  assert.equal(s.no("verdict", "T1", "--sha", SHA, "--kind", "qa-fail"), `sage: T1 has no open medium or high finding, so qa-fail is refused. If this review found a medium or high problem, record it first: sage finding add T1 --source <role> --severity <medium or high> --summary "<the problem>", then qa-fail again. If it found only low ones, its cycle is clean: record qa-pass. An open low finding never blocks a merge.`);
   finding(s, "T1", "--source", "qa", "--severity", "medium", "--summary", "a lost write");
   assert.equal(s.ok("verdict", "T1", "--sha", SHA, "--kind", "qa-fail"), "T1 qa-fail · 6f7d487 · cycle 1");
   s.ok("finding", "triage", "T1", "F-T1-1", "dismiss", "--reason", "cosmetic");
@@ -2968,7 +2968,7 @@ test("T1083: task set request= keeps the owner's request on one line, in a colum
   assert.deepEqual(rows(s.dir, "tasks").map((t) => [t.id, t.request ?? ""]), [["T1", ""]], "none clears it");
 });
 
-const SCALE = "A task needs a priority: P0 the owner's current focus and what blocks it; P1 next: function or safety bugs, work in flight, pre-pilot items; P2 later: polish, hardening lows, follow-ups; P3 parked but kept.";
+const SCALE = "A task needs a priority: P0 the owner's current focus and what blocks it; P1 next: function or safety bugs, work in flight, pre-pilot items; P2 later: polish, hardening, follow-ups; P3 parked but kept.";
 
 test("T500: task add refuses with no priority or a bad one, says the scale in one line and writes nothing; P0 to P3 work", () => {
   const s = store();
