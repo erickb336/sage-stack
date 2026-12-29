@@ -10,6 +10,7 @@ import { boardRead, outsidePlace, sharedRoot, BOARD_PORT, WORDS_MAX } from "../c
 import { COOKIE, boardAccess, firstSeen, saveRead, savedRead } from "./access.mjs";
 import { pluginGuides, pluginRoot } from "./guides.mjs";
 import { pagesRequest, servePages } from "./pages.mjs";
+import { oldQuestion } from "./reader.mjs";
 import { GATE, LOGBOOK, OUTSIDE_READER, folderIdentity, serve } from "./thread.mjs";
 import { ARCHIVED, ARCHIVE_JOBS, writeInWorker, writesEnded } from "./writes.mjs";
 
@@ -518,6 +519,8 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     if (request.url.startsWith("/api/")) return serveApi(request, response, fail).catch(error => response.headersSent ? response.destroy() : json(response, 500, { problem: broken(error) }));
     if (!["GET", "HEAD"].includes(request.method)) { response.setHeader("Allow", "GET, HEAD"); return fail(405, "This method is not permitted."); }
     if (request.url === "/app" || request.url.startsWith("/app/")) return serveApp(request, response, fail);
+    const question = oldQuestion(request.url);
+    if (question) { response.writeHead(302, { Location: question }); return response.end(); }
     if (request.url.startsWith("/read/")) return reader ? answer(request, response, fail, { kind: "read", url: request.url, origin: origins.get(oneHeader(request, "host").toLowerCase()) }) : fail(503, NO_READER);
     if (/[?&]events=1(?:&|$)/.test(request.url)) { response.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8" }); return response.end(request.method === "HEAD" ? undefined : RETIRED_STREAM); }
     if (request.url === "/" || request.url.startsWith("/?")) { response.writeHead(...request.method === "HEAD" ? ANSWER_TO_THE_BOARD_PROBE_OF_ANY_PLUGIN : SEND_THE_BROWSER_TO_THE_APP); return response.end(); }

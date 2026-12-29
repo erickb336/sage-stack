@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { Fragment, useContext, useState } from "react";
 import { RunTime, otherCounts, span, tokens } from "./agent.jsx";
 import { AgentPanel, History } from "./agent-panel.jsx";
 import { CopyRequest } from "./actions.jsx";
@@ -13,13 +13,13 @@ import { DesignPanel, FileLine, FilePanel } from "./material.jsx";
 import { chiefName, controlsShown, inWords, readLink } from "./task.jsx";
 import { clock, partly, plural } from "./time.js";
 import { TaskTime } from "./timeline.jsx";
-import { Asked, heldAnswer, pathOf, useAnswer } from "./use-model.js";
+import { Asked, LinkLost, heldAnswer, pathOf, useAnswer } from "./use-model.js";
 import { openedBefore } from "./use-page.js";
 import { StepBars, barLook, checksText, doneText, says } from "./work.jsx";
 import { unseen } from "../../sage-core/board-page.mjs";
-import { CANNOT_TELL, MARKS, NO_AGENT, UNKNOWN, UP_NEXT, agentNote, agentWord, answerState, cap, goOnRequest, prName, questionText } from "../../sage-core/state-words.mjs";
+import { CANNOT_TELL, MARKS, NO_AGENT, UNKNOWN, UP_NEXT, agentNote, agentWord, answerState, cap, designName, goOnRequest, prName, questionText, reportName } from "../../sage-core/state-words.mjs";
 
-const BARS = 24, TASKS = 30, FILES = 5;
+const BARS = 24, TASKS = 30, FILES = 5, REPORTS = 5;
 
 function Answers({ all, facts, mine, archived }) {
   const questions = facts.asking.filter(({ need }) => mine(need));
@@ -55,14 +55,20 @@ function AtWork({ card, all, projectName, blind }) {
   </Section>;
 }
 
-function Purpose({ detail, blind }) {
-  const { brief, title, request } = detail;
-  return <Section label="What it is for">
+function Purpose({ brief, title, request }) {
+  return <Section label={PURPOSE}>
     {brief.goal ? <Text text={brief.goal} /> : <p>{controlsShown(title)}</p>}
-    {!brief.goal && <p className="muted">{blind && brief.state === "none" ? CANNOT_TELL : inWords(brief.why ?? `The brief of ${brief.run} names no goal.`)}</p>}
-    {brief.criteria?.length > 0 && <ul className="crit">{brief.criteria.map((line, i) => <li key={i} className={line.by ? "met" : undefined} title={line.by ? `Checked by ${line.by}` : undefined}>{inWords(line.text)}<span className="sr">{line.by ? ", checked" : ", not checked yet"}</span></li>)}</ul>}
+    {brief.why && <p className="muted">{inWords(brief.why)}</p>}
+    {brief.criteria?.length > 0 && <ul className="crit">{brief.criteria.map((line, i) => <li key={i} className={line.by ? "met" : undefined} title={line.by ? "An agent checked it" : undefined}>{inWords(line.text)}<span className="sr">{line.by ? ", checked" : ", not checked yet"}</span></li>)}</ul>}
     {request && <details><summary>What you asked for</summary><Text text={request} /></details>}
   </Section>;
+}
+
+function Reports({ detail, now }) {
+  const [every, setEvery] = useState(false), reports = detail.runs.filter(run => run.report).sort((a, b) => Date.parse(b.ended) - Date.parse(a.ended)), shown = every ? reports : reports.slice(0, REPORTS);
+  return reports.length > 0 && <Section label="Reports"><ul>{shown.map(({ id, role, ended, report }) => <li key={id}><a className="hp said" href={taskLink(detail.key, `report/${id}`)}>
+    <span>{reportName(role)}<span className="muted">{ended && `, ${clock(ended, now)}`}</span></span><span className={report.good ? "gd" : "muted"}>{inWords(report.says)}</span>
+  </a></li>)}</ul>{shown.length < reports.length && <button type="button" className="kmore" onClick={() => setEvery(true)}>Show {reports.length - shown.length} more</button>}</Section>;
 }
 
 function Around({ card, facts, detail }) {
@@ -99,22 +105,21 @@ function Cost({ cost, brief, blind }) {
   </dl>}</details>;
 }
 
-const GOT = { pr: "its pull request", report: "the lead's report" };
-function Change({ detail: { change } }) {
-  return change !== undefined && <Section label="What changed for you">{change ? <><Text text={change.text} /><p className="muted">From {GOT[change.from] ?? GOT.report}.</p></> : <p>The logbook keeps no text of this change.</p>}</Section>;
-}
+const GOT = { pr: "its pull request" };
+const Change = ({ change }) => change ? <Section label={CHANGED}><Text text={change.text} /><p className="muted">From {GOT[change.from] ?? "the lead's report"}.</p></Section> : null;
 
-const FileOf = ({ detail, name, state, at }) => <FileLine href={taskLink(detail.key, name)}>{controlsShown(name)}{state === "changed" && <span className="am">It changed after the chief recorded it at {clock(at, detail.at)}.</span>}</FileLine>;
+const FileOf = ({ detail, name, title = name, state, at }) => <FileLine href={taskLink(detail.key, name)}>{controlsShown(title)}{state === "changed" && <span className="am">It changed after the chief recorded it at {clock(at, detail.at)}.</span>}</FileLine>;
 const plainFiles = ({ files }) => (files.pages ?? []).filter(page => !page.name.startsWith("designs/")).sort((a, b) => b.at - a.at);
 const recordOf = ({ files }, name) => files.recorded.find(page => page.file === name);
 function Files({ detail }) {
   const { designs } = detail.files, versions = designs.filter(design => !design.arena).length, pages = plainFiles(detail);
   return (designs.length > 0 || pages.length > 0) && <Section label="Files"><ul>
-    {designs.length > 0 && <FileLine href={taskLink(detail.key, DESIGN)}>{versions ? `Design, ${plural(versions, "version")}` : `Designs to compare, ${designs.length}`}</FileLine>}
-    {pages.slice(0, FILES).map(({ name }) => <FileOf key={name} detail={detail} name={name} {...recordOf(detail, name)} />)}
+    {designs.length > 0 && <FileLine href={taskLink(detail.key, DESIGN)}>{designName(versions, designs.length)}</FileLine>}
+    {pages.slice(0, FILES).map(({ name, title }) => <FileOf key={name} detail={detail} name={name} title={title} {...recordOf(detail, name)} />)}
   </ul></Section>;
 }
 
+const CHANGED = "What changed for you", PURPOSE = "What it is for";
 const RECORD = { changed: "changed after it was recorded", gone: "the file is gone", same: "recorded" };
 const Group = ({ name, children }) => <><h3 className="lab">{name}</h3><ul>{children}</ul></>;
 function Everything({ detail, now, blind }) {
@@ -133,14 +138,15 @@ function Everything({ detail, now, blind }) {
 }
 
 function Late({ card, facts, all, hidden, now }) {
-  const { data: detail, problem } = useAnswer(pathOf("task", card.task.key), all.at);
-  if (!detail) return problem ? <p className="muted" role="alert">The board cannot read the rest of this task now. {["gone", "read"].includes(problem) ? "It tries again when the logbook changes." : problem}</p>
-    : <Skeleton label="What it is for" />;
+  const { data: detail, problem } = useAnswer(pathOf("task", card.task.key), all.at), lost = useContext(LinkLost);
+  if (!detail) return problem ? <p className="muted" role="alert">The board cannot read the rest of this task now. {lost ? "It is not running." : ["gone", "read"].includes(problem) ? "It tries again when the task changes." : problem}</p>
+    : <Skeleton label={card.task.state === "merged" ? CHANGED : PURPOSE} />;
   return <>
     {problem && <p className="muted" role="status">The board could not refresh this task. It shows what it read last.</p>}
-    <Change detail={detail} />
+    <Change change={detail.change} />
+    <Purpose {...detail} />
+    <Reports detail={detail} now={now} />
     <Files detail={detail} />
-    <Purpose detail={detail} blind={hidden("runs")} />
     <AgentsStrip detail={detail} now={now} />
     <Around card={card} facts={facts} detail={detail} />
     <div className="folds"><Decided decisions={detail.decisions} now={now} /><Cost cost={detail.cost} brief={detail.brief} blind={hidden("runs")} />{card.task.repairs.some(({ kind }) => kind === "merge-refused") && <details><summary>What the merge check said</summary><div className="all"><Text text={card.task.merge} /></div></details>}<Everything detail={detail} now={now} blind={hidden("runs", "decisions", "findings", "ledger", "gates")} /></div>
@@ -178,7 +184,10 @@ function TaskPanel({ card, facts, all, side, now }) {
   );
 }
 
-const TaskLine = ({ card }) => <li><a className="hp" href={taskLink(card.task.key)}><span>{controlsShown(card.task.name)}</span><span className="lab">{stepText(card)}</span><span className={card.question ? "am" : "muted"}>{controlsShown([says(card), card.quiet].filter(Boolean).join(" · "))}</span></a></li>;
+function TaskLine({ card }) {
+  const step = stepText(card), said = [says(card), card.quiet].filter(text => text && text !== step).join(" · ");
+  return <li><a className="hp" href={taskLink(card.task.key)}><span>{controlsShown(card.task.name)}</span><span className="lab">{step}</span>{said && <span className={card.question ? "am" : "muted"}>{controlsShown(said)}</span>}</a></li>;
+}
 function MilestonePanel({ open, group, release, facts, all, side }) {
   const [every, setEvery] = useState(false), { key } = group, progress = facts.progress(key), { own, total } = progress, project = all.projects.find(item => item.key === group.project);
   const milestones = release ? all.milestones.filter(item => release.milestones.includes(item.key)) : [], tasks = release ? own.filter(({ task }) => release.singles.includes(task.key)) : own, mine = item => [key, ...milestones.map(item => item.key)].includes(item.milestone);
@@ -187,7 +196,7 @@ function MilestonePanel({ open, group, release, facts, all, side }) {
     <Frame open={open} side={side} name={release ? `${MARKS.release} ${group.name}` : group.name} crumb={<>{controlsShown(project.name)}{!release && of && <> › <a href={releaseLink(of.key)}>{MARKS.release} {controlsShown(of.name)}</a></>} › {release ? "Release" : "Milestone"}</>}>
       {group.goal ? <Text text={group.goal} /> : group.goal === null && <p className="muted">The logbook keeps no goal for this {release ? "release" : "milestone"}.</p>}
       {total > 0 && <span className="bars many" aria-hidden="true">{bars.slice(0, BARS).map(card => <span key={card.task.key}><i className={card.end ?? (card.step === UP_NEXT && !card.question ? undefined : barLook(card))} /></span>)}</span>}
-      <p className="muted">{doneText(progress)}</p>
+      <p className="muted">{[doneText(progress), group.said].filter(Boolean).join(". ")}</p>
       <Answers all={all} facts={facts} mine={mine} archived={project.archived} />
       <Problems problems={facts.problemsOf(key)} clock={facts.clock} />
       <Archived project={project} />

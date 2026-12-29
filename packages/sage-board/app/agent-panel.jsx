@@ -16,7 +16,7 @@ function State({ run, failure, now }) {
     : isStopped(run) ? [`It stopped, and left no report.${said}`]
     : run.status === "running" ? [<>At work for {since}.</>, said]
     : run.status === "failed" ? [`It stopped at ${clock(run.ended, now)}, after ${age(run)}.${said || " It left no reason."}`]
-    : [`${run.status === "done" ? "Done" : cap(runWord(run.status).text)} at ${clock(run.ended, now)}, after ${age(run)}.`];
+    : [`${run.status === "done" ? "Done" : run.status === "question" ? "It ended with a question" : cap(runWord(run.status).text)} at ${clock(run.ended, now)}, after ${age(run)}.`];
   return <p className={tone || "muted"}>{state}{does && <span className="muted"> {does}</span>}{note}</p>;
 }
 
@@ -31,8 +31,8 @@ function Late({ about, task, chief, now }) {
   const files = [run.brief && ["brief", "What it was asked, in full"], run.report && ["report", "Its report, in full"], design && [DESIGN, "Its design"]].filter(Boolean);
   return <>
     {(goal || unread) && <Section label="What it was asked to do">{goal ? <Text text={goal} /> : <p className="muted">{`The board cannot read what it was asked. ${unread}`}</p>}</Section>}
-    {result ? <Section label="Its result"><Text text={result} />{status && <p className="muted">It reported: {inWords(status)}</p>}</Section> : reportUnread ? <Section label="Its result"><p className="muted">The board cannot read its report. {reportUnread}</p></Section> : ended && !run.report && !isStopped(run) && <Section label="Its result"><p className="muted">It ended with no report in the logbook.</p></Section>}
-    <Section label="Files">{files.length > 0 && <ul>{files.map(([thing, name]) => <FileLine key={thing} href={taskLink(task.key, thing === DESIGN ? DESIGN : `${thing}/${run.id}`)}>{name}</FileLine>)}</ul>}{!ended && <p className="muted">Its report comes here when it ends.</p>}{ended && !files.length && <p className="muted">The logbook keeps no file of this agent.</p>}</Section>
+    {result ? <Section label="Its result"><Text text={result} />{status && <p className="muted">It reported: {inWords(status)}</p>}</Section> : reportUnread ? <Section label="Its result"><p className="muted">The board cannot read its report. {reportUnread}</p></Section> : ended && !run.report && !isStopped(run) && <Section label="Its result"><p className="muted">It left no report.</p></Section>}
+    {(files.length > 0 || !ended) && <Section label="Files">{files.length > 0 && <ul>{files.map(([thing, name]) => <FileLine key={thing} href={taskLink(task.key, thing === DESIGN ? DESIGN : `${thing}/${run.id}`)}>{name}</FileLine>)}</ul>}{!ended && <p className="muted">Its report comes here when it ends.</p>}</Section>}
     <div className="folds">
       <details><summary>Cost</summary><dl className="kv"><div><dt>Agent time</dt><dd>{run.status === "queued" ? "not started" : <Timed>{now => span((run.ended ? Date.parse(run.ended) : Date.parse(now)) - Date.parse(run.started))}</Timed>}</dd></div><div><dt>Tokens</dt><dd>{runTokens(run) ?? "counted when it ends"}</dd></div></dl></details>
       {log.length > 0 && <details><summary>History</summary><History log={log} now={now} /></details>}

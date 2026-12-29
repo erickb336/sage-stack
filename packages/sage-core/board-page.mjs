@@ -22,6 +22,9 @@ const RULES = [
   ["quiet", () => true],
 ];
 
+const FILE_KIND = { __proto__: null, md: "page", html: "prototype", png: "picture", jpg: "picture", gif: "picture", webp: "picture", svg: "picture", pdf: "pdf", txt: "text" };
+export const fileKind = file => FILE_KIND[file.slice(file.lastIndexOf(".") + 1)] ?? null;
+
 const bookOf = key => key.slice(0, key.lastIndexOf("/"));
 export function chiefOf(model, book, id) {
   const chief = id ? (model.chiefs ?? []).find(item => item.key === `${book}/${id}`) ?? null : null;

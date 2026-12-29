@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DESIGN, linkTo, listLink, movedTo, opened, pageOf, withOpen } from "./address.js";
 import { rowOf, selectRow } from "./keys.jsx";
-import { openedFrom } from "./panel.js";
+import { holdPlace, openedFrom } from "./panel.js";
 
 const note = more => history.replaceState({ ...history.state, ...more }, "");
 function pageHere() {
@@ -33,22 +33,26 @@ function themeOfFile(event) {
 export function usePage(ready) {
   const [page, setPage] = useState(pageHere), places = useRef(new Map()), beforeJump = useRef(null), shown = useRef(null), last = useRef(null);
   const side = useMemo(() => {
-    const go = (hash, state = history.state) => { history.replaceState(state, "", hash); setPage(pageHere); };
-    const over = hash => { history.pushState({ trail: [...trail(), pageOf(location.hash).open] }, "", hash); setPage(pageHere); };
+    let closing = false;
+    const show = () => { closing = false; holdPlace(); setPage(pageHere); };
+    const go = (hash, state = history.state) => { history.replaceState(state, "", hash); show(); };
+    const over = hash => { history.pushState({ trail: [...trail(), pageOf(location.hash).open] }, "", hash); show(); };
+    const back = steps => { if (!closing) { closing = true; history.go(-steps); } };
     const swap = open => go(withOpen(location.hash, open), { ...history.state, panel: undefined });
-    return { over, open: key => over(withOpen(location.hash, key)), swap, up: key => openedBefore() === key ? history.back() : swap(key), move: hash => go(hash, null), close: () => trail().length ? history.go(-trail().length) : go(withOpen(location.hash)) };
+    return { show, over, open: key => over(withOpen(location.hash, key)), swap, up: key => openedBefore() === key ? back(1) : swap(key), move: hash => go(hash, null), close: () => trail()[0] === null ? back(trail().length) : go(withOpen(location.hash)) };
   }, []);
   useEffect(() => {
     history.scrollRestoration = "manual";
     const changed = () => {
       const from = pageOf(shown.current ?? location.hash), next = pageOf(movedTo(location.hash) ?? location.hash);
       if (next.path !== from.path && typeof history.state?.focus !== "string") scrollTo(0, 0);
-      setPage(pageHere);
+      side.show();
     };
     const placeOfShownPage = () => { if (shown.current === location.hash) places.current.set(baseOf(location.hash), scrollY); };
     const follow = event => {
       const link = event.target.closest?.('a[href^="#"], a[href^="/read/"]');
       if (!link || !plainClick(event) || link.target === "_blank") return;
+      if (event.detail > 1) return event.preventDefault();
       const href = link.getAttribute("href"), here = pageOf(location.hash), panel = link.closest("dialog"), jumped = !!panel?.matches(".jump");
       const from = jumped ? openedFrom() : link, under = from.closest("dialog"), focus = from.getAttribute("href"), place = { focus, nth: linksTo(focus).indexOf(from) };
       note({ scroll: scrollY, ...under ? { panel: { scroll: under.scrollTop, ...place } } : { ...place, jumped } });

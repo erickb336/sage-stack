@@ -23,10 +23,10 @@ export const plain = text => ` ${text.toLowerCase().replace(/[\s·,.:;?!()“”
 const joined = texts => texts.filter(Boolean).map(plain).join(" |");
 function indexOf(cards, context) {
   const states = new Set(), texts = cards.map(card => {
-    const { task, step, today, end } = card, { place, tag, ask, same, text, askedAt, quiet } = cardProps(card, context), waits = text === task.waits;
+    const { task, step, today, end } = card, { place, tag, ask, text, askedAt, quiet } = cardProps(card, context), waits = text === task.waits;
     const state = [stepGroup(card), end ? today && DONE_TODAY : step, !end && doesNow(task), tag, task.investigates && LOOKS, !waits && !card.finish?.high && text, quiet, task.pr && prName(task.pr), checksText(task), !task.milestone && NO_MILESTONE, !task.priority && NO_PRIORITY].filter(Boolean);
     for (const words of state) states.add(plain(words));
-    return joined([...state, waits && text, askedAt && askedText(askedAt, new Date().toISOString()), task.name, task.id, place, task.milestone?.id, task.priority, task.kind, chiefName(task.chief), task.pr && `pr${task.pr} #${task.pr}`, ask, same && sameText(same)]);
+    return joined([...state, waits && text, askedAt && askedText(askedAt, new Date().toISOString()), task.name, task.id, place, task.milestone?.id, task.priority, task.kind, chiefName(task.chief), task.pr && `pr${task.pr} #${task.pr}`, ask]);
   });
   return { texts, states: [...states].join(" |") };
 }
@@ -50,12 +50,12 @@ function useFiltered(cards, context, filter) {
 }
 
 const placeText = (task, project) => [project, task.milestone?.name].filter(Boolean).map(controlsShown).join(" · ");
-const LOOKS = "looks for the cause", sameText = name => `same file as ${name}`;
+const LOOKS = "looks for the cause";
 export const says = ({ more, text }) => [more, text].filter(Boolean).join(" · ");
 const looks = card => card.question ? "asks" : card.rank === PROBLEM ? "bad" : card.kind === "still" ? "still" : "";
 const TONES = { asks: "am", bad: "rd" };
 
-const Card = memo(function Card({ task, place, look, tag, tone, ask, same, elsewhere, text, askedAt, quiet, open, stop, moved }) {
+const Card = memo(function Card({ task, place, look, tag, tone, ask, elsewhere, text, askedAt, quiet, open, stop, moved }) {
   return (
     <li><a className={`kc ${look}${moved ? " moved" : ""}`} href={taskLink(task.key)} data-task={task.key} data-nav tabIndex={stop ? 0 : -1} aria-current={open || undefined}>
       {tag && <span className={`ktag ${tone}`}>{tag}</span>}
@@ -63,20 +63,15 @@ const Card = memo(function Card({ task, place, look, tag, tone, ask, same, elsew
       {place && <span className="muted">{place}</span>}
       {ask && <span>{controlsShown(ask)}</span>}
       {task.investigates && <span className="muted">{LOOKS}</span>}
-      {same && <span className="muted">{sameText(controlsShown(same))}</span>}
       {elsewhere && <span className="muted">{controlsShown(elsewhere)}</span>}
       {(text || task.pr) && <span className="kfoot"><span className="muted">{askedAt ? <Asked at={askedAt} /> : controlsShown(text)}{quiet && <><br />{quiet}</>}</span>{task.pr && <span className="lab">{prName(task.pr)}</span>}</span>}
     </a></li>
   );
 });
 
-function sameFileAs(task, rows) {
-  const [first, ...more] = task.ended ? [] : task.conflicts.map(item => rows.get(item.key)?.name).filter(Boolean);
-  return first && more.length ? `${first} and ${more.length} more` : first;
-}
-function cardProps(card, { names, rows }) {
+function cardProps(card, { names }) {
   const { task, tag, tone, text, quiet, question } = card;
-  return { task, place: placeText(task, names.get(task.project)), look: looks(card) || (tone === "gd" ? "good" : ""), tag, tone, ask: question && questionText(question.need, question.task), same: sameFileAs(task, rows), text, askedAt: question?.need.askedAt, quiet };
+  return { task, place: placeText(task, names.get(task.project)), look: looks(card) || (tone === "gd" ? "good" : ""), tag, tone, ask: question && questionText(question.need, question.task), text, askedAt: question?.need.askedAt, quiet };
 }
 
 function useMoved(cards) {

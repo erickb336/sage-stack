@@ -1,11 +1,8 @@
-import { UNKNOWN, chiefName as nameOf, markKept, plainWords } from "../../sage-core/state-words.mjs";
+import { UNKNOWN, chiefName as nameOf, controlsShown, plainWords } from "../../sage-core/state-words.mjs";
 import { encodeKey } from "./use-model.js";
 
+export { controlsShown };
 export const ofChief = (task, chief) => !chief || task.chief?.id === chief.id && task.key === `${chief.logbook}/${task.id}`;
 export const chiefName = chief => chief ? chief.old ?? nameOf(chief.id ?? `chief ${UNKNOWN}`, chief.provider) : "No chief";
-const hex = c => c.codePointAt(0).toString(16).padStart(4, "0");
-export const controlsShown = text => String(text ?? "").replace(/\u{1f3f4}[\u{e0030}-\u{e0039}\u{e0061}-\u{e007a}]{2,6}\u{e007f}|[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu, (c, at, all) =>
-  c.length > 2 || markKept(c, all.slice(Math.max(0, at - 40), at), all.slice(at + c.length, at + c.length + 2)) ? c
-  : ({ "\n": "\\n", "\r": "\\r", "\t": "\\t" })[c] ?? (c.length > 1 ? `\\u{${hex(c)}}` : `\\u${hex(c)}`));
 export const inWords = text => controlsShown(plainWords(text).split("\n").map(line => line.trim()).filter(Boolean).join(" "));
 export const readLink = (key, kind, arg) => `/read/${encodeKey(key)}/${kind}${arg ? `/${arg}` : ""}`;

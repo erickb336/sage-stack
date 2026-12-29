@@ -12,7 +12,7 @@ import { Panel } from "./menu.jsx";
 import { Needs } from "./needs.jsx";
 import { Loading, Now, Start } from "./now.jsx";
 import { useNotify } from "./notify.js";
-import { openPanel } from "./panel.js";
+import { openPanel, useHeldPlace } from "./panel.js";
 import { ProjectFilter, projectNamed } from "./projects.jsx";
 import { Results } from "./results.jsx";
 import { useLook } from "./seen.js";
@@ -90,6 +90,7 @@ export function App() {
   const questions = everywhere?.questions.length ?? 0, problems = everywhere?.problems.length ?? 0;
   useReadAhead(everywhere?.questions);
   useLook();
+  useHeldPlace(page);
   useNotify(everywhere?.questions);
   useKeys(open && all ? { ...side, key: open } : null);
   useEffect(() => { document.title = `${questions ? `(${questions}) ` : ""}${page.name} · sage board`; }, [questions, page.name]);

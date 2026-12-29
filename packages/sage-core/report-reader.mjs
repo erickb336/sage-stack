@@ -1,4 +1,5 @@
 import { REPORT_FIELDS } from "./report.mjs";
+import { cap, plainWords } from "./state-words.mjs";
 
 const SP = String.raw`[^\S\r\n  ]`;
 const LINE_END = /(\r\n|[\n\r\v\f\u0085\u2028\u2029])/;
@@ -6,10 +7,14 @@ export function fieldsOf(text, names) {
   const out = [];
   for (const { line, fenced } of linesOf(text)) {
     const name = fenced || /^\s/.test(line) || LIST_ITEM.test(line) ? undefined : names.find((n) => new RegExp(`^(?:[*_#|>-]|${SP})*${n}\\b`).test(line));
-    if (name) out.push({ name, line: line.slice(0, 80), rest: trimEnd(line.slice(line.indexOf(name) + name.length).replace(/^[\s*_|:]+/, "")), lines: [] });
+    if (name) out.push({ name, line: line.slice(0, 80), rest: restOf(line, name), lines: [] });
     else out.at(-1)?.lines.push(line);
   }
   return out;
+}
+function restOf(line, name) {
+  const at = line.indexOf(name), [marks = ""] = /[*_]+/.exec(line.slice(0, at)) ?? [], after = line.slice(at + name.length).replace(/^[\s|:]+/, ""), closed = marks && after.startsWith(marks);
+  return trimEnd(closed ? after.slice(marks.length).replace(/^[\s|:]+/, "") : after, marks && !closed ? /[\s*_|]/ : /[\s|]/);
 }
 export function missingFields(names, text) {
   const given = new Set(fieldsOf(text, names).map((field) => field.name));
@@ -30,9 +35,9 @@ export function linesOf(text) {
 }
 const LINE_MAX = 4096;
 const LIST_ITEM = /^[-*+][ \t]|^\d+[.)][ \t]/;
-function trimEnd(text) {
+function trimEnd(text, away) {
   let end = text.length;
-  while (end > 0 && /[\s*_|]/.test(text[end - 1])) end--;
+  while (end > 0 && away.test(text[end - 1])) end--;
   return text.slice(0, end);
 }
 export const FINDING_FORM = "- <key> <severity> <summary>";
@@ -103,6 +108,22 @@ export function readReport(text, { requireComplete = false } = {}) {
     none && ["FINDINGS", "FAIL"].includes(result) ? `RESULT is ${result}, but FINDINGS is none` :
     seen ? `the line ${JSON.stringify(seen[0].slice(0, 80))} under FINDINGS has the severity word ${JSON.stringify(seen[2])} above the severity of its finding (${LEVELS[seen[1]]}): write that finding as its own line ${FINDING_FORM}, or put quoted output in backticks` : undefined;
   return { result, severities, findings, unreadable: Boolean(problem), ...(problem && { problem }) };
+}
+
+const GIVEN = /^(\W*)(?:done|ready|clean|pass(?:ed)?|findings|fail(?:ed)?)\b([*_]*)[ \t]*(?:[.:,;·—–-]+([*_]*)\s*|\n+|$)/i, SENTENCE = /.+?(?:[.!?](?=\s|$)|$)/g, ADDRESS = /https?:\/\/|\b[0-9a-f]{20,}\b/;
+export const withoutOutcome = text => cap(String(text ?? "").trim().replace(GIVEN, (all, before, closed, closes) => closed || closes ? "" : before).trim());
+export function firstSentence(text) {
+  const said = plainWords(withoutOutcome(text)).split("\n").map(line => line.trim()).filter(line => line && !line.startsWith("|")).flatMap(line => line.match(SENTENCE)).map(item => item.trim());
+  return cap(said.find(item => !ADDRESS.test(item)) ?? said[0] ?? "");
+}
+const OUTCOME = { __proto__: null, PASS: "passed", FAIL: "did not pass" }, STATES = [["closed", "repaired"], ["dismissed", "set aside"], ["moved", "moved to another task"]];
+export function reportSays(text, rows = []) {
+  const { result, findings } = readReport(text), count = findings.length;
+  if (!RESULT_WORDS.includes(result)) return { says: firstSentence(fieldsOf(text, REPORT_FIELDS).filter(({ name }) => name === "RESULT").flatMap(({ rest, lines }) => [rest, ...lines]).join("\n")), sentence: true };
+  const small = findings.every(({ severity }) => severity === "low") ? "small " : "", found = count ? `found ${count} ${small}problem${count === 1 ? "" : "s"}` : OUTCOME[result] ? null : "found no problem";
+  const states = STATES.map(([status, word]) => [rows.filter(row => (row.movedTo ? "moved" : row.status) === status).length, word]).filter(([n]) => n), all = states.length === 1 && states[0][0] >= count;
+  const now = count ? all ? [["", "both "][count - 1] ?? "all "] + states[0][1] : states.map(([n, word]) => `${n} ${word}`).join(", ") : "";
+  return { says: [[OUTCOME[result], found].filter(Boolean).join(" and "), now].filter(Boolean).join(", "), good: !count && result !== "FAIL" };
 }
 
 function proofLine(finding, text) {
