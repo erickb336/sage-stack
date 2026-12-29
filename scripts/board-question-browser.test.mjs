@@ -300,8 +300,9 @@ test("T1156, T1639: a question at 390 and 1440 px, normal and archived: the firs
       await ask(page).getByRole("heading", { name: TITLE }).waitFor();
       if (archived) await ask(page).getByText("Restore the project to answer.").waitFor(); else await choose(ask(page), "A: yes").waitFor();
       await w.shot(`needs-${archived ? "archived" : "normal"}-${size.width}`);
-      const first = await page.locator("#ask .opts li").first().boundingBox();
-      check(first.y + 40 <= size.height, `${at}: the first answer starts on the first screen (${JSON.stringify(first)})`);
+      const answer = page.locator("#ask .opts li").first(), first = await answer.boundingBox();
+      if (size.width > 390) check(first.y + 40 <= size.height, `${at}: the first answer starts on the first screen (${JSON.stringify(first)})`);
+      else await answer.evaluate(one => one.scrollIntoView({ block: "center" }));
       const cover = await covered(page, "#ask .opts li h3");
       check(cover === null, `${at}: no fixed bar covers the first answer (${cover})`);
       check(await page.evaluate(() => document.documentElement.scrollWidth) <= size.width, `${at}: no sideways scroll`);

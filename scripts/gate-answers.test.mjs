@@ -11,7 +11,7 @@ import { tool as codex } from "../plugins/sage-codex/skills/sage/sage.mjs";
 import { markFile, modeDirectory } from "../plugins/sage-codex/hooks/hook-state.mjs";
 import { readBoardSources } from "../plugins/sage/core/board-reader.mjs";
 import { buildBoardModel } from "../plugins/sage/core/board-model.mjs";
-import { readerPage, readerUrl } from "../plugins/sage/board/reader.mjs";
+import { gateMaterial } from "../plugins/sage/board/material.mjs";
 import { renderMarkdown } from "../plugins/sage/board/markdown.mjs";
 import { QUESTION } from "./fixtures/question-message.mjs";
 
@@ -563,10 +563,13 @@ test("T1178: gate add needs a question message, and on a task with pages a Page 
   assert.match(ask("T3", plain), /^G4 open · /, "the page of an earlier message is not a page to look at");
 
   const sources = [{ id: "claude", path: dirname(w.dir), label: "claude" }];
-  const model = buildBoardModel(readBoardSources(sources), { now: new Date().toISOString() }), key = model.tasks.find((x) => x.id === "T1").key;
-  const view = (gate) => { const p = readerPage({ model, configured: sources, url: readerUrl(key, "question", gate), origin: "http://127.0.0.1:5000", render: renderMarkdown }); return p.top + p.rest; };
-  assert.match(view("G2"), /<a href="\/pages\/[^/"]+\/T1\/pipeline\/index\.html">The pipeline design<\/a>/, "the question view links the task's page");
-  assert.match(view("G3"), /<a href="\/pages\/[^/"]+\/T2\/consistency\/index\.html">The consistency evidence<\/a>/, "the question view links the other task's page");
+  const model = buildBoardModel(readBoardSources(sources), { now: new Date().toISOString() }), task = model.tasks.find((x) => x.id === "T1");
+  const before = process.env.SAGE_WORKTREES;
+  process.env.SAGE_WORKTREES = w.env.SAGE_WORKTREES;
+  t.after(() => { if (before === undefined) delete process.env.SAGE_WORKTREES; else process.env.SAGE_WORKTREES = before; });
+  const first = (gate) => { const [{ task: of, file, title }] = gateMaterial({ model, dir: w.dir, task, gate: { id: gate }, message: JSON.parse(readFileSync(join(w.dir, "gates", `${gate}.json`), "utf8")).message }).items; return [of, file, title]; };
+  assert.deepEqual(first("G2"), ["T1", "pipeline/index.html", "The pipeline design"], "the question on the board links the task's page");
+  assert.deepEqual(first("G3"), ["T2", "consistency/index.html", "The consistency evidence"], "the question on the board links the other task's page");
 });
 
 test("the Claude Stop hook asks an idle chief with open gates to start the gates wait once; it is quiet while work runs, and it hands over a board answer", (t) => {
