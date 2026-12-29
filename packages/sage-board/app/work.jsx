@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { listLink, milestoneLink, taskLink, workLink } from "./address.js";
+import { listLink, milestoneLink, opened, taskLink, workLink } from "./address.js";
 import { Icon } from "./icons.jsx";
 import { COUNTS, Lines } from "./now.jsx";
 import { chiefName, controlsShown } from "./task.jsx";
@@ -283,7 +283,7 @@ const RANGES = { time: "7 hours", week: "7 days" };
 export function Work({ facts, page, project }) {
   const only = COUNTS[page.q], [kept, setFilter] = useKept("filter", ""), filter = only ? "" : kept.slice(0, FILTER_MAX), on = plain(filter) !== " ", [by, setBy] = useKept("group", "step"), { view = "board", open } = page, axis = useAxis(view === "week"), moved = useMoved(facts.cards);
   const names = useMemo(() => new Map(facts.model.projects.map(item => [item.key, item.name])), [facts.model.projects]), scope = useMemo(() => project ? [project] : [...facts.live.values()], [project, facts.live]), own = useMemo(() => facts.cards.filter(card => (project ? card.task.project === project.key : facts.live.has(card.task.project)) && (!only || only[0].includes(card.kind))), [facts, project, only]);
-  const context = { open, rows: facts.tasks, names: project ? NO_NAMES : names, progress: facts.progress };
+  const context = { open: open && opened(open).task, rows: facts.tasks, names: project ? NO_NAMES : names, progress: facts.progress };
   const found = useFiltered(own, { ...context, names }, filter), cards = useMemo(() => found.filter(card => VIEWS[view][1](card, axis)), [found, view, axis]), inList = on ? found.length - cards.length : 0;
   const link = to => workLink({ view: to !== "board" && to, project: project?.key, open }), place = VIEWS[view][0] ? view : "time";
   const more = inList > 0 && <p className="in-list">{cards.length ? plural(inList, "more match is", "more matches are") : plural(inList, "match is", "matches are")} only in the list. <a className="lnk" href={link("list")}>Open the list</a></p>;

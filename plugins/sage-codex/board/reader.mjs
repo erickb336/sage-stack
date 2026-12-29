@@ -63,7 +63,7 @@ const resultOf = (...of) => reportFields(...of).RESULT ?? "";
 export const failureOf = ({ dir, task, run }) => runFailure(task, run, () => firstLine(resultOf(dir, null, task, run)).slice(0, 300) || null);
 export function runAbout(dir, folder, task, run) {
   const { text, problem } = readBrief(dir, task.id, run), report = reportFields(dir, folder, task, run);
-  return { goal: text === undefined ? null : dedent(briefSections(text).GOAL) || null, unread: problem ?? null, status: report.STATUS || null, result: report.RESULT || null, reportUnread: report.problem, design: designVersions(folder).some(version => version.run === run.id) };
+  return { goal: text === undefined ? null : dedent(briefSections(text).GOAL) || null, unread: problem ?? null, status: /^done$/i.test(report.STATUS ?? "") ? null : report.STATUS || null, result: withoutOutcome(report.RESULT) || null, reportUnread: report.problem, design: designVersions(folder).some(version => version.run === run.id) };
 }
 export function changeText(dir, folder, task, runs) {
   const users = keptUsersText(dir, task.id);
@@ -342,7 +342,7 @@ export function readerPage({ model, configured, url, origin, render }) {
     }).join("");
   };
   const part = (name, text) => isNone(text) ? "" : `<h2 class="part">${name}</h2><div class="md">${markdown(text).html}</div>`;
-  const agentLine = () => last(panel.prUrl && `<a href="${esc(panel.prUrl)}">${esc(prName(panel.pr))}</a>`, `agent ${esc(run.id)}`, esc(run.model), esc(chiefName(run.chief, run.provider)));
+  const agentLine = () => last(panel.pr && (panel.prUrl ? `<a href="${esc(panel.prUrl)}">${esc(prName(panel.pr))}</a>` : esc(prName(panel.pr))), `agent ${esc(run.id)}`, esc(run.model), esc(chiefName(run.chief, run.provider)));
 
   const missing = () => ({ title: "This agent is not on the board", body: note(`The task has no agent ${esc(view.arg)}.`, "fail"), missing: true });
 

@@ -55,7 +55,7 @@ function Answered({ gate, archived, all }) {
 const Head = ({ from, task, pill }) => <div className="nh"><span className="muted">{controlsShown(from.filter(Boolean).join(" · "))}{task && <>{from.some(Boolean) && " · "}<a href={taskLink(task.key)}>{controlsShown(task.name)}</a></>}</span>{pill && <span className="pill">{pill}</span>}</div>;
 
 function Question({ item, gate, problem, all, task, archived, full, told }) {
-  const { need } = item, why = (gate?.message?.blocks ?? []).flatMap(plainly), design = gate && designOf(gate), link = useNeedsLink();
+  const { need } = item, why = (gate?.message?.blocks ?? []).filter(block => !need.due || block.text !== need.due).flatMap(plainly), design = gate && designOf(gate), link = useNeedsLink();
   return <>
     <Head from={[item.name, item.task && !task && subjectOf(all, need)]} task={item.task && task} pill={archived ? "project archived" : need.askedAt && <Asked at={need.askedAt} />} />
     <h2 className="q">{inWords(questionText(need, item.task))}</h2>

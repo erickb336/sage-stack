@@ -79,7 +79,7 @@ function Bar({ page, scope, asked, problems }) {
   );
 }
 
-const useWide = mediaHook("(min-width: 1240px)");
+const useWide = mediaHook("(min-width: 1280px)");
 
 export function App() {
   const read = useModel("/app/events"), { link, notice } = read, step = useStep(), all = useAnswers(read.model), [page, side] = usePage(!!all), wide = useWide();

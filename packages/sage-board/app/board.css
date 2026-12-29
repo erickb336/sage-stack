@@ -323,7 +323,7 @@ a.pill:hover { color: var(--text); }
 .hp { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 12px; min-height: 44px; padding: 10px 0; border-top: 1px solid var(--line); text-decoration: none; }
 a.hp:hover { background: var(--hover); }
 .hp > :nth-child(3) { grid-column: 1 / -1; font-size: 14px; }
-.side section > ul:first-of-type > li:first-child > .hp { border-top: 0; }
+.side section > ul:first-of-type > li:first-child > :is(.hp, .file) { border-top: 0; }
 .crit { display: grid; gap: 8px; font-size: 14px; }
 .crit li { display: flex; gap: 12px; }
 .crit li::before { content: "○"; color: var(--muted); }
@@ -366,6 +366,7 @@ a.hp:hover { background: var(--hover); }
 .all { display: grid; gap: 8px; font-size: 14px; }
 .side .all li { padding: 4px 0; }
 .side .all li + li { margin: 0; }
+.log { margin: 0; padding: 0; }
 .log li { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 12px; }
 .vers-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-top: 8px; }
 .vers-top .pills { flex-wrap: wrap; border-radius: 24px; }
