@@ -54,7 +54,7 @@ test("T1631 states: calm, no agent at work, a stopped agent, an unread logbook, 
   assert.equal(await damaged.locator(".nav .ct:visible").count(), 0);
   assert.equal((await lines(damaged.locator("[data-part=projects] li")))[0], "Sample notes | 1 task done today | a problem", "the board does not count tasks with no agent when it cannot read the agents");
   const first = await page("first");
-  assert.equal(await first.locator("[data-part=start] .q").textContent(), "No project yet. Start one in a chat.");
+  assert.equal(await first.locator("[data-part=start] .q").textContent(), "Start sage in a project, and its work shows here.");
   assert.deepEqual([await first.locator("[data-part=start] code").textContent(), await first.locator(".ex").count(), await first.locator(".scope").count()], ["sage mode", 2, 0]);
   const archived = await page("archived");
   assert.match(await archived.locator("[data-part=start] .q").textContent(), /^Every project is archived\./);
@@ -245,12 +245,13 @@ test("T1677: Since you looked counts the results, the questions and the stopped 
   assert.deepEqual(await page.locator(".resultspage .new").allTextContents(), ["Order emails, new"]);
 });
 
-test("T1631 loading: the board paints nothing for its first second, then says that it reads", async t => {
+test("T1631 loading: the bar and the title show at once and say that the board reads, then gray shapes stand where the cards will be", async t => {
   const page = await open(t, await board(t, "question"), { hold: true }).catch(() => null);
   assert.ok(page);
-  await page.getByText("The board reads your projects.", { exact: true }).waitFor();
+  await page.locator("main .sk").first().waitFor();
+  assert.equal(await page.locator("h1").textContent(), "Now");
   assert.match(await page.locator("header .live").textContent(), /^reading$/);
-  assert.equal(await page.locator("main .q").count(), 1, "no invented task or count");
+  assert.deepEqual([await page.locator("main .q, main .trow").count(), await page.locator(".nav .ct:visible").count()], [0, 0], "no invented task or count");
 });
 
 test("T1631 addresses: each old address of the board opens its page", async t => {
@@ -441,7 +442,7 @@ test("T1631 widths and themes: nothing is wider than the screen, each text meets
     for (const theme of ["dark", "light"]) for (const width of [1440, 900, 390]) {
       const page = await open(t, f, { width, theme, ...paired && { hash: `#pair=${startLink(f.stateDir)}` } }), at = `${state}${paired ? ", paired" : ""}, ${width} px, ${theme}`;
       await page.locator(paired ? "[data-part=needs] button[data-key]:enabled" : "[data-part]").first().waitFor();
-      if (paired) { await page.getByRole("button", { name: "Close" }).click(); await page.keyboard.press("j"); await page.locator(".b kbd:visible").first().waitFor(); }
+      if (paired) { await page.getByRole("button", { name: "Close" }).click(); for (const key of "jk") await page.keyboard.press(key); await page.locator(".b kbd:visible").first().waitFor(); }
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth) <= width, `${at}: no sideways scroll`);
       assert.deepEqual((await page.evaluate(measureContrast)).filter(item => item.ratio < item.need), [], `${at}: AA contrast`);
       if (width === 390) assert.deepEqual(await page.locator("a:visible, button:visible").evaluateAll(all => all.filter(item => !item.closest("p") && item.getBoundingClientRect().height < 43.5 && !item.closest(".skip") && !item.matches(".skip")).map(item => item.textContent)), [], `${at}: touch size`);

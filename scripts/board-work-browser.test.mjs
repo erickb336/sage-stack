@@ -92,7 +92,7 @@ test("T1644 panel: it shows the state, the steps, the purpose with the checked c
   await shows(page, "Map colours");
   await page.evaluate(() => { navigator.clipboard.writeText = async text => { window.copied = text; }; });
   await panel(page).getByRole("button", { name: "Copy the request" }).click();
-  assert.equal(await page.evaluate(() => window.copied), 'No agent works on task T13 "Map colours" in Sample shop. The last activity was 3 days ago. Go on with it, or tell me what stops it.');
+  assert.equal(await page.evaluate(() => window.copied), 'No agent worked on task T13 "Map colours" in Sample shop for 3 days. Go on with it, or tell me what stops it.');
   await page.goto(page.url().replace("T13", "T17"));
   await shows(page, "Badges");
   assert.equal(await panel(page).getByText("Review", { exact: true }).count(), 0, "a task that stopped shows no steps as done");
@@ -123,7 +123,7 @@ test("T1644 milestone: it opens from a task and from the list, shows its goal, i
   await shows(page, "Checkout fix");
   await panel(page).getByRole("link", { name: "Checkout", exact: true }).click();
   await shows(page, /^Checkout$/);
-  assert.match(await panel(page).innerText(), /Fewer people leave before they pay\.\s+1 of 4 tasks done/);
+  assert.match(await panel(page).innerText(), /Fewer people leave before they pay\.\s+1 done, 3 open/);
   assert.deepEqual(await names(panel(page).locator("ul")), []);
   assert.deepEqual(await panel(page).locator("section li a > span:first-child").allTextContents(), ["Price alerts", "Checkout fix", "Order history", "Order emails"]);
   await panel(page).getByRole("link", { name: /^Order history/ }).click();
@@ -132,7 +132,7 @@ test("T1644 milestone: it opens from a task and from the list, shows its goal, i
   await closed(page);
   assert.equal(await hashOf(page), LIST);
   await page.getByRole("button", { name: "Milestone" }).click();
-  await page.getByRole("link", { name: "1 of 4 tasks done" }).click();
+  await page.getByRole("link", { name: "1 done, 3 open" }).click();
   await shows(page, /^Checkout$/);
 });
 
@@ -349,7 +349,7 @@ test("F-T1644-18: the old copy of a moved task says that it moved, never that it
   const page = await open(t, await board(t, "moved"), { hash: LIST }), copy = page.locator(`.main [data-task="claude/${SHOP}/T2"]`), order = () => page.locator(".main .wr[data-task]").evaluateAll(all => all.map(row => row.dataset.task));
   await copy.waitFor();
   assert.deepEqual(await groups(page), ["Build", "Up next", "Done today", "Done earlier", "Moved to the shared logbook"]);
-  assert.equal(await visible(copy), "Gift notes Sample shop Up next P1 moved to the shared logbook");
+  assert.equal(await visible(copy), "Gift notes Sample shop P1 moved to the shared logbook");
   await find(page).fill("gift notes");
   assert.deepEqual(await order(), [key("T3"), `claude/${SHOP}/T2`]);
   await find(page).fill("done");
@@ -362,7 +362,7 @@ test("F-T1644-18: the old copy of a moved task says that it moved, never that it
   assert.equal(await panel(page).locator(".bars").count(), 0, "no step shows as passed");
   await panel(page).getByRole("link", { name: "Checkout", exact: true }).click();
   await shows(page, /^Checkout$/);
-  assert.match(await visible(panel(page).locator(".side")), /1 of 1 task done, 3 moved to the shared logbook .*Checkout fix moved moved to the shared logbook/);
+  assert.match(await visible(panel(page).locator(".side")), /1 done, 0 open, 3 moved to the shared logbook .*Checkout fix moved moved to the shared logbook/);
   await panel(page).getByRole("link", { name: /^Gift notes/ }).click();
   await panel(page).getByRole("link", { name: "Open the live task" }).click();
   await panel(page).getByText("Waits for Checkout fix.").waitFor();

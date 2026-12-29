@@ -137,7 +137,7 @@ export const checksText = ({ ci, ended }) => !ended && ci && `checks ${ci}`;
 const Row = memo(function Row({ task, place, step, look, text, askedAt, open }) {
   return (
     <li><a className="wr" href={taskLink(task.key)} data-task={task.key} data-nav aria-current={open || undefined}>
-      <b>{task.name}</b><span>{place}</span><span className="step"><StepBars task={task} step={step} look={look} />{step}</span>
+      <b>{task.name}</b><span>{place}</span><span className="step"><StepBars task={task} step={step} look={look} />{task.moved || task.state === "abandoned" ? "" : step}</span>
       <span>{task.priority}</span><span>{task.pr && prName(task.pr)}</span><span className={TONES[look]}>{askedAt ? <Asked at={askedAt} /> : text}</span>
     </a></li>
   );
@@ -179,7 +179,7 @@ function Group({ name, milestone, cards, limit, showMore, context }) {
     <section className="nc wgroup" aria-label={name}>
       <GroupHead name={name} count={cards.length} milestone={milestone} place={place} context={context} />
       <div className="wr head" aria-hidden="true"><span>Task</span><span>{names.size ? "Project" : "Milestone"}</span><span>Step</span><span>Priority</span><span>Pull request</span><span>State</span></div>
-      <ul>{shown.map(card => <Row key={card.task.key} task={card.task} place={names.size ? names.get(card.task.project) : card.task.milestone?.name} step={card.step} look={barLook(card)} text={card.text} askedAt={card.question?.need.askedAt} open={context.open === card.task.key} />)}</ul>
+      <ul>{shown.map(card => <Row key={card.task.key} task={card.task} place={names.size ? names.get(card.task.project) : card.task.milestone?.name} step={card.step} look={barLook(card)} text={says(card)} askedAt={card.question?.need.askedAt} open={context.open === card.task.key} />)}</ul>
       {cards.length > shown.length && <button type="button" className="kmore" onClick={() => showMore(shown.length + MORE_ROWS)}>Show {Math.min(MORE_ROWS, cards.length - shown.length)} more</button>}
     </section>
   );

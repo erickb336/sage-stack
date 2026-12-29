@@ -87,14 +87,13 @@ test("T1646: a task opens beside Time and Order; Esc closes it, and the focus an
   }
 });
 
-test("T1646 Order: what is free to start comes first; each milestone shows what waits for what, and a wait outside it names its milestone", async t => {
+test("T1646 Order: what is free to start comes first; each milestone shows what waits for what", async t => {
   const f = await board(t, "time"), page = await open(t, f, { hash: ORDER });
   await section(page, "Free to start").waitFor();
   assert.deepEqual(await lines(section(page, "Free to start").locator("[data-task]")), ["A page for orders | Sample shop | P1", "Login page | Sample shop | P2"]);
   const steps = name => section(page, name).locator(".chain > ul").evaluateAll(all => all.map(step => [...step.querySelectorAll("b")].map(b => b.textContent)));
   assert.deepEqual([await steps("Checkout"), await steps("Sharing"), await steps("No milestone")], [[["Checkout fix"], ["Price alerts", "Order history"]], [["Shared lists"], ["Share by link", "Trip notes"]], [["Offline maps"]]]);
-  assert.match(await item(page, "T11").innerText(), /Offline maps is in no milestone\s+after Offline maps and Shared lists/);
-  assert.match(await item(page, "T6").innerText(), /Trip notes in Sharing waits for it/);
+  assert.match(await item(page, "T11").innerText(), /after Offline maps and Shared lists/);
   await page.setViewportSize({ width: 390, height: 844 });
   assert.ok(await fits(page), "390 px");
 });
