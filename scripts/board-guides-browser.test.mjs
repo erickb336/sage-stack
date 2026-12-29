@@ -40,7 +40,7 @@ test("T1647 day one: with no agent and with no record the page says so, lists ea
 
 test("T1647 a short record says since when and how many agents, and does not call a guide not in use", async t => {
   const { page } = await guides(t, { edit: logbooks => record(logbooks, { agents: 8, days: 3 }) });
-  assert.match(await words(page.locator(".gtools")), /Since \w+ \d+ · 8 of \d+ agents counted\. No record: \d+ Codex agents and \d+ more\. The chief's openings are not counted yet\./);
+  assert.match(await words(page.locator(".gtools")), /Counted since \w+ \d+\. No record: \d+ Codex agents and \d+ more\. The real numbers can be higher\./);
   assert.match(await words(page.locator(".gtotal")), /guides have a use since .* It is too early to say that a guide is not in use: that needs 30 counted agents\./);
   assert.equal(await group(page, "No use yet").count(), 1);
   assert.doesNotMatch((await page.locator(".gpage h2").allInnerTexts()).join(), /Not used/);
@@ -89,7 +89,7 @@ test("T1647 with the keyboard: a row opens its panel, the text shows, Escape and
   assert.equal(await hashOf(page), `${GUIDES}&open=g.principle-prove-it-works`);
   const text = await words(side(page));
   assert.match(text, /^Principle Prove it works/);
-  assert.match(text, /Use in 30 days \d+ agents started with it 0 agents opened it .* A count does not show that it helped\. Each week, 8 weeks/);
+  assert.match(text, /Use in 30 days \d+ agents started with it 0 agents opened it A count does not show that it helped\. Each week, 8 weeks/);
   assert.match(text, /This is the text for Claude\. This board does not show the text for Codex\./);
   await page.frameLocator(".panel iframe").getByText("Before").first().waitFor();
   await page.keyboard.press("Escape");
@@ -134,7 +134,8 @@ test("T1647 Update it and Remove it write a request that the owner can change an
   await heading(page).filter({ hasText: "Write a project README" }).waitFor();
   await side(page).getByRole("link", { name: "Update it" }).click();
   await heading(page).filter({ hasText: "Update it?" }).waitFor();
-  assert.match(await box.inputValue(), /Find out why/);
+  assert.match(await box.inputValue(), /Only a README task needs it\./, "F-T1679-44: a guide for rare work is not asked why nobody uses it");
+  assert.doesNotMatch(await box.inputValue(), /Find out why/);
   await page.goto(`${f.origin}/app/${GUIDES}&open=g.working-rules.update`);
   await heading(page).filter({ hasText: "Update it?" }).waitFor();
   assert.match(await box.inputValue(), /of sage\.\nWhat I want to change: …\nIf I name no change, propose a clearer text\. \d+ counted agents started with it or opened it in 30 days\. Only \d+ of \d+ agents are counted: /);

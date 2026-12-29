@@ -151,9 +151,10 @@ test("T1059: the owner pairs once, then answers with full context, undoes, renam
   clicks = 0;
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Rename", exact: true }).waitFor({ state: "detached" });
-  await click(page.locator(`[data-chief$="/C2"]`));
-  assert.equal(clicks, 1, "filter: one click on the chief");
-  const only = page.locator(".only", { hasText: "Only the tasks of Codex desk." });
+  await click(moreOf(page, "C2"));
+  await click(page.getByRole("button", { name: "Show only its tasks" }));
+  assert.equal(clicks, 2, "filter: the chief's panel, then its button");
+  const only = page.locator(".only", { hasText: "Only the tasks of the chief of" });
   await only.waitFor();
   await page.locator(".nav [data-bar=now]").click();
   await page.locator(".nav [data-bar=agents]").click();
@@ -210,7 +211,7 @@ test("F-T1059-19: each chief says its state in words: live, waits for you, stopp
   const w = await openBoard(t, { path: "/app/#agents" }), { page } = w, chief = id => page.locator(`[data-chief$="/${id}"]`);
   await chief("C1").waitFor();
   assert.deepEqual(await Promise.all(["C1", "C2", "C3", "C4"].map(async id => [await chief(id).locator(".lab").textContent(), /asks before a merge/.exec(await chief(id).innerText())?.[0]])), [["● live", undefined], ["● live", "asks before a merge"], ["■ stopped", undefined], ["◌ not known", undefined]]);
-  for (const id of ["C1", "C2", "C3"]) assert.match(await chief(id).locator("b").textContent(), new RegExp(`^(Claude|Codex) · ${id}$`), "F-T1096-11");
+  for (const id of ["C1", "C2", "C3"]) assert.match(await chief(id).innerText(), new RegExp(`^sample-app\\b[^]*(Claude|Codex) · ${id}\\b`), "F-T1096-11");
   await w.shot("t1059-chips");
 });
 

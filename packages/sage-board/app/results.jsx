@@ -45,14 +45,14 @@ function WhatYouGot({ done, blind, all, names, project, now }) {
 }
 
 const sum = list => list.reduce((a, b) => a + b, 0);
-const rounded = n => n < 1e7 ? Number(n.toPrecision(2)) : Math.round(n / 1e6) * 1e6, wholeHours = minutes => minutes < LONG_TIME ? minutes : minutes - minutes % 60;
+const rounded = n => n < 1e7 ? Number(n.toPrecision(2)) : Math.round(n / 1e6) * 1e6, wholeHours = minutes => minutes < LONG_TIME ? Math.floor(minutes) : minutes - minutes % 60;
 const tokenParts = ({ counted, own }) => [counted > 0 && [tokens(counted), ""], ...own.map(([name, n]) => n > 0 && [tokens(n), ` in ${cap(name)}`])].filter(Boolean);
 const tokenWords = row => { const parts = tokenParts(row); return !parts.length && row.uncounted ? "not counted" : partly(andOf(parts.map(part => part.join(""))) || "0", parts.length, row.noRuns); };
 function tokenTotal(week) {
   const [first, ...more] = tokenParts(week);
   return first ? [`tokens${first[1]}${more.length ? `, and ${andOf(more.map(part => part.join("")))}` : ""}`, partly(first[0], true, week.noRuns)] : ["tokens", tokenWords(week)];
 }
-const timeWords = ({ minutes, noRuns }) => partly(spentWords(minutes), minutes, noRuns);
+const timeWords = ({ minutes, noRuns }) => partly(minutes > LONG_TIME && minutes % 60 ? `${spentWords(minutes)} ${String(minutes % 60).padStart(2, "0")}` : spentWords(minutes), minutes, noRuns);
 const doneWords = ({ done, noEnds }) => atLeast(done, noEnds);
 
 function weekOf(scope, spent, done, starts, i) {

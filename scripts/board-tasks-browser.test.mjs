@@ -198,7 +198,7 @@ test("T1061 (F-T1061-26), T1644: a problem of a milestone shows on Now, and its 
 
 test("T1099, T1135 (F-T1099-37, F-T1099-38): two logbooks with one display name read apart in the project filter", async t => {
   const { page } = await open(t, { twin: "one name" }, "/app/#work");
-  assert.deepEqual(await page.locator(".scope a").allTextContents(), ["All", "twin (other-app-def456), needs you", "twin (sample-app-abc123), needs you"]);
+  assert.deepEqual(await page.locator(".scope a").allTextContents(), ["All", "twin (other-app), needs you", "twin (sample-app), needs you"]);
 });
 
 test("T1098 (R4165-2), T1135: with two logbooks of one name and the same task ids, Work of one project shows only its own tasks, and Back returns", async t => {

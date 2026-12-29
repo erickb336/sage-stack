@@ -56,8 +56,8 @@ function atWork(all, facts, inScope) {
   return { waits, cards: items.filter(item => !waits.includes(item)).sort((a, b) => urgency(a) - urgency(b) || byTime(a.card, b.card)) };
 }
 
-function useSeats(cards, facts) {
-  const [seats, setSeats] = useState([]), now = new Map(cards.map(item => [item.card.task.key, item])), kept = seats.filter(key => now.has(key) || facts.byKey.get(key)?.end === null), next = [...kept, ...[...now.keys()].filter(key => !kept.includes(key))];
+function useSeats(cards, facts, inView) {
+  const [seats, setSeats] = useState([]), now = new Map(cards.map(item => [item.card.task.key, item])), kept = seats.filter(key => { const card = facts.byKey.get(key); return now.has(key) || card?.end === null && inView(card.task); }), next = [...kept, ...[...now.keys()].filter(key => !kept.includes(key))];
   if (next.join() !== seats.join()) setSeats(next);
   return next.map(key => now.get(key) ?? { card: facts.byKey.get(key), runs: [], bad: false });
 }
@@ -153,7 +153,8 @@ function AtWork({ page, views, all, facts, project, now }) {
     open: own.filter(card => ofChief(card.task, chief)).length, stop: stops.find(({ key }) => key === chief.key), blind: unseen(scope.filter(item => item.key === chief.project)) }))
     .filter(({ chief, open }) => open || chief.agents || !isStopped(chief)).sort((a, b) => isStopped(b.chief) - isStopped(a.chief) || a.title.localeCompare(b.title) || a.chief.key.localeCompare(b.chief.key, "en", { numeric: true }));
   const find = key => chiefs.find(({ chief }) => chief.key === key), only = find(filter), about = find(opened), chief = only?.chief ?? null;
-  const { cards: working, waits } = useMemo(() => atWork(all, facts, task => inScope(task) && ofChief(task, chief) && !stops.some(({ rows }) => rows.some(({ key }) => key === task.key))), [all.agents, facts, page.problems, project, chief?.key]), cards = useSeats(working, facts), hidden = cards.length - most, busy = working.map(({ runs }) => runs.filter(run => run.status === "running").length).filter(Boolean), agents = busy.reduce((a, b) => a + b, 0);
+  const inView = task => inScope(task) && ofChief(task, chief) && !stops.some(({ rows }) => rows.some(({ key }) => key === task.key));
+  const { cards: working, waits } = useMemo(() => atWork(all, facts, inView), [all.agents, facts, page.problems, project, chief?.key]), cards = useSeats(working, facts, inView), hidden = cards.length - most, busy = working.map(({ runs }) => runs.filter(run => run.status === "running").length).filter(Boolean), agents = busy.reduce((a, b) => a + b, 0);
   const [book] = all.agents, full = book && book.mac >= book.limit && waits.length;
   return <>
     <div className="tools">{views}<span className="muted">{!blind && `${agents ? `${plural(agents, "agent")} on ${plural(busy.length, "task")}.` : ""}${mergesSay(chiefs)}`}</span></div>

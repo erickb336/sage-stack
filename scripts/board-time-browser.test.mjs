@@ -90,7 +90,7 @@ test("T1646: a task opens beside Time and Order; Esc closes it, and the focus an
 test("T1646 Order: what is free to start comes first; each milestone shows what waits for what, and a wait outside it names its milestone", async t => {
   const f = await board(t, "time"), page = await open(t, f, { hash: ORDER });
   await section(page, "Free to start").waitFor();
-  assert.deepEqual(await lines(section(page, "Free to start").locator("[data-task]")), ["A page for orders | Sample shop", "Login page | Sample shop"]);
+  assert.deepEqual(await lines(section(page, "Free to start").locator("[data-task]")), ["A page for orders | Sample shop | P1", "Login page | Sample shop | P2"]);
   const steps = name => section(page, name).locator(".chain > ul").evaluateAll(all => all.map(step => [...step.querySelectorAll("b")].map(b => b.textContent)));
   assert.deepEqual([await steps("Checkout"), await steps("Sharing"), await steps("No milestone")], [[["Checkout fix"], ["Price alerts", "Order history"]], [["Shared lists"], ["Share by link", "Trip notes"]], [["Offline maps"]]]);
   assert.match(await item(page, "T11").innerText(), /Offline maps is in no milestone\s+after Offline maps and Shared lists/);
@@ -105,7 +105,7 @@ test("T1646 Order: a loop, a wait for a task that is gone, a long chain and a li
   const page = await open(t, await board(t, shop(tasks)), { hash: ORDER }), all = section(page, "No milestone");
   await item(page, "T1").waitFor();
   assert.match(await section(page, "Free to start").innerText(), /Free to start1\s+Each one starts a chain below/);
-  assert.match(await item(page, "T1").innerText(), /^Free to start\s+Step 1$/);
+  assert.match(await item(page, "T1").innerText(), /^Free to start\s+Step 1\s+P1$/);
   assert.equal(await all.locator(".chain > ul").count(), 12);
   assert.match(await item(page, "T13").innerText(), /because its waits make a loop through Loop B/);
   assert.match(await item(page, "T15").innerText(), /because T999 is not in the logbook/);
@@ -227,7 +227,7 @@ test("F-T1646-37: a task on hold that also waits for another one says both in Ti
   await item(page, "T1").waitFor();
   assert.equal(await says(item(page, "T1")), "on hold by the chief · after Beta");
   await page.goto(`${f.origin}/app/#work?view=list`);
-  await item(page, "T1").locator(".wsteps").waitFor();
+  await item(page, "T1").waitFor();
   assert.match(await item(page, "T1").innerText(), /on hold by the chief[^]*after Beta/);
 });
 
@@ -289,14 +289,12 @@ test("T1646 and T1639: the jump box opens a task over Time and Order, and Esc gi
 });
 
 test("F-T1646-17, F-T1646-23: Order says when no task waits, and Order, Time and Now say what the board cannot tell", async t => {
-  const works = [{ name: "Alpha", state: "building", agents: ["implementer"] }], page = await open(t, await board(t, shop(works)), { hash: ORDER }), free = view => section(view, "Free to start");
-  await free(page).waitFor();
-  assert.deepEqual(await free(page).locator("p").allTextContents(), ["No task is free to start now.", "No task waits for another one or for you."]);
+  const works = [{ name: "Alpha", state: "building", agents: ["implementer"] }], page = await open(t, await board(t, shop(works)), { hash: ORDER }), none = (view, name) => view.locator("main").getByRole("heading", { name });
+  await none(page, "No task waits to start.").waitFor();
   await page.getByRole("searchbox", { name: "Filter" }).fill("alpha");
-  assert.equal(await free(page).count(), 0, "a filter says nothing about the other tasks");
+  await none(page, "No task waits to start.").waitFor({ state: "detached" });
   const f = await board(t, shop(works), { damage: `${SHOP}/tasks.tsv` }), blind = await open(t, f, { hash: ORDER });
-  await free(blind).waitFor();
-  assert.deepEqual([await free(blind).locator("h2").innerText().then(text => text.replace(/\s+/g, " ")), await free(blind).locator("p").allTextContents()], ["Free to start?", ["The board cannot tell."]]);
+  await none(blind, "The board cannot tell.").waitFor();
   await blind.goto(`${f.origin}/app/${TIME}`);
   await blind.getByRole("heading", { name: "The board cannot tell." }).waitFor();
   const noTimes = await open(t, await board(t, "time", { damage: `${SHOP}/decisions.tsv` }));
@@ -402,7 +400,7 @@ test("F-T1646-1, F-T1646-4: names such as constructor and a state that the board
     assert.equal(await page.getByText("cannot read").count(), hash === "#now" || hash.includes("T2") ? 1 : 0, hash);
     if (hash === "#work") {
       await item(page, "T4").waitFor();
-      assert.deepEqual([await lines(item(page, "T2")), await lines(item(page, "T3"))], [["A problem | Odd state | Sample shop | state not known | PR 21"], ["A problem | New state | Sample shop | state not known | PR 22"]]);
+      assert.deepEqual([await lines(item(page, "T2")), await lines(item(page, "T3"))], [["A problem | Odd state | Sample shop | state not known | P1"], ["A problem | New state | Sample shop | state not known | P1"]]);
     }
     if (hash === "#work?view=list") {
       await page.getByRole("button", { name: "Milestone", exact: true }).click();

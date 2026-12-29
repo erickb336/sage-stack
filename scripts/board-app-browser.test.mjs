@@ -134,11 +134,10 @@ test("T1299 (F-T1299-3, -4, -2, -5): after a restart the top bar names the saved
   assert.deepEqual(problems, []);
 });
 
-test("T1299 (F-T1299-3): with no saved read, the app paints nothing for its first second while the first model comes, then says that it reads", async t => {
+test("T1299 (F-T1299-3): with no saved read, the bar and the title show at once and the bar says that it reads, while the first model comes", async t => {
   const { page, holds, problems } = await restarted(t, { saved: false, clock: true, path: "/app/#now" });
   for (let i = 0; !(await page.evaluate(() => window.boardSources?.length)); i++) { assert.ok(i < 300, "the app opened its stream"); await new Promise(wake => setTimeout(wake, 100)); }
-  assert.deepEqual(await page.evaluate(() => [document.getElementById("root").childElementCount, document.querySelector("header .live")]), [0, null], "the app has rendered and opened its stream, and shows nothing yet");
-  await page.clock.runFor(1000);
+  assert.deepEqual(await page.evaluate(() => [document.querySelector("h1").textContent, document.querySelectorAll(".main .q, .main .trow").length]), ["Now", 0], "no invented task or count");
   await page.locator("header .live", { hasText: "reading" }).waitFor();
   free(holds);
   await page.locator("header .live", { hasText: /^live$/ }).waitFor();
@@ -299,9 +298,9 @@ test("T1589: with the pick-up row of an older sage, the Agents page shows each c
   const page = await context.newPage();
   await page.goto(`http://127.0.0.1:${port}/app/#agents`);
   await page.locator(".chiefs li").first().waitFor();
-  assert.match(await page.locator(".chiefs li button.chf").textContent(), /^sample-app[^]*Claude · \d+ tasks?$/);
+  assert.match(await page.locator(".chiefs li button.chf").textContent(), /^app[^]*Claude · \d+ tasks?$/);
   assert.deepEqual(await page.locator(".chiefs li button.chf > span").evaluateAll(parts => parts.map(part => part.textContent.trim() !== "")), [true, true]);
   await page.locator(".chiefs li button.chf").click();
   assert.deepEqual(await page.locator(".kv > div").evaluateAll(rows => rows.map(row => [row.children[0].textContent, row.children[1].textContent.trim() !== ""])), ["State", "Chief", "Started", "Last active", "Tasks"].map(label => [label, true]));
-  assert.deepEqual(await page.locator(".chiefs b").allTextContents(), ["sample-app"], "a stopped chief whose tasks all moved is not in the list");
+  assert.deepEqual(await page.locator(".chiefs b").allTextContents(), ["app"], "a stopped chief whose tasks all moved is not in the list");
 });

@@ -273,7 +273,7 @@ test("F-T1677-8, F-T1677-26: a task that did not start is in Up next with each r
 
 test("T1677: a task that the chief put on hold moves only while an agent works on it, and then each text says that the agent works", () => {
   const held = runs => one("T1", { tasks: [task("T1", "held")], runs }), works = held([run("R1", "T1")]), rests = held([]);
-  assert.deepEqual([works.kind, works.more, works.tag, works.says, works.page.moving, works.page.still], ["moves", null, null, "goes on hold when the work ends, 1 agent at work", 1, 0]);
+  assert.deepEqual([works.kind, works.more, works.tag, works.says, works.page.moving, works.page.still], ["moves", "an agent works", "An agent works", "goes on hold when the work ends, 1 agent at work", 1, 0]);
   assert.deepEqual([works.raw.tasks[0].loop.now.text, works.raw.tasks[0].loop.steps[1].detail], ["The builder is at work on the build.", "The builder (run R1) is at work. It started 2 h ago."]);
   assert.deepEqual([rests.kind, rests.more, rests.tag, rests.says, rests.page.moving, rests.page.still], ["still", "on hold by the chief", "On hold by the chief", "held by the chief", 0, 1]);
   assert.equal(rests.raw.tasks[0].loop.now.text, "Held by the chief.");

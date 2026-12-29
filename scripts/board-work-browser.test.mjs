@@ -265,7 +265,7 @@ test("T1644 answer: an answer that the logbook refuses stays in the panel with i
 
 test("T1644 repaint: one changed task draws one card on the board and one row in the list, and the change is small", async t => {
   const f = await board(t, "large"), folder = largeFolder(0);
-  for (const [hash, item] of [[WORK, ".kc"], [LIST, ".wr"]]) {
+  for (const [hash, item] of [[WORK, ".kc"], [LIST, ".wr[data-task]"]]) {
     const page = await open(t, f, { hash }), one = page.locator(`${item}[data-task*="/${folder}/"]`).first();
     await one.waitFor();
     const task = await one.getAttribute("data-task"), id = task.split("/").at(-1), name = `A new name ${item}`;
@@ -284,13 +284,13 @@ test("T1644 repaint: one changed task draws one card on the board and one row in
 
 test("F-T1644-4, F-T1644-5, F-T1644-13: a reload keeps the project with a panel open, and the place in the list; the menu says that the board reads before it has the projects", async t => {
   const f = await board(t, "large"), page = await open(t, f, { hash: `${LIST}&p=${largeFolder(0)}` });
-  await page.locator(".wr").first().waitFor();
+  await page.locator(".wr[data-task]").first().waitFor();
   await page.evaluate(() => scrollTo(0, 300));
   await page.waitForFunction(() => scrollY === 300);
   await page.reload();
-  await page.locator(".wr").first().waitFor();
+  await page.locator(".wr[data-task]").first().waitFor();
   await until(() => page.evaluate(() => scrollY), 300, "the same place after a reload");
-  await page.locator(".wr").first().click();
+  await page.locator(".wr[data-task]").first().click();
   await panel(page).getByText("All files and history", { exact: true }).click();
   await panel(page).locator(".all").waitFor();
   await page.reload();
@@ -346,10 +346,10 @@ test("T1644 states: a lost link keeps the panel and stops its answers; a project
 });
 
 test("F-T1644-18: the old copy of a moved task says that it moved, never that it is done: the filter and each group give the live task first, and the copy's panel leads to it", async t => {
-  const page = await open(t, await board(t, "moved"), { hash: LIST }), copy = page.locator(`.main [data-task="claude/${SHOP}/T2"]`), order = () => page.locator(".main .wr").evaluateAll(all => all.map(row => row.dataset.task));
+  const page = await open(t, await board(t, "moved"), { hash: LIST }), copy = page.locator(`.main [data-task="claude/${SHOP}/T2"]`), order = () => page.locator(".main .wr[data-task]").evaluateAll(all => all.map(row => row.dataset.task));
   await copy.waitFor();
   assert.deepEqual(await groups(page), ["Build", "Up next", "Done today", "Done earlier", "Moved to the shared logbook"]);
-  assert.equal(await visible(copy), "Gift notes Sample shop · Checkout P1 · ui moved to the shared logbook");
+  assert.equal(await visible(copy), "Gift notes Sample shop Up next P1 moved to the shared logbook");
   await find(page).fill("gift notes");
   assert.deepEqual(await order(), [key("T3"), `claude/${SHOP}/T2`]);
   await find(page).fill("done");
@@ -411,7 +411,7 @@ test("F-T1644-33: each text on a card, on a row and in the title of a group find
   };
   await each(".kc");
   await page.getByRole("link", { name: "List", exact: true }).click();
-  for (const by of ["Step", "Milestone", "Priority", "Chief"]) { await page.getByRole("button", { name: by, exact: true }).click(); await each(".wr"); }
+  for (const by of ["Step", "Milestone", "Priority", "Chief"]) { await page.getByRole("button", { name: by, exact: true }).click(); await each(".wr[data-task]"); }
   await page.getByRole("button", { name: "Step", exact: true }).click();
   for (const [text, tasks] of [["up next", ["Order history", "Gift notes", "Trip notes"]], ["build", ["Price alerts", "Map legend", "Slow uploads", "Old map tiles", "Search filters", "Photo upload"]], ["free to start", []], ["since 11", ["Price alerts", "Checkout fix", "Slow uploads", "Share by link"]],
     ["in review", ["Checkout fix", "Map colours", "Offline maps"]], ["in revi", ["Checkout fix", "Map colours", "Offline maps"]], ["in review checkout", ["Checkout fix"]], ["checkout in review", ["Checkout fix"]], ["#28", ["Checkout fix"]], ["pr28", ["Checkout fix"]], ["PR 28", ["Checkout fix"]], ["fix checkout", ["Order history", "Checkout fix", "Price alerts"]]]) {
@@ -467,7 +467,7 @@ const TASK_NEEDS = [
   ["design", { name: "Help page", state: "awaiting-you" }, "Approve the design of Help page? Answer in the chief's chat."],
   ["merge", { name: "Price labels", state: "verified", verdicts: ["checks-pass", "review-clean"] }, "Merge PR 23, Price labels, into main? asked 1 h ago", IN_CHAT],
   ["merge", { name: "Order emails", state: "verified" }, `Merge PR 24, Order emails, into main? The board has not checked it. ${IN_CHAT} The chief runs the merge check first.`],
-  ["none", { name: "Login page", state: "reviewing", chief: "C2" }, "No agent works on it now."],
+  ["none", { name: "Login page", state: "reviewing", chief: "C2" }, "No agent. Copy the request"],
   ["gate", { name: "Tag colours", state: "building", ...asks(HANDOVER, { options: "approve|decline", kind: "replace", chief: "C2" }) }, "An older sage asked to move this task to another chief. An answer only closes the question and moves nothing."],
   ["none", { name: "Slow uploads", ...SILENT }, "Stopped in Build, and the board cannot tell if its chief works.", `1 task of Sample shop waits for its chief. ${PASTE}`],
   ["gate", { name: "Search filters", ...SILENT, ...asks("Keep the old filter?") }, "Keep the old filter?"],

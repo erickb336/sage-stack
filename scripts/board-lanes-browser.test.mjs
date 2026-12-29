@@ -180,9 +180,10 @@ test("F-T1640-4: a helper that starts with its lead has its bar at the same plac
   assert.deepEqual(left, Array(3).fill(left[0]));
 });
 
-test("F-T1640-5: At work now and the lane of the same Codex agent say the same: its activity is not known", async t => {
+test("F-T1640-5: At work now and the lane of the same Codex agent say the same: its time, and nothing that the board cannot know", async t => {
   const f = await board(t, "question"), page = await open(t, f, { hash: `#work?open=${encodeURIComponent("shared/sample-notes-6b1c2d/T2")}` });
-  await panel(page).getByText("activity not known").waitFor();
+  await panel(page).locator(".strip").getByText("18 min").first().waitFor();
+  assert.equal(await page.getByText("activity not known").count(), 0);
   await panel(page).locator(".strip").click();
   await lanes(page).first().waitFor();
   assert.deepEqual(await said(page), ["Builder | at work · 18 min"]);

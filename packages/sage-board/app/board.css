@@ -18,7 +18,7 @@
 * { box-sizing: border-box; }
 html { scrollbar-gutter: stable; }
 html, body { margin: 0; background: var(--bg); color: var(--text); }
-body { overflow-wrap: break-word; font: 15px/1.5 var(--font); -webkit-font-smoothing: antialiased; font-feature-settings: "tnum" 1; }
+body { overflow-wrap: anywhere; font: 15px/1.5 var(--font); -webkit-font-smoothing: antialiased; font-feature-settings: "tnum" 1; }
 a { color: inherit; }
 button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; }
 h1, h2, h3, h4, p, pre, dl, dd, ul, ol { margin: 0; }
@@ -146,7 +146,7 @@ header.top { display: flex; align-items: center; gap: 16px; margin-bottom: 16px;
 .b.first { border-color: var(--amber); background: var(--amber); color: var(--on-amber); }
 .b.calm { border-color: var(--text); background: var(--text); color: var(--bg); }
 .b:hover { filter: brightness(1.08); }
-.b:disabled { cursor: default; filter: none; opacity: .42; }
+.b:disabled { cursor: default; filter: none; border-color: var(--line-2); background: var(--well); color: var(--muted); }
 .lnk { display: inline-flex; align-items: center; align-self: start; min-height: 44px; padding: 0; border: 0; background: none; color: var(--muted); }
 :is(.lnk, .kmore) { text-decoration: underline var(--line-2); text-underline-offset: 3px; }
 .then { margin-top: 16px; font-size: 14px; }

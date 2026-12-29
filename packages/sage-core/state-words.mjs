@@ -218,7 +218,7 @@ export function spentWords(minutes, round = Math.floor) {
 export const rangeWords = ({ low, high }) => low === high ? spentWords(high) : `${high < 60 ? low : spentWords(low)} to ${spentWords(high, Math.ceil)}`;
 export const finishWords = finish => finish?.high ? `${rangeWords(finish)} left` : finish?.longer ? "longer than usual" : null;
 export const FINISH_FROM = "From finished tasks of the same size in the same project.";
-const DOES = { __proto__: null, repairing: task => task.agents ? "fixing a problem" : "a problem to fix", held: task => task.agents ? null : "on hold by the chief" };
+const DOES = { __proto__: null, repairing: task => task.agents ? "fixing a problem" : "a problem to fix", held: task => task.agents ? "an agent works" : "on hold by the chief" };
 export const doesMore = task => DOES[task.state]?.(task) ?? null;
 export const doesNow = task => doesMore(task) ?? `in ${stepOf(task)}`;
 const yourWords = act => `you said “${act.words.replace(/[.\s]+$/, "")}”`;

@@ -118,10 +118,10 @@ test("T1645: with 239 agents, each card shows 6 and says how many more; a change
   assert.equal(await last.locator("[data-run]").count(), 40);
   await f.server.idle(); await nextFrame(page);
   const before = await from();
-  editTable(join(f.logbooks, SHOP), "runs", all => { all.find(run => run.id === "R2").role = "designer"; return all; });
+  editTable(join(f.logbooks, SHOP), "runs", all => { all.find(run => run.id === "R3").role = "designer"; return all; });
   await cards(page).first().locator("a", { hasText: "Designer" }).waitFor();
   await f.server.idle(); await nextFrame(page);
-  assert.deepEqual(await repainted(page, before), ["run R2"]);
+  assert.deepEqual(await repainted(page, before), ["run R3"]);
   const time = rows.first().locator(".lab"), start = await from();
   assert.equal(await time.textContent(), "5 h");
   await minutesLater(page, f.now, 1);
@@ -146,7 +146,7 @@ test("T1645 states: no agent at work, a logbook that the board cannot read, an a
   assert.match(await main("damaged", `#agents?p=${NOTES}`), /This page leaves out its agents\.[\s\S]*The board cannot tell\./);
   assert.match(await main("archived", `#agents?p=${SHOP}`), /Archived\.[\s\S]*No agent works here now\./);
   const first = await main("first");
-  assert.match(first, /Builder, 18 min[\s\S]*Code reviewer, 6 min/, "F-T1645-2");
+  assert.match(first, /Start sage in a project, and its work shows here\./, "F-T1645-2");
   assert.doesNotMatch(first, /implementer|code-reviewer/);
 });
 

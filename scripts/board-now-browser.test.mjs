@@ -38,7 +38,7 @@ test("T1631 states: calm, no agent at work, a stopped agent, an unread logbook, 
   const page = async state => { const shown = await open(t, await board(t, state)); await shown.locator("[data-part]").first().waitFor(); return shown; };
   const calm = await page("calm");
   assert.match(await hero(calm).innerText(), /Nothing needs you\.\s+\d tasks move by themselves\./);
-  assert.equal(await calm.locator(".nav .ct").count(), 0);
+  assert.equal(await calm.locator(".nav .ct:visible").count(), 0);
   const still = await page("still");
   assert.match(await hero(still).innerText(), /^Nothing moves\.\s+No agent works on your 11 started tasks, and no question waits for you\.\s+Paste the request in the chat of each chief\.\s+No agent works on any started task\. Go on with the work, or tell me what stops it\.\s+Copy the request\s+See the 11 tasks/);
   assert.match((await lines(still.locator("[data-part=work]")))[0], /^Your work now no task moves \| See all on Work \| Price alerts \| Sample shop · no agent \| Map colours \| Sample maps · no agent for 3 days/);
@@ -51,7 +51,7 @@ test("T1631 states: calm, no agent at work, a stopped agent, an unread logbook, 
   assert.equal(await hero(damaged).locator(".q").textContent(), "Nothing that the board can read needs you.");
   assert.deepEqual((await lines(rowsOf(damaged).filter({ hasText: "Crash reports" }))), []);
   assert.equal(await damaged.getByText(/cannot (?:read|say|see)/).count(), 1, "F-T1631-17: the page says it once");
-  assert.equal(await damaged.locator(".nav .ct").count(), 0);
+  assert.equal(await damaged.locator(".nav .ct:visible").count(), 0);
   assert.equal((await lines(damaged.locator("[data-part=projects] li")))[0], "Sample notes | 1 task done today | a problem", "the board does not count tasks with no agent when it cannot read the agents");
   const first = await page("first");
   assert.equal(await first.locator("[data-part=start] .q").textContent(), "No project yet. Start one in a chat.");
@@ -405,7 +405,7 @@ test("F-T1631-13, T1679: on a first visit each page shows three steps and, on th
 
 test("F-T1631-14: with all projects, each row of Work names its project", async t => {
   const f = await board(t, "question");
-  for (const [name, row] of [["work?", ".kc"], ["work?view=list&", ".wr"]]) {
+  for (const [name, row] of [["work?", ".kc"], ["work?view=list&", ".wr[data-task]"]]) {
     const all = await open(t, f, { hash: `#${name}` }), one = await open(t, f, { hash: `#${name}p=${SHOP}` });
     for (const page of [all, one]) await page.locator(row).first().waitFor();
     assert.deepEqual((await lines(all.locator(row))).filter(line => !/Sample (?:shop|notes|maps)/.test(line)), [], name);

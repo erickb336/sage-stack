@@ -317,7 +317,7 @@ test("T1156, T1639: a question at 390 and 1440 px, normal and archived: the firs
       check(cover === null, `${at}: no fixed bar covers the first answer (${cover})`);
       check(await page.evaluate(() => document.documentElement.scrollWidth) <= size.width, `${at}: no sideways scroll`);
       check(await headerHolds(page), `F-T1156-32: ${at}: the top header holds its content`);
-      check(await ask(page).locator("[data-key]").count() === (archived ? 0 : 2), `${at}: an archived question takes no answer`);
+      check(await ask(page).locator("[data-key]:enabled").count() === (archived ? 0 : 2), `${at}: an archived question takes no answer`);
       check(await ask(page).getByRole("button", { name: "Restore" }).count() === (archived ? 1 : 0), `${at}: only an archived question offers Restore`);
       for (const target of await page.locator("#ask .b, .mat a").all()) check((await target.boundingBox()).height >= 44, `F-T1156-53: ${at}: ${await target.innerText()} is at least 44 px tall`);
     }

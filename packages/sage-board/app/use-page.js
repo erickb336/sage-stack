@@ -79,7 +79,7 @@ export function usePage(ready) {
     if (from?.base === base) {
       if (!from.open || page.open) return;
       const link = linksTo(kept?.focus)[kept?.nth];
-      if (kept?.jumped) return [beforeJump.current, link, document.getElementById("main")].find(place => place?.getClientRects().length).focus({ preventScroll: true });
+      if (kept?.jumped) { scrollTo(0, kept.scroll); return [beforeJump.current, link, document.getElementById("main")].find(place => place?.getClientRects().length).focus({ preventScroll: true }); }
       const came = kept?.focus && pageOf(kept.focus).open, back = came && samePlace(came, from.open) && link;
       (back || [from.open, opened(from.open).task].filter(Boolean).flatMap(open => linksTo(linkTo(open))).find(link => link.getClientRects().length))?.focus({ preventScroll: true });
     } else if (typeof kept?.focus === "string") {

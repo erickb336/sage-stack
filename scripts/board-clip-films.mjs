@@ -101,6 +101,7 @@ export async function story(context) {
   await d.play(0.45);
   await page.keyboard.press("Escape");
   await board.waitForSelector("dialog.panel", { state: "detached" });
+  await board.evaluate(() => { document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); document.activeElement.blur(); });
   await d.play(0.15);
   d.say("Agents build it");
   await d.change({ [HERO]: { step: "build", pr: "43" } }, { fly: { [HERO]: { ...who("builder"), dur: 1.15 } } });

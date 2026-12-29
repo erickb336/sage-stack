@@ -8,6 +8,7 @@ addEventListener("focusin", ({ target }) => {
     parts.push({ part, near: part.matches("main") ? controls.slice(at + 1) : [...controls.slice(at + 1), ...controls.slice(0, Math.max(at, 0)).reverse()] });
   }
 });
+addEventListener("mousedown", ({ target }) => { if (!target.closest(CONTROLS)) last = null; });
 const homeOf = part => !part.matches("[data-home]") ? null : part.dataset.home ? document.querySelector(part.dataset.home) : part.isConnected ? part.querySelector("[tabindex='-1']") ?? part : null;
 const headingOf = part => { const heading = part.isConnected && part.querySelector("h1, h2, h3"); if (heading) heading.tabIndex = -1; return heading; };
 const placeIn = ({ part, near }) => homeOf(part) || near.find(usable) || headingOf(part);
