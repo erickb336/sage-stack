@@ -112,7 +112,7 @@ header.top { display: flex; align-items: center; gap: 16px; margin-bottom: 16px;
 .trow { position: relative; display: block; margin: 0 -8px; padding: 7px 8px 10px; border-radius: 12px; text-decoration: none; }
 .tl .tk { height: 20px; }
 .tl .tk > span { background: none; box-shadow: none; }
-.hd .proj { flex: 1; color: var(--muted); }
+.hd .proj { flex: auto; color: var(--muted); }
 .hd { align-items: baseline; gap: 0 12px; margin-bottom: 8px; font-size: 14px; }
 .tk { position: relative; display: block; height: 23px; }
 .tk > span { position: absolute; inset: 0; overflow: hidden; border-radius: 6px; background: var(--well); box-shadow: inset 0 0 0 1px var(--line); }
@@ -241,10 +241,8 @@ header.top { display: flex; align-items: center; gap: 16px; margin-bottom: 16px;
 .wr { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, .8fr) 150px 60px 84px minmax(170px, 1fr); align-items: center; gap: 16px; min-height: 44px; padding: 8px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; text-decoration: none; }
 .wr:hover { border-radius: 12px; }
 .wr.head { min-height: 32px; border: 0; font-size: 13px; }
-.wr > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wr b { color: var(--text); font-size: 15px; font-weight: 500; }
 .wr > :last-child { text-align: right; }
-.wr > :is(b, :last-child) { white-space: normal; }
 .wr .step { display: flex; align-items: center; gap: 12px; color: var(--text); }
 .step .bars { flex: none; width: 64px; }
 .bars { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; }

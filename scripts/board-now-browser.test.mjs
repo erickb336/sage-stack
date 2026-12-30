@@ -9,7 +9,7 @@ import { headlineText } from "../packages/sage-core/board-render.mjs";
 import { NEEDS } from "../packages/sage-core/state-words.mjs";
 import { startLink } from "../plugins/sage/board/access.mjs";
 import { largeFolder } from "./fixtures/board-large.mjs";
-import { PICK } from "./fixtures/board-now.mjs";
+import { NOW_STATES, PICK } from "./fixtures/board-now.mjs";
 import { measureContrast } from "./fixtures/contrast.mjs";
 import { editTable } from "./fixtures/logbook-edit.mjs";
 import { DAMAGED, OVER_LIMIT, board, hashOf, minutesLater, nextFrame, open, openPaired, repainted } from "./fixtures/now-page.mjs";
@@ -419,13 +419,30 @@ test("F-T1631-13, T1679: on a first visit each page shows three steps and, on th
   }
 });
 
-test("F-T1631-14: with all projects, each row of Work names its project", async t => {
+test("F-T1631-14, F-T1679-102, F-T1679-103: with all projects, each row of Work names its project; each project and milestone name shows in full, and no word of it breaks, on Now and in the list", { timeout: 120_000 }, async t => {
   const f = await board(t, "question");
   for (const [name, row] of [["work?", ".kc"], ["work?view=list&", ".wr[data-task]"]]) {
     const all = await open(t, f, { hash: `#${name}` }), one = await open(t, f, { hash: `#${name}p=${SHOP}` });
     for (const page of [all, one]) await page.locator(row).first().waitFor();
     assert.deepEqual((await lines(all.locator(row))).filter(line => !/Sample (?:shop|notes|maps)/.test(line)), [], name);
     assert.deepEqual((await lines(one.locator(row))).filter(line => /Sample shop/.test(line)), [], `${name}: one project needs no name`);
+  }
+  const NAMES = ["sage", "trip-planner (checkouts/trip-planner)", "trip-planner (checkouts/trip-planner-copy)"], GOALS = ["Fewer people leave the checkout before they pay", "Pages for warehousepayments/partnerpayments"];
+  const [each] = NOW_STATES.each, books = [{ ...each, milestones: each.milestones.map((item, i) => ({ ...item, name: GOALS[i] })) }, ...NOW_STATES.question.slice(1)];
+  const named = await board(t, books.map((book, i) => ({ ...book, name: NAMES[i] })));
+  for (const width of [1024, 1440, 1920]) for (const [hash, cell, expected] of [["#now", ".trow .proj", NAMES], ["#work?view=list", ".wr[data-task] > :nth-child(2)", NAMES], [`#work?view=list&p=${SHOP}`, ".wr[data-task] > :nth-child(2)", ["", ...GOALS]]]) {
+    const page = await open(t, named, { hash, width }), at = `${hash}, ${width} px`;
+    await page.locator(cell).first().waitFor();
+    const names = await page.locator(cell).evaluateAll(all => all.map(item => {
+      const range = document.createRange(), walk = document.createTreeWalker(item, NodeFilter.SHOW_TEXT), letters = [];
+      for (let text; (text = walk.nextNode());) for (let i = 0; i < text.length; i++) { range.setStart(text, i); range.setEnd(text, i + 1); letters.push([text.data[i], range.getBoundingClientRect().top]); }
+      return { name: item.textContent, cut: item.scrollWidth > item.clientWidth, broken: letters.some(([letter, top], i) => i && /\w/.test(letter) && /\w/.test(letters[i - 1][0]) && top - letters[i - 1][1] > 4) };
+    }));
+    assert.deepEqual([...new Set(names.map(({ name }) => name))].sort(), expected.toSorted(), at);
+    assert.deepEqual(names.filter(({ cut, broken }) => cut || broken), [], at);
+    const columns = await page.locator(".wr").evaluateAll(all => all.map(row => [...row.children].map(item => Math.round(item.getBoundingClientRect().left)).join()));
+    assert.ok(new Set(columns).size <= 1, `${at}: each column stands at one place in each group`);
+    await page.context().close();
   }
 });
 
