@@ -1,6 +1,6 @@
 import { FREE, HEADLINE, NO_AGENT, PRIORITIES, UP_NEXT, answerState, cardTag, caseRow, caseSays, doesMore, endOf, finishWords, hasStopped, missingWords, needRow, problemWords, stepOf, stoppedAt } from "./state-words.mjs";
 
-const NO_BARS = [], UNKNOWN_FINISH = { unknown: true }, MINUTE = 60_000;
+const NO_BARS = [], MINUTE = 60_000;
 export const EACH = 5, DAY = 86_400_000, DONE_MS = 7 * DAY;
 export const time = value => {
   const at = typeof value === "number" ? value : typeof value === "string" ? Date.parse(value) : NaN;
@@ -97,11 +97,11 @@ function leftOf(finish, now) {
   const from = Math.floor(now / MINUTE / EACH) * EACH;
   return finish && (finish.high > from ? { low: Math.max(EACH, finish.low - from), high: finish.high - from, by: finish.high * MINUTE } : { longer: true });
 }
-function stateOf(task, kind, { answer, finish, clock, at }) {
-  if (kind === "moves") return finishWords(finish);
+function stateOf(task, kind, { answer, finish, clock, at, step, bars, quiet }) {
+  if (kind === "moves") { const open = bars.find(([mark, , to]) => mark === step && to === null); return finishWords(finish) ?? `in ${step}${open ? ` since ${clock(open[1] * MINUTE)}` : ""}`; }
   if (kind === "asks") return "waits for you";
   if (answer && kind !== "problem") return answerState(answer).row;
-  if (kind === "still") return NO_AGENT;
+  if (kind === "still") return `${NO_AGENT}${quiet ? ` for ${quiet}` : ""}`;
   if (kind === "unseen") return "agents not known";
   if (kind === "moved") return "moved to the shared logbook";
   if (kind === "stopped") return "stopped by you";
@@ -123,15 +123,15 @@ export function boardFacts(model, { now = Date.now(), clock }) {
   const facts = factsOf(model), { live } = facts, finishes = new Map(model.finishes.map(item => [item.key, item])), times = new Map(model.times.map(item => [item.key, item.bars])), midnight = new Date(now).setHours(0, 0, 0, 0);
   const asked = new Map(), answered = new Map(model.answered.map(item => [item.task.key, item]));
   for (const [i, { about }] of facts.asking.entries()) if (about && !asked.has(about)) asked.set(about, i);
-  const without = table => new Set(model.projects.filter(item => unseen([item], table)).map(item => item.key)), noRuns = without("runs"), noEnds = without("decisions"), waiters = new Map();
+  const noRuns = new Set(model.projects.filter(item => unseen([item], "runs")).map(item => item.key)), waiters = new Map();
   const stopOf = task => { const { at } = chiefOf(model, bookOf(task.key), task.chief?.id); return at && clock(at); };
   for (const wait of model.tasks.filter(task => !task.ended).flatMap(task => task.waitsFor)) if (!wait.met) waiters.set(wait.key, (waiters.get(wait.key) ?? 0) + 1);
   const cards = model.tasks.map(task => {
     const end = endOf(task), turn = asked.get(task.key), asks = turn !== undefined, answer = answered.get(task.key), step = stepOf(task), own = KINDS[task.act.case] ?? "rests";
     const kind = asks ? "asks" : end ?? (own === "problem" ? own : isWorked(task) ? "moves" : answer ? "rests" : own === "still" && noRuns.has(task.project) ? "unseen" : own === "rests" && step === UP_NEXT ? "next" : own), at = task.act.case === "left" ? stopOf(task) : null, [tag, tone] = end && !asks || answer && !asks ? [null, ""] : cardTag(task);
-    const finish = kind === "moves" ? leftOf(finishes.get(task.key), now) ?? (noEnds.has(task.project) ? UNKNOWN_FINISH : null) : null, today = end === "done" && time(task.doneAt) >= midnight;
+    const finish = kind === "moves" ? leftOf(finishes.get(task.key), now) ?? null : null, bars = times.get(task.key) ?? NO_BARS, quiet = kind === "still" ? quietFor(task, now) : null, today = end === "done" && time(task.doneAt) >= midnight;
     return { task, end, kind, today, step, rank: rankOf(task, kind, asks), turn, waiters: waiters.get(task.key) ?? 0, at: task.ended ? time(task.doneAt) ?? 0 : time(task.lastActivity) ?? now,
-      tag, tone, text: stateOf(task, kind, { answer, finish, clock, at }), says: caseSays(task, { at, name: live.get(task.project)?.name }), more: ["moves", "unseen", "still", "next"].includes(kind) ? doesMore(task) : null, finish, bars: times.get(task.key) ?? NO_BARS, gap: asks ? "Wait" : kind === "problem" ? "Stopped" : kind === "still" ? "None" : null, quiet: kind === "still" && quietFor(task, now) ? `last activity ${quietFor(task, now)} ago` : null, question: asks ? facts.asking[turn] : null };
+      tag, tone, text: stateOf(task, kind, { answer, finish, clock, at, step, bars, quiet }), says: caseSays(task, { at, name: live.get(task.project)?.name }), more: ["moves", "unseen", "still", "next"].includes(kind) ? doesMore(task) : null, finish, bars, gap: asks ? "Wait" : kind === "problem" ? "Stopped" : kind === "still" ? "None" : null, quiet, question: asks ? facts.asking[turn] : null };
   }).sort(byCard);
   const byMilestone = new Map();
   for (const card of cards) { const key = card.task.milestone?.key; if (key) (byMilestone.get(key) ?? byMilestone.set(key, []).get(key)).push(card); }
@@ -231,17 +231,20 @@ export function byLead(runs) {
 const SHOWN = 9, WORDS = 8;
 const wordsOf = text => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
-export function placeOf({ name, from, id = "", exact = [id], ...rest }) {
-  const words = ` ${wordsOf(name).join(" ")} `, own = `${words}${id} ${id.slice(1)} `;
-  return { ...rest, name, from, exact, words, own, all: `${own}${wordsOf(from ?? "").join(" ")} ` };
+export function placeOf({ name, from, id = "", exact = [id], known, ...rest }) {
+  const spaced = text => ` ${wordsOf(text ?? "").join(" ")} `, words = spaced(name), own = `${words}${id} ${id.slice(1)} `;
+  return { ...rest, name, from, exact, words, own, all: `${own}${spaced(from)}`, known: known && spaced(known) };
 }
 
-export function find(places, text) {
+export function matchesOf(places, text) {
   const words = wordsOf(text).slice(0, WORDS), one = text.toLowerCase().replace(/[\s#-]+/g, ""), start = ` ${words.join(" ")}`;
-  if (!words.length) return [text.trim() ? [] : places.slice(0, SHOWN), 0];
-  const parts = text => words.filter(word => !text.includes(` ${word} `)).length;
-  const rank = ({ exact, pr, words: name, own, all }) => exact.includes(one) ? 0 : pr === one ? 1 : !words.every(word => all.includes(word)) ? null
-    : 2 + [all, own, name].reduce((sum, text) => sum * 10 + parts(text), 0) * 10 + (name.startsWith(start) ? 0 : words.every(word => name.includes(` ${word}`)) ? 1 : 2);
-  const matches = places.map(place => [rank(place), place]).filter(([at]) => at !== null).sort(([a], [b]) => a - b).map(([, place]) => place), found = matches.slice(0, SHOWN), groups = [...new Set(found.map(({ group }) => group))];
+  if (!words.length) return [];
+  const parts = text => words.filter(word => !text.includes(` ${word} `)).length, has = text => words.every(word => text.includes(word));
+  const rank = ({ exact, pr, words: name, own, all, first, known }) => exact.includes(one) ? 1 : pr === one ? 2 : !has(all) || known && has(known) ? null
+    : first ? 0 : 3 + [all, own, name].reduce((sum, text) => sum * 10 + parts(text), 0) * 10 + (name.startsWith(start) ? 0 : words.every(word => name.includes(` ${word}`)) ? 1 : 2);
+  return places.map(place => [rank(place), place]).filter(([at]) => at !== null).sort(([a], [b]) => a - b).map(([, place]) => place);
+}
+export function find(places, text) {
+  const matches = matchesOf(places, text), found = text.trim() ? matches.slice(0, SHOWN) : places.slice(0, SHOWN), groups = [...new Set(found.map(({ group }) => group))];
   return [groups.flatMap(group => found.filter(place => place.group === group)), matches.length];
 }

@@ -75,7 +75,7 @@ async function answering(t, { crashRecommend = "yes", design = true, more = 0 } 
   const pair = async page => {
     const lines = [];
     await runBoardCli(["board", "--pair", "--config", config], { output: line => lines.push(line), env, input: { isTTY: true } });
-    await page.getByRole("button", { name: "Board menu" }).click();
+    await page.getByRole("button", { name: "Menu" }).click();
     await page.getByRole("button", { name: /^This browser/ }).click();
     await page.getByLabel("Pairing code").fill(/Pairing code: (\S+)/.exec(lines.join("\n"))[1]);
     await page.getByRole("button", { name: "Pair", exact: true }).click();
@@ -390,7 +390,7 @@ test("T1250 keys: j and k move the selection, the question on Now first, and no 
   const w = await answering(t), { page } = await newPage(t, 1440);
   await page.goto(`${w.origin}/app/`);
   await hero(page).waitFor();
-  await page.getByRole("button", { name: "Board menu" }).click();
+  await page.getByRole("button", { name: "Menu" }).click();
   await page.getByRole("button", { name: /^This browser/ }).click();
   const code = page.getByLabel("Pairing code");
   await code.focus();
@@ -591,7 +591,7 @@ test("T1250 keys: ? lists the keys and Esc closes the list; o opens the row; g t
   await page.keyboard.press("?");
   const list = page.getByRole("dialog", { name: "Keys" });
   await list.waitFor();
-  assert.deepEqual(await list.locator("dt").allTextContents(), [`${process.platform === "darwin" ? "⌘" : "Ctrl"}K or /`, "123", "jk", "←↑↓→", "Enter or o", "Esc or u", "g then niwar", "g then p", "?"]);
+  assert.deepEqual(await list.locator("dt").allTextContents(), [`${process.platform === "darwin" ? "⌘" : "Ctrl"}K`, "/", "123", "jk", "←↑↓→", "Enter or o", "Esc or u", "gn", "gi", "gw", "ga", "gr", "gp", "?"]);
   await shot(page, "keys-list-1440");
   await page.keyboard.press("Escape");
   await page.locator("dialog").waitFor({ state: "detached" });

@@ -18,7 +18,7 @@ import { Asked, LinkLost, heldAnswer, pathOf, useAnswer } from "./use-model.js";
 import { openedBefore } from "./use-page.js";
 import { StepBars, barLook, checksText, doneText, says } from "./work.jsx";
 import { unseen } from "../../sage-core/board-page.mjs";
-import { CANNOT_TELL, MARKS, NO_AGENT, UNKNOWN, UP_NEXT, agentNote, agentWord, answerState, cap, designName, goOnRequest, prName, questionText, reportName } from "../../sage-core/state-words.mjs";
+import { CANNOT_TELL, MARKS, UNKNOWN, UP_NEXT, agentNote, agentWord, answerState, cap, designName, goOnRequest, prName, questionText, reportName } from "../../sage-core/state-words.mjs";
 
 const BARS = 24, TASKS = 30, FILES = 5, REPORTS = 5;
 
@@ -47,11 +47,11 @@ function RunLine({ run }) {
 }
 
 function AtWork({ card, all, projectName, blind }) {
-  const { task, quiet, kind } = card, runs = all.agents.flatMap(book => book.runs).filter(run => run.task.key === task.key && (["running", "queued"].includes(run.status) || run.look && kind !== "problem"));
+  const { task, quiet, kind, text } = card, runs = all.agents.flatMap(book => book.runs).filter(run => run.task.key === task.key && (["running", "queued"].includes(run.status) || run.look && kind !== "problem"));
   const still = kind === "still" && !runs.some(run => run.status === "queued");
   if (!runs.length && !blind && !still) return null;
   return <Section label={kind === "problem" && !task.agents && runs.length ? "Stopped agents" : "At work now"}>
-    {blind ? <p>{CANNOT_TELL}</p> : still && <p>{cap(NO_AGENT)}.{quiet && ` The ${quiet.replace("activity", "activity was")}.`}</p>}
+    {blind ? <p>{CANNOT_TELL}</p> : still && <p>{cap(text)}.</p>}
     {runs.length > 0 && <ul>{runs.map(run => <RunLine key={run.id} run={run} />)}</ul>}
     {!blind && still && <CopyRequest text={goOnRequest({ project: projectName, task, quiet })} />}
   </Section>;
@@ -187,7 +187,7 @@ function TaskPanel({ card, facts, all, side, now }) {
 }
 
 function TaskLine({ card }) {
-  const step = stepText(card), said = [says(card), card.quiet].filter(text => text && text !== step).join(" · ");
+  const step = stepText(card), words = says(card), said = words !== step && words;
   return <li><a className="hp" href={taskLink(card.task.key)}><span>{card.task.name}</span><span className="lab">{step}</span>{said && <span className={card.question ? "am" : "muted"}>{said}</span>}</a></li>;
 }
 function MilestonePanel({ open, group, release, facts, all, side }) {

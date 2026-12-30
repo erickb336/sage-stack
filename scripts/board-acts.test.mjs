@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { cardCache } from "../packages/sage-core/board-model.mjs";
 import { boardFacts, headlineOf, nowOf, sinceOf, stoppedFor } from "../packages/sage-core/board-page.mjs";
+import { renderTaskText } from "../packages/sage-core/board-render.mjs";
 import { chiefMark, nextStep, questionText } from "../packages/sage-core/state-words.mjs";
 import { BOOK, NOW, at, board, book, clock, ended, gate, live, quiet, run, task, told, verified } from "./fixtures/board-chiefs.mjs";
 
@@ -47,6 +48,13 @@ test("row 4: an unmet wait waits; a wait that can never end is red in front, als
     assert.deepEqual([shown.task.act.case, shown.tag, shown.tone, shown.rank], ["never", "Cannot start", "rd", 1]);
     assert.equal(problem.kind, "task");
   }
+});
+
+test("F-T1679-76: a verified task that waits for another one says so on each page and in the chat board, and never that it is ready to merge", () => {
+  const { task: ready, ledger } = verified("T1", { waits: "T2" }), shown = one("T1", { tasks: [ready, task("T2", "building")], ledger });
+  assert.deepEqual(says(shown), ["waits", null, "", "after Sample T2", 0, 0]);
+  for (const said of [shown.says, shown.raw.tasks[0].loop.now.text, renderTaskText(shown.raw.tasks[0])]) assert.doesNotMatch(said, /ready to merge/i);
+  assert.match(renderTaskText(shown.raw.tasks[0]), /Merges when T2 merges/);
 });
 
 test("row 5: a refused merge is the chief's with a live or a quiet chief, and a part of the chief's problem when it stopped", () => {
@@ -148,7 +156,7 @@ test("row 10: a task with a working agent moves, and nothing is asked", () => {
 
 test("row 11: a started task with no agent is the live chief's, a quiet chief's problem only after a failure, and a stopped or missing chief's problem at once", () => {
   const failed = [run("R1", "T1", "failed")], tasks = [task("T1", "building")];
-  for (const runs of [[], failed]) assert.deepEqual(says(one("T1", { tasks, runs })), ["idle", null, "", "no agent works on it now", 0, 0], "a live chief acts");
+  for (const runs of [[], failed]) assert.deepEqual(says(one("T1", { tasks, runs })), ["idle", null, "", "no agent", 0, 0], "a live chief acts");
   assert.equal(one("T1", { tasks, chiefs: { C1: quiet() } }).task.act.case, "idle");
   assert.deepEqual(says(one("T1", { tasks, runs: failed, chiefs: { C1: quiet() } })), ["stuck", "Stopped", "rd", "its chief is quiet", 0, 1]);
   const gone = one("T1", { tasks, chiefs: { C1: ended() } });
@@ -178,10 +186,10 @@ const maps = record => book({ chiefs: { C1: record }, names: { C1: "Map room" },
 
 test("one stopped chief is one problem with its name, its time, its five started tasks, one request and the folder; its framed tasks are not in it", () => {
   const { page, facts } = board(maps(ended())), [problem, ...more] = page.problems;
-  assert.deepEqual([more, problem.chief.name, problem.say, problem.more, problem.short, problem.count], [[], "Map room", "The chief of Sample maps stopped at 08:00.", "Its chat ended, so nobody moves these tasks.", "The chief stopped", 5]);
+  assert.deepEqual([more, problem.chief.name, problem.say, problem.more, problem.short, problem.count], [[], "Map room", "The chief of Sample maps stopped at 08:00.", "Its chat is no longer the chief, so nobody moves these tasks.", "The chief stopped", 5]);
   assert.deepEqual(problem.rows.map(({ name, said }) => [name, said]), [["Sample T1", "stopped in Review, 08:00"], ["Sample T2", "stopped in Build, 08:00"], ["Sample T3", "failed in Build, 11:00"], ["Sample T4", "a problem to fix"], ["Sample T5", "stopped in Plan, 08:00"]]);
   assert.equal(problem.next, "Open a chat in the folder sample-maps and paste the request. That chat takes up the 5 tasks.");
-  assert.equal(problem.copy, "Take up the work of Sample maps. The chief's chat ended at 08:00. These tasks wait: Sample T1, Sample T2, Sample T3, Sample T4, Sample T5. Go on with each one, or tell me what stops it.");
+  assert.equal(problem.copy, "Take up the work of Sample maps. The chief stopped at 08:00. These tasks wait: Sample T1, Sample T2, Sample T3, Sample T4, Sample T5. Go on with each one, or tell me what stops it.");
   for (const id of ["T1", "T5"]) assert.deepEqual(facts.problemsOf(`${BOOK}/${id}`).map(({ key }) => key), [problem.key]);
   assert.deepEqual(facts.problemsOf(`${BOOK}/T6`), []);
 });
@@ -253,7 +261,7 @@ test("F-T1677-3, F-T1677-28: after your answer the task no longer waits for you:
   };
   assert.deepEqual(after(live()), ["rests", null, "", "answer sent", 0]);
   assert.deepEqual(after(ended()), ["rests", null, "", "answer sent", 0]);
-  assert.deepEqual(after(live(), [run("R1", "T1")]), ["moves", null, "", "no estimate yet", 0]);
+  assert.deepEqual(after(live(), [run("R1", "T1")]), ["moves", null, "", "in Build", 0]);
 });
 
 test("F-T1677-8, F-T1677-26: a task that did not start is in Up next with each reason, and never in Your work now", () => {

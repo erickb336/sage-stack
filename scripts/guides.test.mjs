@@ -49,10 +49,10 @@ const ROWS = [
   ...["arena", "commands", "cycles-and-merges", "merge-check-and-config"].map(guide => [`${guide}, a guide that only the chief opens`, { guide }, "uncounted", "Only the chief opens it."]),
   ["a principle that only the chief gets", { guide: "principle-attack-the-premise", starts: { "chief-of-staff": ["attack-the-premise"] } }, "uncounted", "Only the chief gets it."],
   ["a skill that agents start with", { guide: "report" }, "uncounted", "Agents start with it."],
-  ["no use, and no reason", { guide: "fragile-patterns" }, "unknown", "sage does not know why."],
+  ["no use, and no reason", { guide: "fragile-patterns" }, "unknown", "The board does not know why."],
   ["a guide that came 5 days ago", { guide: { name: "fragile-patterns", since: ago(5) } }, "new", "New since 2026-12-22. 10 agents ended after it. It is too early to say that it has no use."],
   ["a guide with fewer than 30 agents after it", { guide: { name: "fragile-patterns", since: ago(14.6) } }, "new", "New since 2026-12-12. 29 agents ended after it. It is too early to say that it has no use."],
-  ["an older guide with 30 agents after it", { guide: { name: "fragile-patterns", since: ago(15) } }, "unknown", "sage does not know why."],
+  ["an older guide with 30 agents after it", { guide: { name: "fragile-patterns", since: ago(15) } }, "unknown", "The board does not know why."],
   ["29 counted agents", { guide: "fragile-patterns", agents: 29 }, "early", "It is too early to say that it has no use."],
   ["a logbook that the board cannot read in part", { guide: "fragile-patterns", complete: false }, "early", "It is too early to say that it has no use."],
   ["a guide that only Codex agents open", { guide: { name: "roles", notCounted: "Only Codex agents open it." } }, "uncounted", "Only Codex agents open it."],
@@ -60,29 +60,29 @@ const ROWS = [
 for (const [name, { guide, agents = 60, ...more }, state, words] of ROWS) test(`the rule for ${name}`, () => {
   const all = runs(agents, 30), found = use([guide], all, all.map(run => line(run.id)), more), [item] = found.guides, [head, text] = guideNote(item, day);
   assert.deepEqual([item.state, text], [state, words]);
-  assert.equal(head.startsWith("Not in use"), ["norole", "rare", "unknown"].includes(state));
-  assert.equal(unusedIn(found.guides).length, head.startsWith("Not in use") ? 1 : 0, "the number and the words come from the same rule");
+  assert.equal(head.startsWith("Not used"), ["norole", "rare", "unknown"].includes(state));
+  assert.equal(unusedIn(found.guides).length, head.startsWith("Not used") ? 1 : 0, "the number and the words come from the same rule");
 });
 
-test("no agent, no record and a short record each say so, and none says that a guide is not in use", () => {
+test("no agent, no record and a short record each say so, and none says that a guide is not used", () => {
   const all = runs(8, 3), none = use(["proof-check"], [], []), before = use(["proof-check"], all, []), codex = use(["proof-check"], all.map(run => ({ ...run, codex: true })), []), old = use(["proof-check"], all.map(run => ({ ...run, ended: ago(40) })), []);
   assert.equal(noGuideUse(none, day)[0], "No agent ran here yet.");
   assert.equal(noGuideUse(old, day)[0], "No agent ran here in 30 days.");
   assert.deepEqual([noGuideUse(before, day)[0], noGuideUse(codex, day)[1]], ["No record yet.", "8 Codex agents ended here in 30 days. sage counts only Claude agents now. You can read each text now."]);
   const short = use(["proof-check", "arena"], all, all.map((run, i) => line(run.id, { opened: i ? [] : [["proof-check", "x"]] })));
   assert.equal(noGuideUse(short, day), null);
-  assert.deepEqual(guideTotal(short, day), [1, "guides have a use since 2026-12-24. It is too early to say that a guide is not in use: that needs 30 counted agents."]);
-  assert.equal(guideScope(short, day), "Since 2026-12-24 · 8 of 8 agents counted. The chief's openings are not counted yet. The real numbers can be higher.");
+  assert.deepEqual(guideTotal(short, day), [1, "guides have a use since 2026-12-24. It is too early to say that a guide is not used: that needs 30 counted agents."]);
+  assert.equal(guideScope(short, day), "Counted since 2026-12-24. The real numbers can be higher.");
 });
 
 test("a record of only some agents says how many, and which have none", () => {
   const all = runs(94, 29).map((run, i) => ({ ...run, codex: i % 3 === 1 })), lines = all.filter(run => !run.codex).slice(2).map(run => line(run.id));
-  assert.match(guideScope(use(["report"], all, [...lines, line(all.at(-1).id, { read: false })]), day), /60 of 94 agents counted\. No record: 31 Codex agents and 3 more\./);
+  assert.match(guideScope(use(["report"], all, [...lines, line(all.at(-1).id, { read: false })]), day), /^Counted since .+\. No record: 31 Codex agents and 3 more\. The real numbers/);
 });
 
 const mixed = (seen, unseen, role, more = {}) => [[...runs(seen, 30), ...runs(unseen, 29, { role, ...more }).map(run => ({ ...run, id: `U${run.id}` }))], runs(seen, 30).map(run => line(run.id))];
 
-test("a role that worked but has no record makes no claim that its principle is not in use", () => {
+test("a role that worked but has no record makes no claim that its principle is not used", () => {
   const starts = { designer: ["sample", "chief-too"], "arena-judge": ["sample"], "chief-of-staff": ["chief-too"] }, names = ["principle-sample", "principle-chief-too"];
   const says = ([all, lines], more) => { const found = use(names, all, lines, { starts, ...more }); return [unusedIn(found.guides).length, ...found.guides.map(guide => guideNote(guide, day).join(": "))]; };
   const none = "Not counted yet: A designer gets it at the start, and sage has no record of that.", chief = who => `Not counted yet: ${who} gets it at the start, and sage has no record of that.`;
@@ -90,7 +90,7 @@ test("a role that worked but has no record makes no claim that its principle is 
   const [all, lines] = mixed(40, 5, "designer");
   assert.deepEqual(says([all, [...lines, ...all.slice(40).map(run => line(run.id, { read: false }))]]), [0, none, chief("A designer or the chief")]);
   assert.deepEqual(says(mixed(8, 5, "designer")), [0, none, chief("A designer or the chief")], "also before 30 agents are counted");
-  assert.deepEqual(says(mixed(40, 5, "qa")), [1, "Not in use: Only a designer or a judge gets it, and none ended in this time.", chief("The chief")]);
+  assert.deepEqual(says(mixed(40, 5, "qa")), [1, "Not used: Only a designer or a judge gets it, and none ended in this time.", chief("The chief")]);
 });
 
 test("with agents that have no record, each number and each \"no agent\" speaks of the counted agents and names the others", () => {
@@ -117,8 +117,8 @@ test("a request names the guide, its file and its use, and asks for the change b
   const [rare, used, start] = found.guides.map(guide => ({ ...guide, title: "A title", file: `core/references/${guide.name}.md` }));
   assert.equal(guideRequest("remove", rare, found, day), "Remove the guide “A title” (readme-guide, the file core/references/readme-guide.md of the plugin) from sage. No agent started with it or opened it since 2026-11-27. Only a README task needs it. Before you remove it, find each text that names it. Show me what changes before you merge.");
   assert.equal(guideRequest("update", used, found, day), "Update the guide “A title” (proof-check, the file core/references/proof-check.md of the plugin) of sage.\nWhat I want to change: …\nIf I name no change, propose a clearer text. 4 agents started with it or opened it since 2026-11-27. Show me the old and the new text side by side before you merge.");
-  assert.match(guideRequest("update", rare, found, day), /of sage\. No agent started with it .* Find out why, then propose the new text, or who gets it\. Show me/);
-  assert.doesNotMatch(guideRequest("update", start, found, day), /Find out why/);
+  assert.match(guideRequest("update", rare, found, day), /What I want to change: …\n.* No agent started with it .* Only a README task needs it\. Show me/);
+  for (const guide of [start, rare]) assert.doesNotMatch(guideRequest("update", guide, found, day), /Find out why/, "F-T1679-44");
   assert.match(guideRequest("remove", start, found, day), /Its use is not counted yet\. Agents start with it\./);
   assert.match(guideRequest("remove", rare, use(["report"], [], []), day), /sage has no record of its use yet\./);
 });
@@ -171,4 +171,11 @@ test("a guide is new only from the second list on, and a guide whose file is gon
   rmSync(join(root, guide.file));
   assert.deepEqual(guideText(plugin, guide), { title: "Sample guide", about: null, text: null });
   assert.equal(JSON.parse(readFileSync(join(state, "guides-seen.json"), "utf8")).claude["sample-guide"], "2026-12-20T00:00:00.000Z");
+});
+
+test("F-T1679-42, F-T1679-47: a damaged list of dates makes no guide new, and gives no date that is not a date", t => {
+  const dir = tempDir("sage-guide-dates-", t), names = ["alpha", "beta"], at = "2026-12-20T00:00:00.000Z", kept = "2026-12-01T00:00:00.000Z", seen = text => { writeFileSync(join(dir, "guides-seen.json"), text); return firstSeen(dir, "claude", names, at); };
+  for (const damaged of ["7", "[]", '{"claude":7}', '{"claude":[]}', '{"claude":"x"}']) assert.deepEqual(seen(damaged), { alpha: null, beta: null }, damaged);
+  assert.deepEqual(seen(JSON.stringify({ claude: { alpha: "2026-99-99", beta: kept } })), { alpha: null, beta: kept });
+  assert.deepEqual(seen(JSON.stringify({ claude: { beta: kept } })), { alpha: at, beta: kept }, "a guide that is not in a good list is new");
 });

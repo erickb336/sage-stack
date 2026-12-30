@@ -488,21 +488,22 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
     if (again) refresh();
   }
 
-  function ask(question) {
+  function ask(question, response) {
     const thread = question.kind === "find" ? light : answering === null ? null : boards[answering];
     if (!thread) return Promise.resolve(null);
     return new Promise(done => {
       const key = ++asks;
       pending.set(key, { thread, done });
       thread.post({ type: "ask", id: key, ...question });
+      response.once("close", () => { if (pending.delete(key)) { thread.post({ type: "unask", id: key }); done(null); } });
     });
   }
 
   async function answer(request, response, fail, question) {
     if (!facts) return fail(503, READING);
-    const found = await ask(question);
-    if (!found) return fail(503, READING_AGAIN);
+    const found = await ask(question, response);
     if (response.destroyed) return;
+    if (!found) return fail(503, READING_AGAIN);
     if (found.policy) response.setHeader("Content-Security-Policy", found.policy);
     const body = Buffer.from(found.body);
     response.writeHead(found.status, { "Content-Type": found.kind, "Content-Length": body.length });
@@ -621,10 +622,10 @@ export function createBoardServer({ sources, port = BOARD_PORT, id, clock = null
       const [task, run, ...more] = name.slice("run/".length).split("/"), key = taskKey(task);
       return key && RUN.test(run ?? "") && !more.length ? answer(request, response, fail, { kind: "run", key, run }) : fail(404, "This agent is not on the board.");
     }
-    if (name.startsWith("find?")) {
-      const query = new URLSearchParams(name.slice("find?".length)), words = query.get("q");
+    if (/^(?:find|got)\?/.test(name)) {
+      const [kind, search] = name.split("?"), query = new URLSearchParams(search), words = query.get("q");
       if ([...query.keys()].join() !== "q" || words.length > FIND_MAX) return fail(400, `Find takes the words to find, at most ${FIND_MAX} letters.`);
-      return answer(request, response, fail, { kind: "find", words });
+      return answer(request, response, fail, { kind: "find", words, onlyGot: kind === "got" });
     }
     if (name.startsWith("gate/")) {
       const key = taskKey(name.slice("gate/".length));

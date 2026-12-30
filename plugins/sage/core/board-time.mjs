@@ -5,7 +5,7 @@ import { markOf, stepOf } from "./state-words.mjs";
 
 const MINUTE = 60_000, PAST_MIN = 8, LOW = 0.2, HIGH = 0.8, NEWEST_FIRST = ["Review", "Build", "Plan"], KINDS = ["Plan", "Build", "Review", "Lead", "Wait"];
 
-export function union(spans) {
+function union(spans) {
   const joined = [];
   for (const [from, to] of [...spans].sort((a, b) => a[0] - b[0])) {
     const last = joined.at(-1);

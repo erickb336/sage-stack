@@ -2,7 +2,7 @@ import { createContext, startTransition, useEffect, useState, useSyncExternalSto
 import { askedText, when } from "./time.js";
 import { EACH, applyDelta } from "../../sage-core/board-page.mjs";
 
-const RETRY_MS = 5000, TICK_MS = 60_000;
+const RETRY_MS = 5000, ASK_AGAIN_MS = 1000, TICK_MS = 60_000;
 export const PROJECT = /^(?:[A-Za-z0-9_-]{1,80}\/)?[a-z0-9-]+-[0-9a-f]{6}$/;
 
 export const LinkLost = createContext(false), Filter = createContext(null);
@@ -62,6 +62,18 @@ function reuseUnchanged(was, now) {
   let same = Object.keys(was).length === Object.keys(now).length;
   for (const name in now) { next[name] = reuseUnchanged(was[name], now[name]); same &&= next[name] === was[name] && name in was; }
   return same ? was : next;
+}
+export function useSearch(kind, words) {
+  const [found, setFound] = useState({ of: "", data: null });
+  useEffect(() => {
+    if (!words) return;
+    const controller = new AbortController();
+    let timer;
+    const look = () => ask(`${kind}?q=${encodeURIComponent(words)}`, controller.signal).then(data => setFound({ of: words, data }), () => { if (!controller.signal.aborted) timer = setTimeout(look, ASK_AGAIN_MS); });
+    look();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [words]);
+  return found;
 }
 const APP = new URL(import.meta.url).pathname.split("/").pop(), RELOADED = "sage-board-reloaded";
 const reloadFor = build => {

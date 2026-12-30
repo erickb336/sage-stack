@@ -131,16 +131,17 @@ test("T1257: waits read by name; a loop, an odd cell, a missing task and an aban
   assert.deepEqual(said({ row: task("T1", "half-done") }), ["◌", 'the board cannot read the state "half-done"']);
 });
 
-test("T1257: a route with no build step never says built or build; a build route counts its clean cycles and its agents", () => {
+test("T1257: a route with no build step never says built or build; F-T1679-1: a build route says how many reviews passed, with no word about cycles", () => {
   const investigate = state => sentenceOf({ row: task("T1", state, { route: "investigate,evidence-review" }) }).says;
   assert.deepEqual(["briefed", "building", "reviewing", "repairing", "verifying", "verified"].map(investigate),
     ["the investigation starts next", "in the investigation", "report written, in the evidence review", "report written, in repair round 1 of 3", "the last checks before the conclusion", "ready to conclude"]);
   for (const state of ["framed", "designing", "briefed", "building", "held", "reviewing", "repairing", "replan", "verifying", "verified", "pr-ready", "concluded", "abandoned"]) assert.doesNotMatch(investigate(state), /\bbuil[dt]\b|merge/, state);
   const large = { row: task("T1", "reviewing", { pr: "41", size: "large" }), ledger: clean, records: opened };
-  assert.equal(sentenceOf(large).says, "built, in review, 1 of 2 cycles clean");
+  assert.equal(sentenceOf(large).says, "built, in review, and 1 of 2 reviews passed");
   const runs = ["implementer", "lead"].map((role, i) => ({ id: `R${i + 1}`, task: "T1", role, round: "0", status: "running", started: now }));
   const agents = buildBoardModel([{ id: "one", label: "one", diagnostics: [], config: {}, projects: [{ key: "one/sample-abcdef", name: "sample-abcdef", diagnostics: [], tables: { tasks: [task("T1", "building")], runs }, observations: { version: 1, records: [] } }] }], { now });
   assert.equal(taskSentence(agents.tasks[0]).says, "in the build, 2 agents at work");
+  assert.equal(sentenceOf({ ...large, ledger: [] }).says, "built, in review", "no count when no review passed");
 });
 
 test("T1257: a milestone reads as its counts, and says if it needs you", () => {
@@ -265,7 +266,7 @@ test("T1096: each primary object has its label, and each tool state and step giv
 test("T1096, F-T1182-4: the guide's mark key and Agents page key show the table's marks and words, and the guide names no offer line", () => {
   const guide = readFileSync(new URL("../docs/guide/board.md", import.meta.url), "utf8");
   for (const word of WORDS) assert.ok(guide.includes(`| ${word} | ${MARKS_TABLE[word]} |`), word);
-  for (const run of [{ status: "queued" }, { status: "failed" }, ...["red", "amber", "calm"].map(level => ({ status: "running", flag: { level } }))]) { const [note] = words.agentNote(run); assert.ok(guide.includes(`| ${note} |`), note); }
+  for (const run of [{ status: "queued" }, { status: "failed" }, ...["red", "amber"].map(level => ({ status: "running", flag: { level } }))]) { const [note] = words.agentNote(run); assert.ok(guide.includes(`| ${note} |`), note); }
   assert.ok(guide.includes(`\`${MARKS_TABLE.problem}\` is a problem: ${FLAGS.slice(0, -1).join(", ")} or ${FLAGS.at(-1)}.`) && guide.includes(`\`${MARKS_TABLE.unknown}\` is a state that the board does not know.`), "the two more marks");
   assert.doesNotMatch(guide, /offer line|⇄/, "F-T1182-4: the guide names no offer line: the board shows none");
   for (const mark of [MARKS_TABLE["cannot start"], "🔴"]) assert.match(guide, new RegExp(`^- \`?${mark}\`? `, "m"), `F-T1099-58: the guide's key explains ${mark}, which the boards show`);

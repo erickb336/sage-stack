@@ -32,7 +32,7 @@ function waitNext(task) {
   if (!task.waitLine || task.loop.now.needs && !task.waitLine.never) return null;
   const open = task.waits.filter(wait => !wait.met);
   return task.waitLine.never ? "Nothing until the wait changes. Ask the chief to remove the wait, or to drop this task."
-    : `Starts when ${open.map(wait => wait.breakdown ? "you approve the breakdown" : `${wait.id} merges`).join(" and ")}.${inDesign(task) ? " Its design and PE may run before." : ""}`;
+    : `${["verified", "pr-ready"].includes(task.state) ? "Merges" : "Starts"} when ${open.map(wait => wait.breakdown ? "you approve the breakdown" : `${wait.id} merges`).join(" and ")}.${inDesign(task) ? " Its design and PE may run before." : ""}`;
 }
 const goneText = task => { const note = goneNote(task); return note ? `\nThe folder ${md(note.name)} of ${md(note.run)} is not on this Mac now, so sage cannot read the branch there. The next review step of ${md(task.id)} stops until the folder is back.` : ""; };
 const providerText = (name, task) => name ? md(name) : `${md(title(task.providerStandIn))} (${task.shared ? "the run names no chief" : "logbook source"})`;
@@ -106,7 +106,7 @@ function problemLine(model, need, ref) {
 function movingLine(task, tasks, ref) {
   const run = task.runs.filter(run => run.status === "running").sort((a, b) => flagRank(a.flag) - flagRank(b.flag))[0];
   const { says, mark } = taskSentence(task, id => tasks.get(`${task.project}/${id}`)?.name ?? id);
-  const problem = task.problems?.length && !["refused", "left", "stuck"].includes(task.act.case) ? ownText(task, task.problems[0].text).split(/(?<=\.)\s/)[0].replace(/\.$/, "") : null;
+  const problem = task.problems?.length && !["refused", "left", "stuck", "held"].includes(task.act.case) ? ownText(task, task.problems[0].text).split(/(?<=\.)\s/)[0].replace(/\.$/, "") : null;
   if (run && needsLook(run.flag)) ref([`${task.key}/${run.id}`, run.id]);
   const clock = !run ? "" : needsLook(run.flag) ? run.flag.text : run.flag ? run.flag.why : task.runClocks?.[run.id]?.text;
   return `- ${mark} ${cut(task.name)}: ${plain(says)}${clock ? `, ${clock}` : ""}.${problem ? ` ${title(/the chief repairs it/.test(problem) ? problem : `${problem}; the chief repairs it`)}.` : ""}`;
@@ -193,5 +193,5 @@ export function renderBoardText(model, { port = BOARD_PORT } = {}) {
 export function renderBoardStatus(model) {
   const states = new Map(); for (const task of model.tasks.filter(task => !task.archived)) states.set(task.state, (states.get(task.state) ?? 0) + 1);
   const archivedNeeds = model.archived.reduce((n, book) => n + book.needsOwner, 0);
-  return `Tasks: ${[...states].map(([state,n]) => `${state} ${n}`).join(" · ") || "none recorded"}\nAgents: ${model.counts.recordedAgents} recorded running · ${model.counts.inferredWork} inferred PRs\nOwner: ${model.counts.needsOwner} need you\n${model.archived.length ? `Archived: ${model.archived.length} project${model.archived.length === 1 ? "" : "s"} · ${archivedNeeds} need you\n` : ""}Budget this week: unknown; no provider observation available${model.diagnostics.length ? `\nSources: ${model.diagnostics.length} diagnostics; counts may be incomplete` : ""}`;
+  return `Tasks: ${[...states].map(([state,n]) => `${state} ${n}`).join(" · ") || "none recorded"}\nAgents: ${model.counts.recordedAgents} recorded running\nOwner: ${model.counts.needsOwner} need you\n${model.archived.length ? `Archived: ${model.archived.length} project${model.archived.length === 1 ? "" : "s"} · ${archivedNeeds} need you\n` : ""}Budget this week: unknown; no provider observation available${model.diagnostics.length ? `\nSources: ${model.diagnostics.length} diagnostics; counts may be incomplete` : ""}`;
 }

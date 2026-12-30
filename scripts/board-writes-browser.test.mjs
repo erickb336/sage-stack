@@ -29,8 +29,8 @@ const MESSAGE = { kind: "question", title: "Can a viewer copy a shared list into
   { t: "table", head: ["Answer", "Next", "Cost"], rows: [["yes", "The chief adds the copy action.", "About 1 to 2 h of agent time."], ["no", "The chief builds view only.", "No extra cost now."]], pick: 0 },
   { t: "field", label: "Default", text: "The task waits." }, { t: "field", label: "Due", text: "Sample: 20:00 today." }, { t: "field", label: "Next", text: "The chief builds the task." }] };
 
-const pairPage = async page => { await page.getByRole("button", { name: "Board menu" }).click(); await page.getByRole("button", { name: /^This browser/ }).click(); return page.locator("form.pair"); };
-const readsOnly = page => page.getByText("This browser only reads.");
+const pairPage = async page => { await page.getByRole("button", { name: "Menu" }).click(); await page.getByRole("button", { name: /^This browser/ }).click(); return page.locator("form.pair"); };
+const readsOnly = page => page.getByText("This browser cannot answer yet.");
 
 async function openBoard(t, { write, copy = false, path = "/app/#now" } = {}) {
   const base = tempDir("sage-board-writes-browser-");
@@ -82,7 +82,7 @@ async function openBoard(t, { write, copy = false, path = "/app/#now" } = {}) {
   page.on("pageerror", error => problems.push(String(error)));
   page.on("console", message => { if (message.type() === "error" || /Content Security Policy|Refused to/.test(message.text())) problems.push(message.text()); });
   await page.goto(`${origin}${path}`);
-  await page.locator("main h1").waitFor();
+  await page.locator("main:not([aria-busy])").waitFor();
   const pairText = async () => {
     const lines = [];
     await runBoardCli(["board", "--pair", "--config", config], { output: line => lines.push(line), env, input: { isTTY: true } });
@@ -103,17 +103,17 @@ async function openBoard(t, { write, copy = false, path = "/app/#now" } = {}) {
 
 const choose = (page, name) => page.getByRole("button", { name: `Choose: ${name}`, exact: true });
 
-const moreOf = (page, id) => page.locator(".chiefs li").filter({ has: page.locator(`[data-chief$="/${id}"]`) }).getByRole("button", { name: /^More and rename: / });
+const moreOf = (page, id) => page.locator(`[data-chief$="/${id}"]`);
 test("T1059: the owner pairs once, then answers with full context, undoes, renames a chief, and filters by chief, each within two clicks of its page", async t => {
   const w = await openBoard(t), { page } = w;
   let clicks = 0;
   const click = async locator => { clicks++; await locator.click(); };
 
-  assert.equal(await page.locator("button[data-key]").count(), 0);
+  assert.equal(await page.locator("button[data-key]:enabled").count(), 0);
   await w.shot("t1059-unpaired");
   await w.pair();
   await page.reload();
-  await page.locator("[data-part=needs] button[data-key]").first().waitFor();
+  await page.locator("[data-part=needs] button[data-key]:enabled").first().waitFor();
 
   clicks = 0;
   await click(page.locator(".nav [data-bar=needs]"));
@@ -151,9 +151,10 @@ test("T1059: the owner pairs once, then answers with full context, undoes, renam
   clicks = 0;
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Rename", exact: true }).waitFor({ state: "detached" });
-  await click(page.locator(`[data-chief$="/C2"]`));
-  assert.equal(clicks, 1, "filter: one click on the chief");
-  const only = page.locator(".only", { hasText: "Only the tasks of Codex desk." });
+  await click(moreOf(page, "C2"));
+  await click(page.getByRole("button", { name: "Show only its tasks" }));
+  assert.equal(clicks, 2, "filter: the chief's panel, then its button");
+  const only = page.locator(".only", { hasText: "Only the tasks of the chief of" });
   await only.waitFor();
   await page.locator(".nav [data-bar=now]").click();
   await page.locator(".nav [data-bar=agents]").click();
@@ -198,7 +199,7 @@ test("F-T1059-17: board --pair names the menu item, the field and the button tha
   const told = await w.pairText(), [, item, field, button] = /In the board's menu, choose "([^"]+)", type the code in the "([^"]+)" field, then choose (\w+)\./.exec(told) ?? [];
   assert.ok(item, `the output names the controls: ${told}`);
   assert.match(told, /If the page has no such menu, the board that runs is older than this one: run node .* board --stop --config .*, ask for the board again, and reload the page\./);
-  await page.getByRole("button", { name: "Board menu" }).click();
+  await page.getByRole("button", { name: "Menu" }).click();
   await page.getByRole("button", { name: new RegExp(`^${item}`) }).click();
   await page.getByLabel(field).fill(/Pairing code: (\S+)/.exec(told)[1]);
   await page.getByRole("button", { name: button, exact: true }).click();
@@ -209,8 +210,8 @@ test("F-T1059-17: board --pair names the menu item, the field and the button tha
 test("F-T1059-19: each chief says its state in words: live, waits for you, stopped or not known", async t => {
   const w = await openBoard(t, { path: "/app/#agents" }), { page } = w, chief = id => page.locator(`[data-chief$="/${id}"]`);
   await chief("C1").waitFor();
-  assert.deepEqual(await Promise.all(["C1", "C2", "C3", "C4"].map(async id => [await chief(id).locator(".lab").textContent(), /merges .+$/.exec(await chief(id).innerText())?.[0]])), [["● live", "merges by itself"], ["● live", "merges after your yes"], ["■ stopped", undefined], ["◌ not known", undefined]]);
-  for (const id of ["C1", "C2", "C3"]) assert.match(await chief(id).locator("b").textContent(), new RegExp(`^(Claude|Codex) · ${id}$`), "F-T1096-11");
+  assert.deepEqual(await Promise.all(["C1", "C2", "C3", "C4"].map(async id => [await chief(id).locator(".lab").textContent(), /asks before a merge/.exec(await chief(id).innerText())?.[0]])), [["● live", undefined], ["● live", "asks before a merge"], ["■ stopped", undefined], ["◌ not known", undefined]]);
+  for (const id of ["C1", "C2", "C3"]) assert.match(await chief(id).innerText(), new RegExp(`^sample-app\\b[^]*(Claude|Codex) · ${id}\\b`), "F-T1096-11");
   await w.shot("t1059-chips");
 });
 

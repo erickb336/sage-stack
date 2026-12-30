@@ -1,7 +1,4 @@
-import { DAY, time } from "./board-page.mjs";
-import { lengthOf, union, without } from "./board-time.mjs";
-import { ENDED } from "./milestone-rules.mjs";
-import { WENT_DAYS, WENT_NEWEST, markOf } from "./state-words.mjs";
+import { time } from "./board-page.mjs";
 import { runMeasure } from "./usage.mjs";
 
 const WEEKS = 8, MINUTE = 60_000;
@@ -29,34 +26,4 @@ export function spentOf(tasks, at) {
   };
 }
 
-const WEIGHTED_BY = "claude";
-const providerFrom = (run, task, { weighted, provider }) => provider ?? (weighted !== null ? WEIGHTED_BY : (run.provider ?? task.providerStandIn).toLowerCase());
-export const providerOf = (run, task) => providerFrom(run, task, runMeasure(run));
-const whole = run => { const from = time(run.started), to = time(run.ended); return from !== null && to !== null && to >= from && [from, to]; };
-
-export function wentOf(tasks, at) {
-  const projects = new Map(), ended = tasks.filter(task => !task.moved && ENDED.includes(task.state) && task.completedAt > at - WENT_DAYS * DAY && task.completedAt <= at).sort((a, b) => b.completedAt - a.completedAt);
-  for (const task of ended) {
-    const went = projects.get(task.group) ?? projects.set(task.group, { key: task.group, tasks: 0, led: 0, again: 0, newest: [], agents: 0, timed: 0, helped: 0, ms: 0, alone: 0, tokens: new Map() }).get(task.group);
-    const runs = task.runs.filter(run => run.status !== "queued"), leads = [], helpers = [];
-    for (const run of runs) (run.role === "lead" ? leads : helpers).push(whole(run));
-    const ledIn = leads.filter(Boolean), helpedIn = helpers.filter(Boolean);
-    went.tasks++; went.agents += runs.length; went.timed += ledIn.length + helpedIn.length;
-    if (leads.length) went.led++;
-    if (leads.length > 1 && went.again++ < WENT_NEWEST) went.newest.push(task.key);
-    for (const [from, to] of ledIn) {
-      const beside = union(helpedIn.filter(([start, end]) => start < to && end > from));
-      if (to === from || !beside.length) continue;
-      went.helped++; went.ms += to - from; went.alone += lengthOf(without([[from, to]], beside), from, to);
-    }
-    for (const run of runs) {
-      const measure = runMeasure(run), { weighted, own } = measure, name = providerFrom(run, task, measure), count = weighted ?? own, step = markOf(run);
-      const spent = went.tokens.get(name) ?? went.tokens.set(name, { agents: 0, counted: 0, all: 0, checks: 0, builds: 0 }).get(name);
-      spent.agents++;
-      if (count === null) continue;
-      spent.counted++; spent.all += count;
-      if (step === "Review") spent.checks += count; else if (step === "Build") spent.builds += count;
-    }
-  }
-  return { went: [...projects.values()].map(({ tokens, ...went }) => ({ ...went, tokens: [...tokens] })), leaves: ended.length ? ended.at(-1).completedAt + WENT_DAYS * DAY : Infinity };
-}
+export const providerOf = (run, task) => { const { weighted, provider } = runMeasure(run); return provider ?? (weighted !== null ? "claude" : (run.provider ?? task.providerStandIn).toLowerCase()); };

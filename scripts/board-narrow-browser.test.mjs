@@ -33,7 +33,7 @@ async function board(t) {
 const PAGES = [
   ["now", "/app/#now", "[data-part=work] .trow", ".hero .q, .trow b, .plist b, .got b"],
   ["work", "/app/#work", ".kan [data-task]:visible", ".kcol.on [data-task] b"],
-  ["work-list", "/app/#work?view=list", ".wr", ".wr b"],
+  ["work-list", "/app/#work?view=list", ".wr[data-task]", ".wr b"],
   ["agents", "/app/#agents", ".acards section", ".acards h2, .acards [data-run] > span:first-child"],
   ["results", "/app/#results", ".got li", ".got b, .costs th"],
   ["task", `/app/#task?key=${encodeURIComponent(KEY("T3"))}`, ".side .folds", ".side h2, .side b"],
@@ -90,7 +90,7 @@ test("T1159 (F-T1159-50): on a phone the board's shell is compact and never cove
   const page = await context.newPage();
   for (const [name, path] of [["now", "/app/#now"], ["work", "/app/#work"], ["needs", `/app/#needs?q=${encodeURIComponent(KEY("G4"))}`], ["results", "/app/#results"]]) {
     await page.goto(`${base}${path}`);
-    await page.locator("main h1").waitFor();
+    await page.locator("main:not([aria-busy])").waitFor();
     const shell = await page.evaluate(() => {
       const top = document.querySelector("header.top"), box = element => element.getBoundingClientRect();
       return { bottom: Math.round(box(top).bottom), third: Math.floor(innerHeight / 3), position: getComputedStyle(top).position, small: [...document.querySelectorAll(".nav a, header.top button")].filter(item => item.getClientRects().length && box(item).height < 44).map(item => item.textContent) };
@@ -106,7 +106,7 @@ test("F-T1168-7: at 390 px each control on Now, Work, Agents, Results and an ope
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "dark" });
   t.after(() => context.close());
   const page = await context.newPage();
-  for (const [name, path, ready] of [["now", "/app/#now", ".hero .q"], ["work", "/app/#work", ".ktabs"], ["agents", "/app/#agents", ".acards section"], ["results", "/app/#results", ".got li"], ["work-list", "/app/#work?view=list", ".wr"], ["agent", `/app/#run?key=${encodeURIComponent(KEY("T3"))}&run=R30`, ".side .folds"], ["task", `/app/#task?key=${encodeURIComponent(KEY("T2"))}`, ".side .folds"]]) {
+  for (const [name, path, ready] of [["now", "/app/#now", ".hero .q"], ["work", "/app/#work", ".ktabs"], ["agents", "/app/#agents", ".acards section"], ["results", "/app/#results", ".got li"], ["work-list", "/app/#work?view=list", ".wr[data-task]"], ["agent", `/app/#run?key=${encodeURIComponent(KEY("T3"))}&run=R30`, ".side .folds"], ["task", `/app/#task?key=${encodeURIComponent(KEY("T2"))}`, ".side .folds"]]) {
     await page.goto(`${base}${path}`);
     await page.locator(ready).first().waitFor();
     const small = await page.evaluate(() => [...document.querySelectorAll("button, select, input:not([type=radio], [type=checkbox]), summary, [role=tab], .chip")]

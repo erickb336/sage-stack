@@ -79,7 +79,7 @@ async function serve(dir, sources) {
   const { loadBoardApp } = await import("../packages/sage-board/server.mjs");
   const stateDir = mkdtempSync(join(dir, "board-state-"));
   const server = quietBoard({ sources: [{ id: "shared", path: sources, label: "Shared" }], port: await boardCommandPort(), app: loadBoardApp(join(ROOT, "plugins/sage/board/app")), stateDir,
-    pairCommand: "node <sage>/board/cli.mjs board --pair", write: () => ({ code: 1, text: "The sample records no writes." }) });
+    pairCommand: "node <sage>/board/cli.mjs board --pair", write: () => ({ code: 1, text: "The sample records no writes." }) }, { probe: null });
   const { port } = await server.start();
   await server.ready();
   return { base: `http://127.0.0.1:${port}`, pair: () => startLink(stateDir), close: () => server.close() };
@@ -96,10 +96,10 @@ async function shoot(browser, { base, pair }, path, theme, size, find, file) {
     await page.getByText(/^This browser is paired\./).waitFor();
     await page.getByRole("button", { name: "Close" }).click();
     await page.goto(`${base}${path}`);
-    await page.locator("h1").first().waitFor();
+    await page.locator("main:not([aria-busy])").waitFor();
     await page.locator(".sk").first().waitFor({ state: "detached" });
     await page.waitForTimeout(500);
-    if (find) { await page.keyboard.press("/"); await page.keyboard.type(find); }
+    if (find) { await page.keyboard.press("ControlOrMeta+k"); await page.keyboard.type(find); }
     await page.evaluate(LABEL);
     if (size === "whole") await page.setViewportSize({ ...LAPTOP, height: await page.evaluate(() => document.documentElement.scrollHeight) });
     await page.screenshot({ path: join(ROOT, file) });

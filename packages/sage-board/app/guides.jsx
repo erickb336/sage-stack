@@ -4,6 +4,7 @@ import { AGENTS, guideLink, startLink, taskLink } from "./address.js";
 import { Icon } from "./icons.jsx";
 import { Shown } from "./material.jsx";
 import { Frame, Section, Skeleton } from "./frame.jsx";
+import { GUIDE_TOOLS } from "./now.jsx";
 import { inWords } from "./task.jsx";
 import { dayOf, plural } from "./time.js";
 import { pathOf, useAnswer } from "./use-model.js";
@@ -19,7 +20,7 @@ const getsIt = ({ roles, atStart }) => atStart ? "Agents start with it" : roles.
 const Bars = ({ values, className = "" }) => { const most = Math.max(...values, 1); return <span className={`gspark ${className}`} aria-hidden="true">{values.map((value, i) => <i key={i} style={{ height: value ? `${Math.max(12, value / most * 100)}%` : 0 }} />)}</span>; };
 
 const Row = memo(function Row({ guide, most }) {
-  const { name, title, state, why, kind, used, started, weeks } = guide, note = state === "used" ? getsIt(guide) : state === "unknown" ? cap(GUIDE_KINDS[kind]) : state === "new" ? guideNote(guide, dayOf)[1] : why ?? getsIt(guide);
+  const { name, title, state, why, kind, used, started, weeks } = guide, note = state === "used" ? guide.atStart ? "Agents start with it, and these opened it again" : getsIt(guide) : state === "unknown" ? cap(GUIDE_KINDS[kind]) : state === "new" ? guideNote(guide, dayOf)[1] : why ?? getsIt(guide);
   return (
     <li data-guide={name}><a className={used ? "gr" : "gr bare"} href={guideLink(name)} data-nav>
       <span><b>{title}</b>{note && <span className="muted">{note}</span>}</span>
@@ -59,7 +60,7 @@ const Starts = ({ starts, titles }) => (
   </section>
 );
 
-const Unread = ({ problem }) => problem === null || problem === undefined ? <section className="nc" role="status"><span className="sr">Reading…</span><i className="sk" /><i className="sk" /><i className="sk" /></section>
+const Unread = ({ problem }) => problem === null || problem === undefined ? <>{GUIDE_TOOLS}<section className="nc" role="status"><span className="sr">Reading…</span><i className="sk" /><i className="sk" /><i className="sk" /></section></>
   : <section className="nc" role="status"><p className="stand">The board cannot read the guides now.</p><p className="muted">Reload the page to try again.</p></section>;
 const NoList = () => <section className="nc"><p className="stand">This board has no list of guides.</p><p className="muted">It runs from a copy that has no plugin folder. Open the board from sage's plugin: type show board in a chief's chat.</p></section>;
 
@@ -111,7 +112,7 @@ function Used({ guide, use }) {
   return <>
     <Section label={use.since ? `Use since ${dayOf(use.since)}` : "Use in 30 days"}>
       <div className="gcounts">{!guide.atStart && <p><b className="big">{guide.started}</b>{guide.started === 1 ? "agent" : "agents"} started with it</p>}<p><b className="big">{guide.opened}</b>{guide.opened === 1 ? "agent" : "agents"} opened it</p></div>
-      <p className="muted">{guideScope(use, dayOf)} A count does not show that it helped.</p>
+      <p className="muted">A count does not show that it helped.</p>
     </Section>
     {use.weeks.length > 1 && guide.weeks.some(Boolean) && <Section label={`Each week, ${use.weeks.length} weeks`}><Bars values={guide.weeks} className="wide" /><p className="nh lab"><span>{dayOf(use.weeks[0])}</span><span>this week</span></p></Section>}
   </>;
@@ -122,10 +123,10 @@ function GuidePanel({ guide, use, open, side, facts, theme }) {
   return (
     <Frame open={open} side={side} name={guide.title} crumb={cap(GUIDE_KINDS[guide.kind])}>
       {guide.about && <p>{inWords(guide.about)}</p>}
-      {note && (use.counted > 0 || guide.why) && <div className="askbox plain"><h3 className="lab">{note[0]}</h3><p>{cap(note[1])}</p></div>}
+      {note && (use.counted > 0 || guide.why) && <div className="askbox plain"><h3 className="lab">{note[0]}</h3><p>{note[1]}</p></div>}
       {use.counted > 0 && guide.state !== "uncounted" && <Used guide={guide} use={use} />}
-      <Section label="Who gets it at the start">{guide.roles.length ? <div className="btns">{guide.roles.map(role => <a key={role} className="pill" href={startLink(role)}>{cap(starterWord(role))}</a>)}</div>
-        : <p>{guide.atStart ? "Agents start with it. The record does not count that." : guide.kind === "Principles" ? "No role." : "No role. An agent or the chief opens it when it needs it."}</p>}</Section>
+      <Section label="Who gets it at the start">{guide.roles.length ? <div className="btns">{guide.roles.map(role => <a key={role} className="lnk" href={startLink(role)}>{cap(starterWord(role))}</a>)}</div>
+        : <p>{guide.atStart ? "Agents start with it. The record does not count that." : guide.why ? guide.why : guide.kind === "Principles" ? "No role." : "No role. An agent or the chief opens it when it needs it."}</p>}</Section>
       {guide.taskCount > 0 && <Section label="Tasks that used it"><ul>{tasks.map(([key, count]) => <li key={key}><a className="hp" href={taskLink(key, AGENTS)}><span>{facts.byKey.get(key).task.name}</span><span className="lab">{plural(count, "agent")}</span></a></li>)}</ul>{more > 0 && <p className="muted">{tasks.length ? `and ${plural(more, "older task")}` : plural(more, "older task")}</p>}</Section>}
       {use.ownWork ? <div className="btns"><a className="b" href={guideLink(guide.name, "update")}>Update it</a><a className="b" href={guideLink(guide.name, "remove")}>Remove it</a></div> : <p className="muted">This text comes with sage.</p>}
       <Section label="Its text, as an agent gets it"><ForProvider provider={use.provider} />{guide.gone ? <p>The text is gone. The file is not in sage's folder now.</p> : <ReadText kind="guide" name={guide.name} title={`The text of ${guide.title}`} theme={theme} side={side} />}</Section>
@@ -138,7 +139,7 @@ function StartPanel({ start, use, open, side, theme }) {
   return (
     <Frame open={open} side={side} name={`What the ${word} starts with`} crumb="Start text">
       <p>{start.words === null ? "Its role" : `${start.words} words: its role`}, then {plural(start.principles.length, "principle")}. After it, the agent gets its task.</p>
-      <div className="btns">{start.principles.map(name => <a key={name} className="pill" href={guideLink(name)}>{titles.get(name)}</a>)}</div>
+      <div className="btns">{start.principles.map(name => <a key={name} className="lnk" href={guideLink(name)}>{titles.get(name)}</a>)}</div>
       <ForProvider provider={use.provider} />
       {start.words === null ? <p>The text is gone. A file of it is not in sage's folder now.</p> : <ReadText kind="start" name={start.role} title={`What the ${word} starts with`} theme={theme} side={side} />}
     </Frame>

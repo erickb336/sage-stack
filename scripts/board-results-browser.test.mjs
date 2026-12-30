@@ -8,8 +8,8 @@ import { editTable } from "./fixtures/logbook-edit.mjs";
 import { board, nextFrame, open, repainted } from "./fixtures/now-page.mjs";
 
 const SHOP = "sample-shop-5a0b1c", NOTES = "sample-notes-6b1c2d", MAPS = "sample-maps-7c2d3e";
-const lines = async locator => (await locator.allInnerTexts()).map(text => text.replace(/\s*\n\s*/g, " | "));
-const got = page => page.locator(".got li"), costs = page => page.locator(".costs tbody tr"), weeks = page => page.getByRole("group", { name: "Tasks done each week" }).getByRole("button");
+const lines = async locator => (await locator.allInnerTexts()).map(text => text.replace(/\s*\n\s*/g, " | ").replaceAll("\u00a0", " "));
+const got = page => page.locator(".got li"), costs = page => page.locator(".costs tbody tr"), totals = async page => (await lines(page.locator(".three > div"))).map(line => line.split(" | ").reverse()), weeks = page => page.getByRole("group", { name: "Tasks done each week" }).getByRole("button");
 const results = async (t, state, view = {}, more) => { const f = await board(t, state, more), page = await open(t, f, { hash: "#results", ...view }); await page.locator(".resultspage").waitFor(); return { f, page }; };
 const names = async page => (await lines(got(page))).map(line => line.split(" | ")[0]);
 
@@ -17,57 +17,50 @@ test("T1645 Results: what you got, newest first, in the words of each change, an
   const { page } = await results(t, "question", { seen: 1 });
   assert.deepEqual(await lines(got(page)), ["Order emails | , new | 11:36 | Sample shop · Buyers get one email for each order. Before, some got two.", "Price labels | , new | 11:12 | Sample shop · Each price shows its currency.", "Faster search | 10:48 | Sample notes · A search answers in 0.4 seconds. Before, it took 3."]);
   assert.equal(await got(page).first().locator("a").getAttribute("href"), `#work?open=${encodeURIComponent(`shared/${SHOP}/T6`)}`);
-  assert.equal(await page.getByRole("link", { name: "Older tasks are in Work, List" }).getAttribute("href"), "#work?view=list");
+  assert.equal(await page.getByRole("link", { name: "Older tasks" }).getAttribute("href"), "#work?view=list");
 });
 
-test("T1645: the weeks show the tasks, the agent time and the tokens; a press on a week shows its numbers; the tokens of Codex are a count of their own", async t => {
-  const { page } = await results(t, "weeks"), small = async () => (await lines(page.locator(".wtwo > div"))).map(line => line.split(" | ")[1]);
-  assert.equal(await weeks(page).count(), 8);
-  assert.deepEqual((await page.locator(".got h3").allTextContents()).slice(0, 2), ["Today", "Yesterday"]);
-  const labels = await weeks(page).evaluateAll(all => all.map(bar => bar.getAttribute("aria-label")));
-  assert.ok(labels.every(label => /^Week of \w+ \d+: \d+ tasks?$/.test(label)), labels.join());
-  assert.equal(await weeks(page).last().getAttribute("aria-pressed"), "true", "this week first");
-  await weeks(page).nth(5).press("Enter");
-  assert.equal(await weeks(page).nth(5).getAttribute("aria-pressed"), "true");
-  const [time, tokens] = await small();
-  assert.match(time, /^\d+ h$/);
-  assert.match(tokens, /^[\d.]+ M and [\d.]+ M in Codex$/);
-  const rows = await lines(costs(page));
-  assert.deepEqual(rows.map(row => row.split(/\s*\|\s*|\t/)[0]), ["Sample shop", "Sample notes", "Sample maps"]);
-  assert.match(rows[0], / M or more$/);
-  assert.match(rows[1], / M in Codex or more$/);
-  const one = await open(t, { origin: new URL(page.url()).origin, now: new Date(await page.evaluate(() => Date.now())) }, { hash: `#results?p=${NOTES}` });
-  await one.locator(".costs").waitFor();
-  assert.deepEqual([await costs(one).count(), await one.getByText("What this project got and cost, 8 weeks").count()], [1, 1]);
+const cells = async page => (await costs(page).evaluateAll(rows => rows.map(row => [...row.children].map(cell => cell.textContent.replaceAll("\u00a0", " ")))));
+const amount = text => Number(text.replace(/[^\d.]/g, "")) * (text.includes("k") ? 1e3 : text.includes("M") ? 1e6 : 1), minutesOf = text => { const [, h = 0, m = 0] = text.match(/^(?:(\d+) h)? ?(\d+)?/); return h * 60 + Number(m); }, sum = numbers => numbers.reduce((a, b) => a + b, 0);
+
+test("T1679: each week has its number, the week that runs says so far, and a click on last week changes the totals and the table; the table's sums are the totals", async t => {
+  const { page } = await results(t, "weeks");
+  assert.deepEqual(await weeks(page).locator("span").allTextContents(), (await weeks(page).evaluateAll(all => all.map(bar => bar.getAttribute("aria-label").match(/: (\d+) tasks?/)[1]))));
+  assert.match(await weeks(page).last().getAttribute("aria-label"), /, so far$/);
+  assert.equal(await page.locator(".wdays span").last().textContent(), "so far");
+  assert.equal(await page.getByText("How the work went").count(), 0, "F-T1679-1: no count of the machine's own work");
+  const now = await totals(page), last = weeks(page).nth(6);
+  await page.getByRole("heading", { name: "This week, so far" }).waitFor();
+  await last.press("Enter");
+  assert.equal(await last.getAttribute("aria-pressed"), "true");
+  await page.getByRole("heading", { name: /^Week of / }).waitFor();
+  const [tasks, time, tokens] = await totals(page), rows = await cells(page), claude = rows.filter(row => !row[3].includes("Codex")), codex = rows.filter(row => row[3].includes("Codex"));
+  assert.notDeepEqual([tasks, time, tokens], now);
+  assert.deepEqual([tasks[1], time[1], tokens[1]], ["tasks done", "agent time", `tokens, and ${codex[0][3]}`]);
+  assert.equal(tasks[0], await last.locator("span").textContent());
+  assert.deepEqual([sum(rows.map(row => amount(row[1]))), sum(rows.map(row => minutesOf(row[2])))], [amount(tasks[0]), minutesOf(time[0])]);
+  assert.equal(sum(claude.map(row => amount(row[3]))).toPrecision(3), amount(tokens[0]).toPrecision(3));
+  await page.locator(".scope a", { hasText: "Sample notes" }).click();
+  await costs(page).first().waitFor({ state: "detached" });
+  assert.equal(await last.getAttribute("aria-pressed"), "true", "the chosen week stays when the project changes");
+  assert.equal((await totals(page))[0][0], rows.find(row => row[0] === "Sample notes")[1]);
 });
 
-test("F-T1645-14: a token sum without the count of each run says or more, for the week, each project and Codex, and also in the cost of a task", async t => {
-  const { f, page } = await results(t, "weeks"), week = async () => (await lines(page.locator(".wtwo > div"))).map(line => line.split(" | ")[1]), tokens = async i => (await costs(page).nth(i).locator("td").last().textContent()).trim();
-  await weeks(page).nth(5).press("Enter");
-  const [time] = await week();
-  for (const folder of [SHOP, NOTES]) editTable(join(f.logbooks, folder), "runs", rows => rows.map((run, i) => i % 2 ? run : { ...run, spend_weighted: "", tokens: "" }));
-  editTable(join(f.logbooks, MAPS), "runs", rows => rows.map(run => run.ended ? { ...run, spend_weighted: "40000" } : run));
-  await page.locator(".wtwo").getByText("or more").waitFor();
-  await costs(page).nth(2).getByText(/ M$/).waitFor();
-  assert.deepEqual((await week())[0], time);
-  assert.match((await week())[1], /^[\d.]+ M and [\d.]+ M in Codex or more$/);
-  assert.match(await tokens(0), /^[\d.]+ M or more$/);
-  assert.match(await tokens(1), /^[\d.]+ M in Codex or more$/);
-  assert.match(await tokens(2), /^[\d.]+ M$/, "each run of this project has its count");
-  await page.locator(".got a[data-task]", { hasText: "Sample change 8" }).filter({ hasText: "Sample shop" }).last().click();
-  await page.locator(".side summary", { hasText: "Cost" }).click();
-  assert.match(await page.locator(".side .kv").innerText(), /[\d.]+ (?:k|M) or more, weighted/);
+test("F-T1645-14: when some agents have no count of tokens, one line says that the real number is higher; a project with no count says so", async t => {
+  const { f, page } = await results(t, "weeks"), higher = page.getByText("Some agents do not report tokens, so the real number is higher.");
+  for (const folder of [SHOP, NOTES, MAPS]) editTable(join(f.logbooks, folder), "runs", rows => rows.map(run => run.ended ? { ...run, ...folder === NOTES ? { usage_provider: "codex", tokens: "40000" } : { spend_weighted: "40000" } } : run));
+  await higher.waitFor({ state: "detached" });
+  editTable(join(f.logbooks, SHOP), "runs", rows => rows.map(run => ({ ...run, spend_weighted: "", tokens: "" })));
+  await higher.waitFor();
+  assert.equal((await cells(page)).find(row => row[0] === "Sample shop")[3], "not counted");
 });
 
-test("T1645: with too little data the page says so, with no empty chart; what the board cannot read is not a 0", async t => {
+test("T1645: with too little data each week still has its number, and what the board cannot read is not a 0", async t => {
   const inOneWeek = state => NOW_STATES[state].map(item => ({ ...item, tasks: item.tasks.map(task => task.last > 24 ? { ...task, last: 4 } : task) }));
   const few = (await results(t, inOneWeek("question"))).page;
-  assert.match(await few.locator("main").innerText(), /Not enough weeks yet\.\s+3 tasks done, and \d+ h of agent time, so far\./);
-  assert.equal(await few.locator(".wbars").count(), 0);
-  assert.match((await lines(costs(few)))[0], /not counted$/);
+  assert.equal(sum((await weeks(few).locator("span").allTextContents()).map(Number)), 3);
   const damaged = (await results(t, inOneWeek("damaged"))).page;
-  assert.match((await lines(costs(damaged))).find(row => row.startsWith("Sample notes")), /^Sample notes\D+1\D+\?\D+\?$/);
-  assert.equal(await damaged.locator(".wbars").count(), 0);
+  assert.deepEqual((await cells(damaged)).find(row => row[0] === "Sample notes").slice(1), ["1", "?", "?"]);
   const calm = (await results(t, NOW_STATES.calm.map(item => ({ ...item, tasks: item.tasks.filter(task => task.state !== "merged") })))).page;
   assert.match(await calm.locator(".got").innerText(), /Nothing yet today\./);
 });
@@ -90,7 +83,7 @@ test("F-T1645-1, F-T1645-3: Results and Agents show no second count of what need
 test("F-T1645-6: a merged task that moved to the shared logbook counts once in Results", async t => {
   const { page } = await results(t, "moved");
   assert.deepEqual(await names(page), ["Price labels", "Order emails"]);
-  assert.match((await lines(costs(page)))[0], /^Sample shop\D+2\D/);
+  assert.equal((await totals(page))[0][0], "2");
 });
 
 test("T1645: a changed task draws its line of Results alone", async t => {
@@ -112,66 +105,4 @@ test("T1645: each text of Results and Agents meets AA contrast, in the dark and 
       assert.deepEqual((await page.evaluate(measureContrast)).filter(item => item.ratio < item.need), [], `${hash}, ${theme}`);
     }
   }
-});
-
-const went = page => page.locator(".went"), findings = async page => lines(went(page).locator("li"));
-
-test("T1640 Results: how the work went gives three findings, each with its number and what it counts; the two providers have their own shares", async t => {
-  const { f, page } = await results(t, "went");
-  assert.equal(await page.getByRole("region", { name: "How the work went" }).count(), 1);
-  assert.deepEqual(await findings(page), [
-    "Tasks that needed 2 or more leads | 4 of 26 | Counted from the 26 ended tasks that had a lead. | The newest 3 are: | Sample part 1 | Sample part 1 | Sample part 5",
-    "Tokens that went to checks | 30 of 100 in Claude | 32 of 100 in Codex | Checks are reviews and tests. Builds used 46 in Claude and 48 in Codex. | Counted from 52 of 52 agents in Claude and 30 of 30 agents in Codex.",
-    "Lead time with no helper at work | 30 min of 100 | Counted from the 26 leads that had a helper.",
-  ]);
-  await page.goto(`${f.origin}/app/#results?p=${SHOP}`);
-  await went(page).getByText("30 of 100", { exact: true }).waitFor();
-  assert.equal((await findings(page))[1], "Tokens that went to checks | 30 of 100 | Checks are reviews and tests. Builds used 46. | Counted from 39 of 39 agents.", "one provider needs no name");
-  await went(page).getByRole("link", { name: "Sample part 5" }).press("Enter");
-  await page.locator(".side h2", { hasText: "Sample part 5" }).waitFor();
-  await page.goBack();
-  await page.waitForFunction(() => document.activeElement.textContent === "Sample part 5");
-});
-
-test("T1640 Results: with too few tasks, too few leads or too few token counts the page says what is missing, and no number", async t => {
-  const { f, page } = await results(t, "went");
-  await page.goto(`${f.origin}/app/#results?p=${MAPS}`);
-  await went(page).getByText("Not enough tasks yet.").waitFor();
-  assert.deepEqual([await went(page).locator("li").count(), await went(page).locator("p").last().textContent()], [0, "4 tasks ended here in 30 days. A finding shows from 10 tasks."]);
-  editTable(join(f.logbooks, NOTES), "runs", rows => rows.map((run, i) => ({ ...run, role: run.role === "lead" ? "implementer" : run.role, tokens: i < 14 ? run.tokens : "" })));
-  await page.goto(`${f.origin}/app/#results?p=${NOTES}`);
-  await went(page).getByText("0 of the 10 ended tasks had a lead. This shows from 10.").waitFor();
-  assert.deepEqual(await findings(page), [
-    "Tasks that needed 2 or more leads | Not enough records yet. | 0 of the 10 ended tasks had a lead. This shows from 10.",
-    "Tokens that went to checks | Not enough records yet. | No share for Codex: 14 of 30 agents have a token count.",
-    "Lead time with no helper at work | Not enough records yet. | 0 leads had a helper. This shows from 10.",
-  ]);
-});
-
-test("F-T1640-2, F-T1640-3: a gap in the tokens that went to checks names its real reason: too few agents, no token used, or no agent", async t => {
-  const { f, page } = await results(t, "went"), runs = change => editTable(join(f.logbooks, NOTES), "runs", change), checks = async () => (await findings(page))[1];
-  runs(rows => rows.slice(0, 8));
-  await page.goto(`${f.origin}/app/#results?p=${NOTES}`);
-  await went(page).getByText("8 of 8 agents").waitFor();
-  assert.equal(await checks(), "Tokens that went to checks | Not enough records yet. | No share for Codex: 8 of 8 agents have a token count. This shows from 10.");
-  runs(() => []);
-  await went(page).getByText("No agent worked on these tasks.").first().waitFor();
-  assert.deepEqual((await findings(page)).slice(1), ["Tokens that went to checks | Not enough records yet. | No agent worked on these tasks.", "Lead time with no helper at work | Not enough records yet. | No agent worked on these tasks."]);
-  editTable(join(f.logbooks, SHOP), "runs", rows => rows.map(run => ({ ...run, spend_weighted: "0" })));
-  await page.goto(`${f.origin}/app/#results?p=${SHOP}`);
-  await went(page).getByText("used 0 tokens").waitFor();
-  assert.equal(await checks(), "Tokens that went to checks | Not enough records yet. | No share for Claude: its agents used 0 tokens.");
-});
-
-for (const theme of ["light", "dark"]) test(`T1640 Results: how the work went has contrast and stays inside a phone in the ${theme} theme`, async t => {
-  const { page } = await results(t, "went", { width: 390, theme });
-  await went(page).waitFor();
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
-  assert.deepEqual((await page.evaluate(measureContrast)).filter(({ ratio, need }) => ratio < need), []);
-});
-
-test("T1640 Results: a project that the board cannot read is not in the findings, and the page says so", async t => {
-  const { page } = await results(t, "went", {}, { damage: `${NOTES}/runs.tsv` });
-  await went(page).getByText("Not counted: Sample notes. The board cannot read all of it.").waitFor();
-  assert.match((await findings(page))[0], /4 of 16/);
 });

@@ -22,12 +22,12 @@ const shop = tasks => [{ id: "sample-shop-5a0b1c", name: "Sample shop", tasks }]
 const cardOf = (t, task) => factsOf(read(t, shop([task]))).cards[0];
 
 test("T1644: each state is in its column with its mark, and a column starts with what needs you, then a problem, a repair, what moves and what no agent works on", t => {
-  const still = "no agent works on it now";
+  const still = "no agent";
   assert.deepEqual(columns(factsOf(read(t, "each"))), {
     "Up next": ["Gift notes | Cannot start | because Badges was stopped", "Order history | after Checkout fix", "Trip notes | after Shared lists"],
-    Plan: ["Shared lists | Needs you | waits for you", "Share by link | no estimate yet", `Tag colours | ${still} | last activity 2 days ago`],
-    Build: ["Price alerts | Fixing a problem | no estimate yet", `Map legend | A problem to fix | ${still} | last activity 1 day ago`, "Slow uploads | no estimate yet", `Old map tiles | On hold by the chief | ${still} | last activity 2 days ago`, `Search filters | ${still}`, `Photo upload | ${still}`],
-    Review: ["Offline maps | Needs you | waits for you", "Checkout fix | no estimate yet", `Map colours | ${still} | last activity 3 days ago`],
+    Plan: ["Shared lists | Needs you | waits for you", "Share by link | in Plan since 10:00", `Tag colours | ${still} for 2 days | 2 days`],
+    Build: ["Price alerts | Fixing a problem | in Build since 10:00", `Map legend | A problem to fix | ${still} for 1 day | 1 day`, "Slow uploads | in Build since 10:00", `Old map tiles | On hold by the chief | ${still} for 2 days | 2 days`, `Search filters | ${still}`, `Photo upload | ${still}`],
+    Review: ["Offline maps | Needs you | waits for you", "Checkout fix | in Review since 10:00", `Map colours | ${still} for 3 days | 3 days`],
     Done: ["Order emails | done 10:00", "Badges | stopped by you", "Why uploads stop | done 10:00"],
   });
 });
@@ -39,8 +39,8 @@ test("T1644: each open state, with an agent, with no agent and with a question: 
   for (const [state, step] of Object.entries(STEP)) {
     const task = { name: "Alpha", state }, [busy = null, idle = null] = TAGS[state] ?? [];
     const works = cardOf(t, { ...task, agents: ["implementer"] }), rests = cardOf(t, task), waits = cardOf(t, { ...task, agents: ["implementer"], asks, asked: 1 });
-    assert.deepEqual([works.step, works.tag, works.text, works.task.agents], [step, busy, "no estimate yet", 1], `${state}, an agent works`);
-    assert.deepEqual([rests.step, rests.tag, rests.text], state === "framed" ? ["Up next", null, "free to start"] : [step, idle, "no agent works on it now"], `${state}, no agent`);
+    assert.deepEqual([works.step, works.tag, works.text, works.task.agents], [step, busy, `in ${step}${step === "Build" ? " since 10:00" : ""}`, 1], `${state}, an agent works`);
+    assert.deepEqual([rests.step, rests.tag, rests.text], state === "framed" ? ["Up next", null, "free to start"] : [step, idle, "no agent"], `${state}, no agent`);
     assert.deepEqual([waits.step, waits.tag, waits.text, waits.rank], [step, "Needs you", "waits for you", 0], `${state}, a question is open`);
   }
   const design = cardOf(t, { name: "Alpha", state: "awaiting-you" });

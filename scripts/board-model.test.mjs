@@ -51,12 +51,12 @@ function review(...verdicts) {
   return buildBoardModel([source("one", [task("T1", "reviewing", { pr: "12", risk: "auth", route: "build,code-review,security-review,qa" })], { runs, ledger }, records)], { now });
 }
 
-test("review steps use the recorded current head and run role, with inferred work counted separately", () => {
+test("review steps use the recorded current head and run role; a pull request with no agent counts no agent", () => {
   const model = review({ kind: "findings", run: "R1" });
   const steps = model.tasks[0].cycles[0].steps;
   assert.deepEqual(steps.map(s => [s.role, s.status]), [["checks", "pending"], ["code-review", "pending"], ["security-review", "failed"], ["qa", "pending"]]);
   const inferred = buildBoardModel([source("two", [task("T1", "framed", { pr: "12", branch: "codex/t1-sample" })], {}, [observation("pr", { number: 12, head, state: "open" })])], { now });
-  assert.deepEqual([model, inferred].map(m => [m.counts.recordedAgents, m.counts.inferredWork]), [[1, 0], [0, 1]]);
+  assert.deepEqual([model, inferred].map(m => m.counts.recordedAgents), [1, 0]);
   assert.equal(inferred.tasks[0].pr, "12");
 });
 
@@ -335,7 +335,7 @@ test("T314: an archived project's tasks leave the list and the counts, and the a
     { folder: "old", tasks: [task("T1", "framed"), task("T2", "awaiting-you"), task("T3", "building")], config: { name: "Old app", archived: true } },
   ]);
   assert.deepEqual(model.shown.map(card => `${card.projectName} ${card.id}`), ["live T2", "live T1"]);
-  assert.deepEqual(model.counts, { tasks: 2, needsOwner: 1, recordedAgents: 0, inferredWork: 0 });
+  assert.deepEqual(model.counts, { tasks: 2, needsOwner: 1, recordedAgents: 0 });
   assert.deepEqual(model.archived, [{ key: "old-000001", name: "Old app", tasks: 3, needsOwner: 1 }]);
   assert.equal(model.tasks.filter(card => card.archived).length, 3, "its tasks stay in the model, for their task pages");
 });

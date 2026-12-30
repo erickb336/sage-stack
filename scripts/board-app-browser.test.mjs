@@ -37,7 +37,7 @@ async function open(t, { viewport = { width: 1440, height: 1000 }, clock = false
   if (clock) await page.clock.install();
   if (init) await page.addInitScript(init);
   await page.goto(`${base}${path}`);
-  await page.locator("main h1").first().waitFor();
+  await page.locator("main:not([aria-busy])").waitFor();
   return { page, base, project, server, requests, problems };
 }
 
@@ -134,11 +134,10 @@ test("T1299 (F-T1299-3, -4, -2, -5): after a restart the top bar names the saved
   assert.deepEqual(problems, []);
 });
 
-test("T1299 (F-T1299-3): with no saved read, the app paints nothing for its first second while the first model comes, then says that it reads", async t => {
+test("T1299 (F-T1299-3): with no saved read, the bar and the title show at once and the bar says that it reads, while the first model comes", async t => {
   const { page, holds, problems } = await restarted(t, { saved: false, clock: true, path: "/app/#now" });
   for (let i = 0; !(await page.evaluate(() => window.boardSources?.length)); i++) { assert.ok(i < 300, "the app opened its stream"); await new Promise(wake => setTimeout(wake, 100)); }
-  assert.deepEqual(await page.evaluate(() => [document.getElementById("root").childElementCount, document.querySelector("header .live")]), [0, null], "the app has rendered and opened its stream, and shows nothing yet");
-  await page.clock.runFor(1000);
+  assert.deepEqual(await page.evaluate(() => [document.querySelector("h1").textContent, document.querySelectorAll(".main .q, .main .trow").length]), ["Now", 0], "no invented task or count");
   await page.locator("header .live", { hasText: "reading" }).waitFor();
   free(holds);
   await page.locator("header .live", { hasText: /^live$/ }).waitFor();
@@ -148,7 +147,7 @@ test("T1299 (F-T1299-3): with no saved read, the app paints nothing for its firs
 test("T1054: text and controls meet AA contrast in the dark and the light theme, and the theme in the menu keeps the choice", async t => {
   const { page } = await open(t);
   for (const theme of ["dark", "light"]) {
-    if (theme === "light") { await page.getByRole("button", { name: "Board menu" }).click(); await page.getByRole("button", { name: /Light or dark/ }).click(); await page.keyboard.press("Escape"); }
+    if (theme === "light") { await page.getByRole("button", { name: "Menu" }).click(); await page.getByRole("button", { name: /Light or dark/ }).click(); await page.keyboard.press("Escape"); }
     assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), theme);
     const low = (await page.evaluate(measureContrast)).filter(item => item.ratio < item.need);
     assert.deepEqual(low, [], `${theme}: every text meets AA`);
@@ -176,7 +175,7 @@ test("T1054: the keyboard reaches the skip link, each page link, the menu, the f
       return { name: element.getAttribute("aria-label") ?? element.textContent.trim(), ring: `${style.outlineStyle} ${style.outlineWidth}` };
     }));
   }
-  assert.deepEqual(reached.map(item => item.name), ["Go to the page", "sage, go to Now", "Now", "Needs you2 questions", "Work", "Agents", "Results", "Jump to anything", "Board menu", "All", "sample-app, needs you", "Read it first"]);
+  assert.deepEqual(reached.map(item => item.name), ["Go to the page", "sage, go to Now", "Now", "Needs you2 questions", "Work", "Agents", "Results", "Jump to anything", "Menu", "All", "sample-app, needs you", "Read it first"]);
   for (const item of reached) assert.equal(item.ring, "solid 2px", item.name);
 });
 
@@ -237,7 +236,7 @@ test("T1135: a link's project opens first and each page shows that project only;
   await page.locator(".nav [data-bar=work]").click();
   await until(() => hash(page), "#work?p=garden-log-aaaaaa");
   await until(() => taskBooks(page), ["sample/garden-log-aaaaaa"]);
-  await page.getByRole("button", { name: "Board menu" }).click();
+  await page.getByRole("button", { name: "Menu" }).click();
   const list = page.getByRole("dialog");
   await list.getByRole("button", { name: /^Projects/ }).click();
   assert.deepEqual(await list.locator(".mlist").evaluateAll(lists => lists.map(items => [...items.querySelectorAll("[data-project]")].map(item => item.dataset.project))), [["garden-log-aaaaaa", "sample-app-abc123", "old-notes-bbbbbb"], ["put-away-cccccc"]]);
@@ -299,9 +298,9 @@ test("T1589: with the pick-up row of an older sage, the Agents page shows each c
   const page = await context.newPage();
   await page.goto(`http://127.0.0.1:${port}/app/#agents`);
   await page.locator(".chiefs li").first().waitFor();
-  assert.match(await page.locator(".chiefs li button.chf").textContent(), /^Claude · C3[^]*\d+ tasks?$/);
+  assert.match(await page.locator(".chiefs li button.chf").textContent(), /^app[^]*Claude · \d+ tasks?$/);
   assert.deepEqual(await page.locator(".chiefs li button.chf > span").evaluateAll(parts => parts.map(part => part.textContent.trim() !== "")), [true, true]);
-  await page.getByRole("button", { name: /^More and rename/ }).click();
-  assert.deepEqual(await page.locator(".kv > div").evaluateAll(rows => rows.map(row => [row.children[0].textContent, row.children[1].textContent.trim() !== ""])), ["State", "Started", "Last act", "Tasks"].map(label => [label, true]));
-  assert.deepEqual(await page.locator(".chiefs b").allTextContents(), ["Claude · C3"], "a stopped chief whose tasks all moved is not in the list");
+  await page.locator(".chiefs li button.chf").click();
+  assert.deepEqual(await page.locator(".kv > div").evaluateAll(rows => rows.map(row => [row.children[0].textContent, row.children[1].textContent.trim() !== ""])), ["State", "Chief", "Started", "Last active", "Tasks"].map(label => [label, true]));
+  assert.deepEqual(await page.locator(".chiefs b").allTextContents(), ["app"], "a stopped chief whose tasks all moved is not in the list");
 });

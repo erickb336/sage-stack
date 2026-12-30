@@ -48,9 +48,10 @@ export function saveRead(dir, key, event) {
 }
 
 const SEEN = "guides-seen.json";
+const isRecord = value => !!value && typeof value === "object" && !Array.isArray(value);
 export function firstSeen(dir, provider, names, at) {
   try {
-    const kept = readJson(dir, SEEN), was = kept?.[provider], seen = Object.fromEntries(names.map(name => [name, was ? Object.hasOwn(was, name) ? was[name] : at : null]));
+    const all = readJson(dir, SEEN), kept = isRecord(all) ? all : {}, was = isRecord(kept[provider]) ? kept[provider] : null, seen = Object.fromEntries(names.map(name => [name, !was ? null : !Object.hasOwn(was, name) ? at : Number.isFinite(Date.parse(was[name])) ? was[name] : null]));
     if (!was || names.some(name => !Object.hasOwn(was, name))) writeJson(dir, SEEN, { ...kept, [provider]: { ...was, ...seen } });
     return seen;
   } catch { return {}; }

@@ -283,7 +283,7 @@ test("T1156 F-T1156-36, -43, -45: the list of projects counts each question as t
   const banner = page.locator(".banner.archived");
   await banner.waitFor();
   assert.match(await banner.textContent(), /1 agent finishes its current run, and nothing new starts\. The logbook is whole\./, "F-T1156-45: the banner names the running agent");
-  await page.getByRole("button", { name: "Board menu" }).click();
+  await page.getByRole("button", { name: "Menu" }).click();
   await page.getByRole("dialog").getByRole("button", { name: /^Projects/ }).click();
   assert.match(await page.getByRole("dialog", { name: "Projects" }).innerText(), /3 questions/, "F-T1156-36: the archived row says that questions wait");
 });
@@ -317,7 +317,7 @@ test("T1156, T1639: a question at 390 and 1440 px, normal and archived: the firs
       check(cover === null, `${at}: no fixed bar covers the first answer (${cover})`);
       check(await page.evaluate(() => document.documentElement.scrollWidth) <= size.width, `${at}: no sideways scroll`);
       check(await headerHolds(page), `F-T1156-32: ${at}: the top header holds its content`);
-      check(await ask(page).locator("[data-key]").count() === (archived ? 0 : 2), `${at}: an archived question takes no answer`);
+      check(await ask(page).locator("[data-key]:enabled").count() === (archived ? 0 : 2), `${at}: an archived question takes no answer`);
       check(await ask(page).getByRole("button", { name: "Restore" }).count() === (archived ? 1 : 0), `${at}: only an archived question offers Restore`);
       for (const target of await page.locator("#ask .b, .mat a").all()) check((await target.boundingBox()).height >= 44, `F-T1156-53: ${at}: ${await target.innerText()} is at least 44 px tall`);
     }

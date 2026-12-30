@@ -37,6 +37,15 @@ const row = (book, table, cells) => readFileSync(join(book, `${table}.tsv`), "ut
 const encoded = key => Buffer.from(key).toString("base64url");
 const runPath = (key, id) => `/app/run/${Buffer.from(key).toString("base64url")}/${id}`;
 
+test("F-T1679-45: a line break in the address of a guide still gives a place, so the page stays", () => {
+  assert.deepEqual(opened("g.sample\nguide"), { guide: "sample\nguide", act: undefined });
+});
+
+test("F-T1679-26: one long line of marks holds up nothing: the reader goes over a text a fixed number of times", () => {
+  const { replace } = String.prototype, passes = text => { let count = 0; String.prototype.replace = function (...args) { count++; return replace.apply(this, args); }; try { plainWords(text); } finally { String.prototype.replace = replace; } return count; };
+  assert.equal(passes("_a*_".repeat(400)), passes("_a*_".repeat(40)));
+});
+
 test("T1645: each old address opens its new place, also one inside a saved question", () => {
   const work = open => `#work?open=${q(open)}`;
   for (const [old, place] of [
@@ -102,7 +111,7 @@ for (const name of ["reports", "briefs", "kept", "gates"]) test(`T1631 finding 5
 });
 
 test("T1645: the jump box's read finds a file and an earlier agent by its words, and takes no other question", async t => {
-  const get = await serve(t), found = async words => (await get(`/app/find?q=${q(words)}`)).data;
+  const get = await serve(t), found = async words => (await get(`/app/find?q=${q(words)}`)).data.places;
   assert.deepEqual((await found("retry design"))[0], { group: "Files", key: `${T3}/retry-design.md`, name: "retry-design.md", from: "Sample shared limits · sample-app" });
   assert.deepEqual((await found("R5"))[0].key, `${T3}/R5`);
   assert.deepEqual(await found("no such thing at all"), []);
@@ -123,19 +132,19 @@ test("F-T1645-13, F-T1645-20: a search opens no page file and lets a task answer
   for (let task = 1000; task < 1100; task++) { mkdirSync(get.pages(`T${task}`), { recursive: true }); for (let file = 0; file < 12; file++) writeFileSync(join(get.pages(`T${task}`), `page-${file}.md`), "# Sample\n"); }
   const reads = await countReads(t, pages), ask = (name, path) => get(path).then(({ data }) => { order.push(name); return data; });
   const [found] = await Promise.all([ask("search", "/app/find?q=page"), ask("task", `/app/task/${encoded(`${BOOK}/T1100`)}`)]);
-  assert.deepEqual([found.length, found[0].group, order], [9, "Files", ["task", "search"]]);
+  assert.deepEqual([found.places.length, found.places[0].group, order], [9, "Files", ["task", "search"]]);
   const cold = reads();
   assert.equal(cold.opened, 0, "the check of a file stays where the file opens");
   assert.ok(cold.listed >= 100);
   const file = join(get.book, "tasks.tsv");
   writeFileSync(file, readFileSync(file, "utf8").replace("Sample ended task 7", "A changed name"));
   await get.server.probeAndWait(get.book);
-  assert.equal((await get("/app/find?q=changed%20page")).data[0].from, "A changed name · sample-app");
+  assert.equal((await get("/app/find?q=changed%20page")).data.places[0].from, "A changed name · sample-app");
   assert.deepEqual(reads(), { opened: 0, listed: 0 });
 });
 
 test("F-T1645-13: after 20 seconds a search reads the names of only the folders that changed", async t => {
-  const get = await serve(t, null, { sample: { many: 40 }, duringRead: () => {} }), find = async words => (await get(`/app/find?q=${q(words)}`)).data.map(({ name }) => name);
+  const get = await serve(t, null, { sample: { many: 40 }, duringRead: () => {} }), find = async words => (await get(`/app/find?q=${q(words)}`)).data.places.map(({ name }) => name);
   for (const task of ["T1000", "T1001"]) { mkdirSync(get.pages(task), { recursive: true }); writeFileSync(join(get.pages(task), "old.md"), "# Sample\n"); }
   assert.deepEqual(await find("old"), ["old.md", "old.md"]);
   const later = Date.now() + 21_000;
@@ -147,10 +156,10 @@ test("F-T1645-13: after 20 seconds a search reads the names of only the folders 
 });
 
 test("F-T1645-38: the jump box finds a design one time, and it opens with its versions side by side", async t => {
-  const get = await serve(t), { data } = await get("/app/find?q=design"), designs = data.filter(({ key }) => key.includes("/design"));
+  const get = await serve(t), { data } = await get("/app/find?q=design"), designs = data.places.filter(({ key }) => key.includes("/design"));
   assert.ok(designs.length > 0 && designs.every(({ key, name, from }) => key.endsWith("/design") && name === "Design" && from), JSON.stringify(designs));
   assert.equal(new Set(designs.map(({ key }) => key)).size, designs.length);
-  assert.deepEqual((await get("/app/find?q=index.html")).data, []);
+  assert.deepEqual((await get("/app/find?q=index.html")).data.places, []);
 });
 
 test("F-T1678-21, F-T1678-26: What you got shows the new text, also after the next change of another task, when a text was changed in place in for-users or in the pages folder", async t => {
@@ -171,6 +180,15 @@ test("F-T1678-21, F-T1678-26: What you got shows the new text, also after the ne
     assert.deepEqual(await shown(), ["The second text.", "The second text."], name);
   }
 });
+
+test("T1679: a word that is only in the result text of an old task finds that task, for the jump box and for the filter", async t => {
+  const get = await serve(t, ({ book }) => { mkdirSync(join(book, "for-users"), { recursive: true }); writeFileSync(join(book, "for-users", "T1001.md"), "Each price shows its zeppelin.\n"); }, { sample: { many: 30 } });
+  const { total, places } = (await get("/app/find?q=zeppelin")).data;
+  assert.deepEqual([total, places.map(({ group, key }) => [group, key])], [1, [["What you got", `${BOOK}/T1001`]]]);
+  assert.deepEqual((await get("/app/got?q=zeppelin")).data, [`${BOOK}/T1001`]);
+  assert.deepEqual((await get("/app/got?q=ended%20task")).data, [], "the filter of Work has the names itself");
+});
+
 
 test("F-T1645-19: a change of the logbook reads again only the text of what you got that changed", async t => {
   const files = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`T${1001 + i}.md`, `Sample change ${i}.\n`]));

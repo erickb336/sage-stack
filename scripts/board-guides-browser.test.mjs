@@ -28,31 +28,31 @@ const group = (page, name) => page.locator(`section[aria-label="${name}"]`), sid
 const words = async locator => (await locator.innerText()).replace(/\s+/g, " ");
 const focused = page => page.evaluate(() => document.activeElement.id || document.activeElement.getAttribute("href") || document.activeElement.textContent);
 
-test("T1647 day one: with no agent and with no record the page says so, lists each guide by its kind, and calls none not in use", async t => {
+test("T1647 day one: with no agent and with no record the page says so, lists each guide by its kind, and calls none not used", async t => {
   const empty = [{ ...NOW_STATES.question[0], tasks: [{ name: "Checkout fix", state: "framed" }] }];
   for (const [state, said] of [[empty, "No agent ran here yet. The counts start with your first task."], ["question", "No record yet. The counts start with the next Claude agent that ends."]]) {
     const { page } = await guides(t, { state, edit: null });
     assert.ok((await words(page.locator(".gpage"))).startsWith(`${said} You can read each text now. Principles`));
     assert.deepEqual(await page.locator(".gpage > section[aria-label]").evaluateAll(all => all.map(item => item.getAttribute("aria-label"))), ["Principles", "Skills", "Playbooks", "Other guides"]);
-    assert.doesNotMatch(await words(page.locator("main")), /not in use|applied|helped/i);
+    assert.doesNotMatch(await words(page.locator("main")), /not used|applied|helped/i);
   }
 });
 
-test("T1647 a short record says since when and how many agents, and does not call a guide not in use", async t => {
+test("T1647 a short record says since when and how many agents, and does not call a guide not used", async t => {
   const { page } = await guides(t, { edit: logbooks => record(logbooks, { agents: 8, days: 3 }) });
-  assert.match(await words(page.locator(".gtools")), /Since \w+ \d+ · 8 of \d+ agents counted\. No record: \d+ Codex agents and \d+ more\. The chief's openings are not counted yet\./);
-  assert.match(await words(page.locator(".gtotal")), /guides have a use since .* It is too early to say that a guide is not in use: that needs 30 counted agents\./);
+  assert.match(await words(page.locator(".gtools")), /Counted since \w+ \d+\. No record: \d+ Codex agents and \d+ more\. The real numbers can be higher\./);
+  assert.match(await words(page.locator(".gtotal")), /guides have a use since .* It is too early to say that a guide is not used: that needs 30 counted agents\./);
   assert.equal(await group(page, "No use yet").count(), 1);
-  assert.doesNotMatch((await page.locator(".gpage h2").allInnerTexts()).join(), /Not in use/);
+  assert.doesNotMatch((await page.locator(".gpage h2").allInnerTexts()).join(), /Not used/);
 });
 
 test("T1647 with a full record the unused guides come first with their reason, and the big number is the number of their rows", async t => {
   const { f, page } = await guides(t);
   const names = await page.locator(".gpage > section[aria-label]").evaluateAll(all => all.map(item => item.getAttribute("aria-label")));
-  assert.deepEqual(names, ["All guides", "Not in use, and sage does not know why", "Not in use: no role gets it", "Not in use: for rare work", "Principles", "Skills", "Other guides", "Not counted yet"]);
+  assert.deepEqual(names, ["All guides", "Not used", "Not used: no role gets it", "Not used: for rare work", "Principles", "Skills", "Other guides", "Not counted yet"]);
   const counts = await page.locator(".gpage > section.unused h2 .lab").allInnerTexts(), unused = counts.slice(0, 3).reduce((sum, count) => sum + Number(count), 0);
-  assert.match(await words(page.locator(".gtotal")), new RegExp(`^${unused} of \\d+ guides are not in use: no role gets them, or no counted agent opened them in 30 days`));
-  assert.match(await words(group(page, "Not in use: for rare work")), /Agent-ready tools Only a task that adds a tool needs it\./);
+  assert.match(await words(page.locator(".gtotal")), new RegExp(`^${unused} of \\d+ guides are not used: no role gets them, or no counted agent opened them in 30 days`));
+  assert.match(await words(group(page, "Not used: for rare work")), /Agent-ready tools Only a task that adds a tool needs it\./);
   const answer = await (await fetch(`${f.origin}/app/guides`)).json(), used = answer.guides.find(guide => guide.name === "working-rules");
   assert.equal(await row(page, "working-rules").locator(".gnum").innerText(), `${used.used}\nagents`);
   await group(page, "Principles").getByRole("button", { name: /^Show \d+ more$/ }).press("Enter");
@@ -77,7 +77,7 @@ test("T1647 the filter of a project counts only its agents, and a project of Cod
 test("T1647 a logbook that the board cannot read in part gives no strong word", async t => {
   const { page } = await guides(t, { damage: join(MAPS, "runs.tsv") });
   assert.match(await words(page.locator(".gtools")), /The board cannot read a part of the record\./);
-  assert.doesNotMatch((await page.locator(".gpage h2").allInnerTexts()).join(), /Not in use/);
+  assert.doesNotMatch((await page.locator(".gpage h2").allInnerTexts()).join(), /Not used/);
 });
 
 test("T1647 with the keyboard: a row opens its panel, the text shows, Escape and Back give the focus back, and a reload keeps the panel", async t => {
@@ -89,7 +89,7 @@ test("T1647 with the keyboard: a row opens its panel, the text shows, Escape and
   assert.equal(await hashOf(page), `${GUIDES}&open=g.principle-prove-it-works`);
   const text = await words(side(page));
   assert.match(text, /^Principle Prove it works/);
-  assert.match(text, /Use in 30 days \d+ agents started with it 0 agents opened it .* A count does not show that it helped\. Each week, 8 weeks/);
+  assert.match(text, /Use in 30 days \d+ agents started with it 0 agents opened it A count does not show that it helped\. Each week, 8 weeks/);
   assert.match(text, /This is the text for Claude\. This board does not show the text for Codex\./);
   await page.frameLocator(".panel iframe").getByText("Before").first().waitFor();
   await page.keyboard.press("Escape");
@@ -134,7 +134,8 @@ test("T1647 Update it and Remove it write a request that the owner can change an
   await heading(page).filter({ hasText: "Write a project README" }).waitFor();
   await side(page).getByRole("link", { name: "Update it" }).click();
   await heading(page).filter({ hasText: "Update it?" }).waitFor();
-  assert.match(await box.inputValue(), /Find out why/);
+  assert.match(await box.inputValue(), /Only a README task needs it\./, "F-T1679-44: a guide for rare work is not asked why nobody uses it");
+  assert.doesNotMatch(await box.inputValue(), /Find out why/);
   await page.goto(`${f.origin}/app/${GUIDES}&open=g.working-rules.update`);
   await heading(page).filter({ hasText: "Update it?" }).waitFor();
   assert.match(await box.inputValue(), /of sage\.\nWhat I want to change: …\nIf I name no change, propose a clearer text\. \d+ counted agents started with it or opened it in 30 days\. Only \d+ of \d+ agents are counted: /);
@@ -150,7 +151,7 @@ test("F-T1678-35: a wide table of a guide fits its panel, so no part of it is cu
   assert.ok(await table.evaluate(one => one.scrollWidth <= one.clientWidth && one.clientWidth > 300));
 });
 
-test("T1647 a principle whose role worked but has no record is not counted yet, never not in use", async t => {
+test("T1647 a principle whose role worked but has no record is not counted yet, never not used", async t => {
   const { page } = await guides(t, { edit: logbooks => { record(logbooks); const file = join(logbooks, SHOP, "guides.jsonl"); writeFileSync(file, readFileSync(file, "utf8").split("\n").filter(line => !line.includes("principle-exhaust-the-design-space")).join("\n")); } });
   await page.getByRole("searchbox", { name: "Filter the guides" }).fill("exhaust the design");
   assert.equal(await words(page.locator(".gpage")), "Not counted yet 1 Exhaust the design space A designer gets it at the start, and sage has no record of that.");

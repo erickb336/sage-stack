@@ -83,7 +83,7 @@ test("T1678 A23, F-T1678-6, F-T1678-13, F-T1678-14, F-T1678-25: a double click o
     await page.evaluate(() => new Promise(done => setTimeout(done)));
     assert.equal(await hashOf(page), `#${bar}`, `${bar}: two closes go to the page and not past it`);
   }
-  await page.keyboard.press("/");
+  await page.keyboard.press("ControlOrMeta+k");
   await page.getByRole("combobox").fill("Checkout fix");
   await page.getByRole("option", { name: /^Checkout fix/ }).first().dblclick();
   await shows(page, "Checkout fix");
@@ -161,7 +161,7 @@ test("T1678 F-T1678-1, F-T1678-5, F-T1678-31: no page and no panel shows a hidde
   let marks = 0;
   for (const hash of ["#now", "#needs", "#work", "#work?view=list", "#work?view=time", "#work?view=order", "#agents", "#results", at("T9"), at("T5"), `#work?open=${q(`${key("T9")}/agents`)}`, `#work?open=${q(`m.${key("M1")}`)}`]) {
     await page.goto(`${f.origin}/app/${hash}`);
-    await page.locator("h1").waitFor();
+    await page.locator("main:not([aria-busy])").waitFor();
     if (hash.includes("open=")) await panel(page).locator(".sk").first().waitFor({ state: "detached" });
     await nextFrame(page);
     assert.deepEqual(await raw(), [], hash);
@@ -222,7 +222,7 @@ test("F-T1678-40: a panel that opens when the board does not run says so, and do
 test("F-T1678-48: one close is enough after any number of links inside a file, also from the panel of a task, twice in a row and with no Navigation API", async t => {
   const f = await board(t, "each"), file = at("T5/page.html"), inside = page => framed(page).getByRole("link", { name: /^(To part b|Next page)$/ });
   for (const [name, title] of [["page.html", "Sample page"], ["next.html", "Another page"]]) pageFile("T5", name, `<!doctype html><title>${title}</title><p><a href="#b">To part b</a> <a href="next.html">Next page</a></p><h2 id="b" style="margin-top: 900px">Part b</h2>`);
-  const jump = async page => { await page.keyboard.press("/"); await page.getByRole("combobox").fill("page.html"); await page.getByRole("option", { name: "page.html" }).first().click(); };
+  const jump = async page => { await page.keyboard.press("ControlOrMeta+k"); await page.getByRole("combobox").fill("page.html"); await page.getByRole("option", { name: "page.html" }).first().click(); };
   const task = async page => { await page.locator(`.kc[data-task="${key("T5")}"]`).click(); await panel(page).locator("a.file", { hasText: "Sample page" }).first().click(); };
   const address = page => page.evaluate(hash => { location.hash = hash; }, file), close = page => page.locator("dialog").getByRole("button", { name: "Close" });
   const click = page => close(page).click(), esc = async page => { await close(page).focus(); await page.keyboard.press("Escape"); }, twice = page => close(page).evaluate(button => { button.click(); button.click(); });

@@ -40,7 +40,7 @@ function Work({ page, shown, project, names }) {
     <section className="nc work" aria-labelledby="work-h" data-part="work">
       <div className="nh"><h2 id="work-h">Your work now{" "}{(moves.length > 0 || !blind && !rows.some(card => card.task.agents)) && <span className="count">{moves.length ? plural(moves.length, "task moves", "tasks move", blind) : "no task moves"}</span>}</h2><a className="lnk" href={listLink("work", project)}>See all on Work</a></div>
       {moves.length ? <><Estimates moves={moves} /><Timeline cards={moves.slice(0, ROWS)} axis={axis} names={names} /></>
-        : isStill(page) ? <div className="rowsof">{still.slice(0, ROWS).map(({ task, quiet }) => <a key={task.key} className="qrow" href={taskLink(task.key)} data-task={task.key} data-nav><b>{task.name}</b><span>{[names.get(task.project), quiet ?? "no agent"].filter(Boolean).join(" · ")}</span></a>)}</div>
+        : isStill(page) ? <div className="rowsof">{still.slice(0, ROWS).map(({ task, text }) => <a key={task.key} className="qrow" href={taskLink(task.key)} data-task={task.key} data-nav><b>{task.name}</b><span>{[names.get(task.project), text].filter(Boolean).join(" · ")}</span></a>)}</div>
         : (blind || !rest.length) && <p className="muted">{blind ? CANNOT_TELL : "Nothing is started."}</p>}
       {!isStill(page) && rest.length > 0 && <p className="rest">{rest.map(([name, count]) => <a key={name} href={countLink(name, project)}>{name === "moves" ? `See all ${count} tasks that move` : plural(count, ...COUNTS[name].slice(1))}</a>)}</p>}
     </section>
@@ -155,50 +155,39 @@ export function Now({ page, all, rows, project, now }) {
   </div>;
 }
 
-export function Start({ archived, bar }) {
+export function Start({ archived }) {
   return <>
     <section className="nc" aria-labelledby="start-h" data-part="start">
-      <h2 id="start-h">Start</h2>
-      <p className="q">{archived ? "Every project is archived. Restore one, or start a new one in a chat." : "No project yet. Start one in a chat."}</p>
+      <h2 id="start-h">{archived ? "Start" : "Your first project"}</h2>
+      <p className="q">{archived ? "Every project is archived. Restore one, or start a new one in a chat." : "Start sage in a project, and its work shows here."}</p>
       {archived && <div className="btns"><button type="button" className="b" onClick={() => openPanel("projects")}>See the archived projects</button></div>}
       <ol className="start">
-        <li><b>Send this as the whole message</b><p className="muted">In Claude Code or Codex, in your project's folder.</p><CopyCommand text={START_PHRASE} /></li>
-        <li><b>Ask for a change in your words</b><p className="muted">“Add a share button to a list.”</p></li>
-        <li><b>Come back here</b><p className="muted">Your task shows in a few seconds. A question for you comes first.</p></li>
+        <li><b>Open a chat</b><p className="muted">Claude Code or Codex, in the folder of your project.</p></li>
+        <li><b>Turn sage on</b><p className="muted">Send this as the whole message. The chat becomes the chief of staff.</p><CopyCommand text={START_PHRASE} /></li>
+        <li><b>Ask for something</b><p className="muted">“Buyers can undo a delete.” Your first task then shows here.</p></li>
       </ol>
     </section>
-    {!archived && <div className="examples">{(bar === "now" ? ["work", "needs"] : [bar]).map(name => <Example key={name} name={name} />)}</div>}
+    {!archived && <Examples />}
   </>;
 }
 
-const EXAMPLES = {
-  work: { title: "Your work now", tasks: [
-    { task: { name: "Shared lists" }, kind: "asks", step: "Plan", text: "waits for you", bars: [["Plan", 155, 140], ["Lead", 155, null], ["Wait", 140, null]] },
-    { task: { name: "Faster search" }, kind: "moves", step: "Review", text: "15 to 45 min left", finish: { low: 15, high: 45 }, bars: [["Plan", 95, 80], ["Build", 80, 35], ["Review", 35, null], ["Lead", 95, null]] },
-    { task: { name: "Search filters" }, kind: "moves", step: "Build", text: "45 min to 2 h 30 left", finish: { low: 45, high: 150 }, bars: [["Plan", 45, 30], ["Build", 30, null], ["Lead", 45, null]] },
-  ] },
-  needs: { title: "Needs you", text: "Can a viewer copy a shared list into their own lists?", more: "When a task needs a decision, it asks you here. You answer with one click." },
-  agents: { title: "Agents at work", rows: [["Faster search", "Builder, 18 min"], ["Price labels", "Code reviewer, 6 min"]] },
-  results: { title: "What you got today", rows: [["Order emails", "Buyers get one email for each order."], ["Dark mode", "The app follows the setting of the phone."]] },
-};
-function Example({ name }) {
-  const { title, tasks, rows = [], text, more } = EXAMPLES[name], axis = useAxis(false), ago = minutes => minutes && Math.round(Date.now() / 60_000) - minutes;
-  return (
-    <section className="nc" aria-labelledby={`ex-${name}`} data-example={name}>
-      <div className="nh"><h2 id={`ex-${name}`} className={text && "am"}>{title}</h2><span className="ex">EXAMPLE</span></div>
-      {tasks && <Timeline axis={axis} cards={tasks.map(card => ({ ...card, bars: card.bars.map(([mark, from, to]) => [mark, ago(from), ago(to)]) }))} />}
-      {rows.length > 0 && <div className="nrows">{rows.map(([task, says, tone = "muted"]) => <div className="nrow" key={task}><b>{task}</b><span className={tone}>{says}</span></div>)}</div>}
-      {text && <><p className="q">{text}</p><p className="muted">{more}</p></>}
-    </section>
-  );
-}
+const GOT = [["Refund emails", "Sample shop · Buyers get one email for each order. Before, some got two.", "08:59"], ["Spam filter", "Sample mail · Spam goes to its own folder.", "06:23"], ["Faster cart", "Sample shop · The list opens in 0.4 seconds. Before, it took 3.", "05:05"]];
+const Example = ({ look, name, children }) => <section className={`nc ${look}`} aria-label={`Example: ${name}`}><div className="nh"><h2 className={look === "got" ? undefined : "am"}>{name}</h2><span className="ex">Example</span></div>{children}</section>;
+const Examples = () => <>
+  <p className="muted then-see">What you will see then. These two are examples.</p>
+  <div className="examples">
+    <Example look="hero need" name="Needs you"><p className="q">Do refunds go back in one part or in several?</p><p className="muted">Sample shop · asked 5 min ago</p><div className="btns"><button type="button" className="b first" disabled>One part</button><button type="button" className="b" disabled>Several parts</button></div></Example>
+    <Example look="got" name="Since you looked"><ul>{GOT.map(([name, text, at]) => <li key={name}><div><b>{name}</b><time>{at}</time><p>{text}</p></div></li>)}</ul></Example>
+  </div>
+</>;
 
 export const Lines = ({ count }) => Array.from({ length: count }, (_, i) => <i className="sk" key={i} />);
-export const Loading = () => (
+const Shape = ({ name, count }) => <section className="nc">{name && <h2>{name}</h2>}<Lines count={count} /></section>;
+export const TOOLS = <div className="tools" aria-hidden="true"><span className="pills"><i className="pillopt sk" /></span></div>;
+export const GUIDE_TOOLS = <div className="gtools" aria-hidden="true"><span className="find"><i className="sk" /></span></div>;
+export const Loading = ({ path, view }) => (
   <div role="status"><span className="sr">The board reads your projects. This takes a few seconds.</span>
-    <div className="nowpage" aria-hidden="true">
-      <div><section className="nc hero calm"><h2>Needs you</h2><p className="q muted">The board reads your projects.</p><p className="muted">This takes a few seconds.</p></section></div>
-      <div><section className="nc got"><h2>Since you looked</h2><Lines count={3} /></section><section className="nc work"><h2>Your work now</h2><Lines count={6} /></section></div>
-    </div>
+    {path === "agents" && TOOLS}{view === "guides" && GUIDE_TOOLS}
+    {path === "now" ? <div className="nowpage" aria-hidden="true"><div><Shape name="Needs you" count={3} /></div><div><Shape name="Since you looked" count={3} /><Shape name="Your work now" count={6} /></div></div> : <Shape count={8} />}
   </div>
 );

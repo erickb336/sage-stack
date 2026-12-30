@@ -100,7 +100,7 @@ const contrast = locator => locator.evaluate(element => {
 const clear = (page, target) => (typeof target === "string" ? page.locator(target).first() : target).evaluate(element => element.getBoundingClientRect().top - document.querySelector("header.top").getBoundingClientRect().bottom);
 const archiveAlert = page => page.getByRole("alert").filter({ has: page.getByRole("button", { name: "Try again", exact: true }) });
 async function projects(page) {
-  await page.getByRole("button", { name: "Board menu" }).click();
+  await page.getByRole("button", { name: "Menu" }).click();
   await page.getByRole("dialog").getByRole("button", { name: /^Projects/ }).click();
   return page.getByRole("dialog", { name: "Projects" });
 }
@@ -138,7 +138,7 @@ test("T1137: Archive from the list of projects asks first, names what the logboo
   assert.equal(w.archived("lantern"), false, "Cancel writes nothing");
   await page.keyboard.press("Escape");
   await page.getByRole("dialog").waitFor({ state: "detached" });
-  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Board menu", "F-T1137-6: Escape gives the focus back to the button that opened the menu");
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Menu", "F-T1137-6: Escape gives the focus back to the button that opened the menu");
 
   await askArchive(page, "lantern");
   await archiveButton.click();

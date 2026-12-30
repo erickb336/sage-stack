@@ -74,7 +74,7 @@ function Leads({ need, option, tables, gate }) {
 
 function Choices({ need, archived, full, children }) {
   const writes = useAccess(), lost = useContext(LinkLost), last = useSent().get(need.key), words = full?.words ?? null;
-  const canAnswer = writes === "paired" && !archived, off = lost || full?.reading, choose = (event, option, text, asked = need) => { if (isDoubleClick(event)) return; send(asked, option, text); full?.write(null); };
+  const canAnswer = writes === "paired" && !archived, off = !canAnswer || lost || full?.reading, choose = (event, option, text, asked = need) => { if (isDoubleClick(event)) return; send(asked, option, text); full?.write(null); };
   const button = (option, i, place, label) => {
     const digit = place < 3 ? place + 1 : undefined;
     return <button type="button" key={option} className={`b${option === need.recommendation ? " first" : ""}`} disabled={off} data-key={digit} aria-label={label && `${label}: ${option}`} onClick={event => isDesign(need) && option === DESIGN_OPTIONS[1] ? isDoubleClick(event) || full.write("") : choose(event, i)}>{label ?? option}{digit && <kbd aria-hidden="true">{digit}</kbd>}</button>;
@@ -83,19 +83,18 @@ function Choices({ need, archived, full, children }) {
   if (isDesign(need) && !full) return <>{refused}<div className="btns">{children}</div></>;
   return <>
     {refused}
+    {!archived && writes !== "paired" && <PairLine />}
     {words !== null && canAnswer ? <div className="words">
       <label><b>{DESIGN_OPTIONS[1]}</b><br /><span className="muted">Your words go with your answer.</span><textarea autoFocus value={words} maxLength={WORDS_MAX} rows={3} onChange={event => full.write(event.target.value)} /></label>
       <div className="btns"><button type="button" className="b first" disabled={off || !words.trim()} onClick={event => choose(event, need.options.indexOf(DESIGN_OPTIONS[1]), words)}>Send</button><button type="button" className="b" onClick={() => full.write(null)}>Back</button></div>
     </div>
       : full ? <ul className="opts">{orderOf(need).map(([option, i], place) => <li key={option} className={option === need.recommendation ? "pick" : undefined}>
-        <div><h3>{option}{option === need.recommendation && <span className="pill">the chief's pick</span>}</h3><Leads need={need} option={option} tables={full.tables} gate={full.gate} /></div>{canAnswer && button(option, i, place, "Choose")}
+        <div><h3>{option}{option === need.recommendation && <span className="pill">the chief's pick</span>}</h3><Leads need={need} option={option} tables={full.tables} gate={full.gate} /></div>{button(option, i, place, "Choose")}
       </li>)}</ul>
-      : canAnswer && <div className="btns">{orderOf(need).map(([option, i], place) => button(option, i, place))}{children}</div>}
+      : <div className="btns">{orderOf(need).map(([option, i], place) => button(option, i, place))}{children}</div>}
     {archived ? <p className="muted then">Restore the project to answer.</p>
-      : writes !== "paired" ? <PairLine />
-      : lost ? <p className="muted then">You can answer again when the link is back.</p>
-      : full && words === null && <p className="muted then">One click sends it. You can undo until the chief picks it up.</p>}
-    {!canAnswer && children}
+      : canAnswer && lost ? <p className="muted then">You can answer again when the link is back.</p>
+      : canAnswer && full && words === null && <p className="muted then">One click sends it. You can undo until the chief picks it up.</p>}
   </>;
 }
 

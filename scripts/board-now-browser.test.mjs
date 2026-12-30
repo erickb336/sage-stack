@@ -9,7 +9,7 @@ import { headlineText } from "../packages/sage-core/board-render.mjs";
 import { NEEDS } from "../packages/sage-core/state-words.mjs";
 import { startLink } from "../plugins/sage/board/access.mjs";
 import { largeFolder } from "./fixtures/board-large.mjs";
-import { PICK } from "./fixtures/board-now.mjs";
+import { NOW_STATES, PICK } from "./fixtures/board-now.mjs";
 import { measureContrast } from "./fixtures/contrast.mjs";
 import { editTable } from "./fixtures/logbook-edit.mjs";
 import { DAMAGED, OVER_LIMIT, board, hashOf, minutesLater, nextFrame, open, openPaired, repainted } from "./fixtures/now-page.mjs";
@@ -26,7 +26,7 @@ test("T1677 Now: each question with its project, what changed today, and only th
   assert.equal(await hero(page).getByText("Sample shop · Shared lists · asked 3 h ago").count(), 1);
   assert.deepEqual(await lines(others), ["Send crash reports on their own, or ask each time? | Sample notes · 42 min ago", "Approve the design of Start page? | Sample maps · 15 min ago"]);
   assert.equal(await others.first().getAttribute("href"), `#needs?q=${q(key(NOTES, "G1"))}`);
-  assert.deepEqual((await lines(rowsOf(page))).map(line => line.split(" | ").slice(0, 3).join(" | ")), ["Price alerts | Sample shop | fixing a problem · no estimate yet", "Slow uploads | Sample maps | no estimate yet", "Search filters | Sample notes | no estimate yet", "Checkout fix | Sample shop | no estimate yet", "Tag colours | Sample notes | no estimate yet"]);
+  assert.deepEqual((await lines(rowsOf(page))).map(line => line.split(" | ").slice(0, 3).join(" | ")), ["Price alerts | Sample shop | fixing a problem · in Build since 11:42", "Slow uploads | Sample maps | in Build since 11:42", "Search filters | Sample notes | in Build since 11:42", "Checkout fix | Sample shop | in Review since 11:42", "Tag colours | Sample notes | in Plan since 11:42"]);
   assert.match((await rowsOf(page).locator(".sr").allTextContents())[0], /^, now in Build\. Build since \d\d:\d\d, Lead since \d\d:\d\d$/);
   assert.deepEqual([await link("3 tasks wait for you").getAttribute("href"), await link("3 tasks stand still").getAttribute("href")], ["#work?view=list&q=asks", "#work?view=list&q=still"]);
   assert.deepEqual(await lines(page.locator("[data-part=projects] li")), ["Sample maps | 1 task moves, 2 with no agent | 1 question", "Sample notes | 2 tasks move, 1 done today | 1 question", "Sample shop | 2 tasks move, 1 with no agent, 2 done today | 1 question"]);
@@ -38,10 +38,10 @@ test("T1631 states: calm, no agent at work, a stopped agent, an unread logbook, 
   const page = async state => { const shown = await open(t, await board(t, state)); await shown.locator("[data-part]").first().waitFor(); return shown; };
   const calm = await page("calm");
   assert.match(await hero(calm).innerText(), /Nothing needs you\.\s+\d tasks move by themselves\./);
-  assert.equal(await calm.locator(".nav .ct").count(), 0);
+  assert.equal(await calm.locator(".nav .ct:visible").count(), 0);
   const still = await page("still");
   assert.match(await hero(still).innerText(), /^Nothing moves\.\s+No agent works on your 11 started tasks, and no question waits for you\.\s+Paste the request in the chat of each chief\.\s+No agent works on any started task\. Go on with the work, or tell me what stops it\.\s+Copy the request\s+See the 11 tasks/);
-  assert.match((await lines(still.locator("[data-part=work]")))[0], /^Your work now no task moves \| See all on Work \| Price alerts \| Sample shop · no agent \| Map colours \| Sample maps · last activity 3 days ago/);
+  assert.match((await lines(still.locator("[data-part=work]")))[0], /^Your work now no task moves \| See all on Work \| Price alerts \| Sample shop · no agent \| Map colours \| Sample maps · no agent for 3 days/);
   const stopped = await page("stopped");
   assert.equal(await hero(stopped).count(), 0, "a problem never stands beside the words that nothing needs you");
   assert.match(await stopped.locator("[data-part=problems]").innerText(), /^Slow uploads in Sample maps stands still\.\s+The chief gave its last sign at 10:00, so nobody may see it\. 1 task waits: Slow uploads\.\s+Paste the request in the chief's chat\. If that chat is gone, open a chat in the project's folder and paste the request\.\s+Copy the request\s+See the task$/);
@@ -51,10 +51,10 @@ test("T1631 states: calm, no agent at work, a stopped agent, an unread logbook, 
   assert.equal(await hero(damaged).locator(".q").textContent(), "Nothing that the board can read needs you.");
   assert.deepEqual((await lines(rowsOf(damaged).filter({ hasText: "Crash reports" }))), []);
   assert.equal(await damaged.getByText(/cannot (?:read|say|see)/).count(), 1, "F-T1631-17: the page says it once");
-  assert.equal(await damaged.locator(".nav .ct").count(), 0);
+  assert.equal(await damaged.locator(".nav .ct:visible").count(), 0);
   assert.equal((await lines(damaged.locator("[data-part=projects] li")))[0], "Sample notes | 1 task done today | a problem", "the board does not count tasks with no agent when it cannot read the agents");
   const first = await page("first");
-  assert.equal(await first.locator("[data-part=start] .q").textContent(), "No project yet. Start one in a chat.");
+  assert.equal(await first.locator("[data-part=start] .q").textContent(), "Start sage in a project, and its work shows here.");
   assert.deepEqual([await first.locator("[data-part=start] code").textContent(), await first.locator(".ex").count(), await first.locator(".scope").count()], ["sage mode", 2, 0]);
   const archived = await page("archived");
   assert.match(await archived.locator("[data-part=start] .q").textContent(), /^Every project is archived\./);
@@ -245,12 +245,28 @@ test("T1677: Since you looked counts the results, the questions and the stopped 
   assert.deepEqual(await page.locator(".resultspage .new").allTextContents(), ["Order emails, new"]);
 });
 
-test("T1631 loading: the board paints nothing for its first second, then says that it reads", async t => {
+test("T1631 loading: the bar and the title show at once and say that the board reads, then gray shapes stand where the cards will be", async t => {
   const page = await open(t, await board(t, "question"), { hold: true }).catch(() => null);
   assert.ok(page);
-  await page.getByText("The board reads your projects.", { exact: true }).waitFor();
+  await page.locator("main .sk").first().waitFor();
+  assert.equal(await page.locator("h1").textContent(), "Now");
   assert.match(await page.locator("header .live").textContent(), /^reading$/);
-  assert.equal(await page.locator("main .q").count(), 1, "no invented task or count");
+  assert.deepEqual([await page.locator("main .q, main .trow").count(), await page.locator(".nav .ct:visible").count()], [0, 0], "no invented task or count");
+});
+
+test("F-T1679-94 loading: when the data comes, the first box, the title and the pages in the bar stay where they are, and no control stands in the page before", { timeout: 120_000 }, async t => {
+  const f = await board(t, "large"), all = [1024, 1440, 1920];
+  const places = page => page.evaluate(() => ["main :is(.nc, .kcol)", "h1", ".nav [aria-current]"].map(name => { const { x, y } = document.querySelector(name).getBoundingClientRect(); return name.startsWith("main") ? y : [x, y]; }));
+  for (const [hash, widths] of [["#now", [1440]], ["#needs", [1440]], ["#work", all], ["#work?view=list", all], ["#work?view=time", all], ["#work?view=order", all], ["#agents", all], ["#agents?view=guides", all], ["#results", [1440]]]) for (const width of widths) {
+    const page = await open(t, f, { hash, width, hold: true }), where = `${hash}, ${width} px`;
+    await page.locator("main .sk").first().waitFor();
+    const before = await places(page);
+    assert.equal(await page.locator("main :is(a, button, input)").count(), 0, where);
+    await page.context().give();
+    await page.locator("main:not([aria-busy]):not(:has(.sk))").waitFor();
+    assert.deepEqual(await places(page), before, where);
+    await page.context().close();
+  }
 });
 
 test("T1631 addresses: each old address of the board opens its page", async t => {
@@ -390,24 +406,43 @@ test("F-T1631-12: with few tasks, the rows and the counts of Your work now stay 
   assert.ok(at.slice(1).every((row, i) => row.top - at[i].bottom <= 72), JSON.stringify(at));
 });
 
-test("F-T1631-13: on a first visit, the first screen of each page shows an example that is marked as one", async t => {
+test("F-T1631-13, T1679: on a first visit each page shows three steps and, on the first screen, two examples that are marked and do nothing", async t => {
   const f = await board(t, "first");
-  for (const [width, height] of [[390, 844], [1440, 900]]) for (const [bar, hash] of [["now", "#now"], ["needs", "#needs"], ["work", "#tasks"], ["work", "#pull-requests"], ["agents", "#agents"], ["results", "#stats"]]) {
-    const page = await open(t, f, { hash, width, height }), example = page.locator(`[data-example=${bar === "now" ? "work" : bar}]`), at = `${hash}, ${width} px`;
-    await page.locator("[data-part=start]").waitFor();
-    const end = width === 390 ? (await page.locator(".nav").boundingBox()).y : height;
-    for (const part of [example.locator(".ex", { hasText: "EXAMPLE" }), example.locator(".trow .hd, .nrow, .q").first()]) { const { y, height: tall } = await part.boundingBox(); assert.ok(y + tall <= end, `${at}: ends at ${y + tall}, the screen ends at ${end}`); }
+  for (const hash of ["#now", "#needs", "#tasks", "#pull-requests", "#agents", "#stats"]) {
+    const page = await open(t, f, { hash });
+    assert.deepEqual(await page.locator(".start li > b").allTextContents(), ["Open a chat", "Turn sage on", "Ask for something"], hash);
+    assert.deepEqual(await page.locator(".examples .ex").allTextContents(), ["Example", "Example"]);
+    assert.deepEqual(await page.locator(".examples :is(a, button)").evaluateAll(all => all.map(item => item.disabled)), [true, true]);
+    const { y, height } = await page.locator(".examples").boundingBox();
+    assert.ok(y + height <= 900, `${hash}: the examples end at ${y + height} px`);
     await page.context().close();
   }
 });
 
-test("F-T1631-14: with all projects, each row of Work names its project", async t => {
+test("F-T1631-14, F-T1679-102, F-T1679-103: with all projects, each row of Work names its project; each project and milestone name shows in full, and no word of it breaks, on Now and in the list", { timeout: 120_000 }, async t => {
   const f = await board(t, "question");
-  for (const [name, row] of [["work?", ".kc"], ["work?view=list&", ".wr"]]) {
+  for (const [name, row] of [["work?", ".kc"], ["work?view=list&", ".wr[data-task]"]]) {
     const all = await open(t, f, { hash: `#${name}` }), one = await open(t, f, { hash: `#${name}p=${SHOP}` });
     for (const page of [all, one]) await page.locator(row).first().waitFor();
     assert.deepEqual((await lines(all.locator(row))).filter(line => !/Sample (?:shop|notes|maps)/.test(line)), [], name);
     assert.deepEqual((await lines(one.locator(row))).filter(line => /Sample shop/.test(line)), [], `${name}: one project needs no name`);
+  }
+  const NAMES = ["sage", "trip-planner (checkouts/trip-planner)", "trip-planner (checkouts/trip-planner-copy)"], GOALS = ["Fewer people leave the checkout before they pay", "Pages for warehousepayments/partnerpayments"];
+  const [each] = NOW_STATES.each, books = [{ ...each, milestones: each.milestones.map((item, i) => ({ ...item, name: GOALS[i] })) }, ...NOW_STATES.question.slice(1)];
+  const named = await board(t, books.map((book, i) => ({ ...book, name: NAMES[i] })));
+  for (const width of [1024, 1440, 1920]) for (const [hash, cell, expected] of [["#now", ".trow .proj", NAMES], ["#work?view=list", ".wr[data-task] > :nth-child(2)", NAMES], [`#work?view=list&p=${SHOP}`, ".wr[data-task] > :nth-child(2)", ["", ...GOALS]]]) {
+    const page = await open(t, named, { hash, width }), at = `${hash}, ${width} px`;
+    await page.locator(cell).first().waitFor();
+    const names = await page.locator(cell).evaluateAll(all => all.map(item => {
+      const range = document.createRange(), walk = document.createTreeWalker(item, NodeFilter.SHOW_TEXT), letters = [];
+      for (let text; (text = walk.nextNode());) for (let i = 0; i < text.length; i++) { range.setStart(text, i); range.setEnd(text, i + 1); letters.push([text.data[i], range.getBoundingClientRect().top]); }
+      return { name: item.textContent, cut: item.scrollWidth > item.clientWidth, broken: letters.some(([letter, top], i) => i && /\w/.test(letter) && /\w/.test(letters[i - 1][0]) && top - letters[i - 1][1] > 4) };
+    }));
+    assert.deepEqual([...new Set(names.map(({ name }) => name))].sort(), expected.toSorted(), at);
+    assert.deepEqual(names.filter(({ cut, broken }) => cut || broken), [], at);
+    const columns = await page.locator(".wr").evaluateAll(all => all.map(row => [...row.children].map(item => Math.round(item.getBoundingClientRect().left)).join()));
+    assert.ok(new Set(columns).size <= 1, `${at}: each column stands at one place in each group`);
+    await page.context().close();
   }
 });
 
@@ -439,7 +474,7 @@ test("T1631 widths and themes: nothing is wider than the screen, each text meets
     for (const theme of ["dark", "light"]) for (const width of [1440, 900, 390]) {
       const page = await open(t, f, { width, theme, ...paired && { hash: `#pair=${startLink(f.stateDir)}` } }), at = `${state}${paired ? ", paired" : ""}, ${width} px, ${theme}`;
       await page.locator(paired ? "[data-part=needs] button[data-key]:enabled" : "[data-part]").first().waitFor();
-      if (paired) { await page.getByRole("button", { name: "Close" }).click(); await page.keyboard.press("j"); await page.locator(".b kbd:visible").first().waitFor(); }
+      if (paired) { await page.getByRole("button", { name: "Close" }).click(); for (const key of "jk") await page.keyboard.press(key); await page.locator(".b kbd:visible").first().waitFor(); }
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth) <= width, `${at}: no sideways scroll`);
       assert.deepEqual((await page.evaluate(measureContrast)).filter(item => item.ratio < item.need), [], `${at}: AA contrast`);
       if (width === 390) assert.deepEqual(await page.locator("a:visible, button:visible").evaluateAll(all => all.filter(item => !item.closest("p") && item.getBoundingClientRect().height < 43.5 && !item.closest(".skip") && !item.matches(".skip")).map(item => item.textContent)), [], `${at}: touch size`);
@@ -449,31 +484,37 @@ test("T1631 widths and themes: nothing is wider than the screen, each text meets
 });
 
 test("T1631 menu: it holds the theme, the projects, the keys, the pairing and the stop; Esc closes it and gives the focus back; the first Tab goes to the page", async t => {
-  const page = await open(t, await board(t, "question")), button = page.getByRole("button", { name: "Board menu" });
+  const page = await open(t, await board(t, "question")), button = page.getByRole("button", { name: "Menu" });
   await hero(page).waitFor();
   await page.keyboard.press("Tab");
   assert.equal(await page.evaluate(() => document.activeElement.textContent), "Go to the page");
   await page.keyboard.press("Enter");
   assert.equal(await page.evaluate(() => document.activeElement.id), "main");
   await button.click();
-  const menu = page.getByRole("dialog", { name: "Board" });
+  const menu = page.getByRole("dialog", { name: "Menu" });
   assert.deepEqual((await lines(menu.locator(".mi"))).map(line => line.split(" | ")[0]), ["Light or dark", "Tell me when a question comes", "Projects", "Keys", "This browser", "About this board", "Stop the board"]);
+  const linesOf = () => menu.locator(".mi > .mono").evaluateAll(all => all.map(value => { const text = document.createRange(); text.selectNodeContents(value); return [value.textContent, text.getClientRects().length]; }));
+  const inOneLine = async theme => { for (const width of [1024, 1440]) { await page.setViewportSize({ width, height: 900 }); assert.deepEqual(await linesOf(), [[theme, 1], ["off", 1]], `F-T1679-86: each value is in one line at ${width} px, ${theme}`); } };
+  await inOneLine("dark");
   await menu.getByRole("button", { name: /Light or dark/ }).click();
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "light");
+  await inOneLine("light");
   await menu.getByRole("button", { name: /^About/ }).click();
   await page.getByRole("dialog", { name: "About this board" }).getByText(/sage runs AI agents on code projects/).waitFor();
-  await page.getByRole("button", { name: "‹ Board" }).click();
+  await page.getByRole("button", { name: "‹ Menu" }).click();
   await page.keyboard.press("Escape");
   await menu.waitFor({ state: "detached" });
-  assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Board menu");
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Menu");
 });
 
-test("T1631 unpaired and read-only: Now shows the question with no button to answer, and says how to answer", async t => {
+test("T1631 unpaired and read-only: Now shows the answers turned off, and says how to answer; a click on one sends nothing", async t => {
   const page = await open(t, await board(t, "question"));
   await hero(page).waitFor();
-  assert.equal(await hero(page).getByRole("button", { name: PICK }).count(), 0);
-  assert.match(await hero(page).innerText(), /This browser only reads\. Pair it once, then answer here\./);
-  assert.equal(await hero(page).locator("code").textContent(), "show board");
+  assert.deepEqual(await hero(page).locator("button[data-key]").evaluateAll(all => all.map(button => button.disabled)), [true, true]);
+  assert.match(await hero(page).innerText(), /This browser cannot answer yet\. Type show board in a chief's chat, and open the link that it gives you\./);
+  await page.evaluate(() => { navigator.clipboard.writeText = async text => { window.copied = text; }; });
+  await hero(page).getByRole("button", { name: /^Copy/ }).click();
+  assert.equal(await page.evaluate(() => window.copied), "show board");
   const reads = await open(t, await board(t, "question", { writes: false }));
   assert.match(await hero(reads).innerText(), /This board only reads\. Answer in the chief's chat\./);
 });
