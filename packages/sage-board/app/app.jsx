@@ -89,7 +89,7 @@ export function App() {
   if (stopped) return <Stopped at={stopped} />;
   const start = here?.start && !project && !page.q && !all.refused.length, beside = open && all && (path === "work" || isGuide(open)) && !start && wide && !isWide(open);
   const waits = !all && link === "connecting" && !notice;
-  const body = !all ? waits && (path === "work" ? <WorkLoading view={page.view} /> : <Loading path={path} />)
+  const body = !all ? waits && (path === "work" ? <WorkLoading view={page.view} /> : <Loading path={path} view={page.view} />)
     : start ? <Start archived={all.projects.length > 0} />
     : path === "work" ? <Work facts={facts} page={page} project={project} />
     : path === "agents" ? <Agents key={project?.key} view={page.view} page={here} all={all} facts={facts} project={project?.key} now={now} />

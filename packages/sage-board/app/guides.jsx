@@ -4,6 +4,7 @@ import { AGENTS, guideLink, startLink, taskLink } from "./address.js";
 import { Icon } from "./icons.jsx";
 import { Shown } from "./material.jsx";
 import { Frame, Section, Skeleton } from "./frame.jsx";
+import { GUIDE_TOOLS } from "./now.jsx";
 import { inWords } from "./task.jsx";
 import { dayOf, plural } from "./time.js";
 import { pathOf, useAnswer } from "./use-model.js";
@@ -59,7 +60,7 @@ const Starts = ({ starts, titles }) => (
   </section>
 );
 
-const Unread = ({ problem }) => problem === null || problem === undefined ? <section className="nc" role="status"><span className="sr">Reading…</span><i className="sk" /><i className="sk" /><i className="sk" /></section>
+const Unread = ({ problem }) => problem === null || problem === undefined ? <>{GUIDE_TOOLS}<section className="nc" role="status"><span className="sr">Reading…</span><i className="sk" /><i className="sk" /><i className="sk" /></section></>
   : <section className="nc" role="status"><p className="stand">The board cannot read the guides now.</p><p className="muted">Reload the page to try again.</p></section>;
 const NoList = () => <section className="nc"><p className="stand">This board has no list of guides.</p><p className="muted">It runs from a copy that has no plugin folder. Open the board from sage's plugin: type show board in a chief's chat.</p></section>;
 

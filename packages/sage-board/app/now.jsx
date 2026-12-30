@@ -183,8 +183,11 @@ const Examples = () => <>
 
 export const Lines = ({ count }) => Array.from({ length: count }, (_, i) => <i className="sk" key={i} />);
 const Shape = ({ name, count }) => <section className="nc">{name && <h2>{name}</h2>}<Lines count={count} /></section>;
-export const Loading = ({ path }) => (
+export const TOOLS = <div className="tools" aria-hidden="true"><span className="pills"><i className="pillopt sk" /></span></div>;
+export const GUIDE_TOOLS = <div className="gtools" aria-hidden="true"><span className="find"><i className="sk" /></span></div>;
+export const Loading = ({ path, view }) => (
   <div role="status"><span className="sr">The board reads your projects. This takes a few seconds.</span>
+    {path === "agents" && TOOLS}{view === "guides" && GUIDE_TOOLS}
     {path === "now" ? <div className="nowpage" aria-hidden="true"><div><Shape name="Needs you" count={3} /></div><div><Shape name="Since you looked" count={3} /><Shape name="Your work now" count={6} /></div></div> : <Shape count={8} />}
   </div>
 );

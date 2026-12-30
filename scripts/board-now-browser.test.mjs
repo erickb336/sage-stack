@@ -254,6 +254,21 @@ test("T1631 loading: the bar and the title show at once and say that the board r
   assert.deepEqual([await page.locator("main .q, main .trow").count(), await page.locator(".nav .ct:visible").count()], [0, 0], "no invented task or count");
 });
 
+test("F-T1679-94 loading: when the data comes, the first box, the title and the pages in the bar stay where they are, and no control stands in the page before", { timeout: 120_000 }, async t => {
+  const f = await board(t, "large"), all = [1024, 1440, 1920];
+  const places = page => page.evaluate(() => ["main :is(.nc, .kcol)", "h1", ".nav [aria-current]"].map(name => { const { x, y } = document.querySelector(name).getBoundingClientRect(); return name.startsWith("main") ? y : [x, y]; }));
+  for (const [hash, widths] of [["#now", [1440]], ["#needs", [1440]], ["#work", all], ["#work?view=list", all], ["#work?view=time", all], ["#work?view=order", all], ["#agents", all], ["#agents?view=guides", all], ["#results", [1440]]]) for (const width of widths) {
+    const page = await open(t, f, { hash, width, hold: true }), where = `${hash}, ${width} px`;
+    await page.locator("main .sk").first().waitFor();
+    const before = await places(page);
+    assert.equal(await page.locator("main :is(a, button, input)").count(), 0, where);
+    await page.context().give();
+    await page.locator("main:not([aria-busy]):not(:has(.sk))").waitFor();
+    assert.deepEqual(await places(page), before, where);
+    await page.context().close();
+  }
+});
+
 test("T1631 addresses: each old address of the board opens its page", async t => {
   const f = await board(t, "question"), page = await open(t, f), t1 = key(SHOP, "T1");
   const table = [

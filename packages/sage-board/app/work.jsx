@@ -2,7 +2,7 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { listLink, milestoneLink, opened, taskLink, workLink } from "./address.js";
 import { Icon } from "./icons.jsx";
 import { rows, selectRow } from "./keys.jsx";
-import { COUNTS, Lines } from "./now.jsx";
+import { COUNTS, Lines, TOOLS } from "./now.jsx";
 import { chiefName } from "./task.jsx";
 import { askedText, atLeast, plural } from "./time.js";
 import { Timeline, useAxis } from "./timeline.jsx";
@@ -293,6 +293,7 @@ export function Work({ facts, page, project }) {
 
 export const WorkLoading = ({ view }) => (
   <div role="status"><span className="sr">The board reads your projects. This takes a few seconds.</span>
+    {TOOLS}
     {view ? <section className="nc" aria-hidden="true"><Lines count={8} /></section> : <div className="kan" aria-hidden="true">{COLUMNS.map(([step, tone]) => <section key={step} className={`kcol ${tone}${tone === "build" ? " on" : ""}`}><header><h2>{step === "Done" ? DONE_TODAY : step}</h2></header><Lines count={3} /></section>)}</div>}
   </div>
 );

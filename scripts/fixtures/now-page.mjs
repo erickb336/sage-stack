@@ -39,7 +39,7 @@ export async function open(t, { origin, now }, { hash = "", width = 1440, height
   const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme, reducedMotion: "reduce" });
   t.after(() => context.close());
   await context.route("**/*", route => /^http:\/\/127\.0\.0\.1:\d+\//.test(route.request().url()) ? route.continue() : route.abort());
-  if (hold) await context.route(`${origin}/app/events`, () => {});
+  if (hold) await context.route(`${origin}/app/events`, route => { context.give = () => route.continue(); });
   await context.addInitScript(value => origin !== "null" && localStorage.setItem("board-theme", value), theme);
   if (seen) await context.addInitScript(at => { if (origin !== "null" && !localStorage.getItem("board-seen")) localStorage.setItem("board-seen", JSON.stringify({ mark: at, lastInView: at })); }, now - seen * 3_600_000);
   await context.addInitScript(countRowRenders);
