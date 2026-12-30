@@ -1,8 +1,8 @@
 import { WHOLE, director } from "./board-clip-films.mjs";
 
 const SAY = { now: "Now: what finishes next", needs: "Needs you: one click answers", agents: "Agents: who does what", results: "Results: what you got" };
-const REST = { now: { x: 472, y: 350, z: 1.33 }, needs: { x: 632, y: 330, z: 1.36 }, agents: { x: 768, y: 415, z: 1.32 }, got: { x: 350, y: 352, z: 1.5 }, weeks: { x: 880, y: 348, z: 1.64 } };
-const START = 0, LAPSE = 40, STEP = 5, WORK_AT = 440, ease = p => p < 0.5 ? 2 * p * p : 1 - (-2 * p + 2) ** 2 / 2;
+const REST = { now: { x: 393, y: 327, z: 1.57 }, needs: { x: 768, y: 330, z: 1.34 }, agents: { x: 768, y: 415, z: 1.34 }, got: { x: 343, y: 316, z: 1.8 }, weeks: { x: 838, y: 360, z: 1.55 } };
+const START = 0, LAPSE = 40, STEP = 5, WORK_AT = 440, LAST_WEEK = 6, ease = p => p < 0.5 ? 2 * p * p : 1 - (-2 * p + 2) ** 2 / 2;
 
 function installMotionInBoardPage() {
   const ease = p => p <= 0 ? 0 : p >= 1 ? 1 : 1 - (1 - p) ** 3, draw = window.film.draw, soft = p => p <= 0 ? 0 : p >= 1 ? 1 : p < 0.5 ? 4 * p ** 3 : 1 - (-2 * p + 2) ** 3 / 2;
@@ -112,7 +112,7 @@ export async function tabs(context) {
   const answer = board.locator("#root #ask .opts button").first(), button = await d.box(answer);
   d.you({ x: 420, y: 60, a: 0 }, 0.3);
   await d.play(1.05);
-  d.st.you.x = 640; d.st.you.y = 340;
+  d.st.you.x = 520; d.st.you.y = 420;
   d.you(d.windowPoint({ x: button.x + button.w * 0.6, y: button.y + button.h * 0.62 }, REST.needs), 0.7);
   await d.play(1.2);
   d.press(); await d.play(0.1); d.lift();
@@ -141,7 +141,15 @@ export async function tabs(context) {
   d.cam(REST.weeks, 0.75);
   await d.play(0.65);
   await change(84);
-  await d.play(1.6);
+  await d.play(0.9);
+  const week = await d.box(board.locator("#root .wbars button").nth(LAST_WEEK));
+  Object.assign(d.st.you, { x: 700, y: 400 });
+  d.you(d.windowPoint({ x: week.x + week.w * 0.6, y: week.y + week.h * 0.7 }, REST.weeks), 0.6);
+  await d.play(0.75);
+  d.press(); await d.play(0.1); d.lift();
+  await d.click(board.locator("#root .wbars button").nth(LAST_WEEK));
+  await d.play(1.3);
+  d.you({ x: 640, y: 420, a: 0 }, 0.4);
   d.cam(WHOLE, 0.75);
   await d.play(0.65);
   d.say(SAY.now);
