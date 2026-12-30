@@ -45,6 +45,23 @@ test("T1679 Agents: the stopped chief comes first with the name of its project, 
   await page.locator("#ask", { hasText: "The chief of sample-notes stopped at 09:00." }).waitFor();
 });
 
+test("F-T1635-10: the line about merges stands only when the board knows it for each chief that works", async t => {
+  const said = page => page.locator(".tools > .muted"), [shop, notes, maps] = NOW_STATES.question, with3 = (...on) => [shop, notes, maps].map((book, i) => ({ ...book, autopilot: on[i] }));
+  for (const [on, text] of [[[true, true, true], " Merges are automatic."], [[true, true, null], ""], [[false, false, null], ""], [[true, false, true], " Merges are automatic, but not in Sample notes."]]) {
+    const { page } = await agents(t, with3(...on));
+    await cards(page).first().waitFor();
+    assert.equal(await said(page).innerText(), `6 agents on 5 tasks.${text}`, on.join());
+  }
+});
+
+test("F-T1635-12: the count of agents leaves out an agent that stopped with no report", async t => {
+  const { page } = await agents(t, "question"), count = page.locator(".tools > .muted");
+  await count.filter({ hasText: "6 agents on 5 tasks." }).waitFor();
+  await page.evaluate(() => { const agents = structuredClone(window.boardModel.agents); agents.flatMap(book => book.runs).find(run => run.status === "running").flag = { level: "red", text: "Stopped without a report" }; window.boardSend({ set: { agents } }); });
+  await page.locator(".acards", { hasText: "stopped" }).waitFor();
+  assert.match(await count.innerText(), /^5 agents on [45] tasks\./);
+});
+
 test("F-T1677-14, F-T1677-20: an agent whose chief stopped has no time that still grows", async t => {
   const { page } = await agents(t, "flags", { hash: `#work?open=${q(`shared/${NOTES}/T1`)}` });
   await page.locator(".side a[data-run]", { hasText: "started 00:00" }).first().waitFor();

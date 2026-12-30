@@ -176,6 +176,19 @@ test("T1644 filter: it finds a task by its name, number, milestone, pull request
   assert.deepEqual([...new Set(await projects.locator(".main [data-task]").evaluateAll(all => all.map(card => card.dataset.task.split("/")[1])))], [NOTES]);
 });
 
+test("F-T1635-11: the filter says that no task matches only after the search of the results ends", async t => {
+  const page = await open(t, await board(t, "each"), { hash: WORK });
+  await item(page, "T9").waitFor();
+  let end;
+  const ended = new Promise(done => { end = done; });
+  await page.route("**/app/got?q=zebra", async route => { await ended; await route.continue(); });
+  await find(page).fill("zebra");
+  await page.getByRole("heading", { name: "Looking in the results…" }).waitFor();
+  assert.equal(await page.getByRole("heading", { name: "No task matches." }).count(), 0);
+  end();
+  await page.getByRole("heading", { name: "No task matches." }).waitFor();
+});
+
 test("T1644 filter: the panel stays open and the page does not move while you type, and a reload keeps the words", async t => {
   const page = await open(t, await board(t, "each"), { hash: `${WORK}?${opened("T9")}` });
   await shows(page, "Checkout fix");
