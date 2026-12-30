@@ -290,7 +290,7 @@ header.top { display: flex; align-items: center; gap: 16px; margin-bottom: 16px;
 }
 
 .app.beside { max-width: none; margin-inline: max(0px, (100% - 1440px) / 2) calc(min(560px, 40vw) + 24px); }
-.beside .live { margin-right: -8px; }
+@media (max-width: 1439px) { .beside .nav a { padding: 0 8px; } }
 .beside .live > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .beside .jump-b { width: 44px; padding: 0; justify-content: center; }
 .beside .jump-b :is(span, kbd) { display: none; }
