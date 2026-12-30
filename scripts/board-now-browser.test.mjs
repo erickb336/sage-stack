@@ -461,8 +461,12 @@ test("T1631 menu: it holds the theme, the projects, the keys, the pairing and th
   await button.click();
   const menu = page.getByRole("dialog", { name: "Menu" });
   assert.deepEqual((await lines(menu.locator(".mi"))).map(line => line.split(" | ")[0]), ["Light or dark", "Tell me when a question comes", "Projects", "Keys", "This browser", "About this board", "Stop the board"]);
+  const linesOf = () => menu.locator(".mi > .mono").evaluateAll(all => all.map(value => { const text = document.createRange(); text.selectNodeContents(value); return [value.textContent, text.getClientRects().length]; }));
+  const inOneLine = async theme => { for (const width of [1024, 1440]) { await page.setViewportSize({ width, height: 900 }); assert.deepEqual(await linesOf(), [[theme, 1], ["off", 1]], `F-T1679-86: each value is in one line at ${width} px, ${theme}`); } };
+  await inOneLine("dark");
   await menu.getByRole("button", { name: /Light or dark/ }).click();
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "light");
+  await inOneLine("light");
   await menu.getByRole("button", { name: /^About/ }).click();
   await page.getByRole("dialog", { name: "About this board" }).getByText(/sage runs AI agents on code projects/).waitFor();
   await page.getByRole("button", { name: "‹ Menu" }).click();
