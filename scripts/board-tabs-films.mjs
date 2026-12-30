@@ -1,7 +1,7 @@
 import { WHOLE, director } from "./board-clip-films.mjs";
 
 const SAY = { now: "Now: what finishes next", needs: "Needs you: one click answers", agents: "Agents: who does what", results: "Results: what you got" };
-const REST = { now: { x: 393, y: 327, z: 1.57 }, needs: { x: 768, y: 330, z: 1.34 }, agents: { x: 768, y: 415, z: 1.34 }, got: { x: 343, y: 316, z: 1.8 }, weeks: { x: 838, y: 360, z: 1.55 } };
+const REST = { now: { x: 295, y: 308, z: 2.1 }, needs: { x: 768, y: 330, z: 1.34 }, agents: { x: 768, y: 415, z: 1.34 }, got: { x: 343, y: 316, z: 1.8 }, weeks: { x: 838, y: 360, z: 1.55 } };
 const START = 0, LAPSE = 40, STEP = 5, WORK_AT = 440, LAST_WEEK = 6, ease = p => p < 0.5 ? 2 * p * p : 1 - (-2 * p + 2) ** 2 / 2;
 
 function installMotionInBoardPage() {
