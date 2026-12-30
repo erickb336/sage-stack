@@ -10,7 +10,6 @@
     "test": "node scripts/test-commands.mjs",
     "test:browser": "node scripts/browser-prerequisite.mjs check && node scripts/test-commands.mjs browser",
     "graphics": "node scripts/graphics.mjs",
-    "tour": "node scripts/board-tour.mjs",
     "clip": "node scripts/board-clip.mjs",
     "check:codex": "node scripts/check-codex.mjs",
     "board": "node packages/sage-board/cli.mjs board"

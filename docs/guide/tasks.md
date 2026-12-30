@@ -28,7 +28,7 @@ A release is a version that you ship, such as 1.0. It holds milestones and singl
 - A task of a milestone is in its milestone's release.
 - Nothing moves to another release by itself. When you say that a release ships, the chief moves each open milestone and single task to the next release.
 
-The chief's `status` shows one line for each release, for example `release 1.0 · in progress · 1 of 10 tasks done`. The board in the chat shows the releases; the board in the browser does not show them yet.
+The chief's `status` shows one line for each release, for example `release 1.0 · in progress · 1 of 10 tasks done`. The board in the chat lists the releases. In the browser, the panel of a task links to its release, and the jump box finds each one.
 
 ## Try a local sample
 

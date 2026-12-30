@@ -7,7 +7,7 @@ import { STAGE, STAGE_PAGE, drawStage, installFilmInBoardPage } from "./board-cl
 import { still, story } from "./board-clip-films.mjs";
 import { tabs, tabsStill } from "./board-tabs-films.mjs";
 import { requireWebpTools, writeWebp } from "./board-clip-webp.mjs";
-import { filmBoard } from "./board-tour.mjs";
+import { filmBoard } from "./board-film.mjs";
 import { clipLogbook } from "./fixtures/board-clip-data.mjs";
 import { tabsLogbook } from "./fixtures/board-tabs-data.mjs";
 import { isMain } from "./is-main.mjs";

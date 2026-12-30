@@ -1,5 +1,5 @@
 import { APP, LENS } from "./board-clip-stage.mjs";
-import { ease as curve, mix } from "./board-tour.mjs";
+import { ease as curve, mix } from "./board-film.mjs";
 import { HERO } from "./fixtures/board-clip-data.mjs";
 
 const ease = p => curve(Math.min(1, Math.max(0, p)));
