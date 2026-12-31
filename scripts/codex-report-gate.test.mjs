@@ -72,13 +72,13 @@ function projectTools(branch) {
   return { project, git, sage, ok };
 }
 
+let threads = 0;
 function reviewProject(branch) {
   const { project, git, sage, ok } = projectTools(branch);
   git("commit", "-q", "--allow-empty", "-m", "work");
   const head = git("rev-parse", "HEAD");
   ok("init");
   const clean = `STATUS done\nRESULT CLEAN\nEVIDENCE npm test passed\nFINDINGS none\nQUESTIONS none\nNOT VERIFIED none\nBRANCH ${branch}`;
-  let threads = 0;
   const child = (path, thread = `01a1726e-0000-7000-8000-${String(++threads).padStart(12, "0")}`) => {
     const file = join(dir, `child-${thread}.jsonl`);
     writeFileSync(file, JSON.stringify({ type: "session_meta", payload: { id: thread, agent_path: path } }) + "\n");
