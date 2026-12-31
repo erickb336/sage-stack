@@ -738,6 +738,14 @@ const dueOf = (dir, run, due = jsonObject(dueFile(dir, run)) ?? {}) => (tableRow
 const dueLine = (dir, run) => `${run}'s report is kept, but not recorded yet: ${dueOf(dir, run).problem ?? "the next write of any session records it"}`;
 const IN_CYCLE = ["reviewing", "repairing", "verifying", "verified", "pr-ready"];
 
+function reviewedHead(dir, project, id, tip, text, env) {
+  const { sha: named } = reportHead({ text });
+  if (!tip || !named || named === tip) return tip;
+  try {
+    const checkout = branchCheckout(dir, project, taskOf(dir, id).task.branch, env);
+    return typeof carryFact(checkout, named, tip, read(dir, "ledger").filter((r) => r.task === id), undefined, checkoutFact) === "string" ? tip : named;
+  } catch { return tip; }
+}
 const linkOnce = (from, to) => { try { linkSync(from, to); } catch (e) { if (e.code !== "EEXIST") throw e; } };
 function keepReport(project, { task, run, role, sha = "", text, record } = {}, env = process.env) {
   const dir = storeDir(project, env);
@@ -751,7 +759,7 @@ function keepReport(project, { task, run, role, sha = "", text, record } = {}, e
   if (!["running", "blocked", "failed"].includes(row.status) && row.report !== recordedRef(run)) refuse(`${run} ended as ${row.status} before this stop, so no report is kept.`);
   const file = keptFile(dir, run), temporary = join(dir, "kept", `.kept-${randomUUID()}`);
   for (const folder of [file, dueFile(dir, run)].map(dirname)) mkdirSync(folder, { recursive: true, mode: 0o700 });
-  writeFileSync(temporary, JSON.stringify({ task, run, role, sha, text, at: now(), decisions: read(dir, "decisions").length }), { flag: "wx", mode: 0o600 });
+  writeFileSync(temporary, JSON.stringify({ task, run, role, sha: reviewedHead(dir, project, task, sha, text, env), text, at: now(), decisions: read(dir, "decisions").length }), { flag: "wx", mode: 0o600 });
   try { for (const to of record && !existsSync(file) ? [dueFile(dir, run), file] : [file]) linkOnce(temporary, to); } finally { unlinkSync(temporary); }
   if (keptOf(dir, run)?.text !== text) refuse(`${run} already has a kept report, and a report is kept once: this other report of ${run} is not kept. Start a new run for it: sage run add ${task} --role ${role}${row.branch ? ` --branch ${row.branch}` : ""}.`);
   return file;
