@@ -13,9 +13,10 @@ import { backed, reportFor } from "./verdict-backing.mjs";
 
 const TOOL = fileURLToPath(new URL("../plugins/sage/skills/sage/sage.mjs", import.meta.url));
 const SPY = fileURLToPath(new URL("kill-spy.mjs", import.meta.url));
+const LAUNCHER = [fileURLToPath(new URL("../plugins/sage/hooks/launcher.mjs", import.meta.url)), "sage-hook.mjs"];
 const COUNT_GIT = fileURLToPath(new URL("fixtures/count-git.mjs", import.meta.url));
 
-function world(t, name = "project") {
+function world(t, name = "project", ...more) {
   const dir = tempDir("sage-carry-", t);
   const project = join(dir, name);
   execFileSync("git", ["init", "-q", "-b", "main", project]);
@@ -38,7 +39,7 @@ function world(t, name = "project") {
   work({ "a.txt": "1\n2\n3\n4\n5\n6\n7\n8\n9\n" }, "base");
   fetch();
   git("checkout", "-q", "-b", "sage/t1");
-  const env = { ...process.env, HOME: join(dir, "home"), SAGE_HOME: join(dir, "sage"), NODE_OPTIONS: `--import=${JSON.stringify(SPY)}`, SAGE_TEST_KILLS: join(dir, "kills"), SAGE_TEST_PIDS: "{}" };
+  const env = { ...process.env, HOME: join(dir, "home"), SAGE_HOME: join(dir, "sage"), SAGE_HOOKS_STATE: join(dir, "hooks"), NODE_OPTIONS: `--import=${JSON.stringify(SPY)}`, SAGE_TEST_KILLS: join(dir, "kills"), SAGE_TEST_PIDS: "{}" };
   const run = (...args) => spawnSync(process.execPath, [TOOL, ...args, "--project", project], { encoding: "utf8", env, timeout: 60_000 });
   const cli = (...args) => {
     const r = run(...args);
@@ -47,7 +48,7 @@ function world(t, name = "project") {
   };
   const ok = (...args) => cli(...backed(args, { cli, keep: (fields) => keepReport(project, fields, env) }));
   cli("init");
-  ok("task", "add", "--name", "t", "--priority", "P2", "--title", "t", "--size", "small");
+  ok("task", "add", "--name", "t", "--priority", "P2", "--title", "t", "--size", "small", ...more);
   ok("task", "T1", "set", "branch=sage/t1", "pr=41");
   for (const state of ["briefed", "building", "reviewing"]) ok("task", "T1", "set", `state=${state}`);
   const verdicts = (sha, ...kinds) => kinds.forEach((kind) => ok("verdict", "T1", "--sha", sha, "--kind", kind, "--cycle", "1", "--pr", "41"));
@@ -490,4 +491,94 @@ test("T1683 r: the own diff stays the same when main changes other lines of the 
     assert.equal(now.own, reviewed.own, name);
     assert.notEqual(now.near, reviewed.near, name);
   }
+});
+
+const BRIEF = ["GOAL", "SCOPE", "CONTEXT", "DECISIONS", "ACCEPTANCE", "VERIFY", "BUDGET", "FORBIDDEN", "REPORT", "STANDING"].map((field) => `${field} the test's text`).join("\n");
+const FOUND = "\n- K1 medium src.js:1 an empty name saves a row\n  proof: npm test\n  saw: not ok 1 empty name";
+function reviewers(w, by = "chief") {
+  const send = (event) => {
+    const r = spawnSync(process.execPath, LAUNCHER, { input: JSON.stringify({ session_id: "s1", cwd: w.project, ...event }), encoding: "utf8", env: w.env, timeout: 60_000 });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout ? JSON.parse(r.stdout) : undefined;
+  };
+  const start = (role, agent_id, input, actor) => {
+    const out = send({ hook_event_name: "PreToolUse", tool_name: "Agent", tool_use_id: `call-${agent_id}`, tool_input: { subagent_type: `sage:${role}`, run_in_background: true, ...input }, ...actor });
+    assert.notEqual(out?.hookSpecificOutput?.permissionDecision, "deny", out?.hookSpecificOutput?.permissionDecisionReason);
+    send({ hook_event_name: "PostToolUse", tool_name: "Agent", tool_use_id: `call-${agent_id}`, tool_response: { status: "async_launched", agentId: agent_id }, ...actor });
+    return { agent_id, agent_type: `sage:${role}` };
+  };
+  send({ hook_event_name: "UserPromptSubmit", prompt: "sage mode" });
+  if (by === "lead") w.cli("run", "add", "T1", "--role", "lead");
+  const lead = by === "lead" ? start("lead", "lead-a", { name: "lead-T1", description: "lead-T1", prompt: BRIEF }) : {};
+  return (role, names, findings = "none") => {
+    const command = ["run", "add", "T1", "--role", role], stdout = w.cli(...command), run = stdout.split(" ")[0];
+    if (by === "lead") send({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: `node ${TOOL} ${command.join(" ")}` }, tool_response: { stdout, stderr: "", interrupted: false }, ...lead });
+    const agent = start(role, `child-${run}`, { name: run, description: role, prompt: `Run ${run} · task T1\n${BRIEF}` }, lead);
+    const text = reportFor(role === "qa" ? "qa-pass" : "review-clean", { findings, ...(findings === "none" ? {} : { result: role === "qa" ? "FAIL" : "FINDINGS" }) }).replace("BRANCH none", `BRANCH sage/t1, head ${names}`);
+    assert.equal(send({ hook_event_name: "SubagentStop", ...agent, stop_hook_active: false, last_assistant_message: text })?.decision, undefined);
+    return { run, said: w.cli("run", "done", run, "--status", "done", "--tokens", "1") };
+  };
+}
+const ledgerOf = (w) => {
+  const [head, ...rows] = readFileSync(join(w.cli("logbook"), "ledger.tsv"), "utf8").trimEnd().split("\n").map((row) => row.split("\t"));
+  return rows.map((row) => Object.fromEntries(head.map((name, i) => [name, row[i]])));
+};
+const verdictOf = (w, run) => ledgerOf(w).filter((r) => r.run === run).map(({ kind, sha, cycle }) => [kind, sha, cycle]);
+
+for (const by of ["chief", "lead"]) test(`T1685 s: after a clean merge of main, the missing cycle on the earlier head, with reviewers that the ${by} started, gets its verdicts there and counts`, (t) => {
+  const w = world(t, "project", "--risk", "auth");
+  const h1 = w.work({ "src.js": "x\n" });
+  w.verdicts(h1, "checks-pass", "review-clean", "security-clean", "qa-pass");
+  w.main({ "other.js": "m\n" });
+  const h2 = w.merge();
+  w.verdicts(h2, "checks-pass");
+  assert.match(w.refused(h2), new RegExp(`run the missing cycles on ${h1}`));
+  const review = reviewers(w, by);
+  for (const [role, kind] of [["code-reviewer", "review-clean"], ["security-reviewer", "security-clean"], ["qa", "qa-pass"]]) {
+    const { run, said } = review(role, h1);
+    assert.deepEqual(verdictOf(w, run), [[kind, h1, "2"]], said);
+  }
+  if (by === "lead") w.cli("run", "done", "R7", "--status", "done", "--tokens", "1");
+  assert.equal(w.check(h2), carried(h1).replace("1 clean cycle", "2 clean cycles"));
+});
+
+test("T1685 t: a report on the merged head's branch backs no verdict when it names a commit of another task, one that is no ancestor, or an earlier head whose cycles do not carry", (t) => {
+  const w = world(t), review = reviewers(w);
+  const h1 = w.work({ "src.js": "x\n", "a.txt": "1\n2p\n3\n4\n5\n6\n7\n8\n9\n" });
+  w.reviewed(h1);
+  w.git("checkout", "-q", "-b", "sage/t2", "main");
+  const other = w.work({ "two.js": "t\n" });
+  w.git("checkout", "-q", "sage/t1");
+  const amended = w.git("commit-tree", `${h1}^{tree}`, "-p", "main", "-m", "the head before an amend");
+  w.main({ "other.js": "m\n" });
+  const clean = w.merge();
+  const none = (name, named) => {
+    const tip = w.git("rev-parse", "HEAD"), { run, said } = review("code-reviewer", named);
+    assert.ok(said.includes(`${run}'s no verdict: ${run}'s report names ${named.slice(0, 7)} as its head, and the hook saw it review ${tip.slice(0, 7)}: the report and the hook disagree.`), `${name}: ${said}`);
+    assert.deepEqual(verdictOf(w, run), [], name);
+  };
+  none("a commit of another task", other);
+  none("no ancestor of the tip", amended);
+  w.work({ "src.js": "x\ny\n" });
+  none("a repair commit after the merge", h1);
+  w.git("reset", "-q", "--hard", clean);
+  w.main({ "a.txt": "1\n2m\n3\n4\n5\n6\n7\n8\n9\n" });
+  assert.throws(() => w.merge(), "the merge conflicts");
+  w.work({ "a.txt": "1\n2p\n3\n4\n5\n6\n7\n8\n9\n" }, "a resolved conflict");
+  none("a merge with a conflict", h1);
+});
+
+test("T1685 u: a findings verdict on the earlier head after a clean merge of main is recorded there, and the merged head does not merge", (t) => {
+  const w = world(t);
+  const h1 = w.work({ "src.js": "x\n" });
+  w.reviewed(h1);
+  w.main({ "other.js": "m\n" });
+  const h2 = w.merge();
+  w.verdicts(h2, "checks-pass");
+  assert.equal(w.check(h2), carried(h1));
+  const { run, said } = reviewers(w)("code-reviewer", h1, FOUND);
+  assert.match(said, /verdict waits for the triage of F-T1-1 \(medium\)/);
+  w.cli("finding", "triage", "T1", "F-T1-1", "fix");
+  assert.deepEqual(verdictOf(w, run), [["findings", h1, "2"]]);
+  assert.match(w.refused(h2), /cycle 2 found problems on this SHA \(findings\)\. Repair, then review the new SHA\./);
 });

@@ -152,6 +152,33 @@ test("T483: the chief's review child keeps its report with the head that the gat
   }
 });
 
+test("T1685: after a clean merge of main, a review child's report on the earlier head backs its verdict there, and one on a head before a repair commit backs none", () => {
+  const { project, git, ok, clean, child, begin, end } = reviewProject("main");
+  const commit = (file) => (writeFileSync(join(project, file), "x\n"), git("add", file), git("commit", "-q", "-m", file), git("rev-parse", "HEAD"));
+  git("checkout", "-q", "-b", "codex/t1");
+  const h1 = commit("own.js");
+  git("checkout", "-q", "main");
+  commit("main.js");
+  git("update-ref", "refs/remotes/origin/main", "main");
+  git("checkout", "-q", "codex/t1");
+  git("merge", "-q", "--no-ff", "--no-edit", "main");
+  ok("task", "add", "--name", tname(), "--priority", "P2", "--title", "t", "--size", "small");
+  ok("task", "T1", "set", "branch=codex/t1", "pr=5");
+  for (const state of ["briefed", "building", "reviewing"]) ok("task", "T1", "set", `state=${state}`);
+  const reviewed = () => {
+    const run = ok("run", "add", "T1", "--role", "code-reviewer").split(" ")[0], file = child(`/root/sage_code_reviewer_t1_${run.toLowerCase()}`);
+    begin(file);
+    end(file, clean.replace(/BRANCH .*/, `BRANCH codex/t1, head ${h1}`));
+    return [ok("run", "done", run, "--status", "done", "--tokens", "1"), readFileSync(join(ok("logbook"), "ledger.tsv"), "utf8").split("\n").filter((row) => row.split("\t").includes(run)).join()];
+  };
+  const verdict = reviewed()[1].split("\t");
+  assert.ok(verdict.includes("review-clean") && verdict.includes(h1), verdict.join(" "));
+  commit("repair.js");
+  const [said, none] = reviewed();
+  assert.equal(none, "");
+  assert.match(said, /the report and the hook disagree/);
+});
+
 test("T585: an arena keeps the reports of its candidates and its judge, and a candidate's SHA comes from its own branch", async () => {
   const { tool } = await import(pathToFileURL(TOOL));
   const { project, git, ok } = projectTools("codex/t1");
