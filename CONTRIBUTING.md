@@ -24,7 +24,6 @@ Edit only the sources. The build makes everything else, and `npm run check` fail
 | `packages/` (shared code, and each provider's hooks, agents and skills) | `instructions/core.md` (built from `preferences/` and `writing/`) |
 | `scripts/graphics.mjs` (draws the README's graphics) | `docs/assets/*.svg` (drawn by the script) |
 | `scripts/board-shots.mjs` (takes the board screenshots) | `docs/assets/board-*.png` and `learn-*.png` (taken by the script) |
-| `scripts/board-tour.mjs` (records the tour of the board) | `docs/assets/board-tour.mp4` (recorded by the script) |
 | `scripts/board-clip.mjs` (films the two board clips of the README) | `docs/assets/board-story-*.webp`, `board-still-*.png` and `board-tabs-*` (filmed by the script) |
 
 To add a principle, add `principles/<name>.md`. A principle adapted from pstack has `source: pstack principle-<name>`, with the credit and the pstack version and commit that it was checked against (see [Credit](#credit)).
@@ -71,7 +70,7 @@ To export a name from core, add one line to `packages/sage-core/index.mjs`, at i
 
 6. Run the tests. CI runs the check and the tests on each pull request. It runs `npm test` in 10 parts at the same time: each part runs a tenth of the tests of each long test file, and each other file runs in exactly one part. CI runs on Ubuntu 24.04, not on `ubuntu-latest`, because Playwright 1.55.1 has no headless shell for Ubuntu 26.04 (`ubuntu-latest` since 2026-10-19). The last job of the workflow, `check`, passes only when every other job passed. The protection of `main` requires that job by its name, so keep the name.
 
-   Before each push, run the build, the check and each test file that tests or reads your changed files, each file alone. To find most of these files, run `git grep -l <file name> -- scripts`, also with a phrase that you changed in a text. You need no full `npm test` on your computer: CI runs it on each push to a pull request. When CI fails, repair the failure on the same branch.
+   Before each push, run the build, the check and each test file that tests or reads your changed files, each file alone. To find most of these files, run `git grep -l <file name> -- scripts`, also with a phrase that you changed in a text. You need no full `npm test` on your computer: CI runs it on each push to a pull request. Without `TEST_SHARD`, it runs each long test file in one process, so it takes much longer than a CI part. When CI fails, repair the failure on the same branch.
 
    ```sh
    npm test
@@ -127,13 +126,15 @@ To export a name from core, add one line to `packages/sage-core/index.mjs`, at i
 
 ## The board screenshots
 
-The board screenshots of the [board guide](docs/guide/board.md) and [Learn sage in 5 minutes](docs/guide/learn-sage.md) come from `scripts/board-shots.mjs`. It writes sample logbooks (made-up data, from `scripts/fixtures/board-app.mjs` and `scripts/fixtures/board-walkthrough.mjs`) to a temporary folder, starts a board server on a free port with the built app, and opens each page in Playwright's Chromium. Each shot is at laptop width (1280 by 800 CSS pixels; the narrow shot is 390 by 844) and 2x, and carries a SAMPLE DATA label. It uses the same browser as the browser tests (step 7 above):
+The board screenshots of the [board guide](docs/guide/board.md) and [Learn sage in 5 minutes](docs/guide/learn-sage.md) come from `scripts/board-shots.mjs`. It writes sample logbooks (made-up data, from `scripts/fixtures/board-app.mjs` and `scripts/fixtures/board-walkthrough.mjs`) to a temporary folder, starts a board server on a free port with the built app, and opens each page in Playwright's Chromium. Each shot is at laptop width (1280 by 800 CSS pixels) and 2x, and carries a SAMPLE DATA label. It uses the same browser as the browser tests (step 7 above):
 
 ```sh
 node scripts/board-shots.mjs
 ```
 
 `npm run check` fails when a PNG is missing, or when the sample data changed after the last screenshots. It does not compare pixels.
+
+For board QA, `node scripts/board-sample.mjs <empty folder>` writes sample logbooks (made-up data), with sample agent slots for the Agents page. It prints the board sources as JSON.
 
 ## The board clips
 
@@ -152,23 +153,6 @@ npm run clip -- tabs
 - **It stops** when a frame shows the temporary folder, the home folder or the user name.
 - **It needs** `cwebp` and `webpmux` of libwebp on PATH (macOS: `brew install webp`), and stops before it films when one is missing. It uses Playwright's Chromium, or the browser in `BOARD_BROWSER_PATH`. CI films it only at a few frames a second, and writes no file.
 - **Before you commit,** watch each clip that you filmed. A test fails when a moving picture of the README is not an animated WebP, or is larger than 2.5 MB. If a clip is too large, lower `QUALITY` in `scripts/board-clip-webp.mjs`.
-
-## The board tour
-
-The README links a film of the board, `docs/assets/board-tour.mp4`, because GitHub does not play a video of the repository in a README. Record it again after a board change:
-
-```sh
-npm run tour
-```
-
-- **What it shows:** eight scenes, each with its caption (`CAPTIONS` in `scripts/board-tour.mjs`): Now, a question on Needs you, the answer, then Work as a board, a task beside it, Time, Order and the jump box. It is an H.264 MP4 of at most 60 seconds. When its length changes, change the length in the README too.
-- **What it reads:** the sample logbook of the screenshots, in a temporary folder, through a board server on a free port with the built app.
-- **The answer is not written.** The film clicks an answer, and the board server gets a stand-in for the state tool that says yes and does nothing. So the film shows what a browser shows, and no logbook changes.
-- **It records frame by frame,** 20 frames a second, so the film does not depend on the speed of the computer. ffmpeg adds the window, with its SAMPLE DATA label, and the caption under the board.
-- **It stops** when a frame shows the temporary folder, the home folder or the user name.
-- **It needs** ffmpeg 6 or later on PATH, or its path in `FFMPEG` (macOS: `brew install ffmpeg`; Debian or Ubuntu: `sudo apt-get install ffmpeg`). It uses Playwright's Chromium, or the browser in `--browser <path>` or `BOARD_BROWSER_PATH`. `--frames <folder>` keeps the frames in a new or empty folder. CI does not record it.
-
-For board QA, `node scripts/board-sample.mjs <empty folder>` writes sample logbooks (made-up data), with sample agent slots for the Agents page. It prints the board sources as JSON.
 
 ## The reviewer replay
 

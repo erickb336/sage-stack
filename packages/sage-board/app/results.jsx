@@ -60,7 +60,7 @@ function weekOf(scope, spent, done, starts, i) {
     const own = spent.find(({ key }) => key === item.key);
     return { key: item.key, name: item.name, done: done.filter(({ task, at }) => task.project === item.key && at >= starts[i] && !(at >= starts[i + 1])).length, minutes: wholeHours(own?.minutes[i] ?? 0), counted: rounded(own?.tokens[i] ?? 0),
       own: (own?.own ?? []).map(([name, counts]) => [name, rounded(counts[i])]), uncounted: own?.uncounted[i] ?? 0, noRuns: unseen([item], "runs"), noEnds: unseen([item], "decisions") };
-  }).filter(row => row.done || row.minutes || row.uncounted || row.noRuns || row.noEnds).sort((a, b) => b.done - a.done || b.minutes - a.minutes);
+  }).filter(row => row.done || row.minutes || tokenParts(row).length || row.uncounted || row.noRuns || row.noEnds).sort((a, b) => b.done - a.done || b.minutes - a.minutes);
   const total = part => sum(rows.map(row => row[part])), own = rows.flatMap(row => row.own), some = part => rows.some(row => row[part]);
   return { rows, done: total("done"), minutes: total("minutes"), counted: total("counted"), uncounted: total("uncounted"), noRuns: some("noRuns"), noEnds: some("noEnds"), own: [...new Set(own.map(([name]) => name))].map(name => [name, sum(own.filter(item => item[0] === name).map(([, n]) => n))]) };
 }

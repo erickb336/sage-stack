@@ -18,7 +18,7 @@ To turn it off, run `sage config team_review=no`. Off is the default.
 
 1. The agents build the task, and the reviews and QA run as usual.
 2. The merge check holds the pull request with "waits for review", until a teammate approves it on GitHub.
-3. The board shows the row "waits for review". With autopilot on, the task merges after the approval. With autopilot off, you review and merge it yourself.
+3. On the board, the task says "Waits for review". With autopilot on, the task merges after the approval. With autopilot off, you review and merge it yourself.
 
 Autopilot cannot skip the wait, because its merge goes through the merge check.
 

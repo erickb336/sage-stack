@@ -33,7 +33,7 @@ All counts are measured. "Opened" counts each agent or chief once for each text.
 | **13 principles** that no agent starts with | Claude: nobody. Codex: at most 1 agent and 4 chiefs for each one. Until 18 December, many Claude agents still got some of them in their start text: "migrate callers" in 2,108 starts, for example (measured). | 9 are gone. 4 became 3 sentences in the builder's text, because past problems fit them. |
 | **5 playbooks:** feature, architecture, refactor, undecided case, new rule | Claude: 1 chief opened one of them (feature), and 2 agents did. Codex: 3 to 5 chiefs opened each one, and 3 agents opened one. | Each became a line or a sentence in the chief's own text. |
 | **Guide to hidden characters** | 1 Claude agent | Gone. The code removes these characters by itself. |
-| **Codex's index of principles** | 5 Codex agents and 5 Codex chiefs | Gone. Most of its links led to principles that go away. |
+| **Codex's index of principles** | 5 Codex agents and 5 Codex chiefs | Gone. Half of its links (13 of 26) led to principles that go away. |
 | **Guides for several sessions and for a moved head** | Claude: 6 and 5 agents or chiefs. Codex: 1 chief opened the first one. | Each moved, word for word, into a guide for the same rare moment. |
 
 The size of all the texts, measured before and after the change:

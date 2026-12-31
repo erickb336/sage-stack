@@ -446,6 +446,30 @@ test("F-T1631-14, F-T1679-102, F-T1679-103: with all projects, each row of Work 
   }
 });
 
+test("F-T1635-16, F-T1635-17, F-T1635-18, F-T1635-19: with project names of 60 letters, no page scrolls sideways, the header fits and the name sage stays on one line, with and without a panel, also in a wider font", { timeout: 120_000 }, async t => {
+  const NAMES = ["warehouse-label-printing-for-the-regional-distribution-teams", "internationalization-toolkit-for-each-sample-shop-and-market", "sample-planner (checkouts/clients/2026/sample-planner-copy2)"];
+  const f = await board(t, NOW_STATES.question.map((book, i) => ({ ...book, name: NAMES[i] }))), wrong = [];
+  for (const width of [1024, 1280, 1440]) {
+    const page = await open(t, f, { width });
+    for (const hash of ["now", "needs", "work", "work?view=list", "agents", "results", `work?open=${encodeURIComponent(`shared/${SHOP}/T2`)}`, `work?view=list&open=${encodeURIComponent(`shared/${SHOP}/T2`)}`]) {
+      await page.goto(`${f.origin}/app/#${hash}`);
+      await page.locator("main h1").waitFor();
+      if (hash.includes("open=")) await page.locator(".side h2").waitFor();
+      for (const wider of ["0em", "0.08em"]) {
+        const { over, header, logo } = await page.evaluate(wider => {
+          const range = document.createRange(), top = document.querySelector("header.top"), letters = new CSSStyleSheet();
+          letters.replaceSync(`* { letter-spacing: ${wider} !important; }`);
+          document.adoptedStyleSheets = [letters];
+          range.selectNodeContents(document.querySelector(".logo").lastChild);
+          return { over: document.documentElement.scrollWidth - document.documentElement.clientWidth, header: top.scrollWidth - top.clientWidth, logo: range.getClientRects().length };
+        }, wider);
+        if (over > 0 || header > 0 || logo !== 1) wrong.push({ width, hash: hash.slice(0, 20), wider, over, header, logo });
+      }
+    }
+  }
+  assert.deepEqual(wrong, []);
+});
+
 test("F-T1631-19, T1648: the next question looks ready as soon as it shows", async t => {
   const f = await board(t, "question"), page = await open(t, f, { hash: `#pair=${startLink(f.stateDir)}` });
   await page.route("**/api/answer", route => route.fulfill({ status: 200, contentType: "application/json", body: '{"ok":true,"text":"Sent"}' }));

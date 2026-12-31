@@ -1,5 +1,5 @@
 import { APP, LENS } from "./board-clip-stage.mjs";
-import { ease as curve, mix } from "./board-tour.mjs";
+import { ease as curve, mix } from "./board-film.mjs";
 import { HERO } from "./fixtures/board-clip-data.mjs";
 
 const ease = p => curve(Math.min(1, Math.max(0, p)));
@@ -62,7 +62,7 @@ export async function story(context) {
   await d.play(0.1);
   d.say("You ask for gift cards");
   d.cam({ x: 560, y: 370, z: 1.12 }, 2.3);
-  await d.change({ [HERO]: { step: "plan" } }, { fly: { [HERO]: { ...who("planner"), dur: 1.15, from: { x: 330, y: -150 }, arc: 0, tilt: 4, linger: 0.2 } } });
+  await d.change({ [HERO]: { step: "plan" } }, { fly: { [HERO]: { ...who("planner"), dur: 1.15, from: { x: 330, y: -60 }, arc: 0, tilt: 4, linger: 0.2 } } });
   await d.play(0.3);
   await d.change({ "Order tracking": { step: "done", ago: 2 } }, { fly: { "Order tracking": { ...who("chief"), dur: 1.05 } } });
   await d.play(0.35);

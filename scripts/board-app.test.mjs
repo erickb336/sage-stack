@@ -189,3 +189,12 @@ test("F-T1310-2: the build refuses a core file that is not the page's", t => {
   appendFileSync(join(root, APP_SOURCE, "work.jsx"), 'import { SAMPLE_FIELDS } from "../../sage-core/sample-not-the-page.mjs";\nexport const sampleFields = SAMPLE_FIELDS.length;\n');
   assert.throws(() => buildBoardApp(root), { message: /^the board app imports packages\/sage-core\/sample-not-the-page\.mjs; the page may import only / });
 });
+
+test("F-T1635-15: the build refuses a style file with a rule that does not end", t => {
+  const root = tempDir("sage-board-style-", t);
+  for (const dir of [APP_SOURCE, "packages/sage-core"]) cpSync(join(ROOT, dir), join(root, dir), { recursive: true });
+  copyFileSync(join(ROOT, "package.json"), join(root, "package.json"));
+  symlinkSync(join(ROOT, "node_modules"), join(root, "node_modules"));
+  appendFileSync(join(root, APP_SOURCE, "board.css"), "@media (max-width: 1px) {");
+  assert.throws(() => buildBoardApp(root), { message: /^the board app build warns: .*board\.css:\d+ Expected "}"/ });
+});

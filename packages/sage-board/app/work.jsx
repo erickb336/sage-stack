@@ -44,11 +44,11 @@ function partsOf(filter, states) {
 }
 function useFiltered(cards, context, filter) {
   const words = plain(filter).trim(), on = words !== "", { of, data: got } = useSearch("got", words), index = useMemo(() => on ? indexOf(cards, context) : null, [cards, context.names, on]);
-  return useMemo(() => {
+  return [useMemo(() => {
     if (!index) return cards;
     const parts = partsOf(filter, index.states), said = new Set(of && words.startsWith(of) ? got : []);
     return cards.filter((card, i) => said.has(card.task.key) || parts.every(part => index.texts[i].includes(part)));
-  }, [cards, index, filter, got]);
+  }, [cards, index, filter, got]), on && of !== words];
 }
 
 const placeText = (task, project) => [project, task.milestone?.name].filter(Boolean).join(" · ");
@@ -272,7 +272,7 @@ export function Work({ facts, page, project }) {
   const only = COUNTS[page.q], [kept, setFilter] = useKept("filter", ""), filter = only ? "" : kept.slice(0, FILTER_MAX), on = plain(filter) !== " ", [by, setBy] = useKept("group", "step"), { view = "board", open } = page, axis = useAxis(view === "week"), moved = useMoved(facts.cards);
   const names = useMemo(() => new Map(facts.model.projects.map(item => [item.key, item.name])), [facts.model.projects]), scope = useMemo(() => project ? [project] : [...facts.live.values()], [project, facts.live]), own = useMemo(() => facts.cards.filter(card => (project ? card.task.project === project.key : facts.live.has(card.task.project)) && (!only || only[0].includes(card.kind))), [facts, project, only]);
   const context = { open: open && opened(open).task, rows: facts.tasks, names: project ? NO_NAMES : names, progress: facts.progress };
-  const found = useFiltered(own, { ...context, names }, filter), cards = useMemo(() => found.filter(card => VIEWS[view][1](card, axis)), [found, view, axis]), inList = on ? found.length - cards.length : 0;
+  const [found, looking] = useFiltered(own, { ...context, names }, filter), cards = useMemo(() => found.filter(card => VIEWS[view][1](card, axis)), [found, view, axis]), inList = on ? found.length - cards.length : 0;
   const link = to => workLink({ view: to !== "board" && to, project: project?.key, open }), place = VIEWS[view][0] ? view : "time";
   return <>
     <div className="tools">
@@ -284,7 +284,7 @@ export function Work({ facts, page, project }) {
       {inList > 0 && <a className="lnk" href={link("list")}>Open the list</a>}
     </div>
     <p className="sr" role="status">{moved?.text}</p>
-    {on && !cards.length ? <section className="nc none-found" data-home=".find input"><h2>{inList ? "No match in this view." : `No task${project ? ` of ${project.name}` : ""} matches.`}</h2><button type="button" className="lnk" onClick={() => setFilter("")}>Clear the filter</button></section>
+    {on && !cards.length ? <section className="nc none-found" data-home=".find input"><h2>{looking ? "Looking in the results…" : inList ? "No match in this view." : `No task${project ? ` of ${project.name}` : ""} matches.`}</h2><button type="button" className="lnk" onClick={() => setFilter("")}>Clear the filter</button></section>
       : view === "list" ? <List cards={cards} by={by} context={context} unread={unseen(scope)} /> : view === "order" ? <Order cards={cards} context={context} unread={unseen(scope)} />
         : view === "board" ? <Board cards={cards} moved={moved} context={context} scope={scope} project={project?.key} />
         : cards.length ? <Time cards={[...cards].sort(byTime)} axis={axis} of={`${view} ${project?.key} ${filter}`} names={facts.live.size > 1 ? context.names : NO_NAMES} open={open} /> : <section className="nc none-found"><h2>{unseen(scope) ? CANNOT_TELL : "No task is started."}</h2></section>}

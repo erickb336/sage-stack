@@ -27,7 +27,6 @@ const GOT = {
   "corner-shop-5a11e0": [["Refund emails", "Customers get an email when a refund is paid."], ["Saved carts", "A cart is still there on the next visit."], ["Photo zoom", "A tap on a photo makes it large."], ["Gift wrap", "Customers can add gift wrap at checkout."], ["Stock count", "Each product shows how many are left."], ["Coupons", "A code takes the discount off at once."], ["Store hours", "The shop shows when it is open."], ["Returns", "Customers can start a return on their own."], ["Sale page", "All sale items are on one page."], ["Order notes", "Customers can add a note to an order."]],
   "trip-planner-7b0a7d": [["Trip photos", "Friends add photos to the same trip."], ["Weather", "Each day shows its forecast."], ["Map search", "A search on the map finds a place by name."], ["Day plan", "Drag a place to another day."], ["Time zones", "Times follow the place, not the phone."], ["Print a trip", "A trip prints on one page."], ["Trip copy", "Copy a trip and change the dates."], ["Bookings", "A booking email becomes a stop."]],
 };
-const CHIEF = { "corner-shop-5a11e0": "Shop chief", "trip-planner-7b0a7d": "Trip chief" };
 const STEPS = { lead: null, designer: "designing", implementer: "building", "code-reviewer": "reviewing", qa: "reviewing" };
 const SPEND = { lead: 1.1, designer: 0.5, implementer: 2.4, "code-reviewer": 0.9, qa: 0.8 };
 
@@ -73,7 +72,6 @@ export function tabsLogbook(root, firstFrame) {
     const dir = join(root, folder);
     for (const name of ["live", "gates", USERS_FOLDER]) mkdirSync(join(dir, name), { recursive: true });
     writeFileSync(join(dir, "chiefs.tsv"), `id\tprovider\tnative\tat\nC1\tclaude\tsession-${folder}\t${at(-2880)}\n`);
-    writeFileSync(join(dir, "chief-names.json"), JSON.stringify({ C1: CHIEF[folder] }));
     if (books[folder].some(task => task.asked !== undefined)) writeFileSync(join(dir, "gates", "G1.json"), JSON.stringify({ gate: "G1", task: "T1", at: at(-44), message: { kind: "question", title: QUESTION, blocks: [
       { t: "table", head: ["Answer", "Next", "Cost"], rows: [[YES, "Agents build one page with all costs.", "About 1 h of agent time."], [NO, "Each cost also gets its own list of people.", "About 3 h of agent time."]], pick: 1 },
     ] }, text: "QUESTION" }));

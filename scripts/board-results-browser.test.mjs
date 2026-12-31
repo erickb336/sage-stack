@@ -55,6 +55,12 @@ test("F-T1645-14: when some agents have no count of tokens, one line says that t
   assert.equal((await cells(page)).find(row => row[0] === "Sample shop")[3], "not counted");
 });
 
+test("F-T1635-13: tokens of agents that worked for less than a minute count in the week, also when their project finished no task", async t => {
+  const brief = { id: "sample-notes-6b1c2d", name: "Sample notes", tasks: [{ name: "Search filters", state: "building", runs: [["implementer", 0.2, 0.2, { spend_weighted: "3000000" }]] }] };
+  const { page } = await results(t, [NOW_STATES.question[0], brief]);
+  assert.deepEqual((await cells(page)).find(([name]) => name === "Sample notes"), ["Sample notes", "0", "under 1 min", "3 M"]);
+});
+
 test("T1645: with too little data each week still has its number, and what the board cannot read is not a 0", async t => {
   const inOneWeek = state => NOW_STATES[state].map(item => ({ ...item, tasks: item.tasks.map(task => task.last > 24 ? { ...task, last: 4 } : task) }));
   const few = (await results(t, inOneWeek("question"))).page;

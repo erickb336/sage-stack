@@ -10,7 +10,7 @@ import { clock, plural, when } from "./time.js";
 import { Guides } from "./guides.jsx";
 import { says } from "./work.jsx";
 import { byTime, unseen } from "../../sage-core/board-page.mjs";
-import { CANNOT_TELL, CHIEF_LOOK, MARKS, UNKNOWN, agentNote, agentWord, andOf, cap, chiefMark, chiefName, stoppedAt } from "../../sage-core/state-words.mjs";
+import { CANNOT_TELL, CHIEF_LOOK, MARKS, UNKNOWN, agentNote, agentWord, andOf, cap, chiefMark, chiefName, isStopped as hasStopped, stoppedAt } from "../../sage-core/state-words.mjs";
 
 const TASKS = 12, ROWS = 6, SOME = 40, CHIEFS = 12, FILTER_KEY = "board-chief", NAME_MAX = 60;
 const NO_NOTE = [null, ""], noteOf = run => agentNote(run) ?? NO_NOTE, inTrouble = run => noteOf(run)[1] === "rd";
@@ -136,8 +136,8 @@ function Stops({ stops }) {
 }
 
 function mergesSay(chiefs) {
-  const known = chiefs.filter(({ chief }) => chief.autopilot !== null && !chief.silent && !isStopped(chief)), asking = known.filter(({ chief }) => asks(chief));
-  return !known.length ? "" : !asking.length ? " Merges are automatic." : asking.length === known.length ? " Each merge waits for your yes." : ` Merges are automatic, but not in ${andOf([...new Set(asking.map(({ chief, title, call }) => known.some(other => !asks(other.chief) && other.chief.project === chief.project) ? `${title} (${call})` : title))])}.`;
+  const works = chiefs.filter(({ chief }) => !isStopped(chief)), asking = works.filter(({ chief }) => asks(chief));
+  return !works.length || works.some(({ chief }) => chief.autopilot === null || chief.silent) ? "" : !asking.length ? " Merges are automatic." : asking.length === works.length ? " Each merge waits for your yes." : ` Merges are automatic, but not in ${andOf([...new Set(asking.map(({ chief, title, call }) => works.some(other => !asks(other.chief) && other.chief.project === chief.project) ? `${title} (${call})` : title))])}.`;
 }
 
 function Nobody({ still, blind, chief, project }) {
@@ -154,7 +154,7 @@ function AtWork({ page, views, all, facts, project, now }) {
     .filter(({ chief, open }) => open || chief.agents || !isStopped(chief)).sort((a, b) => isStopped(b.chief) - isStopped(a.chief) || a.title.localeCompare(b.title) || a.chief.key.localeCompare(b.chief.key, "en", { numeric: true }));
   const find = key => chiefs.find(({ chief }) => chief.key === key), only = find(filter), about = find(opened), chief = only?.chief ?? null;
   const inView = task => inScope(task) && ofChief(task, chief) && !stops.some(({ rows }) => rows.some(({ key }) => key === task.key));
-  const { cards: working, waits } = useMemo(() => atWork(all, facts, inView), [all.agents, facts, page.problems, project, chief?.key]), cards = useSeats(working, facts, inView), hidden = cards.length - most, busy = working.map(({ runs }) => runs.filter(run => run.status === "running").length).filter(Boolean), agents = busy.reduce((a, b) => a + b, 0);
+  const { cards: working, waits } = useMemo(() => atWork(all, facts, inView), [all.agents, facts, page.problems, project, chief?.key]), cards = useSeats(working, facts, inView), hidden = cards.length - most, busy = working.map(({ runs }) => runs.filter(run => run.status === "running" && !hasStopped(run)).length).filter(Boolean), agents = busy.reduce((a, b) => a + b, 0);
   const [book] = all.agents, full = book && book.mac >= book.limit && waits.length;
   return <>
     <div className="tools">{views}<span className="muted">{!blind && `${agents ? `${plural(agents, "agent")} on ${plural(busy.length, "task")}.` : ""}${mergesSay(chiefs)}`}</span></div>

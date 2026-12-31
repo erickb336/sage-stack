@@ -23,6 +23,7 @@ export function buildBoardApp(root) {
     entryNames: "[name]-[hash]", chunkNames: "vendor-[hash]", outdir: "out",
     write: false, metafile: true, logLevel: "silent",
   });
+  if (result.warnings.length) throw new Error(`the board app build warns: ${result.warnings.map(({ text, location }) => `${location?.file}:${location?.line} ${text}`).join("; ")}`);
   const outputs = Object.entries(result.metafile.outputs).map(([path, meta]) => ({ name: path.slice("out/".length), meta, text: result.outputFiles.find(file => file.path.endsWith(`/${path}`)).text }));
   const script = outputs.find(item => item.meta.entryPoint === `${APP_SOURCE}/main.jsx`);
   const style = outputs.find(item => item.name === script.meta.cssBundle?.slice("out/".length));

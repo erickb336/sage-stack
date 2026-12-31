@@ -58,9 +58,9 @@ You pick option 1. Engineering choices, such as the name of the helper function,
 
 ### 4. The agents build
 
-The chief starts one lead for the task's pull request: an agent that runs the build, the reviews and the repairs, and reports to the chief once. The lead starts an implementer, which works in its own git worktree. The board shows both at work:
+The chief starts one lead for the task's pull request: an agent that runs the build, the reviews and the repairs, and reports to the chief once. The lead starts an implementer, which works in its own git worktree. The board calls it the builder. The board shows both at work:
 
-<img alt="The board on a laptop screen, with T1 open beside it and SAMPLE DATA: T1 is in the column Build, with the lead and the implementer at work now." src="../assets/learn-building.png" width="100%">
+<img alt="The board on a laptop screen, with T1 open beside it and SAMPLE DATA: T1 is in the column Build, with the lead and the builder at work now." src="../assets/learn-building.png" width="100%">
 
 You can leave. The logbook keeps the state, so a later session on the same Mac continues the work. You can also follow and steer it from your phone with [Remote Control](remote-control.md).
 
@@ -68,7 +68,7 @@ You can leave. The logbook keeps the state, so a later session on the same Mac c
 
 The implementer opens PR 41. Fresh agents review it: a code reviewer, and QA, which runs the app, walks each changed flow as a person and tries to break it. A medium or high finding goes back to an implementer for a repair.
 
-One full set of fresh reviews and QA on one commit is a cycle, and a new commit starts again from cycle 1. T1 needs 1 clean cycle, so the board shows "1 of 1 cycle clean" when it passes.
+One full set of fresh reviews and QA on one commit is a cycle, and a new commit starts again from cycle 1. T1 needs 1 clean cycle. When it passes, the board shows a check mark at Checks, Code review and QA.
 
 A small task or a fix needs 1 clean cycle; a large task, or a task with a risk flag, needs 2 before autopilot merges it. A tiny task without a risk flag or an arena has no review and no QA, so it has no cycle: it is clean when its checks pass. A pull request that changes only documentation has no cycle either, whatever its size.
 
@@ -82,7 +82,7 @@ PR 41 waits for your merge. You look at the result, not the code. Autopilot is o
 
 ### 7. Merged
 
-You merge PR 41 on GitHub. The chief does not watch GitHub, so tell it in the chat that you merged the pull request. The chief then records the merge in the logbook, and the board shows T1 as done:
+The chief runs the merge check in its chat, and you merge PR 41 on GitHub. The chief does not watch GitHub, so tell it in the chat that you merged the pull request. The chief then records the merge in the logbook, and the board shows T1 as done:
 
 <img alt="The board on a laptop screen, with T1 open beside it and SAMPLE DATA: T1 is done, with PR 41 merged. What changed for you shows the part of the PR's description for users: an empty search no longer crashes the app." src="../assets/learn-merged.png" width="100%">
 

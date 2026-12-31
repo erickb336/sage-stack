@@ -19,6 +19,15 @@ for (const [name, shows] of [["story", "the request from its card to Merged"], [
     assert.ok(new Set(bytes.map(file => file.toString("base64"))).size > count / 2, "the board moves");
   });
 
+test("F-T1084-1: a clip stops at a frame that shows the login name", async t => {
+  const saved = process.env.USER;
+  t.after(() => { if (saved === undefined) delete process.env.USER; else process.env.USER = saved; });
+  process.env.USER = "Needs you";
+  const clip = CLIPS.tabs, frames = tempDir("sage-clip-local-", t);
+  await assert.rejects(record({ clip, ...clip.files["board-tabs-still.png"], frames, fps: 5 }), /a frame shows the local text "Needs you"/);
+  assert.deepEqual(readdirSync(frames), [], "the run keeps no such frame");
+});
+
 test("T1664: an agent whose card goes past the right edge keeps its pointer and its name inside the window", async () => {
   const browser = await chromium.launch();
   try {
